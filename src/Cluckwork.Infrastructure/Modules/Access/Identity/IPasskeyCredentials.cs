@@ -8,7 +8,8 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // #1282 "Types": the one owner of passkey state. Public port, internal
 // implementation, as ITwoFactorCredentials. Every write runs in the caller's
 // transaction, locks the user row first, then loads the user; the caller
-// commits, a refused outcome included. requestHost is the request's host
+// commits, a refused outcome included. Every operation that takes a farm
+// throws unless it is the resolved tenant's. requestHost is the request's host
 // without its port: the relying party ID and the origin check read it, and
 // nothing here reads the request itself.
 public interface IPasskeyCredentials
