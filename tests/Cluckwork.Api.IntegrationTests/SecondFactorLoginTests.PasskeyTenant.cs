@@ -60,4 +60,21 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(new { Name = (string?)"Seeded", SignCount = 0u, IsBackedUp = true }, row);
         Assert.Equal(ceremoniesBefore, await CeremoniesAsync(d => d.PasskeyCeremonies.CountAsync()));
     }
+
+    // With no tenant resolved at all, a farm's operation throws the same way.
+    [Fact]
+    public async Task APasskeyOperation_WithNoTenantResolved_Throws_AndChangesNothing()
+    {
+        var (_, accountId, userId, _, _) = await SignedInPlainAsync(asOwner: false);
+        await factory.SeedPasskeyAsync(accountId, userId, new SoftwareAuthenticator());
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var passkeys = scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TestHarness.InTransactionAsync(db, ct => passkeys.RemoveAllAsync(accountId, userId, ct)));
+
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+    }
 }

@@ -75,7 +75,7 @@ public sealed partial class SecondFactorLoginTests
         var victimGrant = await GrantOf(await StepUpAsync(victim, TestHarness.Password));
         var (attackerCeremony, victimCeremony) = (await StartPasskeyAsync(attacker), await StartPasskeyAsync(victim));
         var stampBefore = await factory.WithTenantScopeAsync(accountId,
-            db => db.Users.Where(u => u.Id == attackerId).Select(u => new { u.SecurityStamp, u.CredentialEpoch }).SingleAsync());
+            db => db.Users.Where(u => u.Id == attackerId).Select(u => new { u.SecurityStamp, u.ConcurrencyStamp, u.CredentialEpoch }).SingleAsync());
         var commands = 0;
         factory.BeforeCommand.Arm("\"AspNetUserPasskeys\"", async () =>
         {
@@ -94,17 +94,17 @@ public sealed partial class SecondFactorLoginTests
                 attackerKey.Attest(attackerCeremony.Options), "Attacker's key", "localhost", ct);
             // The identity-map instance a later caller in the scope would get.
             var user = await db.Users.SingleAsync(u => u.Id == attackerId, ct);
-            return (outcome, new { user.PasskeyCount, user.SecurityStamp, user.CredentialEpoch },
+            return (outcome, new { user.PasskeyCount, user.SecurityStamp, user.ConcurrencyStamp, user.CredentialEpoch },
                 await Record.ExceptionAsync(() => db.SaveChangesAsync(ct)));
         });
 
         Assert.True(factory.BeforeCommand.Fired, "the victim's registration never ran inside the attacker's");
         Assert.IsType<RegisterOutcome.Refused>(outcome);
         Assert.Null(laterSave);
-        Assert.Equal(new { PasskeyCount = 0, stampBefore.SecurityStamp, stampBefore.CredentialEpoch }, tracked);
+        Assert.Equal(new { PasskeyCount = 0, stampBefore.SecurityStamp, stampBefore.ConcurrencyStamp, stampBefore.CredentialEpoch }, tracked);
         Assert.Equal((0, 0), await factory.PasskeyStateAsync(accountId, attackerId));
         Assert.Equal(stampBefore, await factory.WithTenantScopeAsync(accountId,
-            db => db.Users.Where(u => u.Id == attackerId).Select(u => new { u.SecurityStamp, u.CredentialEpoch }).SingleAsync()));
+            db => db.Users.Where(u => u.Id == attackerId).Select(u => new { u.SecurityStamp, u.ConcurrencyStamp, u.CredentialEpoch }).SingleAsync()));
     }
 
     // G7.4: a locked user's finish is refused and spends the ceremony.
