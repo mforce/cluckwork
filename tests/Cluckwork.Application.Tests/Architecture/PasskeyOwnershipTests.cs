@@ -8,10 +8,11 @@ namespace Cluckwork.Application.Tests.Architecture;
 // #1284 G7.6: one owner of passkey state (record 1282 "The rule"). A symbol
 // walk of src/ finds every reference to Identity's passkey handler and
 // options, UserManager's and IUserPasskeyStore's passkey members, the passkey
-// entity IdentityUserPasskey<TKey> and its members, the UserPasskeys set, the
-// PasskeyCeremonies set and ApplicationUser.PasskeyCount. A typeof names the
-// entity without reaching a row, so the walk skips it (PlatformBusinessRecords
-// lists the type).
+// entity IdentityUserPasskey<TKey> and its members, the ceremony entity
+// PasskeyCeremony and its members, the UserPasskeys set, the PasskeyCeremonies
+// set and ApplicationUser.PasskeyCount. A typeof that is not a call argument
+// names a type without reaching a row (PlatformBusinessRecords lists the
+// types), so the walk skips it; one passed to a call (Find, GetService) counts.
 // Each must sit in PasskeyCredentials, an entity configuration of the passkey,
 // ceremony or user type, or a member OutsideOwner lists with a reason, keyed by
 // assembly and display signature as G3.20 is. Set<PasskeyCeremony>() is refused
@@ -31,6 +32,7 @@ public sealed class PasskeyOwnershipTests
     private const string Options = "IdentityPasskeyOptions";
     private const string ManagerOrStore = "a UserManager or IUserPasskeyStore passkey member";
     private const string Entity = "IdentityUserPasskey<TKey>";
+    private const string CeremonyEntity = "PasskeyCeremony";
     private const string UserPasskeys = "UserPasskeys";
     private const string Ceremonies = "PasskeyCeremonies";
     private const string CeremonySet = "Set<PasskeyCeremony>()";
@@ -46,6 +48,8 @@ public sealed class PasskeyOwnershipTests
             Options, "the handler's options are bound in code: attestation none, UV and resident key required, the origin hook (decision 4)"),
         new(InInfrastructure + Identity + "PasskeyCeremonyPurge.DeleteExpiredBatchAsync(System.DateTimeOffset, int, System.Threading.CancellationToken)",
             Ceremonies, "the ceremony sweep deletes expired rows in its own class, as RefreshTokenPurge does (decision 3)"),
+        new(InInfrastructure + Identity + "PasskeyCeremonyPurge.DeleteExpiredBatchAsync(System.DateTimeOffset, int, System.Threading.CancellationToken)",
+            CeremonyEntity, "the sweep's delete filters and orders by the ceremony's ExpiresAt (decision 3)"),
         new(InInfrastructure + Identity + "IdentityProvider.ListUsersAsync(System.Guid, System.Threading.CancellationToken)",
             Count, "the Users page shows the count and offers Remove passkeys when it is above 0 (decision 18)"),
         new(InInfrastructure + Identity + "TwoFactorCredentials.SecondFactorsOf(" + Identity + "ApplicationUser)",
@@ -114,7 +118,13 @@ public sealed class PasskeyOwnershipTests
     public void EveryMemberThatAddsOrDeletesPasskeyRows_AlsoWritesPasskeyCount()
     {
         var hits = RealTree.Value;
-        var writers = hits.Where(h => h.Kind == "writes rows").Select(h => h.Method).ToHashSet();
+        // A generic method (a local function included) that writes its own type
+        // parameter writes passkey rows for each caller that instantiates it
+        // with the entity. One level only; a type's type parameter is not followed.
+        var genericWriters = hits.Where(h => h.Kind == "writes a type parameter").Select(h => h.Name).ToHashSet();
+        var writers = hits.Where(h => h.Kind == "writes rows"
+                || h.Kind == "calls with the entity" && genericWriters.Contains(h.Name))
+            .Select(h => h.Method).ToHashSet();
         Assert.True(writers.Count >= 3, $"the walk found {writers.Count} members that write passkey rows, below its floor of 3");
         var counting = hits.Where(h => h.Kind == "writes count").Select(h => h.Method).ToHashSet();
         var missing = writers.Where(w => !counting.Contains(w)).ToList();
@@ -160,7 +170,8 @@ public sealed class PasskeyOwnershipTests
 
         foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>())
         {
-            if (IsEntityConfiguration(name, model) || name.Ancestors().Any(a => a is TypeOfExpressionSyntax)) continue;
+            if (IsEntityConfiguration(name, model) || IsCeremonySetDeclaration(name, model)
+                || name.Ancestors().OfType<TypeOfExpressionSyntax>().Any(t => t.Parent is not ArgumentSyntax)) continue;
             var symbol = model.GetSymbolInfo(name).Symbol;
             if (symbol is null || OwnedName(symbol) is not { } owned) continue;
             yield return At(name, "owned", owned);
@@ -175,8 +186,13 @@ public sealed class PasskeyOwnershipTests
             if (SetsPasskeyEntryState(operation))
                 yield return At(node, "writes rows", "State");
             if (operation is not IInvocationOperation invocation) continue;
-            if (WritesPasskeyRows(invocation))
+            var written = WrittenEntities(invocation).ToList();
+            if (written.Any(IsPasskey))
                 yield return At(node, "writes rows", invocation.TargetMethod.Name);
+            foreach (var generic in written.OfType<ITypeParameterSymbol>().Select(t => t.DeclaringMethod).OfType<IMethodSymbol>().Distinct(SymbolEqualityComparer.Default))
+                yield return At(node, "writes a type parameter", Key(generic!));
+            if (invocation.TargetMethod.TypeArguments.Any(IsPasskey))
+                yield return At(node, "calls with the entity", Key(invocation.TargetMethod.OriginalDefinition));
             if (invocation.TargetMethod is { Name: "Set", TypeArguments: [var entity] }
                 && entity.ToDisplayString() == CeremonyType)
                 yield return At(node, "set", CeremonySet);
@@ -192,6 +208,7 @@ public sealed class PasskeyOwnershipTests
             _ when definition is "Microsoft.AspNetCore.Identity.PasskeyHandler<TUser>" or "Microsoft.AspNetCore.Identity.IPasskeyHandler<TUser>" => Handler,
             _ when definition is "Microsoft.AspNetCore.Identity.IdentityPasskeyOptions" => Options,
             _ when definition is PasskeyEntity => Entity,
+            _ when definition is CeremonyType => CeremonyEntity,
             IMethodSymbol method when definition is "Microsoft.AspNetCore.Identity.UserManager<TUser>" && method.Name.Contains("Passkey", StringComparison.Ordinal) => ManagerOrStore,
             IMethodSymbol when definition is "Microsoft.AspNetCore.Identity.IUserPasskeyStore<TUser>" => ManagerOrStore,
             IMethodSymbol method when ImplementsPasskeyStore(method) => ManagerOrStore,
@@ -211,40 +228,68 @@ public sealed class PasskeyOwnershipTests
 
     private const string PasskeyEntity = "Microsoft.AspNetCore.Identity.IdentityUserPasskey<TKey>";
 
-    // A write that adds or deletes passkey rows: UserManager's or the store's
-    // add and remove, a bulk delete over the passkey entity, or an Add,
-    // Remove, Attach or Update (and their Range forms) on a set of the entity
-    // or on the context with a passkey argument.
-    private static bool WritesPasskeyRows(IInvocationOperation invocation)
+    // The entity types a write adds or deletes rows of: UserManager's or the
+    // store's add and remove (the passkey), a bulk delete, an Add, Remove,
+    // Attach or Update (and their Range forms) on a set or on the context, or
+    // a change tracker's TrackGraph. Each argument is read by its type: the
+    // entity, or any array, collection expression or IEnumerable<> of it.
+    private static IEnumerable<ITypeSymbol> WrittenEntities(IInvocationOperation invocation)
     {
         var method = invocation.TargetMethod;
         if (OwnedName(method) == ManagerOrStore)
-            return method.Name.StartsWith("AddOrUpdate", StringComparison.Ordinal) || method.Name.StartsWith("Remove", StringComparison.Ordinal);
+            return method.Name.StartsWith("AddOrUpdate", StringComparison.Ordinal) || method.Name.StartsWith("Remove", StringComparison.Ordinal)
+                ? [method.ContainingType.TypeArguments.FirstOrDefault() ?? method.ContainingType] : [];
         if (method.Name is "ExecuteDelete" or "ExecuteDeleteAsync")
-            return IsPasskey((invocation.Arguments.FirstOrDefault()?.Value.Type as INamedTypeSymbol)?.TypeArguments.FirstOrDefault());
+            return (invocation.Arguments.FirstOrDefault()?.Value.Type as INamedTypeSymbol)?.TypeArguments.Take(1) ?? [];
+        if (method.Name == "TrackGraph" && Declares(method.ContainingType, "Microsoft.EntityFrameworkCore.ChangeTracking.ChangeTracker"))
+            return invocation.Arguments.Take(1).SelectMany(a => EntitiesOf(a.Value));
         if (method.Name is not ("Add" or "AddAsync" or "AddRange" or "AddRangeAsync" or "Attach" or "AttachRange"
             or "Update" or "UpdateRange" or "Remove" or "RemoveRange"))
-            return false;
+            return [];
         if (method.ContainingType.OriginalDefinition.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbSet<TEntity>")
-            return IsPasskey(method.ContainingType.TypeArguments[0]);
+            return [method.ContainingType.TypeArguments[0]];
         return Declares(method.ContainingType, "Microsoft.EntityFrameworkCore.DbContext")
-            && (method.TypeArguments.Any(IsPasskey) || invocation.Arguments.Any(a => HoldsPasskey(a.Value)));
+            ? method.TypeArguments.Concat(invocation.Arguments.SelectMany(a => EntitiesOf(a.Value)))
+            : [];
     }
 
-    // db.Entry(row).State = …, through the generic entry or the object one.
+    // db.Entry(row).State = …, through the generic entry or the object one,
+    // given inline or as a local initialized from Entry(…). A local's
+    // reassignment is not followed.
     private static bool SetsPasskeyEntryState(IOperation? operation) =>
         operation is IAssignmentOperation { Target: IPropertyReferenceOperation { Property.Name: "State" } reference }
         && Declares(reference.Property.ContainingType, "Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry")
         && (reference.Instance?.Type is INamedTypeSymbol { TypeArguments: [var entity] } && IsPasskey(entity)
-            || reference.Instance is IInvocationOperation { TargetMethod.Name: "Entry" } entry && entry.Arguments.Any(a => HoldsPasskey(a.Value)));
+            || Initializer(reference.Instance) is IInvocationOperation { TargetMethod.Name: "Entry" } entry
+                && entry.Arguments.SelectMany(a => EntitiesOf(a.Value)).Any(IsPasskey));
 
-    // A value of the entity, seen through a conversion to object, or a params
-    // array that holds one.
-    private static bool HoldsPasskey(IOperation value)
+    private static IOperation? Initializer(IOperation? operation) => operation is ILocalReferenceOperation local
+        ? local.Local.DeclaringSyntaxReferences
+            .Select(reference => local.SemanticModel?.GetOperation(reference.GetSyntax()))
+            .OfType<IVariableDeclaratorOperation>()
+            .Select(declarator => Unconverted(declarator.Initializer?.Value))
+            .FirstOrDefault()
+        : operation;
+
+    private static IOperation? Unconverted(IOperation? operation)
     {
-        while (value is IConversionOperation conversion) value = conversion.Operand;
-        return value is IArrayCreationOperation { Initializer: { } items } ? items.ElementValues.Any(HoldsPasskey) : IsPasskey(value.Type);
+        while (operation is IConversionOperation conversion) operation = conversion.Operand;
+        return operation;
     }
+
+    private static IEnumerable<ITypeSymbol> EntitiesOf(IOperation value) => Unconverted(value) switch
+    {
+        IArrayCreationOperation { Initializer: { } items } => items.ElementValues.SelectMany(EntitiesOf),
+        ICollectionExpressionOperation collection => collection.Elements.SelectMany(e => EntitiesOf(e is ISpreadOperation spread ? spread.Operand : e)),
+        { Type: { } type } => ElementTypes(type).Prepend(type),
+        _ => [],
+    };
+
+    private static IEnumerable<ITypeSymbol> ElementTypes(ITypeSymbol type) => type is IArrayTypeSymbol array
+        ? [array.ElementType]
+        : type.AllInterfaces.Prepend(type as INamedTypeSymbol).OfType<INamedTypeSymbol>()
+            .Where(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
+            .Select(i => i.TypeArguments[0]);
 
     private static bool IsPasskey(ITypeSymbol? type) => type?.OriginalDefinition.ToDisplayString() == PasskeyEntity;
 
@@ -261,6 +306,12 @@ public sealed class PasskeyOwnershipTests
             if (current.ToDisplayString() == name) return true;
         return false;
     }
+
+    // The PasskeyCeremonies set's own declaration names the ceremony type; the
+    // set test holds its getter to the one Set<PasskeyCeremony>().
+    private static bool IsCeremonySetDeclaration(SyntaxNode node, SemanticModel model) =>
+        node.Ancestors().OfType<PropertyDeclarationSyntax>().Any(p => model.GetDeclaredSymbol(p) is IPropertySymbol { Name: Ceremonies } set
+            && Declares(set.ContainingType, "Cluckwork.Infrastructure.Persistence.AppDbContext"));
 
     // The entity configurations of the passkey, the ceremony and the user,
     // which map the table and set the count's default and check constraint.
