@@ -45,8 +45,6 @@ internal static class CluckworkPasskeyServiceCollectionExtensions
             throw new InvalidOperationException(
                 $"{section.Path} must be a list ({section.Path}:0, {section.Path}:1 and so on), and '{section.Value}' is a single value.");
 
-        // In Development host filtering's localhost counts as listed; elsewhere
-        // an origin's host must be in AllowedHosts itself.
         var allowedHosts = (configuration["AllowedHosts"] ?? string.Empty)
             .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var admittedHosts = environment.IsDevelopment()
@@ -60,10 +58,9 @@ internal static class CluckworkPasskeyServiceCollectionExtensions
                 throw new InvalidOperationException(
                     $"{entry.Path} must be an origin: a scheme, a host and an optional port, and '{value}' is not.");
             // Uri reads "192.0.2.10." as a DNS name; a browser reads it as the address.
-            var host = origin.Host.EndsWith('.') ? origin.Host[..^1] : origin.Host;
-            if (origin.HostNameType != UriHostNameType.Dns || Uri.CheckHostName(host) != UriHostNameType.Dns)
+            if (Uri.CheckHostName(origin.Host.TrimEnd('.')) != UriHostNameType.Dns)
                 throw new InvalidOperationException(
-                    $"{entry.Path} must name its host by a DNS name, and '{value}' names an IP address, which WebAuthn refuses.");
+                    $"{entry.Path} must name its host by a DNS name, and '{value}' does not. WebAuthn refuses an IP address as the relying party ID.");
             if (origin.Scheme != Uri.UriSchemeHttps
                 && !(origin.Scheme == Uri.UriSchemeHttp && origin.Host == "localhost" && environment.IsDevelopment()))
                 throw new InvalidOperationException(
