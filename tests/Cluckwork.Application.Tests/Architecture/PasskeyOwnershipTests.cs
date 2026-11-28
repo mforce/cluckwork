@@ -7,8 +7,11 @@ namespace Cluckwork.Application.Tests.Architecture;
 
 // #1284 G7.6: one owner of passkey state (record 1282 "The rule"). A symbol
 // walk of src/ finds every reference to Identity's passkey handler and
-// options, UserManager's and IUserPasskeyStore's passkey members, the
-// UserPasskeys set, the PasskeyCeremonies set and ApplicationUser.PasskeyCount.
+// options, UserManager's and IUserPasskeyStore's passkey members, the passkey
+// entity IdentityUserPasskey<TKey> and its members, the UserPasskeys set, the
+// PasskeyCeremonies set and ApplicationUser.PasskeyCount. A typeof names the
+// entity without reaching a row, so the walk skips it (PlatformBusinessRecords
+// lists the type).
 // Each must sit in PasskeyCredentials, an entity configuration of the passkey,
 // ceremony or user type, or a member OutsideOwner lists with a reason, keyed by
 // assembly and display signature as G3.20 is. Set<PasskeyCeremony>() is refused
@@ -27,6 +30,7 @@ public sealed class PasskeyOwnershipTests
     private const string Handler = "PasskeyHandler";
     private const string Options = "IdentityPasskeyOptions";
     private const string ManagerOrStore = "a UserManager or IUserPasskeyStore passkey member";
+    private const string Entity = "IdentityUserPasskey<TKey>";
     private const string UserPasskeys = "UserPasskeys";
     private const string Ceremonies = "PasskeyCeremonies";
     private const string CeremonySet = "Set<PasskeyCeremony>()";
@@ -156,7 +160,7 @@ public sealed class PasskeyOwnershipTests
 
         foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>())
         {
-            if (IsEntityConfiguration(name, model)) continue;
+            if (IsEntityConfiguration(name, model) || name.Ancestors().Any(a => a is TypeOfExpressionSyntax)) continue;
             var symbol = model.GetSymbolInfo(name).Symbol;
             if (symbol is null || OwnedName(symbol) is not { } owned) continue;
             yield return At(name, "owned", owned);
@@ -168,6 +172,8 @@ public sealed class PasskeyOwnershipTests
             var operation = model.GetOperation(node);
             if (Assigned(operation) is IPropertySymbol { Name: Count } target && Declares(target.ContainingType, UserType))
                 yield return At(node, "writes count", Count);
+            if (SetsPasskeyEntryState(operation))
+                yield return At(node, "writes rows", "State");
             if (operation is not IInvocationOperation invocation) continue;
             if (WritesPasskeyRows(invocation))
                 yield return At(node, "writes rows", invocation.TargetMethod.Name);
@@ -185,6 +191,7 @@ public sealed class PasskeyOwnershipTests
         {
             _ when definition is "Microsoft.AspNetCore.Identity.PasskeyHandler<TUser>" or "Microsoft.AspNetCore.Identity.IPasskeyHandler<TUser>" => Handler,
             _ when definition is "Microsoft.AspNetCore.Identity.IdentityPasskeyOptions" => Options,
+            _ when definition is PasskeyEntity => Entity,
             IMethodSymbol method when definition is "Microsoft.AspNetCore.Identity.UserManager<TUser>" && method.Name.Contains("Passkey", StringComparison.Ordinal) => ManagerOrStore,
             IMethodSymbol when definition is "Microsoft.AspNetCore.Identity.IUserPasskeyStore<TUser>" => ManagerOrStore,
             IMethodSymbol method when ImplementsPasskeyStore(method) => ManagerOrStore,
@@ -202,23 +209,44 @@ public sealed class PasskeyOwnershipTests
             .SelectMany(i => i.GetMembers().OfType<IMethodSymbol>())
             .Any(member => SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method));
 
+    private const string PasskeyEntity = "Microsoft.AspNetCore.Identity.IdentityUserPasskey<TKey>";
+
     // A write that adds or deletes passkey rows: UserManager's or the store's
-    // add and remove, a set's Add, Remove, Attach or Update, or a bulk delete
-    // over the passkey entity.
+    // add and remove, a bulk delete over the passkey entity, or an Add,
+    // Remove, Attach or Update (and their Range forms) on a set of the entity
+    // or on the context with a passkey argument.
     private static bool WritesPasskeyRows(IInvocationOperation invocation)
     {
         var method = invocation.TargetMethod;
         if (OwnedName(method) == ManagerOrStore)
             return method.Name.StartsWith("AddOrUpdate", StringComparison.Ordinal) || method.Name.StartsWith("Remove", StringComparison.Ordinal);
-        var entity = method switch
-        {
-            { Name: "ExecuteDelete" or "ExecuteDeleteAsync" } => (invocation.Arguments.FirstOrDefault()?.Value.Type as INamedTypeSymbol)?.TypeArguments.FirstOrDefault(),
-            { Name: "Add" or "AddAsync" or "AddRange" or "AddRangeAsync" or "Remove" or "RemoveRange" or "Attach" or "Update" }
-                when method.ContainingType.OriginalDefinition.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbSet<TEntity>" => method.ContainingType.TypeArguments[0],
-            _ => null,
-        };
-        return entity?.OriginalDefinition.ToDisplayString() == "Microsoft.AspNetCore.Identity.IdentityUserPasskey<TKey>";
+        if (method.Name is "ExecuteDelete" or "ExecuteDeleteAsync")
+            return IsPasskey((invocation.Arguments.FirstOrDefault()?.Value.Type as INamedTypeSymbol)?.TypeArguments.FirstOrDefault());
+        if (method.Name is not ("Add" or "AddAsync" or "AddRange" or "AddRangeAsync" or "Attach" or "AttachRange"
+            or "Update" or "UpdateRange" or "Remove" or "RemoveRange"))
+            return false;
+        if (method.ContainingType.OriginalDefinition.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbSet<TEntity>")
+            return IsPasskey(method.ContainingType.TypeArguments[0]);
+        return Declares(method.ContainingType, "Microsoft.EntityFrameworkCore.DbContext")
+            && (method.TypeArguments.Any(IsPasskey) || invocation.Arguments.Any(a => HoldsPasskey(a.Value)));
     }
+
+    // db.Entry(row).State = …, through the generic entry or the object one.
+    private static bool SetsPasskeyEntryState(IOperation? operation) =>
+        operation is IAssignmentOperation { Target: IPropertyReferenceOperation { Property.Name: "State" } reference }
+        && Declares(reference.Property.ContainingType, "Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry")
+        && (reference.Instance?.Type is INamedTypeSymbol { TypeArguments: [var entity] } && IsPasskey(entity)
+            || reference.Instance is IInvocationOperation { TargetMethod.Name: "Entry" } entry && entry.Arguments.Any(a => HoldsPasskey(a.Value)));
+
+    // A value of the entity, seen through a conversion to object, or a params
+    // array that holds one.
+    private static bool HoldsPasskey(IOperation value)
+    {
+        while (value is IConversionOperation conversion) value = conversion.Operand;
+        return value is IArrayCreationOperation { Initializer: { } items } ? items.ElementValues.Any(HoldsPasskey) : IsPasskey(value.Type);
+    }
+
+    private static bool IsPasskey(ITypeSymbol? type) => type?.OriginalDefinition.ToDisplayString() == PasskeyEntity;
 
     private static IPropertySymbol? Assigned(IOperation? operation) => operation switch
     {
