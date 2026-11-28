@@ -268,6 +268,18 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
         Assert.Equal(before + 1, WarningErrors());
     }
 
+    // A start that is itself cancelled stops with the cancellation, as every
+    // other hosted service's does.
+    [Fact]
+    public async Task AStartThatIsItselfCancelled_StopsWithTheCancellation()
+    {
+        var warning = new PasskeysOffWarning(factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            Microsoft.Extensions.Options.Options.Create(new Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PasskeysOffWarning>.Instance);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => warning.StartAsync(new CancellationToken(canceled: true)));
+    }
+
     private WebApplicationFactory<Program> Unmigrated(string connectionString) => factory.WithWebHostBuilder(builder => builder
         .UseSetting("ConnectionStrings:Default", connectionString).UseSetting("Database:MigrateOnStartup", "false"));
 
