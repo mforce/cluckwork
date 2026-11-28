@@ -250,11 +250,10 @@ internal sealed class PasskeyCredentials(
                    { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_AspNetUserPasskeys" })
         {
             // The failed save leaves the row Added and the user Modified, so a
-            // later save in this scope would retry both.
+            // later save in this scope would retry both. Unchanged puts the
+            // user's loaded values back on the tracked instance.
             db.Entry(row).State = EntityState.Detached;
-            var tracked = db.Entry(user);
-            tracked.CurrentValues.SetValues(tracked.OriginalValues);
-            tracked.State = EntityState.Unchanged;
+            db.Entry(user).State = EntityState.Unchanged;
             return Refused("the credential is already registered");
         }
 

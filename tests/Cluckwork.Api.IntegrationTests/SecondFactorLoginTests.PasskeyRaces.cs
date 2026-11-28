@@ -87,17 +87,21 @@ public sealed partial class SecondFactorLoginTests
         using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, attackerId);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var passkeys = scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>();
-        var (outcome, laterSave) = await TestHarness.InTransactionAsync(db, async ct =>
+        var (outcome, tracked, laterSave) = await TestHarness.InTransactionAsync(db, async ct =>
         {
             var consumed = await passkeys.ConsumeAsync(attackerCeremony.Id, CeremonyPurpose.Registration, attackerId, ct);
             var outcome = await passkeys.RegisterAsync(consumed!, accountId, attackerId,
                 attackerKey.Attest(attackerCeremony.Options), "Attacker's key", "localhost", ct);
-            return (outcome, await Record.ExceptionAsync(() => db.SaveChangesAsync(ct)));
+            // The identity-map instance a later caller in the scope would get.
+            var user = await db.Users.SingleAsync(u => u.Id == attackerId, ct);
+            return (outcome, new { user.PasskeyCount, user.SecurityStamp, user.CredentialEpoch },
+                await Record.ExceptionAsync(() => db.SaveChangesAsync(ct)));
         });
 
         Assert.True(factory.BeforeCommand.Fired, "the victim's registration never ran inside the attacker's");
         Assert.IsType<RegisterOutcome.Refused>(outcome);
         Assert.Null(laterSave);
+        Assert.Equal(new { PasskeyCount = 0, stampBefore.SecurityStamp, stampBefore.CredentialEpoch }, tracked);
         Assert.Equal((0, 0), await factory.PasskeyStateAsync(accountId, attackerId));
         Assert.Equal(stampBefore, await factory.WithTenantScopeAsync(accountId,
             db => db.Users.Where(u => u.Id == attackerId).Select(u => new { u.SecurityStamp, u.CredentialEpoch }).SingleAsync()));
