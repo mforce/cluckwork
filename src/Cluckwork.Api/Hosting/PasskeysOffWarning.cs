@@ -1,6 +1,4 @@
 using Cluckwork.Infrastructure.Modules.Access.Identity;
-using Cluckwork.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Cluckwork.Api.Hosting;
@@ -22,14 +20,15 @@ internal sealed class PasskeysOffWarning(
         try
         {
             await using var scope = scopes.CreateAsyncScope();
-            // A pending migration leaves no table yet; /health/ready reports that state (#263).
-            var tableExists = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database
-                .SqlQuery<bool>($"SELECT to_regclass('\"AspNetUserPasskeys\"') IS NOT NULL AS \"Value\"")
-                .SingleAsync(cancellationToken);
-            if (!tableExists) return;
             stored = await scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>().CountAllAsync(cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        // A pending migration leaves no table yet; /health/ready reports that state (#263).
+        catch (Npgsql.PostgresException ex) when (ex.SqlState == Npgsql.PostgresErrorCodes.UndefinedTable)
+        {
+            logger.LogDebug(ex, "The passkey table does not exist yet, so the passkey count was not read at start.");
+            return;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // The warning never stops a start, but a failure to read is not silent.
             logger.LogError(ex, "The passkey count could not be read at start, so a passkeys-off warning may be missing.");

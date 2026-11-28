@@ -247,6 +247,27 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
         Assert.Equal(before + 1, WarningErrors());
     }
 
+    // A cancellation the start did not ask for (a driver timeout) is a failure
+    // to read like any other: logged, and the start goes on.
+    [Fact]
+    public void AServingStart_LogsAnError_WhenTheCountIsCancelledByAnythingButTheStart()
+    {
+        var hook = new BeforeCommandHook();
+        var cancelled = false;
+        hook.Arm("FROM \"AspNetUserPasskeys\"", () =>
+        {
+            cancelled = true;
+            throw new OperationCanceledException();
+        });
+        var before = WarningErrors();
+        using (var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+                   services.AddDbContext<Cluckwork.Infrastructure.Persistence.AppDbContext>((_, options) => options.AddInterceptors(hook)))))
+            Assert.Null(Record.Exception(() => host.CreateClient().Dispose()));
+
+        Assert.True(cancelled, "the count never ran");
+        Assert.Equal(before + 1, WarningErrors());
+    }
+
     private WebApplicationFactory<Program> Unmigrated(string connectionString) => factory.WithWebHostBuilder(builder => builder
         .UseSetting("ConnectionStrings:Default", connectionString).UseSetting("Database:MigrateOnStartup", "false"));
 
