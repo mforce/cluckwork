@@ -38,8 +38,8 @@ public sealed partial class IdentityProvider
             }
 
             var consumed = await passkeys.ConsumeAsync(ceremony, CeremonyPurpose.Registration, userId, token);
-            if (!await ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
-                return await RefuseAsync(CredentialsSuperseded);
+            if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
+                return await RefuseAsync(UserSessionControl.CredentialsSuperseded);
             if (consumed is null)
             {
                 securityEvents.PasskeyFailed();
@@ -51,7 +51,7 @@ public sealed partial class IdentityProvider
                 case RegisterOutcome.LimitReached:
                     return await RefuseAsync(PasskeyLimitReached);
                 case RegisterOutcome.Registered registered:
-                    var tokens = registered.FirstFactor ? await ReissueActingSessionAsync(accountId, userId, token) : null;
+                    var tokens = registered.FirstFactor ? await sessions.ReissueActingSessionAsync(accountId, userId, token) : null;
                     await audit.WriteAsync(AuditActions.UserPasskeyRegistered, "User", userId,
                         reason: null, details: new { firstFactor = registered.FirstFactor }, ct: token);
                     await db.SaveChangesAsync(token);
@@ -86,12 +86,12 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            if (!await ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
-                return Result.Failure<TokenPair>(CredentialsSuperseded);
+            if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
+                return Result.Failure<TokenPair>(UserSessionControl.CredentialsSuperseded);
             if (!await passkeys.RemoveAsync(accountId, userId, credentialId, token))
                 return Result.Failure<TokenPair>(PasskeyNotFound);
 
-            var pair = await ReissueActingSessionAsync(accountId, userId, token);
+            var pair = await sessions.ReissueActingSessionAsync(accountId, userId, token);
             await audit.WriteAsync(AuditActions.UserPasskeyRemoved, "User", userId, reason: null, details: null, ct: token);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
@@ -105,11 +105,7 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            var lockedAccount = await accounts.GetCurrentLockedAsync(token);
-            if (lockedAccount is null || lockedAccount.Id != accountId)
-                return Result.Failure(Error.NotFound("Accounts", accountId));
-
-            var actor = await RequireActiveOwnerAsync(accountId, actingUserId, token);
+            var actor = await sessions.LockAccountAsActiveOwnerAsync(accountId, actingUserId, token);
             if (actor.IsFailure)
                 return actor;
 
@@ -117,7 +113,7 @@ public sealed partial class IdentityProvider
                 return Result.Failure(Error.NotFound("Users", userId));
             if (count > 0)
             {
-                await RevokeAllActiveForUserAsync(userId, timeProvider.GetUtcNow(), token);
+                await sessions.RevokeAllActiveForUserAsync(userId, timeProvider.GetUtcNow(), token);
                 await audit.WriteAsync(AuditActions.UserPasskeysRemovedByOwner, "User", userId,
                     reason: null, details: new { count }, ct: token);
             }
@@ -141,7 +137,7 @@ public sealed partial class IdentityProvider
             {
                 var count = await passkeys.RemoveAllAsync(accountId, userId, token) ?? 0;
                 if (count == 0) continue;
-                await RevokeAllActiveForUserAsync(userId, now, token);
+                await sessions.RevokeAllActiveForUserAsync(userId, now, token);
                 await audit.WriteAsync(AuditActions.UserPasskeysCleared, "User", userId,
                     reason, details: new { count }, ct: token);
                 cleared++;

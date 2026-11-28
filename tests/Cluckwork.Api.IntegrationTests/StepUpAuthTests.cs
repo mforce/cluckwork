@@ -827,7 +827,13 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
             services.GetRequiredService<IPasskeyCredentials>(),
             services.GetRequiredService<TenantContext>(),
             services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>());
+            services.GetRequiredService<IOptions<EnrolledSessionOptions>>(),
+            new UserSessionControl(db, userManager,
+                services.GetRequiredService<IJwtTokenService>(),
+                services.GetRequiredService<IOptions<JwtOptions>>(),
+                timeProvider,
+                services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
+                services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<IdentityProvider>>()));
 
         var beforeRevoke = timeProvider.GetUtcNow();
 

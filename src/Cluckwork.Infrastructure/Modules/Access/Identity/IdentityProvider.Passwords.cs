@@ -130,7 +130,7 @@ public sealed partial class IdentityProvider
             await userManager.ResetAccessFailedCountAsync(user);
             await userManager.SetLockoutEndDateAsync(user, null);
 
-            await RevokeAllActiveForUserAsync(user.Id, timeProvider.GetUtcNow(), token);
+            await sessions.RevokeAllActiveForUserAsync(user.Id, timeProvider.GetUtcNow(), token);
             await audit.WriteAsync(auditAction, "User", user.Id,
                 reason: reason, details: details, ct: token);
             await db.SaveChangesAsync(token);
@@ -248,12 +248,12 @@ public sealed partial class IdentityProvider
         // Every session dies (other devices are signed out), then this caller gets
         // a fresh pair so the device that made the change stays signed in.
         var now = timeProvider.GetUtcNow();
-        await RevokeAllActiveForUserAsync(user.Id, now, token);
+        await sessions.RevokeAllActiveForUserAsync(user.Id, now, token);
 
         // Decision 8: an enrolled user's pair proves both factors, so its
         // lineage starts now.
-        var (rawToken, tokenHash) = GenerateRefreshToken();
-        db.RefreshTokens.Add(NewToken(user, tokenHash, signedInAt: accepted is null ? null : now));
+        var (rawToken, tokenHash) = UserSessionControl.GenerateRefreshToken();
+        db.RefreshTokens.Add(sessions.NewToken(user, tokenHash, signedInAt: accepted is null ? null : now));
         await audit.WriteAsync(AuditActions.UserPasswordChanged, "User", user.Id,
             reason: null, details: null, ct: token);
         if (accepted is not null)

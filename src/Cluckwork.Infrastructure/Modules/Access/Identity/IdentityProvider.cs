@@ -1,6 +1,5 @@
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
-using Cluckwork.Application.Common;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
@@ -29,7 +28,8 @@ public sealed partial class IdentityProvider(
     IPasskeyCredentials passkeys,
     TenantContext tenant,
     CurrentUserContext currentUser,
-    IOptions<EnrolledSessionOptions> enrolledSessions) : IIdentityProvider
+    IOptions<EnrolledSessionOptions> enrolledSessions,
+    UserSessionControl sessions) : IIdentityProvider
 {
     // A control character inside the code names no farm, and Postgres refuses
     // a NUL in a query parameter, so it never reaches the lookup. The lookup
@@ -146,8 +146,8 @@ public sealed partial class IdentityProvider(
                 "Identity.InvalidCredentials", "Invalid email or password."));
         }
 
-        var (rawToken, tokenHash) = GenerateRefreshToken();
-        var minted = NewToken(user, tokenHash, signedInAt: timeProvider.GetUtcNow());
+        var (rawToken, tokenHash) = UserSessionControl.GenerateRefreshToken();
+        var minted = sessions.NewToken(user, tokenHash, signedInAt: timeProvider.GetUtcNow());
         db.RefreshTokens.Add(minted);
         try
         {
@@ -197,44 +197,6 @@ public sealed partial class IdentityProvider(
     private static bool IsConcurrencyFailure(IdentityResult result) =>
         result.Errors.Any(e => e.Code == "ConcurrencyFailure");
 
-    // Re-verify the ACTOR is still authorized, INSIDE the caller's account-
-    // locked transaction. ASP.NET's authorization middleware checked their role
-    // once, at the START of the request — before the transaction, and before
-    // the account lock, ever ran. Without this, an Owner whose own demotion (or
-    // disable) committed while their UNRELATED request sat queued behind the
-    // lock could still complete it afterwards. A disabled actor retains its
-    // Owner ROLE ROW — only authentication is blocked — so DisabledAt is
-    // checked here too, not just effective role.
-    //
-    // MUST be a fresh, untracked read (AsNoTracking + a plain join, not
-    // db.Users.FirstOrDefaultAsync/userManager.GetRolesAsync): the step-up
-    // paths already ran this actor through StepUpGrantService.ValidateAsync's
-    // userManager.FindByIdAsync BEFORE the transaction started, on this SAME
-    // scoped DbContext. EF's identity map means any later TRACKED query for the
-    // same PK returns that cached instance's property values — NOT a fresh row
-    // — silently defeating this whole re-check (codex review, PR #475).
-    //
-    // Shared by ChangeUserRoleAsync (#355) and DisableUserAsync/
-    // EnableUserAsync (#356): "who may remove an Owner's access" is one rule,
-    // and three copies of it is three chances to fix only two.
-    private async Task<Result> RequireActiveOwnerAsync(
-        Guid accountId, Guid actingUserId, CancellationToken token)
-    {
-        var actorRow = await db.Users.AsNoTracking()
-            .Where(u => u.Id == actingUserId && u.AccountId == accountId)
-            .Select(u => new { u.DisabledAt })
-            .SingleOrDefaultAsync(token);
-        if (actorRow is null || actorRow.DisabledAt is not null)
-            return Result.Failure(AppError.Forbidden());
-
-        var actorIsOwner = await (
-            from userRole in db.UserRoles
-            join r in db.Roles on userRole.RoleId equals r.Id
-            where userRole.UserId == actingUserId && r.Name == Cluckwork.Domain.Modules.Farm.Contracts.Roles.Owner
-            select r.Name).AnyAsync(token);
-
-        return actorIsOwner ? Result.Success() : Result.Failure(AppError.Forbidden());
-    }
 
     // Owners of this account, EXCLUDING `excludingUserId`, who are not disabled.
     // Both callers of the last-Owner guard ask the same question, and the

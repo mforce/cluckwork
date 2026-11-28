@@ -334,7 +334,8 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
             services.GetRequiredService<IPasskeyCredentials>(),
             services.GetRequiredService<TenantContext>(),
             services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>());
+            services.GetRequiredService<IOptions<EnrolledSessionOptions>>(),
+            SessionsOn(db, services));
 
         var rawRefreshToken = tokens.RefreshTokenForDirectCall;
 
@@ -398,7 +399,8 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
             services.GetRequiredService<IPasskeyCredentials>(),
             services.GetRequiredService<TenantContext>(),
             services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>());
+            services.GetRequiredService<IOptions<EnrolledSessionOptions>>(),
+            SessionsOn(db, services));
 
         var rawRefreshToken = tokens.RefreshTokenForDirectCall;
 
@@ -491,6 +493,17 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
                 .Options,
             new TenantContext(), new FlockScope());
 
+    // The session control shares the provider's intercepted context, so a failing
+    // revocation it runs reaches the interceptor too.
+    private static UserSessionControl SessionsOn(AppDbContext db, IServiceProvider services) =>
+        new(db,
+            services.GetRequiredService<UserManager<ApplicationUser>>(),
+            services.GetRequiredService<IJwtTokenService>(),
+            services.GetRequiredService<IOptions<JwtOptions>>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
+            services.GetRequiredService<ILogger<IdentityProvider>>());
+
     private static IdentityProvider IdentityProviderOn(AppDbContext db, IServiceProvider services) =>
         new(services.GetRequiredService<UserManager<ApplicationUser>>(),
             services.GetRequiredService<RoleManager<ApplicationRole>>(),
@@ -509,7 +522,8 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
             services.GetRequiredService<IPasskeyCredentials>(),
             services.GetRequiredService<TenantContext>(),
             services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>());
+            services.GetRequiredService<IOptions<EnrolledSessionOptions>>(),
+            SessionsOn(db, services));
 }
 
 [CollectionDefinition(Name)]

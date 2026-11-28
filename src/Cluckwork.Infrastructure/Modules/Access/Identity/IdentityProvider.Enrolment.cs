@@ -23,8 +23,8 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            if (!await ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
-                return Result.Failure<EnrolmentStart>(CredentialsSuperseded);
+            if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
+                return Result.Failure<EnrolmentStart>(UserSessionControl.CredentialsSuperseded);
 
             var start = await twoFactor.StartEnrolmentAsync(accountId, userId, token);
             await transaction.CommitAsync(token);
@@ -58,7 +58,7 @@ public sealed partial class IdentityProvider
             // one gets a fresh pair from the new epoch. The new key's code was
             // the second factor, so the lineage starts now (G3.31).
             var recoveryCodes = (outcome as ConfirmOutcome.Enrolled)?.RecoveryCodes;
-            var pair = await ReissueActingSessionAsync(accountId, userId, token);
+            var pair = await sessions.ReissueActingSessionAsync(accountId, userId, token);
             await audit.WriteAsync(AuditActions.UserTwoFactorEnabled, "User", userId,
                 reason: null, details: new { replaced = recoveryCodes is null }, ct: token);
             await db.SaveChangesAsync(token);
@@ -72,8 +72,8 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            if (!await ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
-                return Result.Failure<IReadOnlyList<string>>(CredentialsSuperseded);
+            if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
+                return Result.Failure<IReadOnlyList<string>>(UserSessionControl.CredentialsSuperseded);
             if (await twoFactor.RegenerateRecoveryCodesAsync(accountId, userId, token) is not { } codes)
                 return Result.Failure<IReadOnlyList<string>>(TwoFactorNotEnabled);
 
