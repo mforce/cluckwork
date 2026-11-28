@@ -350,8 +350,6 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
     // WebAuthn refuses an IP address as the relying party ID, so an origin at
     // one is refused even where AllowedHosts admits every host.
     [Theory]
-    [InlineData("http://127.0.0.1:5173", "Development")]
-    [InlineData("http://[::1]:5173", "Development")]
     [InlineData("https://127.0.0.1", "Production")]
     [InlineData("https://192.0.2.10", "Production")]
     [InlineData("https://[2001:db8::1]", "Production")]
@@ -360,6 +358,23 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
     public void AnOriginAtAnIpAddress_FailsTheBootCheck(string origin, string environment)
     {
         var thrown = Record.Exception(() => EnsurePasskeyOrigins(environment, new()
+        {
+            ["Passkeys:Origins:0"] = origin,
+            ["AllowedHosts"] = "*",
+        }));
+
+        Assert.IsType<InvalidOperationException>(thrown);
+    }
+
+    // A loopback address over http in Development is refused twice over:
+    // http is for localhost alone, and the host is an IP address. Either rule
+    // alone refuses it, so these rows hold the pair, not one rule.
+    [Theory]
+    [InlineData("http://127.0.0.1:5173")]
+    [InlineData("http://[::1]:5173")]
+    public void AnHttpOriginAtALoopbackAddress_FailsTheBootCheck_InDevelopment(string origin)
+    {
+        var thrown = Record.Exception(() => EnsurePasskeyOrigins("Development", new()
         {
             ["Passkeys:Origins:0"] = origin,
             ["AllowedHosts"] = "*",
