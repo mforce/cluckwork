@@ -161,8 +161,8 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Farm.Repositories.AccountRepository.ListAsync(CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Farm/Repositories/AccountRepository.cs",
-            Hash = "9ddba700",
-            Justification = "IFarmDirectory (#858): list-accounts prints every farm's code, name and active state for the operator; no tenant is resolved. Only the operator verbs and jobs may call the directory (FarmDirectoryCallerTests).",
+            Hash = "9c1c3443",
+            Justification = "IFarmDirectory (#858): list-accounts prints every farm's code, name and active state for the operator, and clear-passkeys --all reads each farm's id; no tenant is resolved. Only the operator verbs and jobs may call the directory (FarmDirectoryCallerTests).",
         },
         new()
         {

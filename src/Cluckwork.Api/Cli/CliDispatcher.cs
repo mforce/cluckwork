@@ -52,4 +52,34 @@ public static class CliDispatcher
                 return args[i + 1];
         return null;
     }
+
+    // The strict read a destructive verb uses: one pass over every argument
+    // after the verb. A flag the verb does not know (--farm=x, --Farm), a flag
+    // given twice, or a value flag with no value after it refuses, so a
+    // mistyped argument never widens the run. A value cannot start with --, so
+    // a flag is never read as the value before it. A switch maps to null.
+    internal static (Dictionary<string, string?> Flags, string? Refusal) StrictFlags(
+        string[] args, string[] switches, string[] valued)
+    {
+        var flags = new Dictionary<string, string?>(StringComparer.Ordinal);
+        for (var i = 1; i < args.Length; i++)
+        {
+            var flag = args[i];
+            if (!switches.Contains(flag) && !valued.Contains(flag))
+                return (flags, $"{args[0]} does not know '{flag}'.");
+            if (flags.ContainsKey(flag))
+                return (flags, $"{args[0]} takes {flag} once.");
+            if (switches.Contains(flag))
+            {
+                flags[flag] = null;
+                continue;
+            }
+            if (i + 1 == args.Length)
+                return (flags, $"{args[0]} needs a value after {flag}.");
+            if (args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                return (flags, $"The value after {flag} cannot start with --.");
+            flags[flag] = args[++i];
+        }
+        return (flags, null);
+    }
 }

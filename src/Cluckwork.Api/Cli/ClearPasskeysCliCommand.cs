@@ -15,32 +15,12 @@ public sealed class ClearPasskeysCliCommand : ICliCommand
     {
         try
         {
-            // One pass reads every argument. A flag the verb does not know
-            // (--farm=x, --Farm), a flag given twice, or --farm or --reason
-            // with no value after it refuses, so a mistyped argument never
-            // widens the run. A value cannot start with --, so a flag is never
-            // read as the value before it.
-            var all = false;
-            string? farm = null, reason = null;
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            for (var i = 1; i < args.Length; i++)
-            {
-                if (args[i] is not ("--all" or "--farm" or "--reason"))
-                    return await RefuseAsync($"clear-passkeys does not know '{args[i]}'.");
-                if (!seen.Add(args[i]))
-                    return await RefuseAsync($"clear-passkeys takes {args[i]} once.");
-                if (args[i] == "--all")
-                {
-                    all = true;
-                    continue;
-                }
-                if (i + 1 == args.Length)
-                    return await RefuseAsync($"clear-passkeys needs a value after {args[i]}.");
-                if (args[i + 1].StartsWith("--", StringComparison.Ordinal))
-                    return await RefuseAsync($"The value after {args[i]} cannot start with --.");
-                if (args[i] == "--farm") farm = args[++i];
-                else reason = args[++i];
-            }
+            var (flags, refusal) = CliDispatcher.StrictFlags(args, switches: ["--all"], valued: ["--farm", "--reason"]);
+            if (refusal is not null)
+                return await RefuseAsync(refusal);
+            var all = flags.ContainsKey("--all");
+            var farm = flags.GetValueOrDefault("--farm");
+            var reason = flags.GetValueOrDefault("--reason");
 
             // Exactly one scope: --all with no --farm, or --farm with a farm
             // code (decision 10).
@@ -48,16 +28,16 @@ public sealed class ClearPasskeysCliCommand : ICliCommand
             if (all ? farm is not null : slug is null)
                 return await RefuseAsync("clear-passkeys requires exactly one of --all or --farm <farm-code>.");
 
-            List<(string Slug, Guid Id)> farms = [];
+            List<(string Slug, Guid Id)> farms;
             using (var lookup = app.Services.CreateScope())
             {
                 var directory = lookup.ServiceProvider.GetRequiredService<IFarmDirectory>();
-                foreach (var code in all ? (await directory.ListAsync()).Select(f => f.Slug) : [slug!])
-                {
-                    if (await directory.FindIdBySlugAsync(code) is not { } id)
-                        return await RefuseAsync($"No farm with code '{code}'.");
-                    farms.Add((code, id));
-                }
+                if (all)
+                    farms = [.. (await directory.ListAsync()).Select(f => (f.Slug, f.AccountId))];
+                else if (await directory.FindIdBySlugAsync(slug!) is { } id)
+                    farms = [(slug!, id)];
+                else
+                    return await RefuseAsync($"No farm with code '{slug}'.");
             }
 
             foreach (var (code, id) in farms)
