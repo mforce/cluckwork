@@ -11,6 +11,7 @@ using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Serilog.Events;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -106,7 +107,8 @@ public sealed partial class SecondFactorLoginTests
         var signedInAt = await factory.WithTenantScopeAsync(user.AccountId, db => db.RefreshTokens
             .Where(t => t.UserId == user.UserId).MaxAsync(t => t.SignedInAt));
         Assert.Equal(factory.Clock.GetUtcNow(), signedInAt);
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeySignIn));
+        var signIn = Assert.Single(factory.EventsFor(SecurityEvents.PasskeySignIn));
+        Assert.Equal(user.UserId.ToString(), (signIn.Properties["UserId"] as ScalarValue)?.Value?.ToString());
         Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
