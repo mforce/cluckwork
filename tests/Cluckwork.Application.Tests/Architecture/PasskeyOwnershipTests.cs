@@ -1,5 +1,6 @@
 using Cluckwork.Application.Tests.TenantBypass;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -10,14 +11,22 @@ namespace Cluckwork.Application.Tests.Architecture;
 // options, UserManager's and IUserPasskeyStore's passkey members, the passkey
 // entity IdentityUserPasskey<TKey> and its members, the ceremony entity
 // PasskeyCeremony and its members, the UserPasskeys set, the PasskeyCeremonies
-// set and ApplicationUser.PasskeyCount. A typeof that is not a call argument
-// names a type without reaching a row (PlatformBusinessRecords lists the
-// types), so the walk skips it; one passed to a call (Find, GetService) counts.
+// set and ApplicationUser.PasskeyCount. A typeof counts like any other name,
+// except in PlatformBusinessRecords.Contribution, exempt by its symbol, which
+// lists the types and reaches no row.
 // Each must sit in PasskeyCredentials, an entity configuration of the passkey,
 // ceremony or user type, or a member OutsideOwner lists with a reason, keyed by
 // assembly and display signature as G3.20 is. Set<PasskeyCeremony>() is refused
 // everywhere but the PasskeyCeremonies getter itself, because the tenant-bypass
 // legs see the ceremony table only through that set.
+//
+// Not followed, by design (record 407, exclude deliberately): a passkey held as
+// object or IEnumerable<object> (a local, a parameter, an object[] array, a
+// non-generic helper), a non-generic ChangeTracker.Entries() loop, reflection
+// or dynamic by member name, a type's own type parameter, a generic helper
+// more than one call deep, and ExecuteUpdate, which changes rows rather than
+// adding or deleting them. Review such writes by hand. The fixture theories
+// below hold every branch the walk does follow.
 public sealed class PasskeyOwnershipTests
 {
     private const string Identity = "Cluckwork.Infrastructure.Modules.Access.Identity.";
@@ -65,6 +74,9 @@ public sealed class PasskeyOwnershipTests
 
     private sealed record Hit(string Kind, string Container, string Method, string Name, string Location);
 
+    private static readonly Lazy<(Compilation Infrastructure, IReadOnlyList<Compilation> Dependents)> Compilations =
+        new(() => TwoFactorOwnershipTests.InfrastructureAndDependents(SourceRoot()));
+
     private static readonly Lazy<IReadOnlyList<Hit>> RealTree = new(() => Walk(SourceRoot()));
 
     [Fact]
@@ -77,9 +89,7 @@ public sealed class PasskeyOwnershipTests
         var names = owned.Select(h => h.Name).Distinct().Count();
         Assert.True(names >= OwnedNameFloor, $"the walk found {names} owned names, below its floor of {OwnedNameFloor}");
 
-        var listed = OutsideOwner.Select(r => (r.Member, r.Name)).ToHashSet();
-        var offenders = owned.Where(h => h.Container != Owner && !listed.Contains((h.Method, h.Name)))
-            .Select(h => $"{h.Location} {h.Name} in {h.Method}").ToList();
+        var offenders = Offenders(RealTree.Value).Select(h => $"{h.Location} {h.Name} in {h.Method}").ToList();
         Assert.True(offenders.Count == 0, "passkey state reached outside PasskeyCredentials and OutsideOwner:\n  "
             + string.Join("\n  ", offenders));
     }
@@ -117,18 +127,123 @@ public sealed class PasskeyOwnershipTests
     [Fact]
     public void EveryMemberThatAddsOrDeletesPasskeyRows_AlsoWritesPasskeyCount()
     {
-        var hits = RealTree.Value;
-        // A generic method (a local function included) that writes its own type
-        // parameter writes passkey rows for each caller that instantiates it
-        // with the entity. One level only; a type's type parameter is not followed.
-        var genericWriters = hits.Where(h => h.Kind == "writes a type parameter").Select(h => h.Name).ToHashSet();
-        var writers = hits.Where(h => h.Kind == "writes rows"
-                || h.Kind == "calls with the entity" && genericWriters.Contains(h.Name))
-            .Select(h => h.Method).ToHashSet();
+        var writers = Writers(RealTree.Value);
         Assert.True(writers.Count >= 3, $"the walk found {writers.Count} members that write passkey rows, below its floor of 3");
-        var counting = hits.Where(h => h.Kind == "writes count").Select(h => h.Method).ToHashSet();
-        var missing = writers.Where(w => !counting.Contains(w)).ToList();
+        var missing = Uncounted(RealTree.Value).ToList();
         Assert.True(missing.Count == 0, "passkey rows are added or deleted without a PasskeyCount write in:\n  " + string.Join("\n  ", missing));
+    }
+
+    // Each branch of the write walk, on a fixture member outside the owner that
+    // writes no count. Reverting the branch turns its row green.
+    [Theory]
+    [InlineData("DbSet", "db.UserPasskeys.Remove(row);", "")]
+    [InlineData("Context", "db.Remove(row);", "")]
+    [InlineData("RangeOfList", "db.RemoveRange(new List<IdentityUserPasskey<Guid>> { row });", "")]
+    [InlineData("RangeOfArray", "var rows = new[] { row }; db.RemoveRange(rows);", "")]
+    [InlineData("RangeOfCollectionExpression", "db.RemoveRange([row]);", "")]
+    [InlineData("EntryLocal", "var entry = db.Entry((object)row); entry.State = EntityState.Deleted;", "")]
+    [InlineData("TrackGraph", "db.ChangeTracker.TrackGraph(row, n => n.Entry.State = EntityState.Deleted);", "")]
+    [InlineData("BulkDelete", "await db.UserPasskeys.Where(p => p.UserId == user.Id).ExecuteDeleteAsync();", "")]
+    [InlineData("GenericHelper", "Drop(db, row);", "private static void Drop<T>(AppDbContext context, T entity) where T : class => context.Remove(entity);")]
+    [InlineData("GenericEntryHelper", "Drop(db, row);", "private static void Drop<T>(AppDbContext context, T entity) where T : class => context.Entry(entity).State = EntityState.Deleted;")]
+    [InlineData("GenericSecondTypeParameter", "Drop<ApplicationUser, IdentityUserPasskey<Guid>>(db, user, row);", "private static void Drop<TKeep, TDrop>(AppDbContext context, TKeep keep, TDrop drop) where TDrop : class => context.Remove(drop);")]
+    [InlineData("GenericListHelper", "DropAll(db, new List<IdentityUserPasskey<Guid>> { row });", "private static void DropAll<T>(AppDbContext context, T entities) where T : IEnumerable<object> => context.RemoveRange(entities);")]
+    [InlineData("Manager", "await userManager.RemovePasskeyAsync(user, row.CredentialId);", "")]
+    [InlineData("ManagerAdd", "await userManager.AddOrUpdatePasskeyAsync(user, null!);", "")]
+    [InlineData("Store", "await store.RemovePasskeyAsync(user, row.CredentialId, default);", "")]
+    public void AFixtureWrite_WithNoCount_IsCaught(string shape, string body, string members)
+    {
+        var missing = Uncounted(WalkFixture(body, members));
+
+        Assert.True(missing.Contains(FixtureMember), $"{shape}: the walk did not see the write in {FixtureMember}");
+    }
+
+    // The same rules do not flag a counted write, a read, a detach, or a
+    // generic call whose entity type argument the helper does not write.
+    [Theory]
+    [InlineData("Counted", "db.Remove(row); user.PasskeyCount--;", "")]
+    [InlineData("Read", "_ = row.Data.Name;", "")]
+    [InlineData("Detach", "db.Entry(row).State = EntityState.Detached;", "")]
+    [InlineData("GenericOtherTypeParameter", "Drop<IdentityUserPasskey<Guid>, ApplicationUser>(db, row, user);", "private static void Drop<TKeep, TDrop>(AppDbContext context, TKeep keep, TDrop drop) where TDrop : class => context.Remove(drop);")]
+    public void AFixtureWithoutAnUncountedWrite_IsNotFlagged(string shape, string body, string members)
+    {
+        Assert.False(Uncounted(WalkFixture(body, members)).Contains(FixtureMember), $"{shape}: flagged {FixtureMember}");
+    }
+
+    // Reach outside the owner through a typeof, in every position.
+    [Theory]
+    [InlineData("Argument", "_ = db.Find(typeof(IdentityUserPasskey<Guid>), 1);")]
+    [InlineData("Local", "var type = typeof(IdentityUserPasskey<Guid>); _ = db.Find(type, 1);")]
+    [InlineData("Cast", "_ = db.Find((Type)typeof(PasskeyCeremony), 1);")]
+    [InlineData("Reflection", "_ = typeof(IUserPasskeyStore<ApplicationUser>).GetMethod(\"FindByPasskeyIdAsync\");")]
+    [InlineData("Service", "_ = services.GetService(typeof(PasskeyHandler<ApplicationUser>));")]
+    public void ATypeofOfAnOwnedType_OutsideTheOwner_IsCaught(string shape, string body)
+    {
+        Assert.True(Offenders(WalkFixture(body, "")).Any(h => h.Method == FixtureMember), $"{shape}: the walk did not see the typeof");
+    }
+
+    [Fact]
+    public void ATypeofOfAnotherType_IsNotReach()
+    {
+        Assert.DoesNotContain(Offenders(WalkFixture("_ = db.Find(typeof(string), 1);", "")), h => h.Method == FixtureMember);
+    }
+
+    private static IEnumerable<Hit> Offenders(IReadOnlyList<Hit> hits)
+    {
+        var listed = OutsideOwner.Select(r => (r.Member, r.Name)).ToHashSet();
+        return hits.Where(h => h.Kind == "owned" && h.Container != Owner && !listed.Contains((h.Method, h.Name)));
+    }
+
+    // A generic method (a local function included) that writes one of its own
+    // type parameters writes passkey rows for each caller that passes the
+    // entity, or a sequence of it, as that type argument. One level only.
+    private static HashSet<string> Writers(IReadOnlyList<Hit> hits)
+    {
+        var genericWriters = hits.Where(h => h.Kind == "writes a type parameter").Select(h => h.Name).ToHashSet();
+        return hits.Where(h => h.Kind == "writes rows" || h.Kind == "calls with the entity" && genericWriters.Contains(h.Name))
+            .Select(h => h.Method).ToHashSet();
+    }
+
+    private static HashSet<string> Uncounted(IReadOnlyList<Hit> hits)
+    {
+        var counting = hits.Where(h => h.Kind == "writes count").Select(h => h.Method).ToHashSet();
+        return Writers(hits).Where(w => !counting.Contains(w)).ToHashSet();
+    }
+
+    private const string FixtureMember = InInfrastructure
+        + "Cluckwork.Infrastructure.Fixture.Probe.Run(Microsoft.AspNetCore.Identity.IdentityUserPasskey<System.Guid>, " + UserType + ")";
+
+    // One member, Probe.Run, compiled into the real Infrastructure compilation;
+    // the fixture must compile, or names would bind to nothing.
+    private static IReadOnlyList<Hit> WalkFixture(string body, string members)
+    {
+        var infrastructure = Compilations.Value.Infrastructure;
+        var source = $$"""
+            using Cluckwork.Infrastructure.Modules.Access.Identity;
+            using Cluckwork.Infrastructure.Persistence;
+            using Microsoft.AspNetCore.Identity;
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Cluckwork.Infrastructure.Fixture;
+
+            internal sealed class Probe(AppDbContext db, UserManager<ApplicationUser> userManager,
+                IUserPasskeyStore<ApplicationUser> store, IServiceProvider services)
+            {
+                public async Task Run(IdentityUserPasskey<Guid> row, ApplicationUser user)
+                {
+                    {{body}}
+                    await Task.CompletedTask;
+                }
+
+                {{members}}
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, (CSharpParseOptions)infrastructure.SyntaxTrees.First().Options,
+            Path.Combine(SourceRoot(), "Cluckwork.Infrastructure", "Fixture", "Probe.cs"));
+        var compilation = infrastructure.AddSyntaxTrees(tree);
+        var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error && d.Location.SourceTree == tree).ToList();
+        Assert.True(errors.Count == 0, "the fixture does not compile:\n" + string.Join("\n", errors));
+        return [.. WalkTree(compilation.GetSemanticModel(tree), tree, SourceRoot())];
     }
 
     private static string SourceRoot() => Path.Combine(
@@ -136,7 +251,7 @@ public sealed class PasskeyOwnershipTests
 
     private static IReadOnlyList<Hit> Walk(string srcRoot)
     {
-        var (infrastructure, dependents) = TwoFactorOwnershipTests.InfrastructureAndDependents(srcRoot);
+        var (infrastructure, dependents) = Compilations.Value;
         var hits = new List<Hit>();
         foreach (var compilation in dependents.Prepend(infrastructure))
             foreach (var tree in compilation.SyntaxTrees.Where(t => t.FilePath.Length > 0))
@@ -170,8 +285,7 @@ public sealed class PasskeyOwnershipTests
 
         foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>())
         {
-            if (IsEntityConfiguration(name, model) || IsCeremonySetDeclaration(name, model)
-                || name.Ancestors().OfType<TypeOfExpressionSyntax>().Any(t => t.Parent is not ArgumentSyntax)) continue;
+            if (IsEntityConfiguration(name, model) || IsCeremonySetDeclaration(name, model) || IsBusinessRecordList(name, model)) continue;
             var symbol = model.GetSymbolInfo(name).Symbol;
             if (symbol is null || OwnedName(symbol) is not { } owned) continue;
             yield return At(name, "owned", owned);
@@ -183,16 +297,17 @@ public sealed class PasskeyOwnershipTests
             var operation = model.GetOperation(node);
             if (Assigned(operation) is IPropertySymbol { Name: Count } target && Declares(target.ContainingType, UserType))
                 yield return At(node, "writes count", Count);
-            if (SetsPasskeyEntryState(operation))
-                yield return At(node, "writes rows", "State");
-            if (operation is not IInvocationOperation invocation) continue;
-            var written = WrittenEntities(invocation).ToList();
+            var invocation = operation as IInvocationOperation;
+            var written = (invocation is null ? [] : WrittenEntities(invocation)).Concat(EntryStateEntities(operation)).ToList();
             if (written.Any(IsPasskey))
-                yield return At(node, "writes rows", invocation.TargetMethod.Name);
-            foreach (var generic in written.OfType<ITypeParameterSymbol>().Select(t => t.DeclaringMethod).OfType<IMethodSymbol>().Distinct(SymbolEqualityComparer.Default))
-                yield return At(node, "writes a type parameter", Key(generic!));
-            if (invocation.TargetMethod.TypeArguments.Any(IsPasskey))
-                yield return At(node, "calls with the entity", Key(invocation.TargetMethod.OriginalDefinition));
+                yield return At(node, "writes rows", invocation?.TargetMethod.Name ?? "State");
+            foreach (var parameter in written.OfType<ITypeParameterSymbol>().Where(t => t.DeclaringMethod is not null).Distinct(SymbolEqualityComparer.Default))
+                yield return At(node, "writes a type parameter", TypeParameterKey(((ITypeParameterSymbol)parameter!).DeclaringMethod!, ((ITypeParameterSymbol)parameter).Ordinal));
+            if (invocation is null) continue;
+            var arguments = invocation.TargetMethod.TypeArguments;
+            for (var i = 0; i < arguments.Length; i++)
+                if (IsPasskey(arguments[i]) || ElementTypes(arguments[i]).Any(IsPasskey))
+                    yield return At(node, "calls with the entity", TypeParameterKey(invocation.TargetMethod.OriginalDefinition, i));
             if (invocation.TargetMethod is { Name: "Set", TypeArguments: [var entity] }
                 && entity.ToDisplayString() == CeremonyType)
                 yield return At(node, "set", CeremonySet);
@@ -210,7 +325,7 @@ public sealed class PasskeyOwnershipTests
             _ when definition is PasskeyEntity => Entity,
             _ when definition is CeremonyType => CeremonyEntity,
             IMethodSymbol method when definition is "Microsoft.AspNetCore.Identity.UserManager<TUser>" && method.Name.Contains("Passkey", StringComparison.Ordinal) => ManagerOrStore,
-            IMethodSymbol when definition is "Microsoft.AspNetCore.Identity.IUserPasskeyStore<TUser>" => ManagerOrStore,
+            _ when definition is "Microsoft.AspNetCore.Identity.IUserPasskeyStore<TUser>" => ManagerOrStore,
             IMethodSymbol method when ImplementsPasskeyStore(method) => ManagerOrStore,
             IPropertySymbol { Name: UserPasskeys } when type!.ContainingNamespace.ToDisplayString() == "Microsoft.AspNetCore.Identity.EntityFrameworkCore" => UserPasskeys,
             IPropertySymbol { Name: Ceremonies } when Declares(type, "Cluckwork.Infrastructure.Persistence.AppDbContext") => Ceremonies,
@@ -238,7 +353,7 @@ public sealed class PasskeyOwnershipTests
         var method = invocation.TargetMethod;
         if (OwnedName(method) == ManagerOrStore)
             return method.Name.StartsWith("AddOrUpdate", StringComparison.Ordinal) || method.Name.StartsWith("Remove", StringComparison.Ordinal)
-                ? [method.ContainingType.TypeArguments.FirstOrDefault() ?? method.ContainingType] : [];
+                ? [invocation.SemanticModel!.Compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Identity.IdentityUserPasskey`1")!] : [];
         if (method.Name is "ExecuteDelete" or "ExecuteDeleteAsync")
             return (invocation.Arguments.FirstOrDefault()?.Value.Type as INamedTypeSymbol)?.TypeArguments.Take(1) ?? [];
         if (method.Name == "TrackGraph" && Declares(method.ContainingType, "Microsoft.EntityFrameworkCore.ChangeTracking.ChangeTracker"))
@@ -253,15 +368,24 @@ public sealed class PasskeyOwnershipTests
             : [];
     }
 
-    // db.Entry(row).State = …, through the generic entry or the object one,
-    // given inline or as a local initialized from Entry(…). A local's
-    // reassignment is not followed.
-    private static bool SetsPasskeyEntryState(IOperation? operation) =>
-        operation is IAssignmentOperation { Target: IPropertyReferenceOperation { Property.Name: "State" } reference }
-        && Declares(reference.Property.ContainingType, "Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry")
-        && (reference.Instance?.Type is INamedTypeSymbol { TypeArguments: [var entity] } && IsPasskey(entity)
-            || Initializer(reference.Instance) is IInvocationOperation { TargetMethod.Name: "Entry" } entry
-                && entry.Arguments.SelectMany(a => EntitiesOf(a.Value)).Any(IsPasskey));
+    // The entity types of db.Entry(row).State = …, through the generic entry
+    // or the object one, given inline or as a local initialized from Entry(…).
+    // Detached and Unchanged add or delete nothing. A local's reassignment is
+    // not followed.
+    private static IEnumerable<ITypeSymbol> EntryStateEntities(IOperation? operation)
+    {
+        if (operation is not IAssignmentOperation { Target: IPropertyReferenceOperation { Property.Name: "State" } reference } assignment
+            || !Declares(reference.Property.ContainingType, "Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry")
+            || Unconverted(assignment.Value) is IFieldReferenceOperation { Field.Name: "Detached" or "Unchanged" })
+            return [];
+        if (reference.Instance?.Type is INamedTypeSymbol { TypeArguments: [var entity] })
+            return [entity];
+        return Initializer(reference.Instance) is IInvocationOperation { TargetMethod.Name: "Entry" } entry
+            ? entry.Arguments.SelectMany(a => EntitiesOf(a.Value))
+            : [];
+    }
+
+    private static string TypeParameterKey(IMethodSymbol method, int ordinal) => $"{Key(method)} #{ordinal}";
 
     private static IOperation? Initializer(IOperation? operation) => operation is ILocalReferenceOperation local
         ? local.Local.DeclaringSyntaxReferences
@@ -306,6 +430,12 @@ public sealed class PasskeyOwnershipTests
             if (current.ToDisplayString() == name) return true;
         return false;
     }
+
+    // PlatformBusinessRecords.Contribution lists the passkey and ceremony types
+    // with typeof; it reaches no row.
+    private static bool IsBusinessRecordList(SyntaxNode node, SemanticModel model) =>
+        node.Ancestors().OfType<VariableDeclaratorSyntax>().Any(v => model.GetDeclaredSymbol(v) is IFieldSymbol { Name: "Contribution" } field
+            && field.ContainingType.ToDisplayString() == "Cluckwork.Infrastructure.Persistence.PlatformBusinessRecords");
 
     // The PasskeyCeremonies set's own declaration names the ceremony type; the
     // set test holds its getter to the one Set<PasskeyCeremony>().
