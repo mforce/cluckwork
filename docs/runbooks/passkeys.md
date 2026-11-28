@@ -44,8 +44,11 @@ off. A serving start refuses an entry that:
 
 - is not an origin: a scheme, a host and an optional port, with no path, no
   trailing `/`, no query, fragment or user name, and no `*`;
+- names its host by an IP address, such as `https://192.0.2.10`, also with a
+  trailing dot: WebAuthn refuses an IP address as the relying party ID;
 - does not use `https` (`http://localhost` is allowed in Development only);
-- names a host that `AllowedHosts` does not list;
+- names a host that `AllowedHosts` does not list (in Development `localhost`
+  counts as listed, as host filtering admits it);
 - names the same host as another entry, even with another port or case.
 
 It also refuses a single value where the list belongs, such as
@@ -61,7 +64,11 @@ A passkey still counts as its user's factor while passkeys are off: the
 password alone does not sign that user in, and the second sign-in step offers
 only the passkey, which answers 404 `Passkeys.Off`. So, while passkeys are off
 and passkeys are stored, every serving start logs one warning,
-`Passkeys.OffWithPasskeys`, with the count, naming `clear-passkeys`.
+`Passkeys.OffWithPasskeys`, with the count, naming `clear-passkeys`. If the
+start cannot read the count, for example because the database user may not read
+`AspNetUserPasskeys`, it logs an error instead and goes on starting; that start
+cannot tell you whether the warning applies. A pending migration, which leaves
+no table yet, logs nothing.
 
 ## Sign-in and its rate limit
 
