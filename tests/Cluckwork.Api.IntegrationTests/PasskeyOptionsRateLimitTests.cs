@@ -28,7 +28,20 @@ public sealed class PasskeyOptionsRateLimitFactory : CluckworkWebApplicationFact
         builder.UseSetting("RateLimiting:Login:PermitLimit", shipped.Login.PermitLimit.ToString());
         builder.UseSetting("RateLimiting:PasskeyOptions:WindowSeconds", RateLimitFactory.WindowSeconds.ToString());
         builder.UseSetting("RateLimiting:Login:WindowSeconds", RateLimitFactory.WindowSeconds.ToString());
-        builder.ConfigureTestServices(services => services.AddSingleton<ILogEventSink>(Sink));
+        // A 24 h window still turns over at 00:00 UTC, so the host's clock reads
+        // noon of the current UTC day, 12 h from either boundary.
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<ILogEventSink>(Sink);
+            services.AddSingleton<TimeProvider>(new NoonClock());
+        });
+    }
+
+    private sealed class NoonClock : TimeProvider
+    {
+        private readonly TimeSpan _offset = TimeSpan.FromHours(12) - System.GetUtcNow().TimeOfDay;
+
+        public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + _offset;
     }
 
     public bool Rejected(string policy) => Sink.Events.Any(e =>
