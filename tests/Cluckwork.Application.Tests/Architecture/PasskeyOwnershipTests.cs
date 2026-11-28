@@ -24,9 +24,11 @@ namespace Cluckwork.Application.Tests.Architecture;
 // object or IEnumerable<object> (a local, a parameter, an object[] array, a
 // non-generic helper), a non-generic ChangeTracker.Entries() loop, reflection
 // or dynamic by member name, a type's own type parameter, a generic helper
-// more than one call deep, and ExecuteUpdate, which changes rows rather than
-// adding or deleting them. Review such writes by hand. The fixture theories
-// below hold every branch the walk does follow.
+// more than one call deep, a write method passed as a delegate or method group
+// (Func<…> drop = db.Remove, rows.Select(db.Remove)), an EntityEntry local's
+// reassignment, and ExecuteUpdate, which changes rows rather than adding or
+// deleting them. Review such writes by hand. The fixture theories below hold
+// every branch the walk does follow.
 public sealed class PasskeyOwnershipTests
 {
     private const string Identity = "Cluckwork.Infrastructure.Modules.Access.Identity.";
@@ -134,13 +136,18 @@ public sealed class PasskeyOwnershipTests
     }
 
     // Each branch of the write walk, on a fixture member outside the owner that
-    // writes no count. Reverting the branch turns its row green.
+    // writes no count. Reverting the branch turns its row red.
     [Theory]
     [InlineData("DbSet", "db.UserPasskeys.Remove(row);", "")]
     [InlineData("Context", "db.Remove(row);", "")]
     [InlineData("RangeOfList", "db.RemoveRange(new List<IdentityUserPasskey<Guid>> { row });", "")]
     [InlineData("RangeOfArray", "var rows = new[] { row }; db.RemoveRange(rows);", "")]
     [InlineData("RangeOfCollectionExpression", "db.RemoveRange([row]);", "")]
+    [InlineData("RangeOfParams", "db.RemoveRange(row);", "")]
+    [InlineData("RangeOfSpread", "IdentityUserPasskey<Guid>[] rows = [row]; db.RemoveRange([.. rows]);", "")]
+    [InlineData("ExplicitTypeArgument", "db.Remove<IdentityUserPasskey<Guid>>(null!);", "")]
+    [InlineData("LocalView", "db.UserPasskeys.Local.Remove(row);", "")]
+    [InlineData("TypedEntries", "foreach (var entry in db.ChangeTracker.Entries<IdentityUserPasskey<Guid>>()) entry.State = EntityState.Deleted;", "")]
     [InlineData("EntryLocal", "var entry = db.Entry((object)row); entry.State = EntityState.Deleted;", "")]
     [InlineData("TrackGraph", "db.ChangeTracker.TrackGraph(row, n => n.Entry.State = EntityState.Deleted);", "")]
     [InlineData("BulkDelete", "await db.UserPasskeys.Where(p => p.UserId == user.Id).ExecuteDeleteAsync();", "")]
@@ -151,6 +158,7 @@ public sealed class PasskeyOwnershipTests
     [InlineData("Manager", "await userManager.RemovePasskeyAsync(user, row.CredentialId);", "")]
     [InlineData("ManagerAdd", "await userManager.AddOrUpdatePasskeyAsync(user, null!);", "")]
     [InlineData("Store", "await store.RemovePasskeyAsync(user, row.CredentialId, default);", "")]
+    [InlineData("ConcreteStore", "await userStore.RemovePasskeyAsync(user, row.CredentialId, default);", "")]
     public void AFixtureWrite_WithNoCount_IsCaught(string shape, string body, string members)
     {
         var missing = Uncounted(WalkFixture(body, members));
@@ -158,12 +166,14 @@ public sealed class PasskeyOwnershipTests
         Assert.True(missing.Contains(FixtureMember), $"{shape}: the walk did not see the write in {FixtureMember}");
     }
 
-    // The same rules do not flag a counted write, a read, a detach, or a
-    // generic call whose entity type argument the helper does not write.
+    // The same rules do not flag a counted write, a read, a detach, an
+    // Unchanged state, or a generic call whose entity type argument the helper
+    // does not write.
     [Theory]
     [InlineData("Counted", "db.Remove(row); user.PasskeyCount--;", "")]
     [InlineData("Read", "_ = row.Data.Name;", "")]
     [InlineData("Detach", "db.Entry(row).State = EntityState.Detached;", "")]
+    [InlineData("Unchanged", "db.Entry(row).State = EntityState.Unchanged;", "")]
     [InlineData("GenericOtherTypeParameter", "Drop<IdentityUserPasskey<Guid>, ApplicationUser>(db, row, user);", "private static void Drop<TKeep, TDrop>(AppDbContext context, TKeep keep, TDrop drop) where TDrop : class => context.Remove(drop);")]
     public void AFixtureWithoutAnUncountedWrite_IsNotFlagged(string shape, string body, string members)
     {
@@ -180,6 +190,13 @@ public sealed class PasskeyOwnershipTests
     public void ATypeofOfAnOwnedType_OutsideTheOwner_IsCaught(string shape, string body)
     {
         Assert.True(Offenders(WalkFixture(body, "")).Any(h => h.Method == FixtureMember), $"{shape}: the walk did not see the typeof");
+    }
+
+    // A fixture that does not compile fails, so a typo cannot pass a row.
+    [Fact]
+    public void AFixtureThatDoesNotCompile_FailsTheWalk()
+    {
+        Assert.IsAssignableFrom<Xunit.Sdk.XunitException>(Record.Exception(() => WalkFixture("db.NoSuchMember(row);", "")));
     }
 
     [Fact]
@@ -227,7 +244,8 @@ public sealed class PasskeyOwnershipTests
             namespace Cluckwork.Infrastructure.Fixture;
 
             internal sealed class Probe(AppDbContext db, UserManager<ApplicationUser> userManager,
-                IUserPasskeyStore<ApplicationUser> store, IServiceProvider services)
+                IUserPasskeyStore<ApplicationUser> store, IServiceProvider services,
+                Microsoft.AspNetCore.Identity.EntityFrameworkCore.UserStore<ApplicationUser, ApplicationRole, AppDbContext, Guid> userStore)
             {
                 public async Task Run(IdentityUserPasskey<Guid> row, ApplicationUser user)
                 {
@@ -240,10 +258,10 @@ public sealed class PasskeyOwnershipTests
             """;
         var tree = CSharpSyntaxTree.ParseText(source, (CSharpParseOptions)infrastructure.SyntaxTrees.First().Options,
             Path.Combine(SourceRoot(), "Cluckwork.Infrastructure", "Fixture", "Probe.cs"));
-        var compilation = infrastructure.AddSyntaxTrees(tree);
-        var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error && d.Location.SourceTree == tree).ToList();
+        var model = infrastructure.AddSyntaxTrees(tree).GetSemanticModel(tree);
+        var errors = model.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         Assert.True(errors.Count == 0, "the fixture does not compile:\n" + string.Join("\n", errors));
-        return [.. WalkTree(compilation.GetSemanticModel(tree), tree, SourceRoot())];
+        return [.. WalkTree(model, tree, SourceRoot())];
     }
 
     private static string SourceRoot() => Path.Combine(
@@ -345,9 +363,10 @@ public sealed class PasskeyOwnershipTests
 
     // The entity types a write adds or deletes rows of: UserManager's or the
     // store's add and remove (the passkey), a bulk delete, an Add, Remove,
-    // Attach or Update (and their Range forms) on a set or on the context, or
-    // a change tracker's TrackGraph. Each argument is read by its type: the
-    // entity, or any array, collection expression or IEnumerable<> of it.
+    // Attach or Update (and their Range forms) on a set, a set's Local view or
+    // the context, or a change tracker's TrackGraph. Each argument is read by
+    // its type: the entity, or any array, collection expression or
+    // IEnumerable<> of it.
     private static IEnumerable<ITypeSymbol> WrittenEntities(IInvocationOperation invocation)
     {
         var method = invocation.TargetMethod;
@@ -361,7 +380,8 @@ public sealed class PasskeyOwnershipTests
         if (method.Name is not ("Add" or "AddAsync" or "AddRange" or "AddRangeAsync" or "Attach" or "AttachRange"
             or "Update" or "UpdateRange" or "Remove" or "RemoveRange"))
             return [];
-        if (method.ContainingType.OriginalDefinition.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbSet<TEntity>")
+        if (method.ContainingType.OriginalDefinition.ToDisplayString()
+            is "Microsoft.EntityFrameworkCore.DbSet<TEntity>" or "Microsoft.EntityFrameworkCore.ChangeTracking.LocalView<TEntity>")
             return [method.ContainingType.TypeArguments[0]];
         return Declares(method.ContainingType, "Microsoft.EntityFrameworkCore.DbContext")
             ? method.TypeArguments.Concat(invocation.Arguments.SelectMany(a => EntitiesOf(a.Value)))
