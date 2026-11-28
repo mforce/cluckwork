@@ -40,7 +40,7 @@ internal static class CluckworkEdgeSecurityServiceCollectionExtensions
 
     // The hosts host filtering admits: AllowedHosts, plus loopback for the
     // container health probes unless AllowedHosts is "*". The passkey origin
-    // check reads the same list.
+    // check reads the same list in Development.
     internal static List<string> AdmittedHosts(IEnumerable<string> allowedHosts)
     {
         var hosts = new List<string>(allowedHosts);

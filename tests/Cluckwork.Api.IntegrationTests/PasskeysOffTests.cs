@@ -322,6 +322,8 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
     [InlineData("https://127.0.0.1", "Production")]
     [InlineData("https://192.0.2.10", "Production")]
     [InlineData("https://[2001:db8::1]", "Production")]
+    [InlineData("https://192.0.2.10.", "Production")]
+    [InlineData("https://127.0.0.1.", "Production")]
     public void AnOriginAtAnIpAddress_FailsTheBootCheck(string origin, string environment)
     {
         var thrown = Record.Exception(() => EnsurePasskeyOrigins(environment, new()
@@ -334,15 +336,25 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
     }
 
     // Host filtering always admits localhost (AddCluckworkEdgeSecurity), so
-    // the check reads AllowedHosts the same way.
-    [Fact]
-    public void AnOriginAtLocalhost_PassesWithoutAllowedHostsListingIt()
+    // in Development the check reads AllowedHosts the same way. Elsewhere an
+    // origin's host must be listed, localhost included.
+    [Theory]
+    [InlineData("http://localhost:5173", "Development", true)]
+    [InlineData("https://localhost", "Development", true)]
+    [InlineData("https://localhost", "Production", false)]
+    [InlineData("https://localhost:8495", "Testing", false)]
+    public void AnOriginAtLocalhost_NeedsAllowedHostsToListIt_OutsideDevelopment(string origin, string environment, bool passes)
     {
-        Assert.Null(Record.Exception(() => EnsurePasskeyOrigins("Development", new()
+        var thrown = Record.Exception(() => EnsurePasskeyOrigins(environment, new()
         {
-            ["Passkeys:Origins:0"] = "http://localhost:5173",
+            ["Passkeys:Origins:0"] = origin,
             ["AllowedHosts"] = "farm.example",
-        })));
+        }));
+
+        if (passes)
+            Assert.Null(thrown);
+        else
+            Assert.Contains("which AllowedHosts does not list", Assert.IsType<InvalidOperationException>(thrown).Message, StringComparison.Ordinal);
     }
 
     // G7.8: passkeys are on at a host only when exactly one origin names it

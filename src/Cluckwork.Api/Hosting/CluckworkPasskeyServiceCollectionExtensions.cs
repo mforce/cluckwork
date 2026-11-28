@@ -34,7 +34,8 @@ internal static class CluckworkPasskeyServiceCollectionExtensions
     // #1282 decision 5: every Passkeys:Origins entry is an https origin (an
     // http://localhost one in Development only), with no path, query, fragment,
     // user info or wildcard, at a DNS name (WebAuthn refuses an IP address as
-    // the relying party ID) that host filtering admits and no other entry
+    // the relying party ID) that AllowedHosts lists (localhost counts as
+    // listed in Development, as host filtering admits it) and no other entry
     // names. Unset or empty is off, and passes. A single value instead of a list binds no origin, so it
     // is refused rather than leaving passkeys silently off.
     internal static void EnsurePasskeyOrigins(IConfiguration configuration, IHostEnvironment environment)
@@ -44,8 +45,13 @@ internal static class CluckworkPasskeyServiceCollectionExtensions
             throw new InvalidOperationException(
                 $"{section.Path} must be a list ({section.Path}:0, {section.Path}:1 and so on), and '{section.Value}' is a single value.");
 
-        var admittedHosts = CluckworkEdgeSecurityServiceCollectionExtensions.AdmittedHosts(
-            (configuration["AllowedHosts"] ?? string.Empty).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        // In Development host filtering's localhost counts as listed; elsewhere
+        // an origin's host must be in AllowedHosts itself.
+        var allowedHosts = (configuration["AllowedHosts"] ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var admittedHosts = environment.IsDevelopment()
+            ? CluckworkEdgeSecurityServiceCollectionExtensions.AdmittedHosts(allowedHosts)
+            : [.. allowedHosts];
         var hosts = new Dictionary<string, IConfigurationSection>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in section.GetChildren())
         {
@@ -53,7 +59,9 @@ internal static class CluckworkPasskeyServiceCollectionExtensions
             if (PasskeyOptions.ParseOrigin(value) is not { } origin)
                 throw new InvalidOperationException(
                     $"{entry.Path} must be an origin: a scheme, a host and an optional port, and '{value}' is not.");
-            if (origin.HostNameType != UriHostNameType.Dns)
+            // Uri reads "192.0.2.10." as a DNS name; a browser reads it as the address.
+            var host = origin.Host.EndsWith('.') ? origin.Host[..^1] : origin.Host;
+            if (origin.HostNameType != UriHostNameType.Dns || Uri.CheckHostName(host) != UriHostNameType.Dns)
                 throw new InvalidOperationException(
                     $"{entry.Path} must name its host by a DNS name, and '{value}' names an IP address, which WebAuthn refuses.");
             if (origin.Scheme != Uri.UriSchemeHttps
