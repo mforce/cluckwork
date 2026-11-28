@@ -348,6 +348,13 @@ internal static class BypassAllowList
         },
         new()
         {
+            Symbol = "Cluckwork.Api.Hosting.PasskeysOffWarning.StartAsync(CancellationToken cancellationToken)",
+            File = "src/Cluckwork.Api/Hosting/PasskeysOffWarning.cs",
+            Hash = "56efd996",
+            Justification = "Raw SQL to_regclass probe for the AspNetUserPasskeys table at host start, before any request, so no tenant exists; it reads catalog metadata only, so a boot with pending migrations skips the passkeys-off count and /health/ready reports that state, as PlaintextDataProtectionKeyGuard does (#1282 decision 5, #263).",
+        },
+        new()
+        {
             Symbol = "Cluckwork.Api.Hosting.PlaintextDataProtectionKeyGuard.StartingAsync(CancellationToken cancellationToken)",
             File = "src/Cluckwork.Api/Hosting/PlaintextDataProtectionKeyGuard.cs",
             Hash = "28cd5e33",

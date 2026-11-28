@@ -40,9 +40,9 @@ public sealed class PasskeyOwnershipTests
 
     private static readonly OutsideMember[] OutsideOwner =
     [
-        new("Cluckwork.Api: Cluckwork.Api.Hosting.CluckworkIdentityServiceCollectionExtensions.AddCluckworkIdentity(Microsoft.Extensions.DependencyInjection.IServiceCollection, Microsoft.Extensions.Configuration.IConfiguration, Microsoft.Extensions.Hosting.IHostEnvironment, Cluckwork.Api.Hosting.ProcessRole)",
+        new("Cluckwork.Api: Cluckwork.Api.Hosting.CluckworkPasskeyServiceCollectionExtensions.AddCluckworkPasskeys(Microsoft.Extensions.DependencyInjection.IServiceCollection, Microsoft.Extensions.Configuration.IConfiguration, Microsoft.Extensions.Hosting.IHostEnvironment, Cluckwork.Api.Hosting.ProcessRole)",
             Handler, "AddIdentityCore registers no passkey handler, so the registration adds it (record 1282 decision 2)"),
-        new("Cluckwork.Api: Cluckwork.Api.Hosting.CluckworkIdentityServiceCollectionExtensions.AddCluckworkIdentity(Microsoft.Extensions.DependencyInjection.IServiceCollection, Microsoft.Extensions.Configuration.IConfiguration, Microsoft.Extensions.Hosting.IHostEnvironment, Cluckwork.Api.Hosting.ProcessRole)",
+        new("Cluckwork.Api: Cluckwork.Api.Hosting.CluckworkPasskeyServiceCollectionExtensions.AddCluckworkPasskeys(Microsoft.Extensions.DependencyInjection.IServiceCollection, Microsoft.Extensions.Configuration.IConfiguration, Microsoft.Extensions.Hosting.IHostEnvironment, Cluckwork.Api.Hosting.ProcessRole)",
             Options, "the handler's options are bound in code: attestation none, UV and resident key required, the origin hook (decision 4)"),
         new(InInfrastructure + Identity + "PasskeyCeremonyPurge.DeleteExpiredBatchAsync(System.DateTimeOffset, int, System.Threading.CancellationToken)",
             Ceremonies, "the ceremony sweep deletes expired rows in its own class, as RefreshTokenPurge does (decision 3)"),

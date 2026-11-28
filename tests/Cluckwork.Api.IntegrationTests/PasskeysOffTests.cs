@@ -5,6 +5,7 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -221,6 +222,51 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
         Assert.True(fresh.Sink.Events.Count > 0, "the fresh host logged nothing at all, so the sink saw nothing");
     }
 
+    // A database with no passkey table yet (a pending migration) is the one
+    // failure the start passes over without an error; /health/ready reports it.
+    [Fact]
+    public async Task AServingStart_SaysNothing_BeforeThePasskeyTableExists()
+    {
+        var empty = await EmptyDatabaseAsync();
+        var before = WarningErrors();
+        using (var host = Unmigrated(empty))
+            host.CreateClient().Dispose();
+
+        Assert.Equal(before, WarningErrors());
+    }
+
+    // Any other failure to read the count is logged as an error, not dropped.
+    [Fact]
+    public async Task AServingStart_LogsAnError_WhenThePasskeyCountCannotBeRead()
+    {
+        var missing = new Npgsql.NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = $"missing_{Guid.NewGuid():N}" };
+        var before = WarningErrors();
+        using (var host = Unmigrated(missing.ConnectionString))
+            host.CreateClient().Dispose();
+
+        Assert.Equal(before + 1, WarningErrors());
+    }
+
+    private WebApplicationFactory<Program> Unmigrated(string connectionString) => factory.WithWebHostBuilder(builder => builder
+        .UseSetting("ConnectionStrings:Default", connectionString).UseSetting("Database:MigrateOnStartup", "false"));
+
+    // The class's tests share one sink, so each test compares counts.
+    private int WarningErrors() => factory.Sink.Events.Count(e => e.Level == LogEventLevel.Error
+        && e.Properties.TryGetValue("SourceContext", out var source)
+        && source is ScalarValue { Value: "Cluckwork.Api.Hosting.PasskeysOffWarning" });
+
+    private async Task<string> EmptyDatabaseAsync()
+    {
+        var name = $"empty_{Guid.NewGuid():N}";
+        await using (var connection = new Npgsql.NpgsqlConnection(factory.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
+            await create.ExecuteNonQueryAsync();
+        }
+        return new Npgsql.NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = name }.ConnectionString;
+    }
+
     // G7.12: a one-shot verb never starts the host, so it never registers the warning.
     [Theory]
     [InlineData(true)]
@@ -266,6 +312,37 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
             Assert.Null(thrown);
         else
             Assert.Contains(refusal, Assert.IsType<InvalidOperationException>(thrown).Message, StringComparison.Ordinal);
+    }
+
+    // WebAuthn refuses an IP address as the relying party ID, so an origin at
+    // one is refused even where AllowedHosts admits every host.
+    [Theory]
+    [InlineData("http://127.0.0.1:5173", "Development")]
+    [InlineData("http://[::1]:5173", "Development")]
+    [InlineData("https://127.0.0.1", "Production")]
+    [InlineData("https://192.0.2.10", "Production")]
+    [InlineData("https://[2001:db8::1]", "Production")]
+    public void AnOriginAtAnIpAddress_FailsTheBootCheck(string origin, string environment)
+    {
+        var thrown = Record.Exception(() => EnsurePasskeyOrigins(environment, new()
+        {
+            ["Passkeys:Origins:0"] = origin,
+            ["AllowedHosts"] = "*",
+        }));
+
+        Assert.IsType<InvalidOperationException>(thrown);
+    }
+
+    // Host filtering always admits localhost (AddCluckworkEdgeSecurity), so
+    // the check reads AllowedHosts the same way.
+    [Fact]
+    public void AnOriginAtLocalhost_PassesWithoutAllowedHostsListingIt()
+    {
+        Assert.Null(Record.Exception(() => EnsurePasskeyOrigins("Development", new()
+        {
+            ["Passkeys:Origins:0"] = "http://localhost:5173",
+            ["AllowedHosts"] = "farm.example",
+        })));
     }
 
     // G7.8: passkeys are on at a host only when exactly one origin names it
@@ -335,7 +412,7 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
     }
 
     private static void EnsurePasskeyOrigins(string environment, Dictionary<string, string?> settings) =>
-        CluckworkIdentityServiceCollectionExtensions.EnsurePasskeyOrigins(
+        CluckworkPasskeyServiceCollectionExtensions.EnsurePasskeyOrigins(
             new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), new FakeEnvironment(environment));
 
     private sealed class FakeEnvironment(string name) : IWebHostEnvironment
