@@ -1,7 +1,10 @@
 using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Domain.Modules.Farm.Contracts;
+using Cluckwork.Infrastructure.Modules.Access.Identity;
+using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -56,6 +59,49 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public Task ADuplicatePasskeyRacingInAnotherFarm_IsRefused_AndChangesNothing() =>
         AssertADuplicatePasskeyRaceIsRefusedAsync(crossFarm: true);
+
+    // The refused insert leaves nothing in the scope's change tracker: a later
+    // save in the same scope succeeds and writes neither the row nor the
+    // user's bumped count, epoch or stamp.
+    [Fact]
+    public async Task ADuplicatePasskeyRefusal_LeavesTheScopeClean_ForALaterSave()
+    {
+        var (_, accountId, attackerId, attacker, _) = await SignedInPlainAsync(asOwner: false);
+        var victimEmail = $"pk-victim-{Guid.NewGuid():N}@test.local";
+        await factory.SeedUserAsync(accountId, victimEmail, Roles.Manager);
+        var victim = factory.CreateAuthedClient((await factory.LoginAsync(victimEmail)).AccessToken);
+        var attackerKey = new SoftwareAuthenticator();
+        var victimKey = new SoftwareAuthenticator(attackerKey.CredentialId);
+        var victimGrant = await GrantOf(await StepUpAsync(victim, TestHarness.Password));
+        var (attackerCeremony, victimCeremony) = (await StartPasskeyAsync(attacker), await StartPasskeyAsync(victim));
+        var stampBefore = await factory.WithTenantScopeAsync(accountId,
+            db => db.Users.Where(u => u.Id == attackerId).Select(u => new { u.SecurityStamp, u.CredentialEpoch }).SingleAsync());
+        var commands = 0;
+        factory.BeforeCommand.Arm("\"AspNetUserPasskeys\"", async () =>
+        {
+            if (Interlocked.Increment(ref commands) != 2) return;
+            Assert.Equal(HttpStatusCode.OK, (await FinishPasskeyAsync(victim, victimGrant, victimCeremony.Id,
+                victimKey.Attest(victimCeremony.Options), "Victim's key")).StatusCode);
+        }, times: 2);
+
+        using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, attackerId);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var passkeys = scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>();
+        var (outcome, laterSave) = await TestHarness.InTransactionAsync(db, async ct =>
+        {
+            var consumed = await passkeys.ConsumeAsync(attackerCeremony.Id, CeremonyPurpose.Registration, attackerId, ct);
+            var outcome = await passkeys.RegisterAsync(consumed!, accountId, attackerId,
+                attackerKey.Attest(attackerCeremony.Options), "Attacker's key", "localhost", ct);
+            return (outcome, await Record.ExceptionAsync(() => db.SaveChangesAsync(ct)));
+        });
+
+        Assert.True(factory.BeforeCommand.Fired, "the victim's registration never ran inside the attacker's");
+        Assert.IsType<RegisterOutcome.Refused>(outcome);
+        Assert.Null(laterSave);
+        Assert.Equal((0, 0), await factory.PasskeyStateAsync(accountId, attackerId));
+        Assert.Equal(stampBefore, await factory.WithTenantScopeAsync(accountId,
+            db => db.Users.Where(u => u.Id == attackerId).Select(u => new { u.SecurityStamp, u.CredentialEpoch }).SingleAsync()));
+    }
 
     // G7.4: a locked user's finish is refused and spends the ceremony.
     [Fact]
