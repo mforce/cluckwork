@@ -53,8 +53,8 @@ public static class CliDispatcher
         return null;
     }
 
-    // The strict read a destructive verb uses: one pass over every argument
-    // after the verb. A flag the verb does not know (--farm=x, --Farm), a flag
+    // The strict read clear-passkeys uses: one pass over every argument after
+    // the verb. A flag the verb does not know (--farm=x, --Farm), a flag
     // given twice, or a value flag with no value after it refuses, so a
     // mistyped argument never widens the run. A value cannot start with --, so
     // a flag is never read as the value before it. A switch maps to null.

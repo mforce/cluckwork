@@ -14,7 +14,7 @@ public sealed class BatchedPurgeTests
     public async Task TheDrain_StopsAtAShortBatch_OrAtTheCap(int[] batches, int total, bool capped)
     {
         var calls = 0;
-        var outcome = await BatchedPurge.DrainAsync(_ => Task.FromResult(batches[calls++]), batchSize: 5, maxBatches: 4, CancellationToken.None);
+        var outcome = await BatchedPurge.DrainAsync(() => Task.FromResult(batches[calls++]), batchSize: 5, maxBatches: 4);
 
         Assert.Equal((total, capped), outcome);
         Assert.Equal(batches.Length, calls);

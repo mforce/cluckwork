@@ -124,12 +124,12 @@ public sealed class IdempotencyRecordPurgeSweep(
             // measure-zero case against a moving clock; what the tests pin is the
             // WINDOW — a row is safe until CompletedAt + retention.
             var (completed, capped) = await BatchedPurge.DrainAsync(
-                token => db.IdempotencyRecords
+                () => db.IdempotencyRecords
                     .Where(r => r.Status == IdempotencyStatus.Completed && r.CompletedAt < cutoff)
                     .OrderBy(r => r.CompletedAt)
                     .Take(BatchSize)
-                    .ExecuteDeleteAsync(token),
-                BatchSize, MaxBatchesPerRun, ct);
+                    .ExecuteDeleteAsync(ct),
+                BatchSize, MaxBatchesPerRun);
 
             if (abandoned + completed > 0)
                 logger.LogInformation(

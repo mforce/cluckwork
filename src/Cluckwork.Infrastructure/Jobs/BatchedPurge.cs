@@ -7,12 +7,12 @@ namespace Cluckwork.Infrastructure.Jobs;
 internal static class BatchedPurge
 {
     internal static async Task<(int Total, bool Capped)> DrainAsync(
-        Func<CancellationToken, Task<int>> deleteBatch, int batchSize, int maxBatches, CancellationToken ct)
+        Func<Task<int>> deleteBatch, int batchSize, int maxBatches)
     {
         var total = 0;
         for (var batch = 0; batch < maxBatches; batch++)
         {
-            var deleted = await deleteBatch(ct);
+            var deleted = await deleteBatch();
             total += deleted;
             if (deleted < batchSize) return (total, false);
         }

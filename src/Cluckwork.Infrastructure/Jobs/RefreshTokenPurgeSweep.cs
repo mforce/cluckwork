@@ -71,7 +71,7 @@ public sealed class RefreshTokenPurgeSweep(
         try
         {
             (total, capped) = await BatchedPurge.DrainAsync(
-                token => purge.DeleteExpiredBatchAsync(cutoff, BatchSize, token), BatchSize, MaxBatchesPerRun, ct);
+                () => purge.DeleteExpiredBatchAsync(cutoff, BatchSize, ct), BatchSize, MaxBatchesPerRun);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
