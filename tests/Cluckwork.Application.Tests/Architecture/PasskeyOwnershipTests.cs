@@ -8,12 +8,12 @@ namespace Cluckwork.Application.Tests.Architecture;
 
 // #1284 G7.6: one owner of passkey state (record 1282 "The rule"). A symbol
 // walk of src/ finds every reference to Identity's passkey handler and
-// options, UserManager's and IUserPasskeyStore's passkey members, the passkey
+// options, UserManager's passkey members, IUserPasskeyStore and its members, the passkey
 // entity IdentityUserPasskey<TKey> and its members, the ceremony entity
 // PasskeyCeremony and its members, the UserPasskeys set, the PasskeyCeremonies
 // set and ApplicationUser.PasskeyCount. A typeof counts like any other name,
-// except in PlatformBusinessRecords.Contribution, exempt by its symbol, which
-// lists the types and reaches no row.
+// except a typeof in PlatformBusinessRecords.Contribution, exempt by that
+// field's symbol, which lists the types and reaches no row.
 // Each must sit in PasskeyCredentials, an entity configuration of the passkey,
 // ceremony or user type, or a member OutsideOwner lists with a reason, keyed by
 // assembly and display signature as G3.20 is. Set<PasskeyCeremony>() is refused
@@ -26,8 +26,9 @@ namespace Cluckwork.Application.Tests.Architecture;
 // or dynamic by member name, a type's own type parameter, a generic helper
 // more than one call deep, a write method passed as a delegate or method group
 // (Func<…> drop = db.Remove, rows.Select(db.Remove)), an EntityEntry local's
-// reassignment, and ExecuteUpdate, which changes rows rather than adding or
-// deleting them. Review such writes by hand. The fixture theories below hold
+// reassignment, a collection made from a set's Local view
+// (Local.ToObservableCollection()), and ExecuteUpdate, which changes rows
+// rather than adding or deleting them. Review such writes by hand. The fixture theories below hold
 // every branch the walk does follow.
 public sealed class PasskeyOwnershipTests
 {
@@ -41,7 +42,7 @@ public sealed class PasskeyOwnershipTests
     // The owned names, each a kind of reference the walk reports.
     private const string Handler = "PasskeyHandler";
     private const string Options = "IdentityPasskeyOptions";
-    private const string ManagerOrStore = "a UserManager or IUserPasskeyStore passkey member";
+    private const string ManagerOrStore = "a UserManager passkey member, or IUserPasskeyStore";
     private const string Entity = "IdentityUserPasskey<TKey>";
     private const string CeremonyEntity = "PasskeyCeremony";
     private const string UserPasskeys = "UserPasskeys";
@@ -147,6 +148,10 @@ public sealed class PasskeyOwnershipTests
     [InlineData("RangeOfSpread", "IdentityUserPasskey<Guid>[] rows = [row]; db.RemoveRange([.. rows]);", "")]
     [InlineData("ExplicitTypeArgument", "db.Remove<IdentityUserPasskey<Guid>>(null!);", "")]
     [InlineData("LocalView", "db.UserPasskeys.Local.Remove(row);", "")]
+    [InlineData("LocalClear", "db.UserPasskeys.Local.Clear();", "")]
+    [InlineData("LocalAsCollection", "((ICollection<IdentityUserPasskey<Guid>>)db.UserPasskeys.Local).Remove(row);", "")]
+    [InlineData("NullConditionalEntry", "var entry = db.Entry((object)row); entry?.State = EntityState.Deleted;", "")]
+    [InlineData("DeconstructedState", "var entry = db.Entry(row); (entry.State, _) = (EntityState.Deleted, 0);", "")]
     [InlineData("TypedEntries", "foreach (var entry in db.ChangeTracker.Entries<IdentityUserPasskey<Guid>>()) entry.State = EntityState.Deleted;", "")]
     [InlineData("EntryLocal", "var entry = db.Entry((object)row); entry.State = EntityState.Deleted;", "")]
     [InlineData("TrackGraph", "db.ChangeTracker.TrackGraph(row, n => n.Entry.State = EntityState.Deleted);", "")]
@@ -174,13 +179,15 @@ public sealed class PasskeyOwnershipTests
     [InlineData("Read", "_ = row.Data.Name;", "")]
     [InlineData("Detach", "db.Entry(row).State = EntityState.Detached;", "")]
     [InlineData("Unchanged", "db.Entry(row).State = EntityState.Unchanged;", "")]
+    [InlineData("DeconstructedDetach", "var entry = db.Entry(row); (entry.State, _) = (EntityState.Detached, 0);", "")]
     [InlineData("GenericOtherTypeParameter", "Drop<IdentityUserPasskey<Guid>, ApplicationUser>(db, row, user);", "private static void Drop<TKeep, TDrop>(AppDbContext context, TKeep keep, TDrop drop) where TDrop : class => context.Remove(drop);")]
     public void AFixtureWithoutAnUncountedWrite_IsNotFlagged(string shape, string body, string members)
     {
         Assert.False(Uncounted(WalkFixture(body, members)).Contains(FixtureMember), $"{shape}: flagged {FixtureMember}");
     }
 
-    // Reach outside the owner through a typeof, in every position.
+    // Reach outside the owner through a typeof, in every position. The
+    // fixture names no owned type outside its body, so the whole walk is read.
     [Theory]
     [InlineData("Argument", "_ = db.Find(typeof(IdentityUserPasskey<Guid>), 1);")]
     [InlineData("Local", "var type = typeof(IdentityUserPasskey<Guid>); _ = db.Find(type, 1);")]
@@ -189,20 +196,21 @@ public sealed class PasskeyOwnershipTests
     [InlineData("Service", "_ = services.GetService(typeof(PasskeyHandler<ApplicationUser>));")]
     public void ATypeofOfAnOwnedType_OutsideTheOwner_IsCaught(string shape, string body)
     {
-        Assert.True(Offenders(WalkFixture(body, "")).Any(h => h.Method == FixtureMember), $"{shape}: the walk did not see the typeof");
+        Assert.True(Offenders(WalkReach(body)).Any(), $"{shape}: the walk did not see the typeof");
     }
 
     // A fixture that does not compile fails, so a typo cannot pass a row.
     [Fact]
     public void AFixtureThatDoesNotCompile_FailsTheWalk()
     {
-        Assert.IsAssignableFrom<Xunit.Sdk.XunitException>(Record.Exception(() => WalkFixture("db.NoSuchMember(row);", "")));
+        Assert.Contains("the fixture does not compile", Assert.IsAssignableFrom<Xunit.Sdk.XunitException>(
+            Record.Exception(() => WalkFixture("db.NoSuchMember(row);", ""))).Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void ATypeofOfAnotherType_IsNotReach()
     {
-        Assert.DoesNotContain(Offenders(WalkFixture("_ = db.Find(typeof(string), 1);", "")), h => h.Method == FixtureMember);
+        Assert.Empty(Offenders(WalkReach("_ = db.Find(typeof(string), 1);")));
     }
 
     private static IEnumerable<Hit> Offenders(IReadOnlyList<Hit> hits)
@@ -230,19 +238,8 @@ public sealed class PasskeyOwnershipTests
     private const string FixtureMember = InInfrastructure
         + "Cluckwork.Infrastructure.Fixture.Probe.Run(Microsoft.AspNetCore.Identity.IdentityUserPasskey<System.Guid>, " + UserType + ")";
 
-    // One member, Probe.Run, compiled into the real Infrastructure compilation;
-    // the fixture must compile, or names would bind to nothing.
-    private static IReadOnlyList<Hit> WalkFixture(string body, string members)
-    {
-        var infrastructure = Compilations.Value.Infrastructure;
-        var source = $$"""
-            using Cluckwork.Infrastructure.Modules.Access.Identity;
-            using Cluckwork.Infrastructure.Persistence;
-            using Microsoft.AspNetCore.Identity;
-            using Microsoft.EntityFrameworkCore;
-
-            namespace Cluckwork.Infrastructure.Fixture;
-
+    // One member, Probe.Run, compiled into the real Infrastructure compilation.
+    private static IReadOnlyList<Hit> WalkFixture(string body, string members) => WalkSource($$"""
             internal sealed class Probe(AppDbContext db, UserManager<ApplicationUser> userManager,
                 IUserPasskeyStore<ApplicationUser> store, IServiceProvider services,
                 Microsoft.AspNetCore.Identity.EntityFrameworkCore.UserStore<ApplicationUser, ApplicationRole, AppDbContext, Guid> userStore)
@@ -255,6 +252,32 @@ public sealed class PasskeyOwnershipTests
 
                 {{members}}
             }
+            """);
+
+    // A probe whose only owned names are in its body.
+    private static IReadOnlyList<Hit> WalkReach(string body) => WalkSource($$"""
+            internal sealed class Probe(AppDbContext db, IServiceProvider services)
+            {
+                public void Run()
+                {
+                    {{body}}
+                }
+            }
+            """);
+
+    // The fixture must compile, or names would bind to nothing.
+    private static IReadOnlyList<Hit> WalkSource(string type)
+    {
+        var infrastructure = Compilations.Value.Infrastructure;
+        var source = $"""
+            using Cluckwork.Infrastructure.Modules.Access.Identity;
+            using Cluckwork.Infrastructure.Persistence;
+            using Microsoft.AspNetCore.Identity;
+            using Microsoft.EntityFrameworkCore;
+
+            namespace Cluckwork.Infrastructure.Fixture;
+
+            {type}
             """;
         var tree = CSharpSyntaxTree.ParseText(source, (CSharpParseOptions)infrastructure.SyntaxTrees.First().Options,
             Path.Combine(SourceRoot(), "Cluckwork.Infrastructure", "Fixture", "Probe.cs"));
@@ -364,7 +387,7 @@ public sealed class PasskeyOwnershipTests
     // The entity types a write adds or deletes rows of: UserManager's or the
     // store's add and remove (the passkey), a bulk delete, an Add, Remove,
     // Attach or Update (and their Range forms) on a set, a set's Local view or
-    // the context, or a change tracker's TrackGraph. Each argument is read by
+    // the context, a Local view's Clear, or a change tracker's TrackGraph. Each argument is read by
     // its type: the entity, or any array, collection expression or
     // IEnumerable<> of it.
     private static IEnumerable<ITypeSymbol> WrittenEntities(IInvocationOperation invocation)
@@ -378,31 +401,55 @@ public sealed class PasskeyOwnershipTests
         if (method.Name == "TrackGraph" && Declares(method.ContainingType, "Microsoft.EntityFrameworkCore.ChangeTracking.ChangeTracker"))
             return invocation.Arguments.Take(1).SelectMany(a => EntitiesOf(a.Value));
         if (method.Name is not ("Add" or "AddAsync" or "AddRange" or "AddRangeAsync" or "Attach" or "AttachRange"
-            or "Update" or "UpdateRange" or "Remove" or "RemoveRange"))
+            or "Update" or "UpdateRange" or "Remove" or "RemoveRange" or "Clear"))
             return [];
-        if (method.ContainingType.OriginalDefinition.ToDisplayString()
-            is "Microsoft.EntityFrameworkCore.DbSet<TEntity>" or "Microsoft.EntityFrameworkCore.ChangeTracking.LocalView<TEntity>")
-            return [method.ContainingType.TypeArguments[0]];
+        // The set or view by its declaring type, or by the receiver's own type
+        // when the call goes through an interface such as ICollection<T>.
+        foreach (var set in new[] { method.ContainingType, Unconverted(invocation.Instance)?.Type as INamedTypeSymbol })
+            if (set?.OriginalDefinition.ToDisplayString()
+                is "Microsoft.EntityFrameworkCore.DbSet<TEntity>" or "Microsoft.EntityFrameworkCore.ChangeTracking.LocalView<TEntity>")
+                return [set.TypeArguments[0]];
         return Declares(method.ContainingType, "Microsoft.EntityFrameworkCore.DbContext")
             ? method.TypeArguments.Concat(invocation.Arguments.SelectMany(a => EntitiesOf(a.Value)))
             : [];
     }
 
     // The entity types of db.Entry(row).State = …, through the generic entry
-    // or the object one, given inline or as a local initialized from Entry(…).
-    // Detached and Unchanged add or delete nothing. A local's reassignment is
-    // not followed.
-    private static IEnumerable<ITypeSymbol> EntryStateEntities(IOperation? operation)
+    // or the object one, given inline or as a local initialized from Entry(…),
+    // also as entry?.State = … or as one element of a deconstruction. Detached
+    // and Unchanged add or delete nothing. A local's reassignment is not
+    // followed.
+    private static IEnumerable<ITypeSymbol> EntryStateEntities(IOperation? operation) => operation switch
     {
-        if (operation is not IAssignmentOperation { Target: IPropertyReferenceOperation { Property.Name: "State" } reference } assignment
+        IDeconstructionAssignmentOperation { Target: ITupleOperation targets } deconstruction =>
+            targets.Elements.SelectMany((target, i) => StateEntities(target,
+                Unconverted(deconstruction.Value) is ITupleOperation values && values.Elements.Length == targets.Elements.Length
+                    ? values.Elements[i] : null)),
+        IAssignmentOperation assignment => StateEntities(assignment.Target, assignment.Value),
+        _ => [],
+    };
+
+    private static IEnumerable<ITypeSymbol> StateEntities(IOperation target, IOperation? value)
+    {
+        if (target is not IPropertyReferenceOperation { Property.Name: "State" } reference
             || !Declares(reference.Property.ContainingType, "Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry")
-            || Unconverted(assignment.Value) is IFieldReferenceOperation { Field.Name: "Detached" or "Unchanged" })
+            || Unconverted(value) is IFieldReferenceOperation { Field.Name: "Detached" or "Unchanged" })
             return [];
-        if (reference.Instance?.Type is INamedTypeSymbol { TypeArguments: [var entity] })
+        var instance = Receiver(reference.Instance);
+        if (instance?.Type is INamedTypeSymbol { TypeArguments: [var entity] })
             return [entity];
-        return Initializer(reference.Instance) is IInvocationOperation { TargetMethod.Name: "Entry" } entry
+        return Initializer(instance) is IInvocationOperation { TargetMethod.Name: "Entry" } entry
             ? entry.Arguments.SelectMany(a => EntitiesOf(a.Value))
             : [];
+    }
+
+    // The value a null-conditional access reads: entry in entry?.State.
+    private static IOperation? Receiver(IOperation? instance)
+    {
+        if (instance is not IConditionalAccessInstanceOperation) return instance;
+        for (var parent = instance.Parent; parent is not null; parent = parent.Parent)
+            if (parent is IConditionalAccessOperation access) return access.Operation;
+        return null;
     }
 
     private static string TypeParameterKey(IMethodSymbol method, int ordinal) => $"{Key(method)} #{ordinal}";
@@ -451,10 +498,11 @@ public sealed class PasskeyOwnershipTests
         return false;
     }
 
-    // PlatformBusinessRecords.Contribution lists the passkey and ceremony types
-    // with typeof; it reaches no row.
+    // A typeof in PlatformBusinessRecords.Contribution, which lists the passkey
+    // and ceremony types; it reaches no row.
     private static bool IsBusinessRecordList(SyntaxNode node, SemanticModel model) =>
-        node.Ancestors().OfType<VariableDeclaratorSyntax>().Any(v => model.GetDeclaredSymbol(v) is IFieldSymbol { Name: "Contribution" } field
+        node.Ancestors().Any(a => a is TypeOfExpressionSyntax)
+        && node.Ancestors().OfType<VariableDeclaratorSyntax>().Any(v => model.GetDeclaredSymbol(v) is IFieldSymbol { Name: "Contribution" } field
             && field.ContainingType.ToDisplayString() == "Cluckwork.Infrastructure.Persistence.PlatformBusinessRecords");
 
     // The PasskeyCeremonies set's own declaration names the ceremony type; the
