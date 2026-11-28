@@ -218,7 +218,7 @@ internal static class FilterFreeSetSites
             "db.DurableJobs", "b4b9ba61",
             "non-tenant table: DurableJob has no AccountId column by design (#271 at-most-one-leader lease, single-leader gate); the worker runs with no tenant resolved and polls by status/RunAfter."),
         new("Cluckwork.Infrastructure.Jobs.IdempotencyRecordPurgeSweep.RunAsync(CancellationToken ct)",
-            "db.IdempotencyRecords", "6ebd4014",
+            "db.IdempotencyRecords", "0d71b8a4",
             "non-tenant sweep: second purge query in the same sweep; scoped by expiry."),
         new("Cluckwork.Infrastructure.Jobs.IdempotencyRecordPurgeSweep.RunAsync(CancellationToken ct)",
             "db.IdempotencyRecords", "d5b16b0c",

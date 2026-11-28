@@ -21,16 +21,13 @@ public sealed class PasskeyCeremonyPurgeSweep(
         using var scope = scopeFactory.CreateScope();
         var purge = scope.ServiceProvider.GetRequiredService<IPasskeyCeremonyPurge>();
         var cutoff = timeProvider.GetUtcNow();
-        var total = 0;
+        int total;
+        bool capped;
 
         try
         {
-            for (var batch = 0; batch < MaxBatchesPerRun; batch++)
-            {
-                var deleted = await purge.DeleteExpiredBatchAsync(cutoff, BatchSize, ct);
-                total += deleted;
-                if (deleted < BatchSize) break;
-            }
+            (total, capped) = await BatchedPurge.DrainAsync(
+                token => purge.DeleteExpiredBatchAsync(cutoff, BatchSize, token), BatchSize, MaxBatchesPerRun, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -45,5 +42,10 @@ public sealed class PasskeyCeremonyPurgeSweep(
 
         if (total > 0)
             logger.LogInformation("Purged {Count} expired passkey ceremonies.", total);
+
+        if (capped)
+            logger.LogInformation(
+                "Passkey ceremony purge hit its {Max}-batch cap; more remain for the next poll.",
+                MaxBatchesPerRun);
     }
 }

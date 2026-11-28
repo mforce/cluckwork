@@ -65,22 +65,13 @@ public sealed class RefreshTokenPurgeSweep(
         var purge = scope.ServiceProvider.GetRequiredService<IRefreshTokenPurge>();
 
         var cutoff = timeProvider.GetUtcNow() - PurgeGrace;
-        var total = 0;
-        var capped = true;
+        int total;
+        bool capped;
 
         try
         {
-            for (var batch = 0; batch < MaxBatchesPerRun; batch++)
-            {
-                var deleted = await purge.DeleteExpiredBatchAsync(cutoff, BatchSize, ct);
-
-                total += deleted;
-                if (deleted < BatchSize)
-                {
-                    capped = false;
-                    break;
-                }
-            }
+            (total, capped) = await BatchedPurge.DrainAsync(
+                token => purge.DeleteExpiredBatchAsync(cutoff, BatchSize, token), BatchSize, MaxBatchesPerRun, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
