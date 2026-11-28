@@ -21,10 +21,22 @@ public sealed class PasskeyOptionsRateLimitFactory : CluckworkWebApplicationFact
     {
         base.ConfigureWebHost(builder);
         var shipped = new RateLimitingOptions();
-        // The base factory lifts only the permit limits; the windows keep their defaults.
+        // The shipped permit limits. The windows are 24 h, not the shipped 900 s:
+        // the counter buckets by wall-clock window, so a run that crosses a
+        // quarter hour restarts the count mid-loop (#840, as RateLimitFactory does).
         builder.UseSetting("RateLimiting:PasskeyOptions:PermitLimit", shipped.PasskeyOptions.PermitLimit.ToString());
         builder.UseSetting("RateLimiting:Login:PermitLimit", shipped.Login.PermitLimit.ToString());
-        builder.ConfigureTestServices(services => services.AddSingleton<ILogEventSink>(Sink));
+        builder.UseSetting("RateLimiting:PasskeyOptions:WindowSeconds", RateLimitFactory.WindowSeconds.ToString());
+        builder.UseSetting("RateLimiting:Login:WindowSeconds", RateLimitFactory.WindowSeconds.ToString());
+        // A 24 h window still turns over at 00:00 UTC, so the host's clock reads
+        // noon of the current UTC day, 12 h from either boundary.
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<ILogEventSink>(Sink);
+            var clock = new SettableClock();
+            clock.Advance(TimeSpan.FromHours(12) - DateTimeOffset.UtcNow.TimeOfDay);
+            services.AddSingleton<TimeProvider>(clock);
+        });
     }
 
     public bool Rejected(string policy) => Sink.Events.Any(e =>

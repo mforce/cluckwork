@@ -5,6 +5,7 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -221,6 +222,84 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
         Assert.True(fresh.Sink.Events.Count > 0, "the fresh host logged nothing at all, so the sink saw nothing");
     }
 
+    // A database with no passkey table yet (a pending migration) is the one
+    // failure the start passes over without an error; /health/ready reports it.
+    [Fact]
+    public async Task AServingStart_SaysNothing_BeforeThePasskeyTableExists()
+    {
+        var empty = await EmptyDatabaseAsync();
+        var before = WarningErrors();
+        using (var host = Unmigrated(empty))
+            host.CreateClient().Dispose();
+
+        Assert.Equal(before, WarningErrors());
+    }
+
+    // Any other failure to read the count is logged as an error, not dropped.
+    [Fact]
+    public async Task AServingStart_LogsAnError_WhenThePasskeyCountCannotBeRead()
+    {
+        var missing = new Npgsql.NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = $"missing_{Guid.NewGuid():N}" };
+        var before = WarningErrors();
+        using (var host = Unmigrated(missing.ConnectionString))
+            host.CreateClient().Dispose();
+
+        Assert.Equal(before + 1, WarningErrors());
+    }
+
+    // A cancellation the start did not ask for (a driver timeout) is a failure
+    // to read like any other: logged, and the start goes on.
+    [Fact]
+    public void AServingStart_LogsAnError_WhenTheCountIsCancelledByAnythingButTheStart()
+    {
+        var hook = new BeforeCommandHook();
+        var cancelled = false;
+        hook.Arm("FROM \"AspNetUserPasskeys\"", () =>
+        {
+            cancelled = true;
+            throw new OperationCanceledException();
+        });
+        var before = WarningErrors();
+        using (var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+                   services.AddDbContext<Cluckwork.Infrastructure.Persistence.AppDbContext>((_, options) => options.AddInterceptors(hook)))))
+            Assert.Null(Record.Exception(() => host.CreateClient().Dispose()));
+
+        Assert.True(cancelled, "the count never ran");
+        Assert.Equal(before + 1, WarningErrors());
+    }
+
+    // A start that is itself cancelled stops with the cancellation, as every
+    // other hosted service's does.
+    [Fact]
+    public async Task AStartThatIsItselfCancelled_StopsWithTheCancellation()
+    {
+        var warning = new PasskeysOffWarning(factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            Microsoft.Extensions.Options.Options.Create(new Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PasskeysOffWarning>.Instance);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => warning.StartAsync(new CancellationToken(canceled: true)));
+    }
+
+    private WebApplicationFactory<Program> Unmigrated(string connectionString) => factory.WithWebHostBuilder(builder => builder
+        .UseSetting("ConnectionStrings:Default", connectionString).UseSetting("Database:MigrateOnStartup", "false"));
+
+    // The class's tests share one sink, so each test compares counts.
+    private int WarningErrors() => factory.Sink.Events.Count(e => e.Level == LogEventLevel.Error
+        && e.Properties.TryGetValue("SourceContext", out var source)
+        && source is ScalarValue { Value: "Cluckwork.Api.Hosting.PasskeysOffWarning" });
+
+    private async Task<string> EmptyDatabaseAsync()
+    {
+        var name = $"empty_{Guid.NewGuid():N}";
+        await using (var connection = new Npgsql.NpgsqlConnection(factory.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
+            await create.ExecuteNonQueryAsync();
+        }
+        return new Npgsql.NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = name }.ConnectionString;
+    }
+
     // G7.12: a one-shot verb never starts the host, so it never registers the warning.
     [Theory]
     [InlineData(true)]
@@ -266,6 +345,64 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
             Assert.Null(thrown);
         else
             Assert.Contains(refusal, Assert.IsType<InvalidOperationException>(thrown).Message, StringComparison.Ordinal);
+    }
+
+    // WebAuthn refuses an IP address as the relying party ID, so an origin at
+    // one is refused even where AllowedHosts admits every host.
+    [Theory]
+    [InlineData("https://127.0.0.1", "Production")]
+    [InlineData("https://192.0.2.10", "Production")]
+    [InlineData("https://[2001:db8::1]", "Production")]
+    [InlineData("https://192.0.2.10.", "Production")]
+    [InlineData("https://127.0.0.1.", "Production")]
+    public void AnOriginAtAnIpAddress_FailsTheBootCheck(string origin, string environment)
+    {
+        var thrown = Record.Exception(() => EnsurePasskeyOrigins(environment, new()
+        {
+            ["Passkeys:Origins:0"] = origin,
+            ["AllowedHosts"] = "*",
+        }));
+
+        Assert.IsType<InvalidOperationException>(thrown);
+    }
+
+    // A loopback address over http in Development is refused twice over:
+    // http is for localhost alone, and the host is an IP address. Either rule
+    // alone refuses it, so these rows hold the pair, not one rule.
+    [Theory]
+    [InlineData("http://127.0.0.1:5173")]
+    [InlineData("http://[::1]:5173")]
+    public void AnHttpOriginAtALoopbackAddress_FailsTheBootCheck_InDevelopment(string origin)
+    {
+        var thrown = Record.Exception(() => EnsurePasskeyOrigins("Development", new()
+        {
+            ["Passkeys:Origins:0"] = origin,
+            ["AllowedHosts"] = "*",
+        }));
+
+        Assert.IsType<InvalidOperationException>(thrown);
+    }
+
+    // Host filtering always admits localhost (AddCluckworkEdgeSecurity), so
+    // in Development the check reads AllowedHosts the same way. Elsewhere an
+    // origin's host must be listed, localhost included.
+    [Theory]
+    [InlineData("http://localhost:5173", "Development", true)]
+    [InlineData("https://localhost", "Development", true)]
+    [InlineData("https://localhost", "Production", false)]
+    [InlineData("https://localhost:8495", "Testing", false)]
+    public void AnOriginAtLocalhost_NeedsAllowedHostsToListIt_OutsideDevelopment(string origin, string environment, bool passes)
+    {
+        var thrown = Record.Exception(() => EnsurePasskeyOrigins(environment, new()
+        {
+            ["Passkeys:Origins:0"] = origin,
+            ["AllowedHosts"] = "farm.example",
+        }));
+
+        if (passes)
+            Assert.Null(thrown);
+        else
+            Assert.Contains("which AllowedHosts does not list", Assert.IsType<InvalidOperationException>(thrown).Message, StringComparison.Ordinal);
     }
 
     // G7.8: passkeys are on at a host only when exactly one origin names it
@@ -335,7 +472,7 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
     }
 
     private static void EnsurePasskeyOrigins(string environment, Dictionary<string, string?> settings) =>
-        CluckworkIdentityServiceCollectionExtensions.EnsurePasskeyOrigins(
+        CluckworkPasskeyServiceCollectionExtensions.EnsurePasskeyOrigins(
             new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), new FakeEnvironment(environment));
 
     private sealed class FakeEnvironment(string name) : IWebHostEnvironment

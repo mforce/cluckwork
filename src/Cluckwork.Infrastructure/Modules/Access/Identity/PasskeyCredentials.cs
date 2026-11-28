@@ -23,6 +23,7 @@ internal sealed class PasskeyCredentials(
     IOptions<IdentityPasskeyOptions> passkeyOptions,
     IAccountRepository accounts,
     TimeProvider timeProvider,
+    TenantContext tenant,
     AuthSecurityEventLogger securityEvents,
     ILogger<PasskeyCredentials> logger) : IPasskeyCredentials
 {
@@ -44,6 +45,7 @@ internal sealed class PasskeyCredentials(
 
     public async Task<PasskeyCeremonyStart> StartRegistrationAsync(Guid accountId, Guid userId, string requestHost, CancellationToken ct)
     {
+        RequireTenant(accountId);
         var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == userId && u.AccountId == accountId)
             .Select(u => new { u.Email })
@@ -147,6 +149,7 @@ internal sealed class PasskeyCredentials(
 
     public async Task RecordUseAsync(UserPasskeyInfo passkey, Guid accountId, Guid userId, CancellationToken ct)
     {
+        RequireTenant(accountId);
         var row = await Rows(accountId, userId).SingleAsync(p => p.CredentialId == passkey.CredentialId, ct);
         row.Data.SignCount = passkey.SignCount;
         row.Data.IsBackedUp = passkey.IsBackedUp;
@@ -186,6 +189,7 @@ internal sealed class PasskeyCredentials(
         ConsumedCeremony ceremony, Guid accountId, Guid userId, string credentialJson, string name, string requestHost,
         CancellationToken ct)
     {
+        RequireTenant(accountId);
         // Postgres refuses \u0000 in the jsonb Data column, which the
         // credential's transports reach. The check refuses the whole
         // credential once, here, after the ceremony is consumed, rather than
@@ -242,8 +246,14 @@ internal sealed class PasskeyCredentials(
             if (firstFactor) await MarkFactorChangedAsync(user);
             else Saved(await userManager.UpdateAsync(user));
         }
-        catch (DbUpdateException e) when (e.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+        catch (DbUpdateException e) when (e.InnerException is Npgsql.PostgresException
+                   { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_AspNetUserPasskeys" })
         {
+            // The failed save leaves the row Added and the user Modified, so a
+            // later save in this scope would retry both. Unchanged puts the
+            // user's loaded values back on the tracked instance.
+            db.Entry(row).State = EntityState.Detached;
+            db.Entry(user).State = EntityState.Unchanged;
             return Refused("the credential is already registered");
         }
 
@@ -261,6 +271,7 @@ internal sealed class PasskeyCredentials(
 
     public async Task<IReadOnlyList<PasskeySummary>> ListAsync(Guid accountId, Guid userId, CancellationToken ct)
     {
+        RequireTenant(accountId);
         var rows = await Rows(accountId, userId).AsNoTracking()
             .OrderBy(p => p.Data.CreatedAt)
             .Select(p => new { p.CredentialId, p.Data.Name, p.Data.CreatedAt, p.Data.IsBackedUp, p.Data.ClientDataJson })
@@ -270,6 +281,7 @@ internal sealed class PasskeyCredentials(
 
     public async Task<bool> RenameAsync(Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct)
     {
+        RequireTenant(accountId);
         if (await UserRowLock.LoadLockedAsync(db, accountId, userId, ct) is null) return false;
         var row = await Rows(accountId, userId).SingleOrDefaultAsync(p => p.CredentialId == credentialId, ct);
         if (row is null) return false;
@@ -283,6 +295,7 @@ internal sealed class PasskeyCredentials(
     // lock, and the count drops by the rows actually deleted (G7.13).
     public async Task<bool> RemoveAsync(Guid accountId, Guid userId, byte[] credentialId, CancellationToken ct)
     {
+        RequireTenant(accountId);
         var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
         if (user is null) return false;
 
@@ -296,6 +309,7 @@ internal sealed class PasskeyCredentials(
 
     public async Task<int?> RemoveAllAsync(Guid accountId, Guid userId, CancellationToken ct)
     {
+        RequireTenant(accountId);
         var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
         if (user is null) return null;
 
@@ -307,9 +321,12 @@ internal sealed class PasskeyCredentials(
         return deleted;
     }
 
-    public async Task<IReadOnlyList<Guid>> UsersWithPasskeysAsync(Guid accountId, CancellationToken ct) =>
-        await db.UserPasskeys.Where(p => EF.Property<Guid>(p, AccountIdProperty) == accountId)
+    public async Task<IReadOnlyList<Guid>> UsersWithPasskeysAsync(Guid accountId, CancellationToken ct)
+    {
+        RequireTenant(accountId);
+        return await db.UserPasskeys.Where(p => EF.Property<Guid>(p, AccountIdProperty) == accountId)
             .Select(p => p.UserId).Distinct().ToListAsync(ct);
+    }
 
     public Task<int> CountAllAsync(CancellationToken ct) => db.UserPasskeys.CountAsync(ct);
 
@@ -339,6 +356,15 @@ internal sealed class PasskeyCredentials(
     {
         using var doc = JsonDocument.Parse(clientDataJson);
         return doc.RootElement.TryGetProperty("origin", out var origin) ? origin.GetString() : null;
+    }
+
+    // The interceptor stamps a new row's AccountId and the authenticator's
+    // farm name comes from the resolved tenant, so every operation that takes
+    // a farm checks it is that tenant's, as TwoFactorCredentials does.
+    private void RequireTenant(Guid accountId)
+    {
+        if (!tenant.IsResolved || tenant.AccountId != accountId)
+            throw new InvalidOperationException("Passkey operations run under the resolved tenant of the user's farm.");
     }
 
     private IQueryable<IdentityUserPasskey<Guid>> Rows(Guid accountId, Guid userId) =>

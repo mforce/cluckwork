@@ -2776,12 +2776,6 @@ namespace Cluckwork.Infrastructure.Persistence.Migrations
                 {
                     b.HasOne("Cluckwork.Infrastructure.Modules.Access.Identity.ApplicationUser", null)
                         .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.HasOne("Cluckwork.Infrastructure.Modules.Access.Identity.ApplicationUser", null)
-                        .WithMany()
                         .HasForeignKey("UserId", "AccountId")
                         .HasPrincipalKey("Id", "AccountId")
                         .OnDelete(DeleteBehavior.Cascade)
