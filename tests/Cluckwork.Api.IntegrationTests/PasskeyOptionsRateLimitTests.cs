@@ -33,15 +33,10 @@ public sealed class PasskeyOptionsRateLimitFactory : CluckworkWebApplicationFact
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<ILogEventSink>(Sink);
-            services.AddSingleton<TimeProvider>(new NoonClock());
+            var clock = new SettableClock();
+            clock.Advance(TimeSpan.FromHours(12) - DateTimeOffset.UtcNow.TimeOfDay);
+            services.AddSingleton<TimeProvider>(clock);
         });
-    }
-
-    private sealed class NoonClock : TimeProvider
-    {
-        private readonly TimeSpan _offset = TimeSpan.FromHours(12) - System.GetUtcNow().TimeOfDay;
-
-        public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + _offset;
     }
 
     public bool Rejected(string policy) => Sink.Events.Any(e =>

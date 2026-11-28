@@ -27,9 +27,14 @@ namespace Cluckwork.Application.Tests.Architecture;
 // more than one call deep, a write method passed as a delegate or method group
 // (Func<…> drop = db.Remove, rows.Select(db.Remove)), an EntityEntry local's
 // reassignment, a collection made from a set's Local view
-// (Local.ToObservableCollection()), and ExecuteUpdate, which changes rows
-// rather than adding or deleting them. Review such writes by hand. The fixture theories below hold
-// every branch the walk does follow.
+// (Local.ToObservableCollection()) or an interface-typed local bound to one
+// (ICollection<T> view = db.UserPasskeys.Local; view.Remove(row)), a nested
+// deconstruction of State (((entry.State, _), _) = …), and ExecuteUpdate,
+// which changes rows rather than adding or deleting them. Review such writes
+// by hand. One form is flagged on the safe side: a deconstruction to Detached
+// whose value comes from a tuple local counts as a write. The fixture rows
+// below are the full list of forms the walk follows; any other form is not
+// followed.
 public sealed class PasskeyOwnershipTests
 {
     private const string Identity = "Cluckwork.Infrastructure.Modules.Access.Identity.";
