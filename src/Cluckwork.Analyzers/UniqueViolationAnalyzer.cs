@@ -10,14 +10,14 @@ namespace Cluckwork.Analyzers;
 // the constraint it expects. #1465's PasskeyCredentials.RegisterAsync caught every 23505 as a duplicate credential;
 // two review rounds then found that an analyzer judging the shape of each condition keeps missing forms, so every
 // direct read is refused instead (maintainer, 2026-11-29). Refused outside the helper: a reference to
-// PostgresErrorCodes.UniqueViolation, or a constant "23505" (a literal, a const field or local, a concatenation) in a
-// member that reads a SqlState. A call to any method of the helper's type must pass each string as a non-empty
-// constant. The helper is IsOn(DbUpdateException, string) of that type in the Cluckwork.Infrastructure assembly, so a
-// same-named type elsewhere or a second overload is not exempt. Attribute arguments are skipped: nothing is checked
-// there. Not followed: a constant "23505" in a member that never reads SqlState itself (a helper taking the state), a
-// constant built by interpolation with holes ($"235{"05"}"), the helper passed as a method group (its constant-name
-// clause is skipped), a read in a primary constructor's base call, and top-level statements that split the read and
-// the constant.
+// PostgresErrorCodes.UniqueViolation, or a constant "23505" (a literal, a const field or local, a concatenation, a
+// constant interpolated string) in a member that reads a SqlState. A call to any method of the helper's type must pass
+// each string as a constant that is not empty or white space. The helper is IsOn(DbUpdateException, string) of that
+// type in the Cluckwork.Infrastructure assembly, so a same-named type elsewhere or a second overload is not exempt.
+// Attribute arguments are skipped: nothing is checked there. Not followed: a constant "23505" in a member that never
+// reads SqlState itself (a helper taking the state), a static readonly field or a property holding the code, the
+// helper passed as a method group (its constant-name clause is skipped), a read in a primary constructor's base call,
+// and top-level statements that split the read and the constant.
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
 {
@@ -30,7 +30,7 @@ public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
         "Reliability", DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     private const string ReadElsewhere = "Only UniqueViolation.IsOn reads the unique-violation code; call UniqueViolation.IsOn(exception, \"<constraint>\") with the constraint you expect";
-    private const string UnnamedConstraint = "UniqueViolation.IsOn takes the expected constraint's name as a non-empty constant string";
+    private const string UnnamedConstraint = "UniqueViolation.IsOn takes the expected constraint's name as a constant string that is not empty or white space";
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Unnamed];
 
@@ -47,7 +47,8 @@ public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
                     && method.Parameters[0].Type.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbUpdateException"
                     && method.Parameters[1].Type.SpecialType == SpecialType.System_String);
             start.RegisterOperationAction(c => CheckCode(c, helper),
-                OperationKind.FieldReference, OperationKind.Literal, OperationKind.LocalReference, OperationKind.Binary);
+                OperationKind.FieldReference, OperationKind.Literal, OperationKind.LocalReference, OperationKind.Binary,
+                OperationKind.InterpolatedString);
             start.RegisterOperationAction(c => CheckCall(c, helper?.ContainingType), OperationKind.Invocation);
         });
     }
@@ -57,7 +58,8 @@ public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
         var operation = context.Operation;
         if (operation.ConstantValue is not { HasValue: true, Value: UniqueViolationCode }
             || SymbolEqualityComparer.Default.Equals(context.ContainingSymbol, helper)
-            || operation.Syntax.AncestorsAndSelf().Any(node => node is AttributeSyntax))
+            || operation.Syntax.AncestorsAndSelf().Any(node => node is AttributeSyntax)
+            || operation.Parent is IInterpolatedStringTextOperation)
             return;
         var isErrorCode = operation is IFieldReferenceOperation { Field: { Name: "UniqueViolation" } field }
             && field.ContainingType.ToDisplayString() == "Npgsql.PostgresErrorCodes";
@@ -73,7 +75,7 @@ public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
             || !SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, helperType))
             return;
         foreach (var argument in invocation.Arguments.Where(a => a.Parameter?.Type.SpecialType == SpecialType.System_String))
-            if (argument.Value.ConstantValue is not { HasValue: true, Value: string { Length: > 0 } })
+            if (argument.Value.ConstantValue is not { HasValue: true, Value: string constraint } || string.IsNullOrWhiteSpace(constraint))
                 context.ReportDiagnostic(Diagnostic.Create(Unnamed, argument.Syntax.GetLocation(), UnnamedConstraint));
     }
 

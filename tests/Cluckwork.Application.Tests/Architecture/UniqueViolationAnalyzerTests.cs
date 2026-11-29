@@ -58,10 +58,14 @@ public sealed class UniqueViolationAnalyzerTests
     [InlineData("SwitchExpressionLiteral", $"int M({P}) => p.SqlState switch {{ {{|CW1005:\"23505\"|}} => 1, _ => 0 }};")]
     [InlineData("DirectCheckBesideAHelperCall", $"bool M({E}, {P}) => {IsOn}(e, \"IX\") || p.SqlState == {{|CW1005:{UV}|}};")]
     [InlineData("HelperWithANonConstantName", $"bool M({E}, string name) => {IsOn}(e, {{|CW1005:name|}});")]
+    [InlineData("InterpolatedWithNoHoles", $"bool M({P}) => p.SqlState == {{|CW1005:$\"23505\"|}};")]
+    [InlineData("InterpolatedWithAHole", $"bool M({P}) => p.SqlState == {{|CW1005:$\"235{{\"05\"}}\"|}};")]
+    [InlineData("HelperWithAWhitespaceName", $"bool M({E}) => {IsOn}(e, {{|CW1005:\" \"|}});")]
     [InlineData("HelperWithAnEmptyName", $"bool M({E}) => {IsOn}(e, {{|CW1005:\"\"|}});")]
     [InlineData("ASecondOverloadIsNotExempt", "namespace Cluckwork.Infrastructure.Persistence { internal static partial class UniqueViolation { " +
         "internal static bool IsOn(Microsoft.EntityFrameworkCore.DbUpdateException e, string a, string b) => IsOn(e, {|CW1005:a|}) || IsOn(e, {|CW1005:b|}); " +
-        "internal static bool IsOn(System.Exception e) => e is Npgsql.PostgresException { SqlState: {|CW1005:Npgsql.PostgresErrorCodes.UniqueViolation|} }; } " +
+        "internal static bool IsOn(System.Exception e) => e is Npgsql.PostgresException { SqlState: {|CW1005:Npgsql.PostgresErrorCodes.UniqueViolation|} }; " +
+        "internal static bool IsOn(Npgsql.PostgresException e, string c) => e.SqlState == {|CW1005:Npgsql.PostgresErrorCodes.UniqueViolation|} && e.ConstraintName == c; } " +
         "public sealed class D { bool M(Microsoft.EntityFrameworkCore.DbUpdateException e, string x) => UniqueViolation.IsOn(e, {|CW1005:x|}, \"B\"); } }")]
     public Task AUniqueViolationRead_OutsideTheHelper_IsCW1005(string shape, string member) => Run(shape, member).RunAsync();
 

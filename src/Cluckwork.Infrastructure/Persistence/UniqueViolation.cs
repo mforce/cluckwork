@@ -7,7 +7,8 @@ namespace Cluckwork.Infrastructure.Persistence;
 // the named unique index or key. A caller names the constraint it expects, so a violation of another index on the
 // same table is not handled as its own (#1465). It covers SaveChanges failures only, which EF wraps in a
 // DbUpdateException; ExecuteUpdate, ExecuteDelete and raw SQL throw the PostgresException itself, and a catch on one
-// of those needs this helper widened first.
+// of those needs this helper widened first, together with the signature CW1005 exempts (UniqueViolationAnalyzer) and
+// UniqueViolationConstraintTests.Helper.
 internal static class UniqueViolation
 {
     internal static bool IsOn(DbUpdateException exception, string constraint) =>
