@@ -6,6 +6,19 @@ import { useStepUpDialog } from "./useStepUpDialog";
 const auth = vi.hoisted(() => ({ isAuthenticated: true }));
 vi.mock("../auth/useAuth", () => ({ useAuth: () => auth }));
 
+// #1466 r5 (Gemini P3-1) — opening one dialog straight after another, with
+// no close between, starts with no proof.
+it("opens with no proof from the dialog it replaces", () => {
+  auth.isAuthenticated = true;
+  const view = renderHook(() => useStepUpDialog<{ kind: "a" | "b" }>(useDialogAction(["a", "b"])));
+  act(() => view.result.current.open({ kind: "a" }));
+  act(() => view.result.current.setProof({ password: crypto.randomUUID(), code: "" }));
+
+  act(() => view.result.current.open({ kind: "b" }));
+
+  expect(view.result.current.proof.password).toBe("");
+});
+
 // #1466 r1 — the hook ends its own open dialog's session on logout, so a
 // caller that relies on it alone sees current() false for an attempt that
 // was in flight when the session ended.

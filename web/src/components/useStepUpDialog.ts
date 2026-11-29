@@ -7,7 +7,8 @@ import { useAuth } from "../auth/useAuth";
 // page's factor resets since #1466's review): which one is open,
 // what it acts on, and the proof typed into it. The proof never outlives the
 // dialog or the session (#308): every way out clears it (cancel, send,
-// logout), so opening does not. A closed dialog keeps what it showed, so its
+// logout), and so does opening, because a closing dialog's field can still
+// take input while it fades. A closed dialog keeps what it showed, so its
 // words stay through the exit fade; only an open one (active) can act.
 export function useStepUpDialog<T extends { kind: string }>({ openDialog, dismissDialog }: {
   openDialog: (scope: T["kind"]) => void;
@@ -29,6 +30,7 @@ export function useStepUpDialog<T extends { kind: string }>({ openDialog, dismis
 
   const open = useCallback((value: T) => {
     openDialog(value.kind);
+    setProof(NO_PROOF);
     setShown({ value, open: true });
   }, [openDialog]);
 

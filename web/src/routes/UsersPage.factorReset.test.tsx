@@ -231,6 +231,26 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
     expect(k.send()).not.toHaveBeenCalled();
   });
 
+  // #1466 r5 (Gemini P3-1) — a dialog cancelled while its step-up is out
+  // fades with its proof field still on screen, and input can reach it then.
+  // The next dialog opens with no proof.
+  it("opens with no proof that was typed into the last dialog while it closed", async () => {
+    let grant!: (value: { token: string; expiresAt: string }) => void;
+    mockStepUp.mockReturnValueOnce(new Promise((resolve) => { grant = resolve; }));
+    renderWithProviders(<UsersPage />, { token: ADMIN });
+    await screen.findByText(ENROLLED.email);
+    await openAndSubmit();
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    const closing = screen.getByRole("dialog", { hidden: true });
+    fireEvent.change(closing.querySelector("input[type=password]")!, { target: { value: crypto.randomUUID() } });
+    await act(async () => { grant({ token: "late-grant", expiresAt: "2026-01-01T00:05:00Z" }); });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    fireEvent.click(action(ENROLLED.email)!);
+
+    expect(within(dialog()).getByLabelText(/Your current password/)).toHaveValue("");
+  });
+
   // #1466 review — the screen ends the dialog with the session, as it does
   // its other dialogs: it closes, its proof is gone, and a grant that lands
   // afterwards sends nothing.
