@@ -5,4 +5,5 @@ export type { AccessTokenResponse } from "./types";
 export type { LoginOutcome, StepUpProof, SecondFactor, PasskeyCeremony, PasskeyAnswer } from "./session";
 export { setOnUnauthenticated, setOnTokensChanged, setOnTwoFactorEnrolmentRequired } from "./sessionState";
 export { getLastTraceId } from "./trace";
+export { getAccessToken } from "../auth/tokenStore";
 export { ApiError, CREDENTIALS_SUPERSEDED, isCredentialsSuperseded, isProblem } from "./errors";

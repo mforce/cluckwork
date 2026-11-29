@@ -13,6 +13,7 @@ import { AuthContext } from "../auth/AuthContext";
 import { FarmContext } from "../farm/FarmContext";
 import { MeContext } from "../session/SessionContext";
 import { farmState } from "../test/fixtures";
+import { clearAccessToken, setAccessToken } from "../auth/tokenStore";
 
 // #1280 — an Owner resets another user's two-factor (#1274 decision 17, G5.2's
 // SPA part). #1284 — and removes their passkeys, a separate action (record 1282
@@ -276,12 +277,18 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
       expect(k.send()).not.toHaveBeenCalled();
     });
 
-    // #1466 r1 (Gemini P3-5), r2 (Gemini P2-3, Opus P3-1) — a request already
-    // sent still finishes, but reads no Users list once the session ended.
-    // Logout unmounts the page through ProtectedRoute, with no render that
-    // sees the session end, so the check reads the session at settle time.
-    it("reads no list for a request that answers after a logout", async () => {
+    // #1466 r1 (Gemini P3-5), r2 (Gemini P2-3, Opus P3-1), r3 (Opus P3-1) — a
+    // request already sent still finishes, but reads no Users list once the
+    // session is over: after a logout, or after a refused refresh, which
+    // clears the token and leaves the session generation as it was. Either
+    // way ProtectedRoute unmounts the page with no render that sees it, so
+    // the check reads the session at settle time.
+    it.each([
+      ["a logout", () => logout()],
+      ["a refused refresh", async () => { clearAccessToken(); }],
+    ])("reads no list for a request that answers after %s", async (_, end) => {
       vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+      setAccessToken(crypto.randomUUID());
       let answer!: () => void;
       k.send().mockReturnValue(new Promise<void>((resolve) => { answer = resolve; }));
       const routed = (isAuthenticated: boolean) => (
@@ -304,13 +311,33 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
       await waitFor(() => expect(k.send()).toHaveBeenCalled());
       const reads = mockListUsers.mock.calls.length;
 
-      await act(async () => { await logout(); });
+      await act(async () => { await end(); });
       view.rerender(routed(false));
       await screen.findByText("login page");
       await act(async () => { answer(); });
       await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
       expect(mockListUsers).toHaveBeenCalledTimes(reads);
+    });
+
+    // #1466 r3 (trail flag 5) — a logout while the list read is out: the list
+    // it returns is not written to the page.
+    it("writes no list that a read started before a logout returns", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+      setAccessToken(crypto.randomUUID());
+      const view = render(tree(true));
+      await screen.findByText(ENROLLED.email);
+      let list!: (users: User[]) => void;
+      mockListUsers.mockReturnValueOnce(new Promise<User[]>((resolve) => { list = resolve; }));
+      const reads = mockListUsers.mock.calls.length;
+      await openAndSubmit();
+      await waitFor(() => expect(mockListUsers.mock.calls.length).toBeGreaterThan(reads));
+
+      await act(async () => { await logout(); });
+      await act(async () => { list([ENROLLED, UNENROLLED, SELF, user("u-late", "late@farm.test", false)]); });
+      view.rerender(tree(true));
+
+      expect(screen.queryByText("late@farm.test")).not.toBeInTheDocument();
     });
   });
 
