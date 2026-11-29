@@ -667,6 +667,33 @@ describe("focus after the passkey flow", () => {
     await waitFor(() => expect(document.getElementById(SECURITY_SUMMARY_ID)).toHaveFocus());
   });
 
+  // #1466 r1 (Gemini P2-3) — Set up leaves the flow and opens the step-up in
+  // one click. Focus goes to the heading first, so the step-up returns it
+  // there, and never back behind the open dialog.
+  it("returns focus to the Security heading after Cancel on the step-up the unsupported step opened", async () => {
+    vi.stubGlobal("PublicKeyCredential", undefined);
+    await renderAccount({ enabled: true, passkeys: [] });
+    await press(t("addPasskeyButton"), section());
+    const heading = () => document.getElementById(SECURITY_SUMMARY_ID);
+    const order: string[] = [];
+    const record = (e: FocusEvent) => {
+      const target = e.target as Element;
+      order.push(target === heading() ? "heading" : target.closest("[role=dialog]") ? "dialog" : "other");
+    };
+    document.addEventListener("focusin", record);
+    try {
+      await press(t("setUpTitle"));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(order).toContain("dialog");
+      expect(order.slice(order.indexOf("dialog"))).not.toContain("heading");
+
+      await press(tc("cancel"), dialog());
+      await waitFor(() => expect(heading()).toHaveFocus());
+    } finally {
+      document.removeEventListener("focusin", record);
+    }
+  });
+
   it("leaves focus in the step-up when the unsupported step sets up the app", async () => {
     vi.stubGlobal("PublicKeyCredential", undefined);
     await renderAccount({ enabled: true, passkeys: [] });
