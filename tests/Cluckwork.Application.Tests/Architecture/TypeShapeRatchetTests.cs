@@ -74,19 +74,60 @@ public sealed class TypeShapeRatchetTests
 
     internal sealed record TypeShape(int? ConstructorParameters, int? InterfaceMembers, int Files);
 
-    private static readonly Lazy<Dictionary<string, TypeShape>> RealTree = new(() =>
+    // The migrations tree, as FileSizeLimitTests excludes it; a folder named Migrations anywhere else is walked.
+    private const string MigrationsTree = "Cluckwork.Infrastructure/Persistence/Migrations/";
+
+    // Each src/ project compiled from source, with the web implicit usings for Api. The test project does not
+    // reference Api's packages, so some Api declarations do not resolve; that changes no count except an interface's
+    // inherited members, which EveryWalkedInterface_ResolvesItsBases pins.
+    private static readonly Lazy<IReadOnlyList<Compilation>> Compilations = new(() =>
     {
         var src = Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)
             ?? throw new InvalidOperationException("Cluckwork.slnx not found"), "src");
-        var projects = Directory.EnumerateDirectories(src).Select(Path.GetFileName).OfType<string>()
-            .Where(p => File.Exists(Path.Combine(src, p, p + ".csproj")));
-        return projects.AsParallel().SelectMany(project => Shapes(src, CompatibilityExceptionScanner.Compile(project,
+        return Directory.EnumerateDirectories(src).Select(Path.GetFileName).OfType<string>()
+            .Where(p => File.Exists(Path.Combine(src, p, p + ".csproj")))
+            .AsParallel()
+            .Select(project => (Compilation)CompatibilityExceptionScanner.Compile(project,
                 GuardScanner.EnumerateSourceFiles(Path.Combine(src, project))
-                    .Where(f => !GuardScanner.IsMigrationShaped(f.Replace('\\', '/')))
+                    .Where(f => !IsMigration(Path.GetRelativePath(src, f).Replace('\\', '/')))
                     .Select(CompatibilityExceptionScanner.Parse),
-                CompatibilityExceptionScanner.ImplicitUsings, CompatibilityExceptionScanner.References(project))))
-            .ToDictionary(StringComparer.Ordinal);
+                CompatibilityExceptionScanner.ImplicitUsings + (project == "Cluckwork.Api" ? CompatibilityExceptionScanner.WebImplicitUsings : ""),
+                CompatibilityExceptionScanner.References(project)))
+            .ToList();
     });
+
+    private static readonly Lazy<Dictionary<string, TypeShape>> RealTree = new(() =>
+    {
+        var src = Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)!, "src");
+        return Compilations.Value.SelectMany(c => Shapes(src, c)).ToDictionary(StringComparer.Ordinal);
+    });
+
+    [Fact]
+    public void EveryWalkedInterface_ResolvesItsBases()
+    {
+        var unresolved = Compilations.Value.SelectMany(UnresolvedBases).ToList();
+        Assert.True(unresolved.Count == 0, "An interface's base does not resolve, so its inherited members are not counted:\n  " + string.Join("\n  ", unresolved));
+    }
+
+    [Fact]
+    public void UnresolvedBases_FindsAnInterfaceWhoseBaseIsMissing() =>
+        Assert.Equal(["Fixture: IBroken"], UnresolvedBases(CSharpCompilation.Create("Fixture",
+            [CSharpSyntaxTree.ParseText("public interface IBase { } public interface IFine : IBase { } public interface IBroken : IMissing { }", path: "/fixture/A.cs")])));
+
+    [Theory]
+    [InlineData("Cluckwork.Infrastructure/Persistence/Migrations/20250101000000_Init.cs", true)]
+    [InlineData("Cluckwork.Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs", true)]
+    [InlineData("Cluckwork.Api/Migrations/20250101000000_Handler.cs", false)]
+    public void OnlyTheMigrationsTree_IsExcluded(string path, bool excluded) => Assert.Equal(excluded, IsMigration(path));
+
+    private static bool IsMigration(string relativePath) => relativePath.StartsWith(MigrationsTree, StringComparison.Ordinal);
+
+    private static IEnumerable<string> UnresolvedBases(Compilation compilation) => compilation.SyntaxTrees.SelectMany(tree =>
+        tree.GetRoot().DescendantNodes().OfType<InterfaceDeclarationSyntax>()
+            .Select(i => compilation.GetSemanticModel(tree).GetDeclaredSymbol(i))
+            .OfType<INamedTypeSymbol>()
+            .Where(i => i.Interfaces.Any(b => b.TypeKind == TypeKind.Error))
+            .Select(i => $"{compilation.AssemblyName}: {i.ToDisplayString()}"));
 
     [Fact]
     public void EveryClassConstructor_StaysWithinTheParameterCeiling()
