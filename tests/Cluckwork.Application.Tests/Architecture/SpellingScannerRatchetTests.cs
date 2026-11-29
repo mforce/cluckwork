@@ -76,8 +76,8 @@ public sealed class SpellingScannerRatchetTests
             var methods = found[type].Methods;
             if (methods > frozen)
                 failures.Add($"{type}: {methods} helper methods and local functions outside its tests, frozen at {frozen}. " +
-                    "If the new one is a new rule, write it as a Cluckwork.Analyzers diagnostic or a symbol walk instead; " +
-                    $"if it only helps a test, move it into the test, or raise the row to {methods} and say why in the PR.");
+                    "A new rule never goes into a legacy scanner: write it as a Cluckwork.Analyzers diagnostic or a symbol walk. " +
+                    $"Raise the row to {methods} only for a real fix, with the reason in the PR; a helper that only serves a test belongs in that test.");
             else if (methods < frozen)
                 failures.Add($"{type}: {methods} helper methods and local functions outside its tests, frozen at {frozen}. Lower its row to {methods}.");
         }
