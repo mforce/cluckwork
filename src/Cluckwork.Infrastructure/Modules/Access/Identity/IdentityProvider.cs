@@ -197,7 +197,6 @@ public sealed partial class IdentityProvider(
     private static bool IsConcurrencyFailure(IdentityResult result) =>
         result.Errors.Any(e => e.Code == "ConcurrencyFailure");
 
-
     // Owners of this account, EXCLUDING `excludingUserId`, who are not disabled.
     // Both callers of the last-Owner guard ask the same question, and the
     // DisabledAt exclusion is the part that is easy to omit: a naive count sees
