@@ -120,7 +120,9 @@ describe("an expired token's plain 401", () => {
 // A statement names the header through STEP_UP_HEADER by any import alias,
 // as a member (api.STEP_UP_HEADER or api["STEP_UP_HEADER"]), or the header's
 // own text in a string or a template, escapes read as written.
-// Out of reach: a name built from pieces at run time.
+// Out of reach: a name built from pieces at run time, and a private reader
+// reached through a value (an alias constant or a default object), such as a
+// sender hung on the reader and exported as `export const x = reader.send`.
 const HEADER_TEXT = /^x-cluckwork-step-up$/i;
 const OTHER_USES = [
   "api/client.ts: re-exports STEP_UP_HEADER",
@@ -153,7 +155,8 @@ function classify(statement: Node, file: string, listed: Set<string>): { sender:
   if (statement.type === "ExportNamedDeclaration" && isNode(statement.declaration) && functionValued && declared.length === 1)
     return { sender: declared[0]! };
   if (statement.type === "ExportNamedDeclaration" && !statement.declaration && specifiers.length > 0
-    && specifiers.every((s) => s.type === "ExportSpecifier" && nameOf(s.local) === "STEP_UP_HEADER" && nameOf(s.exported) === "STEP_UP_HEADER"))
+    && specifiers.filter((s) => nameOf(s.local) === "STEP_UP_HEADER" || nameOf(s.exported) === "STEP_UP_HEADER")
+      .every((s) => s.type === "ExportSpecifier" && nameOf(s.local) === "STEP_UP_HEADER" && nameOf(s.exported) === "STEP_UP_HEADER"))
     return { other: `${file}: re-exports STEP_UP_HEADER` };
   if (statement.type !== "ExportNamedDeclaration" && declared.length === 1 && declared[0] && !listed.has(declared[0]))
     return { other: `${file}: reads it in ${declared[0]}` };
@@ -168,7 +171,8 @@ function headerUses(file: string, source: string) {
     if (statement.type === "ImportDeclaration")
       for (const spec of statement.specifiers as Node[])
         if (spec.type === "ImportSpecifier" && namesHeader(spec.imported, header)) header.add(nameOf(spec.local)!);
-  // Names exported by a list or as the default: a reader among them is a sender.
+  // Names exported by a list or as the default: a reader among them is not
+  // module-private, so it is a violation.
   const listed = new Set(body.flatMap((statement) => statement.type === "ExportDefaultDeclaration" ? [nameOf(statement.declaration)]
     : statement.type === "ExportNamedDeclaration" && !statement.declaration && !statement.source
       ? (statement.specifiers as Node[]).map((spec) => nameOf(spec.local)) : []).filter((name) => name !== undefined));
@@ -213,6 +217,9 @@ describe("the step-up header's senders", () => {
     ["a second declarator beside the declaration", "api/request.ts",
       `export const STEP_UP_HEADER = "X-Cluckwork-Step-Up", grantHeaders = (t: string) => ({ [STEP_UP_HEADER]: t });`,
       [], ["api/request.ts:1: names the header"]],
+    // #1466 r3 (Gemini P3-2) — only the specifiers that name the header count.
+    ["a re-export beside another name", "api/client.ts",
+      `export { STEP_UP_HEADER, CSRF_HEADER } from "./request";`, [], ["api/client.ts: re-exports STEP_UP_HEADER"]],
     ["a re-export that also passes an alias", "api/client.ts",
       `export { STEP_UP_HEADER, STEP_UP_HEADER as GRANT } from "./request";`, [], ["api/client.ts:1: names the header"]],
     ["a reader exported by a list", "api/refresh.ts",
