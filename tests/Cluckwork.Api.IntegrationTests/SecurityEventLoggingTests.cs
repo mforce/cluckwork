@@ -316,26 +316,7 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
             .Options;
         await using var db = new AppDbContext(options, new TenantContext(), new FlockScope());
 
-        var provider = new IdentityProvider(
-            userManager,
-            services.GetRequiredService<RoleManager<ApplicationRole>>(),
-            services.GetRequiredService<IJwtTokenService>(),
-            db,
-            services.GetRequiredService<IOptions<JwtOptions>>(),
-            services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<IAuditWriter>(),
-            services.GetRequiredService<IStepUpGrantRegistry>(),
-            services.GetRequiredService<IHttpContextAccessor>(),
-            services.GetRequiredService<AuthSecurityEventLogger>(),
-            services.GetRequiredService<ILogger<IdentityProvider>>(),
-            services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
-            new AccountUserDirectory(db, services.GetRequiredService<ILookupNormalizer>()),
-            services.GetRequiredService<ITwoFactorCredentials>(),
-            services.GetRequiredService<IPasskeyCredentials>(),
-            services.GetRequiredService<TenantContext>(),
-            services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>(),
-            SessionsOn(db, services));
+        var provider = IdentityProviderOn(db, services);
 
         var rawRefreshToken = tokens.RefreshTokenForDirectCall;
 
@@ -381,26 +362,7 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
             .Options;
         await using var db = new AppDbContext(options, new TenantContext(), new FlockScope());
 
-        var provider = new IdentityProvider(
-            userManager,
-            services.GetRequiredService<RoleManager<ApplicationRole>>(),
-            services.GetRequiredService<IJwtTokenService>(),
-            db,
-            services.GetRequiredService<IOptions<JwtOptions>>(),
-            services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<IAuditWriter>(),
-            services.GetRequiredService<IStepUpGrantRegistry>(),
-            services.GetRequiredService<IHttpContextAccessor>(),
-            services.GetRequiredService<AuthSecurityEventLogger>(),
-            services.GetRequiredService<ILogger<IdentityProvider>>(),
-            services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
-            new AccountUserDirectory(db, services.GetRequiredService<ILookupNormalizer>()),
-            services.GetRequiredService<ITwoFactorCredentials>(),
-            services.GetRequiredService<IPasskeyCredentials>(),
-            services.GetRequiredService<TenantContext>(),
-            services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>(),
-            SessionsOn(db, services));
+        var provider = IdentityProviderOn(db, services);
 
         var rawRefreshToken = tokens.RefreshTokenForDirectCall;
 
