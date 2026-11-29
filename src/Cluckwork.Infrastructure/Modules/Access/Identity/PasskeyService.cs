@@ -1,5 +1,6 @@
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 
@@ -9,7 +10,15 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // Owner's removal of another user's. Every write runs outside IdempotentUnit,
 // under /api/v1/auth/passkeys on ResponseNotCacheable, except the Owner's
 // removal, which runs inside it as the two-factor reset does.
-public sealed partial class IdentityProvider
+public sealed class PasskeyService(
+    AppDbContext db,
+    IPasskeyCredentials passkeys,
+    UserSessionControl sessions,
+    IAuditWriter audit,
+    AuthSecurityEventLogger securityEvents,
+    TimeProvider timeProvider,
+    TenantContext tenant,
+    CurrentUserContext currentUser) : IPasskeyService
 {
     private static readonly Error PasskeyLimitReached =
         new(PasskeyErrorCodes.LimitReached, $"You already have {PasskeyCredentials.MaxPasskeys} passkeys. Remove one to add another.");
