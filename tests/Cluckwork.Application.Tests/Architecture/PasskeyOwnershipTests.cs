@@ -42,6 +42,7 @@ public sealed class PasskeyOwnershipTests
     private const string Owner = InInfrastructure + Identity + "PasskeyCredentials";
     private const string UserType = Identity + "ApplicationUser";
     private const string CeremonyType = Identity + "PasskeyCeremony";
+    private const string TenantCheck = Owner + ".RequireTenant(System.Guid)";
     private const string CeremonyGetter = InInfrastructure + "Cluckwork.Infrastructure.Persistence.AppDbContext.PasskeyCeremonies.get";
 
     // The owned names, each a kind of reference the walk reports.
@@ -139,6 +140,21 @@ public sealed class PasskeyOwnershipTests
         Assert.True(writers.Count >= 3, $"the walk found {writers.Count} members that write passkey rows, below its floor of 3");
         var missing = Uncounted(RealTree.Value).ToList();
         Assert.True(missing.Count == 0, "passkey rows are added or deleted without a PasskeyCount write in:\n  " + string.Join("\n  ", missing));
+    }
+
+    // The interceptor stamps a new row's AccountId from the resolved tenant, so
+    // every member that adds or deletes passkey rows checks the farm it was
+    // given is that tenant (#1480). The check is the owner's own method, keyed
+    // by its declared signature.
+    [Fact]
+    public void EveryMemberThatAddsOrDeletesPasskeyRows_ChecksTheTenant()
+    {
+        Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Method == TenantCheck);
+        var writers = Writers(RealTree.Value);
+        Assert.True(writers.Count >= 3, $"the walk found {writers.Count} members that write passkey rows, below its floor of 3");
+        var checking = RealTree.Value.Where(h => h.Kind == "checks tenant").Select(h => h.Method).ToHashSet();
+        var missing = writers.Where(w => !checking.Contains(w)).Order(StringComparer.Ordinal).ToList();
+        Assert.True(missing.Count == 0, $"passkey rows are added or deleted without calling {TenantCheck} in:\n  " + string.Join("\n  ", missing));
     }
 
     // Each branch of the write walk, on a fixture member outside the owner that
@@ -350,6 +366,8 @@ public sealed class PasskeyOwnershipTests
             foreach (var parameter in written.OfType<ITypeParameterSymbol>().Where(t => t.DeclaringMethod is not null).Distinct(SymbolEqualityComparer.Default))
                 yield return At(node, "writes a type parameter", TypeParameterKey(((ITypeParameterSymbol)parameter!).DeclaringMethod!, ((ITypeParameterSymbol)parameter).Ordinal));
             if (invocation is null) continue;
+            if (Key(invocation.TargetMethod) == TenantCheck)
+                yield return At(node, "checks tenant", TenantCheck);
             var arguments = invocation.TargetMethod.TypeArguments;
             for (var i = 0; i < arguments.Length; i++)
                 if (IsPasskey(arguments[i]) || ElementTypes(arguments[i]).Any(IsPasskey))
