@@ -123,9 +123,14 @@ internal sealed class ClientMetadataDocuments(
             else
                 await applications.UpdateAsync(row, descriptor.Value, ct);
         }
+        // Frozen when CW1005 was added: this takes any unique violation on the applications table as the
+        // concurrent copy. Besides its key, the table's one unique index is IX_OpenIddictApplications_ClientId; naming it is a
+        // behaviour change that waits for a maintainer decision.
+#pragma warning disable CW1005
         catch (Exception exception) when (exception is OpenIddictExceptions.ValidationException
             or OpenIddictExceptions.ConcurrencyException
             || exception is DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } })
+#pragma warning restore CW1005
         {
             // A concurrent request stored its copy first (a duplicate client id to OpenIddict,
             // a unique or concurrency conflict to the database), and that copy passed the same
