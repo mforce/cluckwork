@@ -105,13 +105,14 @@ describe("isProductionSource", () => {
 });
 
 describe("productionStepUpUses", () => {
-  // Seven in the Users hooks (disable and enable share one), /connect's and
-  // the Account page Security section's.
+  // Six in the Users hooks (disable and enable share one), /connect's, and
+  // the shared step-up dialog's, which the Account page and the Users page's
+  // factor resets send through.
   it("finds every call site in the SPA, each under its own name, and no other use", () => {
     const { sites: found, violations } = productionStepUpUses();
 
     expect(violations).toEqual([]);
-    expect(found.length).toBeGreaterThanOrEqual(9);
+    expect(found.length).toBeGreaterThanOrEqual(8);
     expect(new Set(found).size).toBe(found.length);
   });
 });

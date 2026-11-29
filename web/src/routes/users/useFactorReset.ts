@@ -1,7 +1,7 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { listUsers, removeUserPasskeys, resetUserTwoFactor } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
-import { ApiError, currentSessionGeneration, isSessionLive, stepUp, NO_PROOF } from "../../api/client";
+import { ApiError, currentSessionGeneration, isSessionLive } from "../../api/client";
 import type { DialogAction } from "../../components/useDialogAction";
 import { useStepUpDialog } from "../../components/useStepUpDialog";
 import i18n from "../../i18n";
@@ -32,8 +32,8 @@ type Reset = { kind: FactorReset; user: User };
 
 // Same shape as useDisableEnable: the flight guard, the message slots and the
 // idempotency keys stay on the page (#703). One dialog serves every kind. Its
-// open payload, proof, exit fade and logout cleanup are the shared step-up
-// dialog's, as on the Account page.
+// open payload, its proof and the proof's send, the exit fade and the logout
+// cleanup are the shared step-up dialog's, as on the Account page.
 export function useFactorReset({
   dialog,
   setUsers,
@@ -71,9 +71,7 @@ export function useFactorReset({
     // here, before the list read and again before its answer is written.
     const generation = currentSessionGeneration();
     await run(scope, async (current) => {
-      const enteredProof = proof;
-      setProof(NO_PROOF);
-      const token = (await stepUp(enteredProof)).token;
+      const token = await resetDialog.prove();
       if (!current()) return;
 
       await config.send(user.id, keyFor(scope), token).catch((err: unknown) => {
