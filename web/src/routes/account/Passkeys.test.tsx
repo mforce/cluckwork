@@ -458,11 +458,11 @@ describe("renaming and removing", () => {
 // #308 — the grant, the typed proof and the create step never outlive the
 // dialog or the session (r1, Opus O04 and O05, Fable X1 to X4).
 describe("the grant and the proof", () => {
-  const tree = (isAuthenticated: boolean, credentialKey: string | null = null) => (
+  const tree = (isAuthenticated: boolean, credentialKey: string | null = null, twoFactor = false) => (
     <MemoryRouter>
       <AuthContext.Provider value={{
         isAuthenticated, isLoading: false, isAdmin: false, role: "Worker", userId: "u1",
-        mustChangePassword: false, twoFactor: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey, unauthenticatedReason: null,
+        mustChangePassword: false, twoFactor, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey, unauthenticatedReason: null,
         login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
       }}>
         <RecoveryCodesProvider>
@@ -474,6 +474,43 @@ describe("the grant and the proof", () => {
     </MemoryRouter>
   );
   const passwordField = () => within(dialog()).getByLabelText(/Your current password/);
+  const stepUpWithProof = async () => {
+    fireEvent.change(passwordField(), { target: { value: freshPassword() } });
+    const code = within(dialog()).queryByLabelText(/Authenticator or recovery code/);
+    if (code) fireEvent.change(code, { target: { value: freshCode() } });
+    await press(t("continueButton"), dialog());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  };
+
+  // #1466 r2 (Opus P2-1, Gemini P2-2) — Start again after a superseded
+  // finish. The user's factors changed in another tab meanwhile, so the
+  // warning follows the reloaded list and session, not the first entry.
+  it.each([
+    ["warns after two-factor was turned off elsewhere", true, false, true],
+    ["does not warn after two-factor was turned on elsewhere", false, true, false],
+  ])("on Start again %s", async (_, enrolledBefore, enrolledAfter, warned) => {
+    mockList.mockResolvedValue({ enabled: true, passkeys: [] });
+    const view = render(tree(true, "u1:1", enrolledBefore));
+    await screen.findByRole("region", { name: t("passkeysHeading") });
+    await press(t("addPasskeyButton"), section());
+    await stepUpWithProof();
+    expect(screen.queryByText(t("passkeySessionWarning")) !== null).toBe(!enrolledBefore);
+    mockStart.mockResolvedValue({ ceremony: crypto.randomUUID(), options: {} as PublicKeyCredentialCreationOptionsJSON });
+    create.mockResolvedValue(credential().value);
+    mockRegister.mockRejectedValueOnce(await parseError(new Response(
+      JSON.stringify({ title: "Auth.CredentialsSuperseded", detail: "Your credentials changed." }), { status: 401 })));
+    await press(t("createPasskeyButton"));
+    await screen.findByRole("button", { name: t("startAgainButton") });
+
+    const reads = mockList.mock.calls.length;
+    view.rerender(tree(true, "u1:2", enrolledAfter));
+    await waitFor(() => expect(mockList.mock.calls.length).toBeGreaterThan(reads));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await press(t("startAgainButton"));
+    await stepUpWithProof();
+
+    expect(screen.queryByText(t("passkeySessionWarning")) !== null).toBe(warned);
+  });
 
   it("leaves the create step, and its grant, the instant the session ends", async () => {
     mockList.mockResolvedValue({ enabled: true, passkeys: [] });
