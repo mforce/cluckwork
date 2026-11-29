@@ -103,7 +103,8 @@ public sealed class TypeShapeRatchetTests
         var interfaces = RealTree.Value.Where(t => t.Value.InterfaceMembers is not null).ToDictionary(t => t.Key, t => t.Value.InterfaceMembers!.Value);
         Assert.True(interfaces.Count >= InterfaceFloor, $"Walked {interfaces.Count} interfaces, below the floor of {InterfaceFloor}; a project is missing.");
         AssertWithin(Evaluate("members (methods, properties, events), its own and inherited", MaxInterfaceMembers, interfaces, LegacyInterfaces,
-            "Do not move members into another interface it inherits to get under the number: inherited members count."));
+            "Put new members on a new small contract interface in the module's Contracts folder, as IAccessOperations sits beside " +
+            "IAccessModule; do not move members into another interface it inherits to get under the number: inherited members count."));
     }
 
     [Fact]
@@ -111,7 +112,7 @@ public sealed class TypeShapeRatchetTests
     {
         Assert.True(RealTree.Value.Count >= TypeFloor, $"Walked {RealTree.Value.Count} types, below the floor of {TypeFloor}; a project is missing.");
         AssertWithin(Evaluate("files declaring it", MaxFilesPerType, RealTree.Value.ToDictionary(t => t.Key, t => t.Value.Files), LegacyFiles,
-            "Do not move the extra code into a base class or a helper type only to get under the number."));
+            "Put new endpoints in a new endpoints class; do not move the extra code into a base class or a helper type only to get under the number."));
     }
 
     [Fact]
