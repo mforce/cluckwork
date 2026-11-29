@@ -3,6 +3,7 @@ using System.Text.Json;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Users;
+using Cluckwork.Domain.Common;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Infrastructure.Persistence;
@@ -216,6 +217,35 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.NotFound, byOtherFarm.StatusCode);
         Assert.True(factory.BeforeCommand.Fired, "the concurrent demotion never ran");
         Assert.Equal((HttpStatusCode.Forbidden, AppError.Forbidden().Code), await TitleOf(byDemoted));
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+    }
+
+    // The two-factor reset and an Owner's passkey removal lock the farm the
+    // tenant resolves to, and refuse with the given farm's 404 when that is
+    // another farm, before the actor check and before any write.
+    [Theory]
+    [InlineData("ResetTwoFactor")]
+    [InlineData("RemovePasskeys")]
+    public async Task AnOwnersFactorReset_UnderAnotherFarmsTenant_IsNotFound_AndChangesNothing(string operation)
+    {
+        var (accountId, _, _) = await FarmWithOwnerAsync();
+        var email = $"pk-{Guid.NewGuid():N}@test.local";
+        await factory.SeedUserAsync(accountId, email, Roles.Manager);
+        var userId = await UserIdAsync(accountId, email);
+        await factory.SeedPasskeysAsync(accountId, userId, 1);
+        var (otherFarm, otherOwnerId, _) = await FarmWithOwnerAsync();
+
+        using var scope = factory.Services.CreateScope().ResolveTenantAndActor(otherFarm, otherOwnerId);
+        var result = operation switch
+        {
+            "ResetTwoFactor" => await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+                .ResetUserTwoFactorAsync(accountId, userId, otherOwnerId),
+            "RemovePasskeys" => await scope.ServiceProvider.GetRequiredService<IPasskeyService>()
+                .RemoveUserPasskeysAsync(accountId, userId, otherOwnerId),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+
+        Assert.Equal(Error.NotFound("Accounts", accountId).Code, result.Error.Code);
         Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
     }
 
