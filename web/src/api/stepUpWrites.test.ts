@@ -142,21 +142,21 @@ function namesHeader(node: unknown, header: Set<string>): boolean {
 }
 
 // What a top-level statement that names the header is, by what it declares.
-function classify(statement: Node, file: string, listed: Set<string>): { sender: string } | { other: string } {
+function classify(statement: Node, file: string, listed: Set<string>, header: Set<string>): { sender: string } | { other: string } {
   const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
   const declarators = isNode(declaration) && declaration.type === "VariableDeclaration" ? declaration.declarations as Node[] : [];
   const declared = isNode(declaration) && declaration.type === "FunctionDeclaration" ? [nameOf(declaration.id)]
     : declarators.map((d) => nameOf(d.id));
   const functionValued = isNode(declaration) && (declaration.type === "FunctionDeclaration"
     || (declarators.length === 1 && /^(Arrow)?Function(Expression)?$/.test((declarators[0]!.init as Node | undefined)?.type ?? "")));
-  const specifiers = (statement.specifiers as Node[] | undefined) ?? [];
+  // A re-export's specifiers that name the header, by its name or any import alias.
+  const headerSpecifiers = ((statement.specifiers as Node[] | undefined) ?? []).filter((s) => namesHeader(s, header));
 
   if (declared.length === 1 && declared[0] === "STEP_UP_HEADER") return { other: `${file}: declares STEP_UP_HEADER` };
   if (statement.type === "ExportNamedDeclaration" && isNode(statement.declaration) && functionValued && declared.length === 1)
     return { sender: declared[0]! };
-  if (statement.type === "ExportNamedDeclaration" && !statement.declaration && specifiers.length > 0
-    && specifiers.filter((s) => nameOf(s.local) === "STEP_UP_HEADER" || nameOf(s.exported) === "STEP_UP_HEADER")
-      .every((s) => s.type === "ExportSpecifier" && nameOf(s.local) === "STEP_UP_HEADER" && nameOf(s.exported) === "STEP_UP_HEADER"))
+  if (statement.type === "ExportNamedDeclaration" && !statement.declaration && isNode(statement.source) && headerSpecifiers.length > 0
+    && headerSpecifiers.every((s) => s.type === "ExportSpecifier" && nameOf(s.local) === "STEP_UP_HEADER" && nameOf(s.exported) === "STEP_UP_HEADER"))
     return { other: `${file}: re-exports STEP_UP_HEADER` };
   if (statement.type !== "ExportNamedDeclaration" && declared.length === 1 && declared[0] && !listed.has(declared[0]))
     return { other: `${file}: reads it in ${declared[0]}` };
@@ -180,7 +180,7 @@ function headerUses(file: string, source: string) {
   const others: string[] = [];
   for (const statement of body) {
     if (statement.type === "ImportDeclaration" || !namesHeader(statement, header)) continue;
-    const use = classify(statement, file, listed);
+    const use = classify(statement, file, listed, header);
     if ("sender" in use) senders.push(use.sender);
     else others.push(use.other);
   }
@@ -220,8 +220,17 @@ describe("the step-up header's senders", () => {
     // #1466 r3 (Gemini P3-2) — only the specifiers that name the header count.
     ["a re-export beside another name", "api/client.ts",
       `export { STEP_UP_HEADER, CSRF_HEADER } from "./request";`, [], ["api/client.ts: re-exports STEP_UP_HEADER"]],
+    ["a re-export beside another name renamed", "api/client.ts",
+      `export { STEP_UP_HEADER, CSRF_HEADER as CSRF } from "./request";`, [], ["api/client.ts: re-exports STEP_UP_HEADER"]],
     ["a re-export that also passes an alias", "api/client.ts",
       `export { STEP_UP_HEADER, STEP_UP_HEADER as GRANT } from "./request";`, [], ["api/client.ts:1: names the header"]],
+    // #1466 r4 (Opus P2-1, Gemini P2-1, the reporter's P2-1) — an import alias
+    // names the header too, so a re-export of it is no plain re-export.
+    ["a re-export of an import alias beside the plain one", "api/client.ts",
+      `import { STEP_UP_HEADER, STEP_UP_HEADER as H } from "./request";\nexport { STEP_UP_HEADER, H as GRANT };`,
+      [], ["api/client.ts:2: names the header"]],
+    ["a re-export of an import alias alone", "api/client.ts",
+      `import { STEP_UP_HEADER as H } from "./request";\nexport { H as GRANT };`, [], ["api/client.ts:2: names the header"]],
     ["a reader exported by a list", "api/refresh.ts",
       `import { STEP_UP_HEADER } from "./request";\nconst isUnresendable = (h: Headers) => h.has(STEP_UP_HEADER);\nexport { isUnresendable };`,
       [], ["api/refresh.ts:2: names the header"]],
