@@ -17,12 +17,14 @@ export function useStepUpDialog<T extends { kind: string }>({ openDialog, dismis
   const [proof, setProof] = useState<StepUpProof>(NO_PROOF);
   const active = shown?.open ? shown.value : null;
 
-  // The caller's own logout effect dismisses every scope of its dialog action.
+  // Logout also ends the open dialog's session, so an attempt in flight from
+  // it is no longer current().
   useEffect(() => {
     if (isAuthenticated) return;
     setProof(NO_PROOF);
     setShown(null);
-  }, [isAuthenticated]);
+    if (active) dismissDialog(active.kind);
+  }, [isAuthenticated, active, dismissDialog]);
 
   const open = useCallback((value: T) => {
     openDialog(value.kind);
