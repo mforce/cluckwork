@@ -60,7 +60,7 @@ it("opens no browser ceremony when the page unmounts while the options are pendi
   vi.mocked(startPasskeyRegistration).mockReturnValueOnce(waiting.promise);
   const view = await toCreateStep();
   let flight!: Promise<void>;
-  act(() => { flight = view.result.current.onCreate(event); });
+  act(() => { flight = view.result.current.onCreate(event, "Passkey"); });
   view.unmount();
   await act(async () => { waiting.resolve(options()); await flight; });
 
@@ -73,7 +73,7 @@ it("sends no credential when the page unmounts while the browser is pending", as
   create.mockReturnValueOnce(waiting.promise);
   const view = await toCreateStep();
   let flight!: Promise<void>;
-  act(() => { flight = view.result.current.onCreate(event); });
+  act(() => { flight = view.result.current.onCreate(event, "Passkey"); });
   await waitFor(() => expect(create).toHaveBeenCalledOnce());
   view.unmount();
   await act(async () => { waiting.resolve(credential()); await flight; });
@@ -86,7 +86,7 @@ it("opens no browser ceremony after a logout while the options are pending", asy
   vi.mocked(startPasskeyRegistration).mockReturnValueOnce(waiting.promise);
   const view = await toCreateStep();
   let flight!: Promise<void>;
-  act(() => { flight = view.result.current.onCreate(event); });
+  act(() => { flight = view.result.current.onCreate(event, "Passkey"); });
   await act(async () => {
     auth.isAuthenticated = false;
     view.rerender();

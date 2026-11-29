@@ -9,9 +9,9 @@ import { AuthContext } from "../../auth/AuthContext";
 import { FarmContext } from "../../farm/FarmContext";
 import { MeContext } from "../../session/SessionContext";
 import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "./recoveryCodes";
-import { getTwoFactorStatus, listMyConnectedApps, listPasskeys, regenerateRecoveryCodes, startTwoFactor } from "../../api/cluckwork";
+import { confirmTwoFactor, getTwoFactorStatus, listMyConnectedApps, listPasskeys, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { TwoFactorStatus } from "../../api/cluckwork";
-import { ApiError, confirmTwoFactor, stepUp, turnOffTwoFactor } from "../../api/client";
+import { ApiError, stepUp } from "../../api/client";
 import { parseError } from "../../api/errors";
 import i18n from "../../i18n";
 import { freshPassword } from "../../test/passwords";
@@ -26,12 +26,12 @@ vi.mock("../../api/cluckwork", async (importOriginal) => ({
   regenerateRecoveryCodes: vi.fn(),
   listMyConnectedApps: vi.fn(),
   listPasskeys: vi.fn(),
+  confirmTwoFactor: vi.fn(),
+  turnOffTwoFactor: vi.fn(),
 }));
 vi.mock("../../api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/client")>(),
   stepUp: vi.fn(),
-  confirmTwoFactor: vi.fn(),
-  turnOffTwoFactor: vi.fn(),
   changePassword: vi.fn(),
   logout: vi.fn(),
   setOnTokensChanged: vi.fn(),
@@ -340,6 +340,23 @@ describe("an enrolled user's step-up actions", () => {
 
     expect(await within(dialog()).findByRole("alert")).toHaveTextContent(i18n.t("errors:Auth.CredentialsSuperseded"));
     expect(mockTurnOff).toHaveBeenCalledTimes(1);
+  });
+
+  // #1466 r2 (Opus P3-3, Gemini P3-4) — the closing step-up keeps its form
+  // through the fade, but only an open one acts: a submit from it sends nothing.
+  it("sends nothing from a Turn off dialog that is closing", async () => {
+    await renderAccount(ON);
+    await press(t("turnOffButton"));
+    await press(i18n.t("common:cancel"), dialog());
+
+    const closing = screen.getByRole("dialog", { hidden: true });
+    fireEvent.change(within(closing).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
+    fireEvent.change(within(closing).getByLabelText(/Authenticator or recovery code/), { target: { value: freshCode() } });
+    await act(async () => { fireEvent.submit(closing.querySelector("form") ?? closing.closest("form")!); });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(mockStepUp).not.toHaveBeenCalled();
+    expect(mockTurnOff).not.toHaveBeenCalled();
   });
 });
 

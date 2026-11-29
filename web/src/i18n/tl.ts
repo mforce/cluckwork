@@ -1975,7 +1975,8 @@ export const tl = {
     confirmItsYouHeading: "Kumpirmahin na ikaw ito",
     signedInAsCaption: "Naka-sign in bilang {{email}}",
     twoFactorResetMessage: "Na-reset ang two-factor authentication ni {{email}}.",
-    resetTwoFactorNotFoundError: "Hindi nakita ang user na ito. I-reload ang page.",
+    // Either factor reset whose target is gone (a 404).
+    userNotFoundError: "Hindi nakita ang user na ito. I-reload ang page.",
     // #1284 — an Owner removes another user's passkeys (#1283 "Users A").
     passkeysField: "Mga passkey",
     passkeysNone: "Wala",
@@ -1992,7 +1993,6 @@ export const tl = {
     removePasskeysNote:
       "Mananatili ang kanyang authenticator app at mga recovery code. Hiwalay na aksyon ang pag-reset ng two-factor authentication.",
     passkeysRemovedMessage: "Inalis ang mga passkey ni {{email}}. Natapos ang bawat session at connected app ng user na ito.",
-    removePasskeysNotFoundError: "Hindi nakita ang user na ito. I-reload ang page.",
     ownPasskeysHint: "Pamahalaan ang sarili mong mga passkey sa Account / Seguridad.",
   },
 

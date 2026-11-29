@@ -1,7 +1,7 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { changeUserEmail, listUsers } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
-import { ApiError, stepUp, NO_PROOF } from "../../api/client";
+import { ApiError, isCredentialsSuperseded, stepUp, NO_PROOF } from "../../api/client";
 import type { StepUpProof } from "../../api/client";
 import type { DialogAction } from "../../components/useDialogAction";
 import { errText } from "../../lib/errText";
@@ -89,7 +89,7 @@ export function useChangeEmail({
         // The actor's own change ended their sessions, so this read can be
         // refused as superseded; the sign-in screen says why, not the dialog.
         const fresh = await listUsers().catch((err: unknown) => {
-          if (targetId === myId && superseded(err)) return null;
+          if (targetId === myId && isCredentialsSuperseded(err)) return null;
           throw err;
         });
         if (!current() || fresh === null) return;
@@ -112,6 +112,3 @@ export function useChangeEmail({
 
   return { openEmail, closeEmail, onChangeEmail };
 }
-
-const superseded = (err: unknown) =>
-  err instanceof ApiError && err.status === 401 && err.title === "Auth.CredentialsSuperseded";

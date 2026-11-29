@@ -4087,8 +4087,8 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
     } },
     { site: "useDisableEnable.onSubmitStepUp", submit: "Disable", open: () => inspector(/worker@farm.test/, "disable") },
     { site: "useDisableEnable.onSubmitStepUp", submit: "Enable", open: () => inspector(/disabled@farm.test/, "enable") },
-    { site: "useFactorReset.onReset", submit: "Reset two-factor", open: () => inspector(/enrolled@farm.test/, "reset two-factor") },
-    { site: "useFactorReset.onReset", submit: "Remove passkeys", open: () => inspector(/passkeys@farm.test/, "remove passkeys") },
+    { site: "useStepUpDialog.prove", submit: "Reset two-factor", open: () => inspector(/enrolled@farm.test/, "reset two-factor") },
+    { site: "useStepUpDialog.prove", submit: "Remove passkeys", open: () => inspector(/passkeys@farm.test/, "remove passkeys") },
     { site: "useFlockAccess.onAssign", submit: "Assign flock", open: async () => {
       setAssignmentsFor("u-w", []);
       await act(async () => { inspector(/worker@farm.test/, "flocks"); });

@@ -3,9 +3,9 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { freshCode } from "../../test/codes";
 import { makeToken } from "../../test/jwt";
 import { getAccessToken } from "../../auth/tokenStore";
-import { getTwoFactorStatus, regenerateRecoveryCodes } from "../../api/cluckwork";
+import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes } from "../../api/cluckwork";
 import type { TwoFactorStatus } from "../../api/cluckwork";
-import { ApiError, confirmTwoFactor, logout, setOnTokensChanged, stepUp } from "../../api/client";
+import { ApiError, logout, setOnTokensChanged, stepUp } from "../../api/client";
 import { isSignedOut, login as signInHere, logout as endSessionHere } from "../../api/session";
 import i18n from "../../i18n";
 import { t, EMAIL, freshCodes, codesDialog, deferred, renderApp, rail, skipLink, LEAVE, proveAndSubmit, toScan, confirmPending, regenerateOpen, regeneratePending, leave, backToAccount, codesShown, sessionEnds, expectNoCodesAnywhere, tabCloseAsks, setUpRecoveryCodesApp } from "../../test/recoveryCodesApp";
@@ -21,11 +21,11 @@ vi.mock("../../api/cluckwork", async (importOriginal) => ({
   startTwoFactor: vi.fn(),
   regenerateRecoveryCodes: vi.fn(),
   listMyConnectedApps: vi.fn(),
+  confirmTwoFactor: vi.fn(),
 }));
 vi.mock("../../api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/client")>(),
   stepUp: vi.fn(),
-  confirmTwoFactor: vi.fn(),
   logout: vi.fn(),
   setOnTokensChanged: vi.fn(),
   setOnUnauthenticated: vi.fn(),
@@ -34,6 +34,11 @@ vi.mock("../../api/client", async (importOriginal) => ({
 beforeEach(setUpRecoveryCodesApp);
 
 afterEach(() => vi.unstubAllGlobals());
+
+// The page's own button. hidden: the codes dialog hides the page; and a closing
+// step-up dialog keeps its submit, of the same name, through its exit fade.
+const pageButton = (name: string) =>
+  screen.getAllByRole("button", { name, hidden: true }).find((button) => !button.closest("[role=dialog]"))!;
 
 describe("while confirm is in flight", () => {
   it.each(Object.keys(LEAVE) as (keyof typeof LEAVE)[])("%s leaves, and the codes still show when confirm settles", async (how) => {
@@ -323,7 +328,7 @@ describe("what the slot holds after a request ends", () => {
     const answer = await regeneratePending();
     await act(async () => { answer.resolve({ recoveryCodes: freshCodes() }); });
     const dialog = await screen.findByRole("dialog", { name: t("codesHeading") });
-    const regenerate = () => screen.getByRole("button", { name: t("regenerateButton"), hidden: true });
+    const regenerate = () => pageButton(t("regenerateButton"));
     expect(regenerate()).toBeDisabled();
 
     fireEvent.click(within(dialog).getByRole("checkbox", { name: t("savedCheckbox") }));
@@ -409,7 +414,7 @@ describe("the status while it reloads after a request settles", () => {
     const answer = request === "confirm" ? await confirmPending() : await regeneratePending();
     const status = deferred<TwoFactorStatus>();
     vi.mocked(getTwoFactorStatus).mockReturnValueOnce(status.promise);
-    const button = () => screen.getByRole("button", { name: t(key), hidden: true });
+    const button = () => pageButton(t(key));
 
     await act(async () => { answer.resolve({ recoveryCodes: freshCodes() }); });
     await saveAndDone();

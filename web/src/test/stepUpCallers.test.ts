@@ -105,8 +105,10 @@ describe("isProductionSource", () => {
 });
 
 describe("productionStepUpUses", () => {
-  // Seven in the Users hooks (disable and enable share one), /connect's and
-  // the Account page Security section's.
+  // Nine: seven in the Users hooks (disable and enable share one, and flock
+  // access has two, assign and unassign), /connect's, and the shared step-up
+  // dialog's, which the Account page and the Users page's factor resets send
+  // through.
   it("finds every call site in the SPA, each under its own name, and no other use", () => {
     const { sites: found, violations } = productionStepUpUses();
 
