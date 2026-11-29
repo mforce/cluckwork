@@ -219,8 +219,8 @@ export function UsersPage() {
   const { openEmail } = email;
   const disable = useDisableEnable({ dialog, setUsers, keyFor, clearKey, setMessage, stepUpProof, setStepUpProof });
   const { openStepUp } = disable;
-  const reset = useFactorReset({ dialog, setUsers, keyFor, clearKey, setMessage });
-  const { openReset } = reset;
+  const factorReset = useFactorReset({ dialog, setUsers, keyFor, clearKey, setMessage });
+  const { openReset } = factorReset;
   const flock = useFlockAccess({
     dialog, keyFor, clearKey,
     assignFlock, setAssignFlock, setAssignFlockGen, assignFlockSnapshot, setAssignPickerOpen,
@@ -401,7 +401,7 @@ export function UsersPage() {
 
       <DisableEnableDialog {...disable} {...{ busy, isPending, errors, stepUpProof, setStepUpProof }} />
 
-      <FactorResetDialog {...reset} {...{ busy, isPending, errors }} />
+      <FactorResetDialog {...factorReset} {...{ busy, isPending, errors }} />
     </section>
   );
 }
