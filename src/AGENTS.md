@@ -104,6 +104,7 @@ A guard, a verb or the Dockerfile already carries each rule below, so this file 
 - `bootstrap-admin` creates an Owner only when the default farm has none (`BootstrapAdminCommandTests`). → [`283-first-run-admin-provisioning.md`](../docs/decisions/283-first-run-admin-provisioning.md)
 - `recover-admin` resets an admin in one audited transaction (`RecoverAdminCommandTests`, the [runbook](../docs/runbooks/break-glass-account-recovery.md)). → [`265-break-glass-recovery.md`](../docs/decisions/265-break-glass-recovery.md)
 - The Dockerfile runs the runtime stage non-root on digest-pinned bases. `image-scan.yml` files an issue for each fixable HIGH or CRITICAL finding but gates nothing. → [`267-container-hardening.md`](../docs/decisions/267-container-hardening.md)
+- A file under `tests/` holds at most 1,500 lines, as test code under `web/src/` does; split a test class by behaviour before it reaches the cap (`FileSizeLimitTests`).
 - `AccessOwnershipClaimTests` keeps `IIdentityProvider`, `IStepUpGrantService` and `IPasskeyService` Access-owned, so the ownership walk fails a peer or adapter that takes any of them. → [`857-access-contract.md`](../docs/decisions/857-access-contract.md)
 
 ### Deploy invariant: exactly ONE serving API instance (#271)
