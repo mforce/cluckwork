@@ -39,6 +39,7 @@ public sealed class AccessModule(
     SetStepperUnitHandler setStepperUnit,
     ChangeOwnPasswordHandler changeOwnPassword,
     IIdentityProvider identity,
+    IPasskeyService passkeys,
     IStepUpGrantService stepUp,
     IOptions<PasskeyOptions> passkeyOrigins,
     FirstRunStatusService firstRun,
@@ -189,30 +190,30 @@ public sealed class AccessModule(
     public Task<Result<PasskeyCeremonyStart>> StartPasskeyRegistrationAsync(
         Guid accountId, Guid userId, string requestHost, CancellationToken ct) =>
         WhenPasskeysOnAsync(requestHost,
-            async () => Result.Success(await identity.StartPasskeyRegistrationAsync(accountId, userId, requestHost, ct)));
+            async () => Result.Success(await passkeys.StartPasskeyRegistrationAsync(accountId, userId, requestHost, ct)));
 
     // Decision 15: the grant is spent at the finish, before the transaction.
     public Task<Result<PasskeyRegistration>> RegisterPasskeyAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken,
         Guid ceremony, string credentialJson, string name, string requestHost, CancellationToken ct) =>
         WhenPasskeysOnAsync(requestHost, () => WithGrantAsync(accountId, userId, stepUpToken,
-            () => identity.RegisterPasskeyAsync(accountId, userId, credentialEpoch, ceremony, credentialJson, name, requestHost, ct), ct));
+            () => passkeys.RegisterPasskeyAsync(accountId, userId, credentialEpoch, ceremony, credentialJson, name, requestHost, ct), ct));
 
     private Task<Result<T>> WhenPasskeysOnAsync<T>(string requestHost, Func<Task<Result<T>>> work) =>
         passkeyOrigins.Value.IsOnFor(requestHost) ? work() : Task.FromResult(Result.Failure<T>(PasskeysOff));
 
     // Enabled: this host runs passkey ceremonies. The list itself works while off.
     public async Task<PasskeyList> ListPasskeysAsync(Guid accountId, Guid userId, string requestHost, CancellationToken ct) =>
-        new(passkeyOrigins.Value.IsOnFor(requestHost), await identity.ListPasskeysAsync(accountId, userId, ct));
+        new(passkeyOrigins.Value.IsOnFor(requestHost), await passkeys.ListPasskeysAsync(accountId, userId, ct));
 
     public Task<Result> RenamePasskeyAsync(
         Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct) =>
-        identity.RenamePasskeyAsync(accountId, userId, credentialId, name, ct);
+        passkeys.RenamePasskeyAsync(accountId, userId, credentialId, name, ct);
 
     public Task<Result<TokenPair>> RemovePasskeyAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, byte[] credentialId, CancellationToken ct) =>
         WithGrantAsync(accountId, userId, stepUpToken,
-            () => identity.RemovePasskeyAsync(accountId, userId, credentialEpoch, credentialId, ct), ct);
+            () => passkeys.RemovePasskeyAsync(accountId, userId, credentialEpoch, credentialId, ct), ct);
 
     // The caller's own two-factor routes check their step-up grant here, not
     // in a handler. The grant is spent before the work starts, so the work

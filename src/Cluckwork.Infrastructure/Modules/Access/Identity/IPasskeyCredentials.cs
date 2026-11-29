@@ -1,5 +1,6 @@
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Application.Modules.Access.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -116,6 +117,7 @@ public static class PasskeyCredentialsServiceCollectionExtensions
     public static IServiceCollection AddPasskeyCredentials(this IServiceCollection services)
     {
         services.AddScoped<IPasskeyCredentials, PasskeyCredentials>();
+        services.AddScoped<IPasskeyService, PasskeyService>();
         services.AddScoped<IPasskeyCeremonyPurge, PasskeyCeremonyPurge>();
         return services;
     }

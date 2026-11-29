@@ -114,6 +114,7 @@ internal sealed partial class TwoFactorCredentials
     // ending sessions for an unenrolled user would cost them for nothing.
     public async Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct)
     {
+        RequireTenant(accountId);
         var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
         if (user is null) return ClearOutcome.NotFound;
 

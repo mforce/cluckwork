@@ -137,6 +137,7 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         // for every password oracle (LoginAsync AND StepUpGrantService.IssueAsync).
         // Scoped like the two services that consume it below.
         services.AddScoped<AuthSecurityEventLogger>();
+        services.AddScoped<UserSessionControl>();
         services.AddScoped<IIdentityProvider, IdentityProvider>();
         // #364/#857 — Scoped, like the AppDbContext it reads through.
         services.AddScoped<ICredentialEpochVerifier, CredentialEpochVerifier>();

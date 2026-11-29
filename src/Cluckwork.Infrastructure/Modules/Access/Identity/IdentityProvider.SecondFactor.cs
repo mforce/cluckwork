@@ -107,7 +107,7 @@ public sealed partial class IdentityProvider
     private async Task<Result<SignedIn<T>>> SignInOwnedAsync<T>(
         Func<CancellationToken, Task<Result<AcceptedSignIn<T>>>> prove, CancellationToken ct)
     {
-        var (rawToken, tokenHash) = GenerateRefreshToken();
+        var (rawToken, tokenHash) = UserSessionControl.GenerateRefreshToken();
         SignedIn<T>? delivered = null;
         try
         {
@@ -133,7 +133,7 @@ public sealed partial class IdentityProvider
                 if (accepted.Passkey is { } used)
                     await passkeys.RecordUseAsync(used, accountId, userId, token);
 
-                db.RefreshTokens.Add(NewToken(user, tokenHash, signedInAt: timeProvider.GetUtcNow()));
+                db.RefreshTokens.Add(sessions.NewToken(user, tokenHash, signedInAt: timeProvider.GetUtcNow()));
                 await db.SaveChangesAsync(token);
                 delivered = new SignedIn<T>(jwtTokenService.CreateTokenPair(user, [.. roles], rawToken), userId, payload);
                 await transaction.CommitAsync(token);
