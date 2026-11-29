@@ -144,8 +144,13 @@ public sealed class PasskeyOwnershipTests
     }
 
     // The interceptor stamps a new row's AccountId from the resolved tenant, so
-    // every member that adds or deletes passkey rows checks the farm it was
-    // given is that tenant (#1480). The check is the owner's own method, keyed
+    // every member that adds, deletes or updates passkey rows (an update is an
+    // assignment to a stored passkey's or its data's property) checks the farm
+    // it was given is that tenant (#1480). Held today: RegisterAsync,
+    // RemoveAsync, RemoveAllAsync, RenameAsync and RecordUseAsync. Not held:
+    // StartRegistrationAsync, which writes a ceremony through
+    // InsertCeremonyAsync, a helper the sign-in starters share before the
+    // tenant resolves, and the read-only ListAsync and UsersWithPasskeysAsync. The check is the owner's own method, keyed
     // by its declared signature, called directly in the member (a call inside
     // a lambda or local function does not count) with one of the member's own
     // parameters, before the member's first write in the tree. A private helper
@@ -156,13 +161,13 @@ public sealed class PasskeyOwnershipTests
     // the function is declared, not where it is called: one declared after the
     // check but called before it passes, and the mirror form fails closed.
     [Fact]
-    public void EveryMemberThatAddsOrDeletesPasskeyRows_ChecksTheTenantFirst()
+    public void EveryMemberThatWritesPasskeyRows_ChecksTheTenantFirst()
     {
         Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Method == TenantCheck);
         var writers = Writers(RealTree.Value);
         Assert.True(writers.Count >= 3, $"the walk found {writers.Count} members that write passkey rows, below its floor of 3");
         var missing = Unchecked(RealTree.Value, TenantCheck);
-        Assert.True(missing.Count == 0, $"passkey rows are added or deleted without first calling {TenantCheck} with the member's own parameter in:\n  "
+        Assert.True(missing.Count == 0, $"passkey rows are written without first calling {TenantCheck} with the member's own parameter in:\n  "
             + string.Join("\n  ", missing));
     }
 
@@ -174,12 +179,14 @@ public sealed class PasskeyOwnershipTests
     [InlineData("InALambda", "System.Action never = () => RequireTenant(accountId);\ndb.Remove(row);")]
     [InlineData("InALocalFunctionWithItsOwnParameter", "void Check(Guid farm) => RequireTenant(farm);\nCheck(accountId);\ndb.Remove(row);")]
     [InlineData("InALambdaWithItsOwnParameter", "System.Action<Guid> check = farm => RequireTenant(farm);\ncheck(accountId);\ndb.Remove(row);")]
+    [InlineData("AnUpdateWithNoCheck", "row.Data.Name = \"x\";")]
     public void AFixtureWrite_WithoutAnEarlierTenantCheck_IsCaught(string shape, string body) =>
         Assert.True(Unchecked(WalkTenantFixture(body), FixtureTenantCheck).Contains(FixtureTenantMember), $"{shape}: not caught");
 
     [Theory]
     [InlineData("OnTheLineBefore", "RequireTenant(accountId);\ndb.Remove(row);")]
     [InlineData("OnTheSameLine", "RequireTenant(accountId); db.Remove(row);")]
+    [InlineData("AnUpdateAfterTheCheck", "RequireTenant(accountId);\nrow.Data.Name = \"x\";")]
     public void AFixtureWrite_AfterTheTenantCheck_IsNotFlagged(string shape, string body) =>
         Assert.True(Unchecked(WalkTenantFixture(body), FixtureTenantCheck).Count == 0, $"{shape}: flagged");
 
@@ -280,7 +287,7 @@ public sealed class PasskeyOwnershipTests
     private static List<string> Unchecked(IReadOnlyList<Hit> hits, string check)
     {
         var genericWriters = hits.Where(h => h.Kind == "writes a type parameter").Select(h => h.Name).ToHashSet();
-        var firstWrite = hits.Where(h => h.Kind == "writes rows" || h.Kind == "calls with the entity" && genericWriters.Contains(h.Name))
+        var firstWrite = hits.Where(h => h.Kind is "writes rows" or "updates rows" || h.Kind == "calls with the entity" && genericWriters.Contains(h.Name))
             .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
         var firstCheck = hits.Where(h => h.Kind == "checks tenant" && h.Name == check)
             .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
@@ -414,6 +421,11 @@ public sealed class PasskeyOwnershipTests
             var operation = model.GetOperation(node);
             if (Assigned(operation) is IPropertySymbol { Name: Count } target && Declares(target.ContainingType, UserType))
                 yield return At(node, "writes count", Count);
+            // A change to a stored passkey: an assignment to the entity's or its data's property. Only the tenant
+            // fact reads it; an update writes no count.
+            if (Assigned(operation) is IPropertySymbol updated
+                && (IsPasskey(updated.ContainingType) || updated.ContainingType.ToDisplayString() == PasskeyData))
+                yield return At(node, "updates rows", updated.Name);
             var invocation = operation as IInvocationOperation;
             var written = (invocation is null ? [] : WrittenEntities(invocation)).Concat(EntryStateEntities(operation)).ToList();
             if (written.Any(IsPasskey))
@@ -465,6 +477,7 @@ public sealed class PasskeyOwnershipTests
             .Any(member => SymbolEqualityComparer.Default.Equals(method.ContainingType.FindImplementationForInterfaceMember(member), method));
 
     private const string PasskeyEntity = "Microsoft.AspNetCore.Identity.IdentityUserPasskey<TKey>";
+    private const string PasskeyData = "Microsoft.AspNetCore.Identity.IdentityPasskeyData";
 
     // The entity types a write adds or deletes rows of: UserManager's or the
     // store's add and remove (the passkey), a bulk delete, an Add, Remove,

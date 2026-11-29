@@ -163,8 +163,11 @@ public sealed class TwoFactorOwnershipTests
     // directly in the member (a call inside a lambda or local function does not
     // count) with one of the member's own parameters, before its first such
     // write in the tree. Held today: StartEnrolmentAsync, ConfirmEnrolmentAsync,
-    // RegenerateRecoveryCodesAsync and ClearAsync. Not followed: token-row
-    // deletes (VerifyRecoveryAsync deletes a used recovery code at sign-in, with
+    // RegenerateRecoveryCodesAsync and ClearAsync. The two staging methods are
+    // keyed by their declared signatures. Not followed: a token row added
+    // directly (only the private AddRow does so today, called by the two
+    // staging methods, which take no farm and check the tenant is resolved),
+    // token-row deletes (VerifyRecoveryAsync deletes a used recovery code at sign-in, with
     // no check; a check after a member's deletes but before its flag write or
     // staging passes), and a check in a branch (behind an early return, under
     // if (false), in a try with an empty catch) or with the member's other Guid
@@ -175,6 +178,7 @@ public sealed class TwoFactorOwnershipTests
     public void EveryMemberThatWritesTwoFactorState_ChecksTheTenantFirst()
     {
         Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Member == TenantCheck);
+        Assert.All(StagingWriters, staging => Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Member == staging));
         var writers = RealTree.Value.Where(IsWrite).Select(h => h.Method).Distinct().Count();
         Assert.True(writers >= 4, $"the walk found {writers} members that write two-factor state, below its floor of 4");
         var missing = Unchecked(RealTree.Value, TenantCheck);
@@ -212,6 +216,14 @@ public sealed class TwoFactorOwnershipTests
     }
 
     private const string TenantCheck = "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.TwoFactorCredentials.RequireTenant(System.Guid)";
+
+    // The two methods that stage token rows, keyed by their declared signatures.
+    private static readonly string[] StagingWriters =
+    [
+        "Cluckwork.Infrastructure: " + Identity + "TwoFactorCredentials.StageProtectedAsync(System.Guid, " + Identity
+            + "ProtectedTwoFactorValue, string, System.Threading.CancellationToken)",
+        "Cluckwork.Infrastructure: " + Identity + "TwoFactorCredentials.StageRecoveryCodes(System.Guid, System.Collections.Generic.IEnumerable<string>)",
+    ];
     private const string FixtureMember = "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Fixture.Probe.Run(" + UserType + ", System.Guid)";
     private const string FixtureTenantCheck = "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Fixture.Probe.RequireTenant(System.Guid)";
 
@@ -390,8 +402,7 @@ public sealed class TwoFactorOwnershipTests
                 && Unconverted(argument) is IParameterReferenceOperation { Parameter: var farm }
                 && SymbolEqualityComparer.Default.Equals(farm.ContainingSymbol, member))
                 yield return At(node, "checks tenant", Key(check.TargetMethod));
-            if (operation is IInvocationOperation { TargetMethod: { Name: "StageProtectedAsync" or "StageRecoveryCodes" } staging }
-                && staging.ContainingType.ToDisplayString() == Identity + "TwoFactorCredentials")
+            if (operation is IInvocationOperation { TargetMethod: var staging } && StagingWriters.Contains(Key(staging.OriginalDefinition)))
                 yield return At(node, "stages", staging.Name);
         }
     }
