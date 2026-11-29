@@ -94,7 +94,9 @@ export function usePasskeys() {
       if (target.kind === "add") {
         stepUp.close();
         openDialog("create");
-        const first = !enrolled && list.data?.passkeys.length === 0;
+        // Start again keeps what the first entry knew: the list may be gone
+        // by now, after a failed reload.
+        const first = flow.step === "create" ? flow.first : !enrolled && list.data?.passkeys.length === 0;
         setFlow({ step: "create", first, phase: "ready", grant });
         return;
       }

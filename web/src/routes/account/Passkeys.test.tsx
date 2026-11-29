@@ -458,11 +458,11 @@ describe("renaming and removing", () => {
 // #308 — the grant, the typed proof and the create step never outlive the
 // dialog or the session (r1, Opus O04 and O05, Fable X1 to X4).
 describe("the grant and the proof", () => {
-  const tree = (isAuthenticated: boolean) => (
+  const tree = (isAuthenticated: boolean, credentialKey: string | null = null) => (
     <MemoryRouter>
       <AuthContext.Provider value={{
         isAuthenticated, isLoading: false, isAdmin: false, role: "Worker", userId: "u1",
-        mustChangePassword: false, twoFactor: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey: null, unauthenticatedReason: null,
+        mustChangePassword: false, twoFactor: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey, unauthenticatedReason: null,
         login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
       }}>
         <RecoveryCodesProvider>
@@ -536,6 +536,35 @@ describe("the grant and the proof", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
     expect(mockList).toHaveBeenCalledTimes(reads);
+  });
+
+  // #1466 r1 (Gemini P2-2) — a superseded finish changes the credential key,
+  // and a failed list reload then leaves no list; Start again still knows
+  // this is the first factor, so the warning stays.
+  it("keeps the first passkey's warning when Start again follows a failed list reload", async () => {
+    mockList.mockResolvedValue({ enabled: true, passkeys: [] });
+    const view = render(tree(true, "u1:1"));
+    await screen.findByRole("region", { name: t("passkeysHeading") });
+    await toCreateStep();
+    expect(screen.getByText(t("passkeySessionWarning"))).toBeInTheDocument();
+    mockStart.mockResolvedValue({ ceremony: crypto.randomUUID(), options: {} as PublicKeyCredentialCreationOptionsJSON });
+    create.mockResolvedValue(credential().value);
+    mockRegister.mockRejectedValueOnce(await parseError(new Response(
+      JSON.stringify({ title: "Auth.CredentialsSuperseded", detail: "Your credentials changed." }), { status: 401 })));
+    await press(t("createPasskeyButton"));
+    await screen.findByRole("button", { name: t("startAgainButton") });
+
+    const reads = mockList.mock.calls.length;
+    mockList.mockRejectedValueOnce(new TypeError("offline"));
+    view.rerender(tree(true, "u1:2"));
+    await waitFor(() => expect(mockList.mock.calls.length).toBeGreaterThan(reads));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    await press(t("startAgainButton"));
+    fireEvent.change(passwordField(), { target: { value: freshPassword() } });
+    await press(t("continueButton"), dialog());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(screen.getByText(t("passkeySessionWarning"))).toBeInTheDocument();
   });
 
   it("drops the create step's grant on Cancel, so Add steps up again", async () => {
