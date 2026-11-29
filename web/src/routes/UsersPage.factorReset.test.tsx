@@ -286,7 +286,7 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
       k.send().mockReturnValue(new Promise<void>((resolve) => { answer = resolve; }));
       const routed = (isAuthenticated: boolean) => (
         <MemoryRouter initialEntries={["/users"]}>
-          <AuthContext.Provider value={{ ...auth(isAuthenticated) }}>
+          <AuthContext.Provider value={auth(isAuthenticated)}>
             <MeContext.Provider value={OWNER_ME}>
               <FarmContext.Provider value={farmState({ farm: null })}>
                 <Routes>
@@ -298,23 +298,19 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
           </AuthContext.Provider>
         </MemoryRouter>
       );
-      try {
-        const view = render(routed(true));
-        await screen.findByText(ENROLLED.email);
-        await openAndSubmit();
-        await waitFor(() => expect(k.send()).toHaveBeenCalled());
-        const reads = mockListUsers.mock.calls.length;
+      const view = render(routed(true));
+      await screen.findByText(ENROLLED.email);
+      await openAndSubmit();
+      await waitFor(() => expect(k.send()).toHaveBeenCalled());
+      const reads = mockListUsers.mock.calls.length;
 
-        await act(async () => { await logout(); });
-        view.rerender(routed(false));
-        await screen.findByText("login page");
-        await act(async () => { answer(); });
-        await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      await act(async () => { await logout(); });
+      view.rerender(routed(false));
+      await screen.findByText("login page");
+      await act(async () => { answer(); });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
-        expect(mockListUsers).toHaveBeenCalledTimes(reads);
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      expect(mockListUsers).toHaveBeenCalledTimes(reads);
     });
   });
 
