@@ -108,7 +108,7 @@ public interface IAccessModule
     Task<Result<IReadOnlyList<string>>> RegenerateRecoveryCodesAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, CancellationToken ct);
 
-    // #1284 — the caller's own passkeys (IIdentityProvider says what each
+    // #1284 — the caller's own passkeys (IPasskeyService says what each
     // does). Register and remove spend a step-up grant first; credentialEpoch
     // is the acting token's claim.
     // requestHost is the request's host without its port.

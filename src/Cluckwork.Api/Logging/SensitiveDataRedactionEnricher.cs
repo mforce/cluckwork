@@ -83,7 +83,7 @@ public sealed class SensitiveDataRedactionEnricher : ILogEventEnricher
 
     // RFC 6750 §2.1's b64token alphabet (ALPHA / DIGIT / "-" / "." / "_" / "~" /
     // "+" / "/", padded with "="). `+` and `/` matter concretely here: this
-    // repo's own refresh token (IdentityProvider.GenerateRefreshToken) is
+    // repo's own refresh token (UserSessionControl.GenerateRefreshToken) is
     // standard — not URL-safe — Base64, so it can contain either. Missing them
     // from the class doesn't just miss a match; a value STARTING with one is
     // skipped entirely, and one containing one mid-string is redacted only up

@@ -99,7 +99,7 @@ public sealed class LogRedactionTests
     }
 
     // #273 codex review (round 3) — this repo's own refresh token
-    // (IdentityProvider.GenerateRefreshToken) is STANDARD, not URL-safe, Base64
+    // (UserSessionControl.GenerateRefreshToken) is STANDARD, not URL-safe, Base64
     // (Convert.ToBase64String), so it can contain '+' and '/'. A pattern
     // missing either character class doesn't just fail to match — it redacts
     // only up to that character and leaks the rest. 32 random bytes almost
