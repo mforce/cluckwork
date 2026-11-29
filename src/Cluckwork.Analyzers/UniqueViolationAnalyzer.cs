@@ -11,13 +11,19 @@ namespace Cluckwork.Analyzers;
 // two review rounds then found that an analyzer judging the shape of each condition keeps missing forms, so every
 // direct read is refused instead (maintainer, 2026-11-29). Refused outside the helper: a reference to
 // PostgresErrorCodes.UniqueViolation, or a constant "23505" (a literal, a const field or local, a concatenation) in a
-// member that reads a SqlState. A call to the helper must pass the constraint as a non-empty constant string.
-// Not followed: a constant "23505" in a member that never reads SqlState itself, such as a helper taking the state.
+// member that reads a SqlState. A call to any method of the helper's type must pass each string as a non-empty
+// constant. The helper is IsOn(DbUpdateException, string) of that type in the Cluckwork.Infrastructure assembly, so a
+// same-named type elsewhere or a second overload is not exempt. Attribute arguments are skipped: nothing is checked
+// there. Not followed: a constant "23505" in a member that never reads SqlState itself (a helper taking the state), a
+// constant built by interpolation with holes ($"235{"05"}"), the helper passed as a method group (its constant-name
+// clause is skipped), a read in a primary constructor's base call, and top-level statements that split the read and
+// the constant.
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
 {
     private const string UniqueViolationCode = "23505";
     private const string Helper = "Cluckwork.Infrastructure.Persistence.UniqueViolation";
+    private const string HelperAssembly = "Cluckwork.Infrastructure";
 
     internal static readonly DiagnosticDescriptor Unnamed = new(
         "CW1005", "Unique violation read outside UniqueViolation.IsOn", "{0}",
@@ -34,10 +40,15 @@ public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.RegisterCompilationStartAction(start =>
         {
-            var helper = start.Compilation.GetTypeByMetadataName(Helper)?.GetMembers("IsOn").OfType<IMethodSymbol>().FirstOrDefault();
+            var helper = start.Compilation.GetTypesByMetadataName(Helper)
+                .Where(type => type.ContainingAssembly.Name == HelperAssembly)
+                .SelectMany(type => type.GetMembers("IsOn").OfType<IMethodSymbol>())
+                .FirstOrDefault(method => method.Parameters.Length == 2
+                    && method.Parameters[0].Type.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbUpdateException"
+                    && method.Parameters[1].Type.SpecialType == SpecialType.System_String);
             start.RegisterOperationAction(c => CheckCode(c, helper),
                 OperationKind.FieldReference, OperationKind.Literal, OperationKind.LocalReference, OperationKind.Binary);
-            start.RegisterOperationAction(c => CheckCall(c, helper), OperationKind.Invocation);
+            start.RegisterOperationAction(c => CheckCall(c, helper?.ContainingType), OperationKind.Invocation);
         });
     }
 
@@ -45,7 +56,8 @@ public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
     {
         var operation = context.Operation;
         if (operation.ConstantValue is not { HasValue: true, Value: UniqueViolationCode }
-            || SymbolEqualityComparer.Default.Equals(context.ContainingSymbol, helper))
+            || SymbolEqualityComparer.Default.Equals(context.ContainingSymbol, helper)
+            || operation.Syntax.AncestorsAndSelf().Any(node => node is AttributeSyntax))
             return;
         var isErrorCode = operation is IFieldReferenceOperation { Field: { Name: "UniqueViolation" } field }
             && field.ContainingType.ToDisplayString() == "Npgsql.PostgresErrorCodes";
@@ -54,10 +66,11 @@ public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic(Diagnostic.Create(Unnamed, operation.Syntax.GetLocation(), ReadElsewhere));
     }
 
-    private static void CheckCall(OperationAnalysisContext context, IMethodSymbol? helper)
+    private static void CheckCall(OperationAnalysisContext context, INamedTypeSymbol? helperType)
     {
         if (context.Operation is not IInvocationOperation invocation
-            || !SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.OriginalDefinition, helper))
+            || helperType is null
+            || !SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, helperType))
             return;
         foreach (var argument in invocation.Arguments.Where(a => a.Parameter?.Type.SpecialType == SpecialType.System_String))
             if (argument.Value.ConstantValue is not { HasValue: true, Value: string { Length: > 0 } })

@@ -23,18 +23,22 @@ public sealed class UniqueViolationAnalyzerTests
         {
             public class DbUpdateException(string message, System.Exception inner) : System.Exception(message, inner);
         }
+        """;
+
+    private const string Helper = """
         namespace Cluckwork.Infrastructure.Persistence
         {
-            internal static class UniqueViolation
+            internal static partial class UniqueViolation
             {
-                internal static bool IsOn(System.Exception exception, string constraint) =>
-                    exception is Microsoft.EntityFrameworkCore.DbUpdateException { InnerException: Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } violation }
+                internal static bool IsOn(Microsoft.EntityFrameworkCore.DbUpdateException exception, string constraint) =>
+                    exception.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } violation
                     && violation.ConstraintName == constraint;
             }
         }
         """;
 
     private const string P = "Npgsql.PostgresException p";
+    private const string E = "Microsoft.EntityFrameworkCore.DbUpdateException e";
     private const string UV = "Npgsql.PostgresErrorCodes.UniqueViolation";
     private const string IsOn = "Cluckwork.Infrastructure.Persistence.UniqueViolation.IsOn";
 
@@ -52,32 +56,51 @@ public sealed class UniqueViolationAnalyzerTests
     [InlineData("CatchFilter", $"void M(System.Action a) {{ try {{ a(); }} catch ({P}) when (p.SqlState == {{|CW1005:{UV}|}}) {{ }} }}")]
     [InlineData("SwitchStatementLiteral", $"int M({P}) {{ switch (p.SqlState) {{ case {{|CW1005:\"23505\"|}}: return 1; default: return 0; }} }}")]
     [InlineData("SwitchExpressionLiteral", $"int M({P}) => p.SqlState switch {{ {{|CW1005:\"23505\"|}} => 1, _ => 0 }};")]
-    [InlineData("DirectCheckBesideAHelperCall", $"bool M(System.Exception e, {P}) => {IsOn}(e, \"IX\") || p.SqlState == {{|CW1005:{UV}|}};")]
-    [InlineData("HelperWithANonConstantName", $"bool M(System.Exception e, string name) => {IsOn}(e, {{|CW1005:name|}});")]
-    [InlineData("HelperWithAnEmptyName", $"bool M(System.Exception e) => {IsOn}(e, {{|CW1005:\"\"|}});")]
+    [InlineData("DirectCheckBesideAHelperCall", $"bool M({E}, {P}) => {IsOn}(e, \"IX\") || p.SqlState == {{|CW1005:{UV}|}};")]
+    [InlineData("HelperWithANonConstantName", $"bool M({E}, string name) => {IsOn}(e, {{|CW1005:name|}});")]
+    [InlineData("HelperWithAnEmptyName", $"bool M({E}) => {IsOn}(e, {{|CW1005:\"\"|}});")]
+    [InlineData("ASecondOverloadIsNotExempt", "namespace Cluckwork.Infrastructure.Persistence { internal static partial class UniqueViolation { " +
+        "internal static bool IsOn(Microsoft.EntityFrameworkCore.DbUpdateException e, string a, string b) => IsOn(e, {|CW1005:a|}) || IsOn(e, {|CW1005:b|}); " +
+        "internal static bool IsOn(System.Exception e) => e is Npgsql.PostgresException { SqlState: {|CW1005:Npgsql.PostgresErrorCodes.UniqueViolation|} }; } " +
+        "public sealed class D { bool M(Microsoft.EntityFrameworkCore.DbUpdateException e, string x) => UniqueViolation.IsOn(e, {|CW1005:x|}, \"B\"); } }")]
     public Task AUniqueViolationRead_OutsideTheHelper_IsCW1005(string shape, string member) => Run(shape, member).RunAsync();
 
+    // The same helper declared in another assembly is a look-alike, not the helper: its own body is flagged.
+    [Fact]
+    public Task ALookAlikeHelperInAnotherAssembly_IsNotExempt() => Run("LookAlike",
+        "namespace Cluckwork.Infrastructure.Persistence { internal static class UniqueViolation { " +
+        "internal static bool IsOn(Microsoft.EntityFrameworkCore.DbUpdateException e, string c) => " +
+        "e.InnerException is Npgsql.PostgresException { SqlState: {|CW1005:Npgsql.PostgresErrorCodes.UniqueViolation|} }; } }",
+        assembly: "Cluckwork.Api", withHelper: false).RunAsync();
+
     [Theory]
-    [InlineData("HelperCall", $"bool M(System.Exception e) => {IsOn}(e, \"IX_Accounts_Slug\");")]
-    [InlineData("HelperCallInACatchFilter", $"bool M(System.Action a) {{ try {{ a(); return false; }} catch (System.Exception e) when ({IsOn}(e, \"PK\")) {{ return true; }} }}")]
-    [InlineData("HelperCallWithAConstName", $"const string Index = \"IX\"; bool M(System.Exception e) => {IsOn}(e, Index);")]
+    [InlineData("HelperCall", $"bool M({E}) => {IsOn}(e, \"IX_Accounts_Slug\");")]
+    [InlineData("HelperCallInACatchFilter", $"bool M(System.Action a) {{ try {{ a(); return false; }} catch (Microsoft.EntityFrameworkCore.DbUpdateException e) when ({IsOn}(e, \"PK\")) {{ return true; }} }}")]
+    [InlineData("HelperCallWithAConstName", $"const string Index = \"IX\"; bool M({E}) => {IsOn}(e, Index);")]
     [InlineData("Nameof", $"string M() => nameof({UV});")]
     [InlineData("UnrelatedLiteral", "string M() => \"23505\";")]
     [InlineData("ConstDeclarationOnly", "const string Code = \"23505\";")]
     [InlineData("OtherCode", $"bool M({P}) => p.SqlState == \"40001\";")]
+    [InlineData("AnAttributeArgument", $"[System.Obsolete({UV})] public void N() {{ }}")]
+    [InlineData("AnAttributeOnAMemberThatReadsSqlState", $"[System.Obsolete(\"23505\")] bool M({P}) => p.SqlState == \"40001\";")]
+    [InlineData("AnAttributeOnAType", $"namespace N {{ [System.Obsolete({UV})] public sealed class D {{ }} }}")]
     public Task TheHelper_AndCodeThatReadsNoUniqueViolation_AreClean(string shape, string member) => Run(shape, member).RunAsync();
 
-    private static CSharpAnalyzerTest<UniqueViolationAnalyzer, DefaultVerifier> Run(string shape, string member)
+    // A member that starts with "namespace" is the whole file; anything else is a member of a class C. The fixture
+    // compiles as the Cluckwork.Infrastructure assembly, where the real helper lives.
+    private static CSharpAnalyzerTest<UniqueViolationAnalyzer, DefaultVerifier> Run(
+        string shape, string member, string assembly = "Cluckwork.Infrastructure", bool withHelper = true)
     {
+        var code = member.StartsWith("namespace", StringComparison.Ordinal) ? member : $"public sealed class C {{ {member} }}";
         var test = new CSharpAnalyzerTest<UniqueViolationAnalyzer, DefaultVerifier>
         {
             // The running runtime's assemblies, so the test never downloads a reference pack.
             ReferenceAssemblies = new ReferenceAssemblies("net10.0"),
-            TestCode = $"#nullable enable\n// {shape}\npublic sealed class C {{ {member} }}",
+            TestCode = $"#nullable enable\n// {shape}\n{code}",
         };
-        test.TestState.Sources.Add(("/Stubs.cs", "#nullable enable\n" + Stubs));
+        test.TestState.Sources.Add(("/Stubs.cs", "#nullable enable\n" + Stubs + (withHelper ? "\n" + Helper : "")));
         test.SolutionTransforms.Add((solution, _) => solution.Projects.Aggregate(solution, (s, project) =>
-            s.AddMetadataReferences(project.Id, RuntimeReferences.Value)));
+            s.AddMetadataReferences(project.Id, RuntimeReferences.Value).WithProjectAssemblyName(project.Id, assembly)));
         return test;
     }
 
