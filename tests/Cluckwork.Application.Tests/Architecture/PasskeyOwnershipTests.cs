@@ -81,7 +81,8 @@ public sealed class PasskeyOwnershipTests
     private const int OwnerFloor = 10;
     private const int OwnedNameFloor = 3;
 
-    private sealed record Hit(string Kind, string Container, string Method, string Name, string Location);
+    // Position is the node's start in its file, so two hits of one member compare by order in the tree.
+    private sealed record Hit(string Kind, string Container, string Method, string Name, string Location, int Position = 0);
 
     internal static readonly Lazy<(Compilation Infrastructure, IReadOnlyList<Compilation> Dependents)> Compilations =
         new(() => TwoFactorOwnershipTests.InfrastructureAndDependents(SourceRoot()));
@@ -145,10 +146,13 @@ public sealed class PasskeyOwnershipTests
     // The interceptor stamps a new row's AccountId from the resolved tenant, so
     // every member that adds or deletes passkey rows checks the farm it was
     // given is that tenant (#1480). The check is the owner's own method, keyed
-    // by its declared signature, called in the member's own body (not in a
-    // lambda or local function) with one of the member's parameters, on a line
-    // before the member's first write. A private helper that writes rows checks
-    // the farm itself, so it takes the farm as a parameter.
+    // by its declared signature, called directly in the member (a call inside
+    // a lambda or local function does not count) with one of the member's own
+    // parameters, before the member's first write in the tree. A private helper
+    // that writes rows checks the farm itself, so it takes the farm as a
+    // parameter. Not followed: a check in a branch (behind an early return,
+    // under if (false), in a try with an empty catch) or with the member's
+    // other Guid parameter still counts.
     [Fact]
     public void EveryMemberThatAddsOrDeletesPasskeyRows_ChecksTheTenantFirst()
     {
@@ -166,12 +170,16 @@ public sealed class PasskeyOwnershipTests
     [InlineData("NotAParameter", "RequireTenant(Guid.Empty);\ndb.Remove(row);")]
     [InlineData("InALocalFunction", "void Never() => RequireTenant(accountId);\ndb.Remove(row);")]
     [InlineData("InALambda", "System.Action never = () => RequireTenant(accountId);\ndb.Remove(row);")]
+    [InlineData("InALocalFunctionWithItsOwnParameter", "void Check(Guid farm) => RequireTenant(farm);\nCheck(accountId);\ndb.Remove(row);")]
+    [InlineData("InALambdaWithItsOwnParameter", "System.Action<Guid> check = farm => RequireTenant(farm);\ncheck(accountId);\ndb.Remove(row);")]
     public void AFixtureWrite_WithoutAnEarlierTenantCheck_IsCaught(string shape, string body) =>
         Assert.True(Unchecked(WalkTenantFixture(body), FixtureTenantCheck).Contains(FixtureTenantMember), $"{shape}: not caught");
 
-    [Fact]
-    public void AFixtureWrite_AfterTheTenantCheck_IsNotFlagged() =>
-        Assert.Empty(Unchecked(WalkTenantFixture("RequireTenant(accountId);\ndb.Remove(row);"), FixtureTenantCheck));
+    [Theory]
+    [InlineData("OnTheLineBefore", "RequireTenant(accountId);\ndb.Remove(row);")]
+    [InlineData("OnTheSameLine", "RequireTenant(accountId); db.Remove(row);")]
+    public void AFixtureWrite_AfterTheTenantCheck_IsNotFlagged(string shape, string body) =>
+        Assert.True(Unchecked(WalkTenantFixture(body), FixtureTenantCheck).Count == 0, $"{shape}: flagged");
 
     // Each branch of the write walk, on a fixture member outside the owner that
     // writes no count. Reverting the branch turns its row red.
@@ -266,16 +274,15 @@ public sealed class PasskeyOwnershipTests
             .Select(h => h.Method).ToHashSet();
     }
 
-    // Writers whose first call to the check comes on no earlier line than their first write.
+    // Writers whose first call to the check does not come before their first write in the tree.
     private static List<string> Unchecked(IReadOnlyList<Hit> hits, string check)
     {
-        static int Line(Hit h) => int.Parse(h.Location[(h.Location.LastIndexOf(':') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
         var genericWriters = hits.Where(h => h.Kind == "writes a type parameter").Select(h => h.Name).ToHashSet();
         var firstWrite = hits.Where(h => h.Kind == "writes rows" || h.Kind == "calls with the entity" && genericWriters.Contains(h.Name))
-            .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(Line));
+            .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
         var firstCheck = hits.Where(h => h.Kind == "checks tenant" && h.Name == check)
-            .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(Line));
-        return firstWrite.Where(w => !firstCheck.TryGetValue(w.Key, out var line) || line >= w.Value)
+            .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
+        return firstWrite.Where(w => !firstCheck.TryGetValue(w.Key, out var position) || position >= w.Value)
             .Select(w => w.Key).Order(StringComparer.Ordinal).ToList();
     }
 
@@ -384,7 +391,7 @@ public sealed class PasskeyOwnershipTests
             var container = outermost is null ? null : model.GetDeclaredSymbol(outermost);
             if (method is null or INamespaceSymbol) method = container;
             var line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-            return new Hit(kind, container is null ? "<none>" : Key(container), method is null ? "<none>" : Key(method), name, $"{file}:{line}");
+            return new Hit(kind, container is null ? "<none>" : Key(container), method is null ? "<none>" : Key(method), name, $"{file}:{line}", node.SpanStart);
         }
 
         foreach (var declaration in root.DescendantNodes().Where(n => n is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax))
@@ -413,7 +420,7 @@ public sealed class PasskeyOwnershipTests
                 yield return At(node, "writes a type parameter", TypeParameterKey(((ITypeParameterSymbol)parameter!).DeclaringMethod!, ((ITypeParameterSymbol)parameter).Ordinal));
             if (invocation is null) continue;
             if (invocation.TargetMethod.Name == "RequireTenant"
-                && model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol member
+                && model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol { MethodKind: not (MethodKind.LocalFunction or MethodKind.AnonymousFunction) } member
                 && invocation.Arguments is [{ Value: var argument }]
                 && Unconverted(argument) is IParameterReferenceOperation { Parameter: var checkedFarm }
                 && SymbolEqualityComparer.Default.Equals(checkedFarm.ContainingSymbol, member))
