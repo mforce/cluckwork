@@ -11,7 +11,9 @@ namespace Cluckwork.Application.Tests.Architecture;
 // name. A type that takes a SyntaxTree or SyntaxNode and binds nothing scans syntax for its caller, so it counts too.
 // The types already written this way are listed by project and fully qualified name with their count of helper
 // methods (see Methods): a listed type may change but not gain one, and a row whose type shrank is lowered to match.
-// The list only shrinks. Not counted, by design: a rule written as a lambda or a data row inside an existing method. Detection binds symbols itself, so an alias or
+// The list only shrinks. Not counted, by design: anything inside an xUnit test method (a new [Fact] or [Theory] may
+// hold a rule inline or in a local function and pass), a rule written as a lambda or a data row, and a type that takes
+// syntax only through a primary constructor or an IEnumerable<SyntaxNode> parameter. Detection binds symbols itself, so an alias or
 // `using static` of CSharpSyntaxTree is still a parse call.
 public sealed class SpellingScannerRatchetTests
 {
@@ -71,10 +73,11 @@ public sealed class SpellingScannerRatchetTests
         {
             var methods = found[type].Methods;
             if (methods > frozen)
-                failures.Add($"{type}: {methods} helper methods and local functions, frozen at {frozen}. A legacy spelling scanner may not grow; " +
-                    "write the new rule as a Cluckwork.Analyzers diagnostic or a symbol walk instead.");
+                failures.Add($"{type}: {methods} helper methods and local functions outside its tests, frozen at {frozen}. " +
+                    "If the new one is a new rule, write it as a Cluckwork.Analyzers diagnostic or a symbol walk instead; " +
+                    $"if it only helps a test, move it into the test, or raise the row to {methods} and say why in the PR.");
             else if (methods < frozen)
-                failures.Add($"{type}: {methods} helper methods and local functions, frozen at {frozen}. Lower its row to {methods}.");
+                failures.Add($"{type}: {methods} helper methods and local functions outside its tests, frozen at {frozen}. Lower its row to {methods}.");
         }
 
         Assert.True(failures.Count == 0, "Spelling-based C# scanners:\n  " + string.Join("\n  ", failures));
@@ -120,7 +123,7 @@ public sealed class SpellingScannerRatchetTests
             ("P", "Group.cs", "class Group { object M(string[] s) => s.Select(HelperOwner.Tree).ToList(); }"),
             ("P", "Unresolved.cs", "class Unresolved { object M() => CSharpSyntaxTree.ParseText(\"\"); }"),
             ("P", "Counted.cs", header + "partial class Counted { Counted() { } int P => 0; object A() => CSharpSyntaxTree.ParseText(\"\"); " +
-                "void B() { void Local() { } Local(); } class Inner { void C() { } } [Xunit.Fact] public void T() { } [Xunit.Theory] public void U() { } }\n" +
+                "void B() { void Local() { } Local(); } class Inner { void C() { } } [Xunit.Fact] public void T() { } [Xunit.Theory] public void U() { } [Xunit.Fact] public void V() { int Helper() => 1; _ = Helper(); } }\n" +
                 "partial class Counted { void D() { } }"),
             ("P", "Companion.cs", "class Companion { bool Rule(Microsoft.CodeAnalysis.SyntaxNode n) => n.ToString().Contains(\"x\"); }"),
             ("Q", "SameName.cs", header + "class Direct { object M() => CSharpSyntaxTree.ParseText(\"\"); }"),
@@ -170,16 +173,22 @@ public sealed class SpellingScannerRatchetTests
         return found;
     }
 
-    // What a scanner grows by: its ordinary methods that are not xUnit tests, its nested types' too, and every local
-    // function anywhere in it. A new [Fact] or [Theory] on a test class is a test, not a rule; constructors, accessors
-    // and lambdas are not counted.
-    private static int Methods(INamedTypeSymbol type) =>
-        Helpers(type) + type.DeclaringSyntaxReferences.Sum(r => r.GetSyntax().DescendantNodes().OfType<LocalFunctionStatementSyntax>().Count());
+    // What a scanner's shared machinery grows by: its ordinary methods that are not xUnit tests, its nested types' too,
+    // and every local function outside a test method. Code inside a [Fact] or [Theory] is a test, not counted;
+    // constructors, accessors and lambdas are not counted either.
+    private static int Methods(INamedTypeSymbol type)
+    {
+        var methods = Types(type).SelectMany(t => t.GetMembers().OfType<IMethodSymbol>())
+            .Where(m => m.MethodKind == MethodKind.Ordinary && !m.IsImplicitlyDeclared).ToList();
+        var tests = methods.Where(IsTest).SelectMany(m => m.DeclaringSyntaxReferences).ToList();
+        var locals = type.DeclaringSyntaxReferences.SelectMany(r => r.GetSyntax().DescendantNodes().OfType<LocalFunctionStatementSyntax>())
+            .Count(f => !tests.Any(t => t.SyntaxTree == f.SyntaxTree && t.Span.Contains(f.Span)));
+        return methods.Count(m => !IsTest(m)) + locals;
+    }
 
-    private static int Helpers(INamedTypeSymbol type) =>
-        type.GetMembers().OfType<IMethodSymbol>().Count(m => m.MethodKind == MethodKind.Ordinary && !m.IsImplicitlyDeclared
-            && !m.GetAttributes().Any(a => DerivesFrom(a.AttributeClass, "Xunit.FactAttribute")))
-        + type.GetTypeMembers().Sum(Helpers);
+    private static IEnumerable<INamedTypeSymbol> Types(INamedTypeSymbol type) => type.GetTypeMembers().SelectMany(Types).Prepend(type);
+
+    private static bool IsTest(IMethodSymbol method) => method.GetAttributes().Any(a => DerivesFrom(a.AttributeClass, "Xunit.FactAttribute"));
 
     // The SDK turns <Using> items into generated global usings, which tracked source does not contain.
     internal static IEnumerable<string> MsBuildGlobalUsings(System.Xml.Linq.XDocument project) =>
