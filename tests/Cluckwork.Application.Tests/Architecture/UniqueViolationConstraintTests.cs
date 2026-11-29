@@ -24,7 +24,9 @@ public sealed partial class UniqueViolationConstraintTests
     // 78 CREATE UNIQUE INDEX rows in docs/schema on 2026-11-29.
     private const int SchemaUniqueIndexFloor = 60;
 
-    [GeneratedRegex(@"^\| (?<name>[A-Za-z0-9_]+) \| CREATE UNIQUE INDEX ")]
+    // A row of a "## Indexes" section, with the name as the docs write it: Postgres truncates a long one and ends it
+    // with "~".
+    [GeneratedRegex(@"^\| (?<name>[^|]+?) \| CREATE UNIQUE INDEX ")]
     private static partial Regex SchemaUniqueIndex();
 
     private static readonly Lazy<(HashSet<string> Model, HashSet<string> Schema)> Constraints = new(() =>
@@ -36,8 +38,7 @@ public sealed partial class UniqueViolationConstraintTests
             .ToHashSet(StringComparer.Ordinal);
         var docs = Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory) ?? throw new InvalidOperationException("repo root not found"),
             "docs", "schema");
-        var schema = Directory.EnumerateFiles(docs, "*.md").SelectMany(File.ReadLines)
-            .Select(line => SchemaUniqueIndex().Match(line)).Where(m => m.Success).Select(m => m.Groups["name"].Value)
+        var schema = Directory.EnumerateFiles(docs, "*.md").SelectMany(file => SchemaUniqueIndexes(File.ReadLines(file)))
             .ToHashSet(StringComparer.Ordinal);
         Assert.True(schema.Count >= SchemaUniqueIndexFloor, $"Read {schema.Count} unique indexes from docs/schema, below the floor of {SchemaUniqueIndexFloor}.");
         return (model, schema);
@@ -71,8 +72,35 @@ public sealed partial class UniqueViolationConstraintTests
         Assert.DoesNotContain(plain, model);
         Assert.DoesNotContain(plain, schema);
         Assert.Contains("IX_Products_AccountId_LowerName", schema);
+        Assert.Contains("IX_idempotency_records_AccountId_EndpointHash_IdempotencyKeyHa~", schema);
         Assert.DoesNotContain("IX_Products_AccountId_LowerName", model);
         Assert.Contains("IX_Accounts_Slug", model);
+    }
+
+    [Fact]
+    public void SchemaUniqueIndexes_ReadsOnlyTheIndexesSection_AndNamesAsWritten() =>
+        Assert.Equal(["IX_Long~"], SchemaUniqueIndexes(
+        [
+            "## Constraints",
+            "| IX_InConstraints | CREATE UNIQUE INDEX \"IX_InConstraints\" ON public.t USING btree (a) |",
+            "## Indexes",
+            "| IX_Long~ | CREATE UNIQUE INDEX \"IX_Long~\" ON public.t USING btree (b) |",
+            "| IX_Plain | CREATE INDEX \"IX_Plain\" ON public.t USING btree (c) |",
+            "## Triggers",
+            "| IX_InTriggers | CREATE UNIQUE INDEX \"IX_InTriggers\" ON public.t USING btree (d) |",
+        ]));
+
+    // The unique index names of one docs/schema file's "## Indexes" section.
+    private static IEnumerable<string> SchemaUniqueIndexes(IEnumerable<string> lines)
+    {
+        var inIndexes = false;
+        foreach (var line in lines)
+        {
+            if (line.StartsWith("## ", StringComparison.Ordinal))
+                inIndexes = line == "## Indexes";
+            else if (inIndexes && SchemaUniqueIndex().Match(line) is { Success: true } match)
+                yield return match.Groups["name"].Value;
+        }
     }
 
     [Fact]
