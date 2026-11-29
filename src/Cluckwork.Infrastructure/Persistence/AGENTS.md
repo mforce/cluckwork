@@ -11,5 +11,5 @@ Rules for EF Core persistence, migrations and the generated schema docs. The roo
 
 ## Enforced rules and their records
 
-- A foreign key whose columns are a strict subset of another key's to the same principal fails `RedundantForeignKeyModelTests`. Drop the narrower key: the wider one holds the same rows, and the narrower adds a second cascade path.
+- A foreign key that another key from the same table to the same principal already holds fails `RedundantForeignKeyModelTests`: every (dependent, principal) column pair of it sits in the other key, and the other key's extra columns are not nullable (Postgres skips a key with a null column), or the two are the same pairs in another order. Drop the narrower or duplicate key; it adds only a second cascade path.
 - `AppDbContextDesignTimeFactory` throws when `CLUCKWORK_MIGRATIONS_CONNECTION` is unset or below the Production TLS floor, unless `CLUCKWORK_MIGRATIONS_ALLOW_INSECURE_LOOPBACK=true` acknowledges a loopback target (`AppDbContextDesignTimeFactoryTests`). → [`318-design-time-migration-connection.md`](../../../docs/decisions/318-design-time-migration-connection.md)

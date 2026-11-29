@@ -3,34 +3,37 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Cluckwork.Application.Tests.Architecture;
 
-// A foreign key whose columns are a strict subset of another key's to the same principal adds nothing the wider key
-// does not hold, and a second cascade path besides (#1465's extra AspNetUserPasskeys key, dropped in #1481). The walk
-// covers every entity type in the real model. The keys already written this way are listed by constraint name, which
-// the database keeps unique, and may only be deleted.
+// A foreign key is redundant when another key from the same table to the same principal holds every row it does: each
+// of its (dependent column, principal column) pairs is in the other key, and the other key's extra dependent columns
+// are never null, since Postgres's default MATCH SIMPLE skips a key with a null column. It adds nothing but a second
+// cascade path (#1465's extra AspNetUserPasskeys key, dropped in #1481). An exact duplicate, the same pairs in any
+// order, counts too. The walk covers every entity type's keys, inherited ones included. The keys already written this
+// way are listed by table and constraint name, which Postgres keeps unique per table, and may only be deleted.
 public sealed class RedundantForeignKeyModelTests
 {
     // 47 foreign keys and 50 entity types on 2026-11-29.
     private const int ForeignKeyFloor = 40;
 
-    // Constraint name → why it stays.
+    // "<table>.<constraint>" → why it stays.
     private static readonly Dictionary<string, string> Legacy = new(StringComparer.Ordinal)
     {
-        ["FK_AspNetUserRoles_AspNetUsers_UserId"] =
-            "Identity's own UserId key, kept beside #1276's tenant-checked (UserId, AccountId) key.",
-        ["FK_AspNetUserTokens_AspNetUsers_UserId"] =
+        ["AspNetUserRoles.FK_AspNetUserRoles_AspNetUsers_UserId"] =
+            "Identity's own UserId key, kept beside #670's tenant-checked (UserId, AccountId) key.",
+        ["AspNetUserTokens.FK_AspNetUserTokens_AspNetUsers_UserId"] =
             "Identity's own UserId key, kept beside #1276's tenant-checked (UserId, AccountId) key.",
     };
 
     [Fact]
-    public void NoForeignKey_IsAStrictSubsetOfAnotherToTheSamePrincipal()
+    public void NoForeignKey_IsCoveredByAnotherToTheSamePrincipal()
     {
         var model = CompatibilityExceptionScanner.RealModel.Value;
-        var walked = model.GetEntityTypes().Sum(e => e.GetDeclaredForeignKeys().Count());
+        var walked = model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()).Distinct().Count();
         Assert.True(walked >= ForeignKeyFloor, $"Walked {walked} foreign keys, below the floor of {ForeignKeyFloor}.");
 
         var found = Redundant(model);
+        Assert.True(found.Count == found.Distinct(StringComparer.Ordinal).Count(), "Two redundant keys share a table and name:\n  " + string.Join("\n  ", found));
         var failures = found.Where(k => !Legacy.ContainsKey(k)).Select(k =>
-                $"{k}: its columns are a strict subset of another foreign key to the same principal. Drop the narrower key.")
+                $"{k}: another foreign key to the same principal holds every row this one does. Drop this narrower or duplicate key.")
             .Concat(Legacy.Keys.Where(k => !found.Contains(k)).Select(k => $"{k}: listed, but no longer redundant. Delete its row."))
             .ToList();
 
@@ -38,21 +41,39 @@ public sealed class RedundantForeignKeyModelTests
     }
 
     [Fact]
-    public void Detection_FlagsTheNarrowerKey_AndNotDisjointKeys()
+    public void Detection_FlagsNarrowerAndDuplicateKeys_AndNotOnesThatHoldOtherRows()
     {
         using var context = new Fixture();
 
-        Assert.Equal(["FK_Orders_Parties_BuyerId"], Redundant(context.Model));
+        Assert.Equal([
+            "Duplicates.FK_Duplicates_Parties_BuyerId_TenantId",
+            "Duplicates.FK_Duplicates_Parties_TenantId_BuyerId",
+            "Orders.FK_Orders_Parties_BuyerId",
+            "Orders.FK_Orders_Parties_SellerId",
+        ], Redundant(context.Model));
     }
 
-    internal static List<string> Redundant(IModel model) =>
-        model.GetEntityTypes()
-            .SelectMany(e => e.GetDeclaredForeignKeys().GroupBy(k => k.PrincipalEntityType))
-            .SelectMany(keys => keys.Where(narrow => keys.Any(wide =>
-                narrow.Properties.Select(p => p.Name).ToHashSet().IsProperSubsetOf(wide.Properties.Select(p => p.Name)))))
-            .Select(k => k.GetConstraintName() ?? k.ToString()!)
+    internal static List<string> Redundant(IModel model)
+    {
+        var keys = model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()).Distinct().ToList();
+        return keys.Where(narrow => keys.Any(wide => wide != narrow && Covers(wide, narrow)))
+            .Select(k => $"{k.DeclaringEntityType.GetTableName()}.{k.GetConstraintName()}")
             .Order(StringComparer.Ordinal)
             .ToList();
+    }
+
+    private static bool Covers(IForeignKey wide, IForeignKey narrow)
+    {
+        if (wide.DeclaringEntityType.GetTableName() != narrow.DeclaringEntityType.GetTableName()
+            || wide.PrincipalEntityType.GetTableName() != narrow.PrincipalEntityType.GetTableName())
+            return false;
+        var narrowPairs = Pairs(narrow).ToHashSet();
+        return narrowPairs.IsSubsetOf(Pairs(wide))
+            && wide.Properties.Where(p => !narrowPairs.Any(pair => pair.Dependent == p.GetColumnName())).All(p => !p.IsColumnNullable());
+    }
+
+    private static IEnumerable<(string Dependent, string Principal)> Pairs(IForeignKey key) =>
+        key.Properties.Zip(key.PrincipalKey.Properties, (d, p) => (d.GetColumnName(), p.GetColumnName()));
 
     private sealed class Party
     {
@@ -60,7 +81,7 @@ public sealed class RedundantForeignKeyModelTests
         public Guid TenantId { get; set; }
     }
 
-    private sealed class Order
+    private class Order
     {
         public Guid Id { get; set; }
         public Guid TenantId { get; set; }
@@ -68,24 +89,64 @@ public sealed class RedundantForeignKeyModelTests
         public Guid SellerId { get; set; }
     }
 
-    // Order has a BuyerId key and a (BuyerId, TenantId) key to Party: the first is redundant. SellerId is a
-    // second key to the same principal with disjoint columns, which is not.
+    private sealed class LocalOrder : Order;
+
+    private sealed class Line
+    {
+        public Guid Id { get; set; }
+        public Guid TenantId { get; set; }
+        public Guid BuyerId { get; set; }
+        public Guid? PartnerTenantId { get; set; }
+    }
+
+    // Orders: BuyerId under (BuyerId, TenantId) is redundant, and so is SellerId, whose key is declared on the derived
+    // LocalOrder beside the base's (SellerId, TenantId). NullableLines: (BuyerId, PartnerTenantId) holds no row whose
+    // partner is null. SwappedLines: (BuyerId, TenantId) to (TenantId, Id) maps BuyerId to another column. Duplicates:
+    // the same pairs in the other order, so each is flagged.
     private sealed class Fixture() : DbContext(new DbContextOptionsBuilder<Fixture>()
         .UseNpgsql("Host=localhost;Database=unreachable;Username=unreachable;Password=unreachable")
         .EnableServiceProviderCaching(false).Options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
-            modelBuilder.Entity<Party>().HasAlternateKey(p => new { p.Id, p.TenantId });
+            modelBuilder.Entity<Party>(party =>
+            {
+                party.ToTable("Parties");
+                party.HasAlternateKey(p => new { p.Id, p.TenantId });
+                party.HasAlternateKey(p => new { p.TenantId, p.Id });
+            });
             modelBuilder.Entity<Order>(order =>
             {
                 order.ToTable("Orders");
                 order.HasOne<Party>().WithMany().HasForeignKey(o => o.BuyerId);
                 order.HasOne<Party>().WithMany().HasForeignKey(o => new { o.BuyerId, o.TenantId })
                     .HasPrincipalKey(p => new { p.Id, p.TenantId });
-                order.HasOne<Party>().WithMany().HasForeignKey(o => o.SellerId);
+                order.HasOne<Party>().WithMany().HasForeignKey(o => new { o.SellerId, o.TenantId })
+                    .HasPrincipalKey(p => new { p.Id, p.TenantId });
             });
-            modelBuilder.Entity<Party>().ToTable("Parties");
+            modelBuilder.Entity<LocalOrder>().HasOne<Party>().WithMany().HasForeignKey(o => o.SellerId);
+            modelBuilder.SharedTypeEntity<Line>("NullableLine", line =>
+            {
+                line.ToTable("NullableLines");
+                line.HasOne<Party>().WithMany().HasForeignKey(l => l.BuyerId);
+                line.HasOne<Party>().WithMany().HasForeignKey(l => new { l.BuyerId, l.PartnerTenantId })
+                    .HasPrincipalKey(p => new { p.Id, p.TenantId });
+            });
+            modelBuilder.SharedTypeEntity<Line>("SwappedLine", line =>
+            {
+                line.ToTable("SwappedLines");
+                line.HasOne<Party>().WithMany().HasForeignKey(l => l.BuyerId);
+                line.HasOne<Party>().WithMany().HasForeignKey(l => new { l.BuyerId, l.TenantId })
+                    .HasPrincipalKey(p => new { p.TenantId, p.Id });
+            });
+            modelBuilder.SharedTypeEntity<Line>("Duplicate", line =>
+            {
+                line.ToTable("Duplicates");
+                line.HasOne<Party>().WithMany().HasForeignKey(l => new { l.BuyerId, l.TenantId })
+                    .HasPrincipalKey(p => new { p.Id, p.TenantId });
+                line.HasOne<Party>().WithMany().HasForeignKey(l => new { l.TenantId, l.BuyerId })
+                    .HasPrincipalKey(p => new { p.TenantId, p.Id });
+            });
         }
     }
 }
