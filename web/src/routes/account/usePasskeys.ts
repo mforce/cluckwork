@@ -18,7 +18,7 @@ const SCOPES = ["add", "remove", "rename", "create"] as const;
 // whatever it answers, so a sent finish leaves the step "spent", and the next
 // try steps up again; a browser cancel sends nothing and keeps the grant.
 type CreatePhase = { phase: "ready" | "cancelled"; grant: string } | { phase: "spent" };
-export type CreateStep = { step: "create"; first: boolean } & CreatePhase;
+export type CreateStep = { step: "create" } & CreatePhase;
 
 export type PasskeyFlow =
   | { step: "list" }
@@ -39,7 +39,7 @@ function browserError(err: unknown): Error {
 type PasskeyStepUp = { kind: "add" } | { kind: "remove"; passkey: Passkey };
 
 export function usePasskeys() {
-  const { isAuthenticated, twoFactor: enrolled, credentialKey } = useAuth();
+  const { isAuthenticated, credentialKey } = useAuth();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const stepUp = useStepUpDialog<PasskeyStepUp>(dialog);
@@ -94,10 +94,7 @@ export function usePasskeys() {
       if (target.kind === "add") {
         stepUp.close();
         openDialog("create");
-        // The current list decides. Only when a failed reload left none does
-        // Start again keep what the first entry knew.
-        const first = !enrolled && (list.data ? list.data.passkeys.length === 0 : flow.step === "create" && flow.first);
-        setFlow({ step: "create", first, phase: "ready", grant });
+        setFlow({ step: "create", phase: "ready", grant });
         return;
       }
       await removePasskey(target.passkey.id, grant);
@@ -122,7 +119,7 @@ export function usePasskeys() {
 
   // Moves the create step to another phase, if the page is still on it.
   function toPhase(next: CreatePhase) {
-    setFlow((f) => (f.step === "create" ? { step: "create", first: f.first, ...next } : f));
+    setFlow((f) => (f.step === "create" ? { step: "create", ...next } : f));
   }
 
   async function onCreate(e: FormEvent, name: string) {

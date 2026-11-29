@@ -482,13 +482,15 @@ describe("the grant and the proof", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   };
 
-  // #1466 r2 (Opus P2-1, Gemini P2-2) — Start again after a superseded
-  // finish. The user's factors changed in another tab meanwhile, so the
-  // warning follows the reloaded list and session, not the first entry.
+  // #1466 r2 (Opus P2-1, Gemini P2-2), r3 (Opus P3-2) — Start again after a
+  // superseded finish. The user's factors changed in another tab meanwhile,
+  // so the warning follows the current session and list, and shows while the
+  // list is not known.
   it.each([
-    ["warns after two-factor was turned off elsewhere", true, false, true],
-    ["does not warn after two-factor was turned on elsewhere", false, true, false],
-  ])("on Start again %s", async (_, enrolledBefore, enrolledAfter, warned) => {
+    ["warns after two-factor was turned off elsewhere", true, false, true, true],
+    ["does not warn after two-factor was turned on elsewhere", false, true, false, true],
+    ["warns after two-factor was turned off elsewhere and the reload failed", true, false, true, false],
+  ])("on Start again %s", async (_, enrolledBefore, enrolledAfter, warned, reloads) => {
     mockList.mockResolvedValue({ enabled: true, passkeys: [] });
     const view = render(tree(true, "u1:1", enrolledBefore));
     await screen.findByRole("region", { name: t("passkeysHeading") });
@@ -503,6 +505,7 @@ describe("the grant and the proof", () => {
     await screen.findByRole("button", { name: t("startAgainButton") });
 
     const reads = mockList.mock.calls.length;
+    if (!reloads) mockList.mockRejectedValueOnce(new TypeError("offline"));
     view.rerender(tree(true, "u1:2", enrolledAfter));
     await waitFor(() => expect(mockList.mock.calls.length).toBeGreaterThan(reads));
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -510,6 +513,38 @@ describe("the grant and the proof", () => {
     await stepUpWithProof();
 
     expect(screen.queryByText(t("passkeySessionWarning")) !== null).toBe(warned);
+  });
+
+  // #1466 r3 (Gemini P3-1) — the step-up that Start again sends can itself
+  // refresh the session, and the list reloads while the proof is out. The
+  // warning follows the list that arrives, not the one read before it.
+  it("warns on Start again when the step-up's own refresh empties the list", async () => {
+    mockList.mockResolvedValue({ enabled: true, passkeys: [passkey({ name: "Laptop" })] });
+    const view = render(tree(true, "u1:1"));
+    await screen.findByRole("region", { name: t("passkeysHeading") });
+    await press(t("addPasskeyButton"), section());
+    await stepUpWithProof();
+    expect(screen.queryByText(t("passkeySessionWarning"))).not.toBeInTheDocument();
+    mockStart.mockResolvedValue({ ceremony: crypto.randomUUID(), options: {} as PublicKeyCredentialCreationOptionsJSON });
+    create.mockResolvedValue(credential().value);
+    mockRegister.mockRejectedValueOnce(await parseError(new Response(
+      JSON.stringify({ title: "Auth.CredentialsSuperseded", detail: "Your credentials changed." }), { status: 401 })));
+    await press(t("createPasskeyButton"));
+    await screen.findByRole("button", { name: t("startAgainButton") });
+
+    let prove!: () => void;
+    mockStepUp.mockReturnValueOnce(new Promise((resolve) => { prove = () => resolve(grant()); }));
+    await press(t("startAgainButton"));
+    fireEvent.change(passwordField(), { target: { value: freshPassword() } });
+    await press(t("continueButton"), dialog());
+    const reads = mockList.mock.calls.length;
+    mockList.mockResolvedValue({ enabled: true, passkeys: [] });
+    view.rerender(tree(true, "u1:2"));
+    await waitFor(() => expect(mockList.mock.calls.length).toBeGreaterThan(reads));
+    await act(async () => { prove(); });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(screen.getByText(t("passkeySessionWarning"))).toBeInTheDocument();
   });
 
   it("leaves the create step, and its grant, the instant the session ends", async () => {

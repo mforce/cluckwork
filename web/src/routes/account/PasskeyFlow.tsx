@@ -19,7 +19,11 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
   const { twoFactor: enrolled } = useAuth();
   const email = useMe()?.email;
   const farm = useFarm().farm?.name;
-  const { flow, onCreate, leaveFlow, dialog: { busy, isPending, errors } } = passkeys;
+  const { flow, list, onCreate, leaveFlow, dialog: { busy, isPending, errors } } = passkeys;
+  // A first factor ends every other session (record 1282 decision 16). The
+  // warning reads the session and the list as they are now, and shows while
+  // the list is not known: an extra warning is the safe side.
+  const first = !enrolled && !list.data?.passkeys.length;
   // The flow leaves the page between two create steps, so a new one starts
   // from the default name and Start again keeps the one the user typed.
   // Maintainer, 2026-11-24: one neutral name for everyone, no device guess.
@@ -71,7 +75,7 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
             {t("passkeyDeviceName", { email, farm })}
           </Typography>
         )}
-        {flow.first && <Alert severity="warning" role="note">{t("passkeySessionWarning")}</Alert>}
+        {first && <Alert severity="warning" role="note">{t("passkeySessionWarning")}</Alert>}
         {waiting && <Alert severity="info">{t("passkeyWaiting")}</Alert>}
         <DialogError errors={errors} scope="create" />
         <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
