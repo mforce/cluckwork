@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, within, fireEvent, act, render, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { ProtectedRoute } from "./ProtectedRoute";
 import { UsersPage } from "./UsersPage";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { listUsers, removeUserPasskeys, resetUserTwoFactor } from "../api/cluckwork";
 import type { Me, User } from "../api/cluckwork";
-import { ApiError, stepUp } from "../api/client";
+import { ApiError, logout, stepUp } from "../api/client";
 import { parseError } from "../api/errors";
 import i18n from "../i18n";
 import { AuthContext } from "../auth/AuthContext";
@@ -232,14 +233,15 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
   // its other dialogs: it closes, its proof is gone, and a grant that lands
   // afterwards sends nothing.
   describe("when the session ends", () => {
+    const auth = (isAuthenticated: boolean) => ({
+      isAuthenticated, isLoading: false, isAdmin: true, role: "Admin" as const, userId: "u1",
+      mustChangePassword: false, twoFactor: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {},
+      credentialKey: null, unauthenticatedReason: null,
+      login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
+    });
     const tree = (isAuthenticated: boolean) => (
       <MemoryRouter>
-        <AuthContext.Provider value={{
-          isAuthenticated, isLoading: false, isAdmin: true, role: "Admin", userId: "u1",
-          mustChangePassword: false, twoFactor: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {},
-          credentialKey: null, unauthenticatedReason: null,
-          login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
-        }}>
+        <AuthContext.Provider value={auth(isAuthenticated)}>
           <MeContext.Provider value={OWNER_ME}>
             <FarmContext.Provider value={farmState({ farm: null })}><UsersPage /></FarmContext.Provider>
           </MeContext.Provider>
@@ -274,22 +276,45 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
       expect(k.send()).not.toHaveBeenCalled();
     });
 
-    // #1466 r1 (Gemini P3-5) — a request already sent still finishes, but
-    // reads no Users list for a session that has ended.
-    it("reads no list for a request that answers after it", async () => {
+    // #1466 r1 (Gemini P3-5), r2 (Gemini P2-3, Opus P3-1) — a request already
+    // sent still finishes, but reads no Users list once the session ended.
+    // Logout unmounts the page through ProtectedRoute, with no render that
+    // sees the session end, so the check reads the session at settle time.
+    it("reads no list for a request that answers after a logout", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
       let answer!: () => void;
       k.send().mockReturnValue(new Promise<void>((resolve) => { answer = resolve; }));
-      const view = render(tree(true));
-      await screen.findByText(ENROLLED.email);
-      await openAndSubmit();
-      await waitFor(() => expect(k.send()).toHaveBeenCalled());
-      const reads = mockListUsers.mock.calls.length;
+      const routed = (isAuthenticated: boolean) => (
+        <MemoryRouter initialEntries={["/users"]}>
+          <AuthContext.Provider value={{ ...auth(isAuthenticated) }}>
+            <MeContext.Provider value={OWNER_ME}>
+              <FarmContext.Provider value={farmState({ farm: null })}>
+                <Routes>
+                  <Route element={<ProtectedRoute />}><Route path="users" element={<UsersPage />} /></Route>
+                  <Route path="login" element={<p>login page</p>} />
+                </Routes>
+              </FarmContext.Provider>
+            </MeContext.Provider>
+          </AuthContext.Provider>
+        </MemoryRouter>
+      );
+      try {
+        const view = render(routed(true));
+        await screen.findByText(ENROLLED.email);
+        await openAndSubmit();
+        await waitFor(() => expect(k.send()).toHaveBeenCalled());
+        const reads = mockListUsers.mock.calls.length;
 
-      view.rerender(tree(false));
-      await act(async () => { answer(); });
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+        await act(async () => { await logout(); });
+        view.rerender(routed(false));
+        await screen.findByText("login page");
+        await act(async () => { answer(); });
+        await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
-      expect(mockListUsers).toHaveBeenCalledTimes(reads);
+        expect(mockListUsers).toHaveBeenCalledTimes(reads);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
   });
 
