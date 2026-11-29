@@ -168,7 +168,9 @@ public sealed class TwoFactorOwnershipTests
     // no check; a check after a member's deletes but before its flag write or
     // staging passes), and a check in a branch (behind an early return, under
     // if (false), in a try with an empty catch) or with the member's other Guid
-    // parameter.
+    // parameter. A write inside a local function counts where
+    // the function is declared, not where it is called: one declared after the
+    // check but called before it passes, and the mirror form fails closed.
     [Fact]
     public void EveryMemberThatWritesTwoFactorState_ChecksTheTenantFirst()
     {

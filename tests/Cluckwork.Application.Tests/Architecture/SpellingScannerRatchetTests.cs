@@ -10,11 +10,13 @@ namespace Cluckwork.Application.Tests.Architecture;
 // #1033, #1056; 30 PRs in all, #1184). New C# invariants go in Cluckwork.Analyzers, where the compiler binds every
 // name. A type that takes a SyntaxTree or SyntaxNode and binds nothing scans syntax for its caller, so it counts too.
 // The types already written this way are listed by project and fully qualified name with their count of helper
-// methods (see Methods): a listed type may change but not gain one, and a row whose type shrank is lowered to match.
-// The list only shrinks. Not counted, by design: anything inside an xUnit test method (a new [Fact] or [Theory] may
-// hold a rule inline or in a local function and pass), a rule written as a lambda or a data row, and a type that takes
-// syntax only through a primary constructor or an IEnumerable<SyntaxNode> parameter. Detection binds symbols itself, so an alias or
-// `using static` of CSharpSyntaxTree is still a parse call.
+// methods (see Methods). A new rule never goes into a legacy scanner: it is written as a semantic check. A legacy
+// scanner gains a helper only for a real fix, with its row raised and the reason given in the PR; a row whose type
+// shrank is lowered to match, and no type joins the list. Not seen by the helper count: anything inside an xUnit test
+// method (a new [Fact] or [Theory] may hold a rule inline or in a local function and pass), and a rule written as a
+// lambda or a data row. Not seen by the new-scanner detection: a type that takes syntax only through a primary
+// constructor or an IEnumerable<SyntaxNode> parameter. Detection binds symbols itself, so an alias or `using static`
+// of CSharpSyntaxTree is still a parse call.
 public sealed class SpellingScannerRatchetTests
 {
     // Fails an enumeration that silently finds nothing; 387 tracked test files on 2026-10-10.

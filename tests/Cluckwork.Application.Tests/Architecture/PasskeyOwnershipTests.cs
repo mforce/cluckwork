@@ -152,7 +152,9 @@ public sealed class PasskeyOwnershipTests
     // that writes rows checks the farm itself, so it takes the farm as a
     // parameter. Not followed: a check in a branch (behind an early return,
     // under if (false), in a try with an empty catch) or with the member's
-    // other Guid parameter still counts.
+    // other Guid parameter still counts. A write inside a local function counts where
+    // the function is declared, not where it is called: one declared after the
+    // check but called before it passes, and the mirror form fails closed.
     [Fact]
     public void EveryMemberThatAddsOrDeletesPasskeyRows_ChecksTheTenantFirst()
     {
