@@ -16,8 +16,9 @@ public sealed partial class FileSizeLimitTests
     private const int MaxLines = 500;
     private const int MaxTestLines = 1500;
 
-    // Fails a filter that silently excludes everything, which would make the guard vacuously green.
-    private const int ScannedFileFloor = 900;
+    // Fails a filter that silently drops a root, which would make the guard vacuously green; 1,665 files on 2026-11-29,
+    // 1,194 of them outside tests/.
+    private const int ScannedFileFloor = 1500;
 
     private static readonly string[] SourceRoots = ["src/", "tests/", "web/src/"];
     private static readonly string[] SourceExtensions = [".cs", ".ts", ".tsx", ".css"];
@@ -54,9 +55,19 @@ public sealed partial class FileSizeLimitTests
     private static partial Regex TestFile();
 
     // Generated or data-shaped files that are long by nature: EF migrations with their Designer files and the model
-    // snapshot, all under Migrations/, and the per-locale i18n catalogs.
+    // snapshot, all in the one migrations tree, and the per-locale i18n catalogs. A folder named Migrations anywhere
+    // else is not excluded.
     private static bool IsExcluded(string path) =>
-        path.Contains("/Migrations/", StringComparison.Ordinal) || LocaleCatalog().IsMatch(path);
+        path.StartsWith("src/Cluckwork.Infrastructure/Persistence/Migrations/", StringComparison.Ordinal) || LocaleCatalog().IsMatch(path);
+
+    [Theory]
+    [InlineData("src/Cluckwork.Infrastructure/Persistence/Migrations/20250101000000_Init.cs", true)]
+    [InlineData("src/Cluckwork.Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs", true)]
+    [InlineData("web/src/i18n/en.ts", true)]
+    [InlineData("tests/Cluckwork.Api.IntegrationTests/Migrations/BigMigrationTests.cs", false)]
+    [InlineData("src/Cluckwork.Api/Migrations/Handler.cs", false)]
+    public void OnlyTheMigrationsTreeAndTheLocaleCatalogs_AreExcluded(string path, bool excluded) =>
+        Assert.Equal(excluded, IsExcluded(path));
 
     [Fact]
     public void EveryTrackedSourceFile_StaysWithinTheLineLimit()
