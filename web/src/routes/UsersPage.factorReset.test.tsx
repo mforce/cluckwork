@@ -256,6 +256,24 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
 
       expect(k.send()).not.toHaveBeenCalled();
     });
+
+    // #1466 r1 (Gemini P3-5) — a request already sent still finishes, but
+    // reads no Users list for a session that has ended.
+    it("reads no list for a request that answers after it", async () => {
+      let answer!: () => void;
+      k.send().mockReturnValue(new Promise<void>((resolve) => { answer = resolve; }));
+      const view = render(tree(true));
+      await screen.findByText(ENROLLED.email);
+      await openAndSubmit();
+      await waitFor(() => expect(k.send()).toHaveBeenCalled());
+      const reads = mockListUsers.mock.calls.length;
+
+      view.rerender(tree(false));
+      await act(async () => { answer(); });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+      expect(mockListUsers).toHaveBeenCalledTimes(reads);
+    });
   });
 
   it("names the target and the signed-in Owner who confirms it", async () => {

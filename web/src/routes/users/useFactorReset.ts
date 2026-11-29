@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { listUsers, removeUserPasskeys, resetUserTwoFactor } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
@@ -55,8 +55,12 @@ export function useFactorReset({
   const [shown, setShown] = useState<{ reset: Reset; open: boolean } | null>(null);
   const [proof, setProof] = useState<StepUpProof>(NO_PROOF);
   const active = shown?.open ? shown.reset : null;
+  // A request that settles after a Cancel or an unmount still reads the list
+  // again; one that settles after the session ended does not.
+  const signedIn = useRef(isAuthenticated);
 
   useEffect(() => {
+    signedIn.current = isAuthenticated;
     if (isAuthenticated) return;
     setProof(NO_PROOF);
     setShown(null);
@@ -95,6 +99,7 @@ export function useFactorReset({
         throw err instanceof ApiError && err.status === 404 ? new Error(i18n.t("users:userNotFoundError")) : err;
       });
       clearKey(scope);
+      if (!signedIn.current) return;
       setUsers(await listUsers());
       if (!current()) return;
       setMessage(i18n.t(`users:${config.done}`, { email: user.email }));
