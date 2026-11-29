@@ -6,7 +6,7 @@ import { UsersPage } from "./UsersPage";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { listUsers, removeUserPasskeys, resetUserTwoFactor } from "../api/cluckwork";
 import type { Me, User } from "../api/cluckwork";
-import { ApiError, logout, stepUp } from "../api/client";
+import { ApiError, login, logout, stepUp } from "../api/client";
 import { parseError } from "../api/errors";
 import i18n from "../i18n";
 import { AuthContext } from "../auth/AuthContext";
@@ -14,6 +14,7 @@ import { FarmContext } from "../farm/FarmContext";
 import { MeContext } from "../session/SessionContext";
 import { farmState } from "../test/fixtures";
 import { clearAccessToken, setAccessToken } from "../auth/tokenStore";
+import { makeToken } from "../test/jwt";
 
 // #1280 — an Owner resets another user's two-factor (#1274 decision 17, G5.2's
 // SPA part). #1284 — and removes their passkeys, a separate action (record 1282
@@ -286,6 +287,14 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
     it.each([
       ["a logout", () => logout()],
       ["a refused refresh", async () => { clearAccessToken(); }],
+      // #1466 r4 (Opus P3-1) — the new session has a token, so only the
+      // generation tells the reset it belongs to the old one.
+      ["a logout and a sign-in as another user", async () => {
+        await logout();
+        const pair = { accessToken: makeToken({ sub: "u2", account_id: "acct-1", exp: 9999999999 }), accessTokenExpiry: "2099-01-01T00:00:00Z" };
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(pair), { status: 200, headers: { "Content-Type": "application/json" } })));
+        await login({ farmCode: "farm", email: "other@farm.test", password: crypto.randomUUID() });
+      }],
     ])("reads no list for a request that answers after %s", async (_, end) => {
       vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
       setAccessToken(crypto.randomUUID());
