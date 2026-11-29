@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { listUsers, removeUserPasskeys, resetUserTwoFactor } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
-import { ApiError, currentSessionGeneration, getAccessToken, stepUp, NO_PROOF } from "../../api/client";
+import { ApiError, currentSessionGeneration, isSessionLive, stepUp, NO_PROOF } from "../../api/client";
 import type { StepUpProof } from "../../api/client";
 import { useAuth } from "../../auth/useAuth";
 import type { DialogAction } from "../../components/useDialogAction";
@@ -89,7 +89,6 @@ export function useFactorReset({
     // unmounts this page with no render that sees it, so the session is read
     // here, before the list read and again before its answer is written.
     const generation = currentSessionGeneration();
-    const sessionOver = () => currentSessionGeneration() !== generation || getAccessToken() === null;
     await run(scope, async (current) => {
       const enteredProof = proof;
       setProof(NO_PROOF);
@@ -101,9 +100,9 @@ export function useFactorReset({
         throw err instanceof ApiError && err.status === 404 ? new Error(i18n.t("users:userNotFoundError")) : err;
       });
       clearKey(scope);
-      if (sessionOver()) return;
+      if (!isSessionLive(generation)) return;
       const users = await listUsers();
-      if (sessionOver()) return;
+      if (!isSessionLive(generation)) return;
       setUsers(users);
       if (!current()) return;
       setMessage(i18n.t(`users:${config.done}`, { email: user.email }));

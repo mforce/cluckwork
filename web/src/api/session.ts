@@ -33,6 +33,11 @@ export let sessionGeneration = 0;
 // still sees the live value.
 export const currentSessionGeneration = () => sessionGeneration;
 
+// Whether the session a caller captured with currentSessionGeneration() is
+// still the live one: no logout or new sign-in since, and a refused refresh
+// has not cleared its token.
+export const isSessionLive = (generation: number) => sessionGeneration === generation && getAccessToken() !== null;
+
 // #438 — the settlement handle of the login currently in flight, or null. A
 // request parked on a refresh that came back superseded cannot simply peek at
 // the token store any more: since login joins the cross-tab cookie lock below,
