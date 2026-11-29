@@ -2,7 +2,7 @@
 
 Rules for the backend, its tests, the container image and the compose stack. The root [`AGENTS.md`](../AGENTS.md) applies too. Persistence edits also read [`Cluckwork.Infrastructure/Persistence/AGENTS.md`](Cluckwork.Infrastructure/Persistence/AGENTS.md).
 
-Many rules here are enforced by architecture tests in `tests/Cluckwork.Application.Tests/Architecture/` and by the `Cluckwork.Analyzers` build errors (CW1000-CW1004). When one fails, its message names the violation and usually prints the row to add. Read the message and the decision record it cites before you change anything.
+Many rules here are enforced by architecture tests in `tests/Cluckwork.Application.Tests/Architecture/` and by the `Cluckwork.Analyzers` build errors (CW1000-CW1005). When one fails, its message names the violation and usually prints the row to add. Read the message and the decision record it cites before you change anything.
 
 ## Conventions (follow these)
 
