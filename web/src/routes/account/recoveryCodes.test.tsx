@@ -3,9 +3,9 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { freshCode } from "../../test/codes";
 import { makeToken } from "../../test/jwt";
 import { getAccessToken } from "../../auth/tokenStore";
-import { getTwoFactorStatus, regenerateRecoveryCodes } from "../../api/cluckwork";
+import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes } from "../../api/cluckwork";
 import type { TwoFactorStatus } from "../../api/cluckwork";
-import { ApiError, confirmTwoFactor, logout, setOnTokensChanged, stepUp } from "../../api/client";
+import { ApiError, logout, setOnTokensChanged, stepUp } from "../../api/client";
 import { isSignedOut, login as signInHere, logout as endSessionHere } from "../../api/session";
 import i18n from "../../i18n";
 import { t, EMAIL, freshCodes, codesDialog, deferred, renderApp, rail, skipLink, LEAVE, proveAndSubmit, toScan, confirmPending, regenerateOpen, regeneratePending, leave, backToAccount, codesShown, sessionEnds, expectNoCodesAnywhere, tabCloseAsks, setUpRecoveryCodesApp } from "../../test/recoveryCodesApp";
@@ -21,11 +21,11 @@ vi.mock("../../api/cluckwork", async (importOriginal) => ({
   startTwoFactor: vi.fn(),
   regenerateRecoveryCodes: vi.fn(),
   listMyConnectedApps: vi.fn(),
+  confirmTwoFactor: vi.fn(),
 }));
 vi.mock("../../api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/client")>(),
   stepUp: vi.fn(),
-  confirmTwoFactor: vi.fn(),
   logout: vi.fn(),
   setOnTokensChanged: vi.fn(),
   setOnUnauthenticated: vi.fn(),

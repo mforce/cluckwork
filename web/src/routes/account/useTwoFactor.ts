@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor } from "../../api/cluckwork";
+import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { EnrolmentStart } from "../../api/cluckwork";
-import { ApiError, confirmTwoFactor, turnOffTwoFactor } from "../../api/client";
+import { ApiError, isCredentialsSuperseded, isProblem } from "../../api/client";
 import { useAuth } from "../../auth/useAuth";
 import { useDialogAction } from "../../components/useDialogAction";
 import { useLatestLoad } from "../../components/useLatestLoad";
@@ -45,9 +45,6 @@ export function takeSetUpRequest(state: unknown): boolean {
   pendingSetUp = null;
   return true;
 }
-
-const isProblem = (err: unknown, status: number, title: string): err is ApiError =>
-  err instanceof ApiError && err.status === status && err.title === title;
 
 export function useTwoFactor() {
   // #1281 — credentialKey: a new user or new credentials (a role change)
@@ -182,7 +179,7 @@ export function useTwoFactor() {
       // so it can only answer 409 too. Each way the user starts again.
       const attemptsLeft = err instanceof ApiError ? err.extensions.attemptsLeft : undefined;
       const reason = isProblem(err, 409, "Auth.EnrolmentExpired") ? "expired"
-        : isProblem(err, 401, "Auth.CredentialsSuperseded") ? "session"
+        : isCredentialsSuperseded(err) ? "session"
         : isProblem(err, 400, "Auth.EnrolmentCodeIncorrect") && attemptsLeft === 0 ? "attempts" : null;
       if (reason === null) throw incorrect(err, attemptsLeft);
       if (current()) setFlow({ step: "restart", replacing, reason });

@@ -3,7 +3,7 @@ import { accountIdFromToken } from "../auth/claims";
 import { announceSessionChange } from "../auth/sessionSignal";
 import type { AccessTokenResponse } from "./types";
 import { raw, CSRF_HEADER, ACCOUNT_HEADER, STEP_UP_HEADER } from "./request";
-import { ApiError } from "./errors";
+import { ApiError, isCredentialsSuperseded } from "./errors";
 import { StaleSessionError, revokeSupersededCookie, onUnauthenticated, onTokensChanged, onTwoFactorEnrolmentRequired } from "./sessionState";
 import { withAuthCookieLock, REFRESH_TIMEOUT_MS } from "./authCookieLock";
 import { isSignedOut, sessionGeneration, settledLogin } from "./session";
@@ -312,11 +312,11 @@ export async function apiGetBlob(
 // step-up grant. Resending it on a refreshed session would act on a security
 // state the user never confirmed, so the refusal goes back to the dialog.
 // #1284 — the same holds for any request that carries a step-up grant: the
-// grant works once, so a resend could only be refused.
+// grant works once, so a resend could only be refused. Confirm is the one
+// two-factor write with no grant, so it is named by its path.
 const isUnresendable = (path: string, init: RequestInit, err: ApiError) =>
-  err.title === "Auth.CredentialsSuperseded"
-  && (new Headers(init.headers).has(STEP_UP_HEADER)
-    || (path.startsWith("/auth/two-factor") && (init.method ?? "GET") !== "GET"));
+  isCredentialsSuperseded(err)
+  && (new Headers(init.headers).has(STEP_UP_HEADER) || path === "/auth/two-factor/confirm");
 
 export async function apiFetch<T>(
   path: string,

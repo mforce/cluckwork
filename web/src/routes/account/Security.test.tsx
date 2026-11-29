@@ -9,9 +9,9 @@ import { AuthContext } from "../../auth/AuthContext";
 import { FarmContext } from "../../farm/FarmContext";
 import { MeContext } from "../../session/SessionContext";
 import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "./recoveryCodes";
-import { getTwoFactorStatus, listMyConnectedApps, listPasskeys, regenerateRecoveryCodes, startTwoFactor } from "../../api/cluckwork";
+import { confirmTwoFactor, getTwoFactorStatus, listMyConnectedApps, listPasskeys, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { TwoFactorStatus } from "../../api/cluckwork";
-import { ApiError, confirmTwoFactor, stepUp, turnOffTwoFactor } from "../../api/client";
+import { ApiError, stepUp } from "../../api/client";
 import { parseError } from "../../api/errors";
 import i18n from "../../i18n";
 import { freshPassword } from "../../test/passwords";
@@ -26,12 +26,12 @@ vi.mock("../../api/cluckwork", async (importOriginal) => ({
   regenerateRecoveryCodes: vi.fn(),
   listMyConnectedApps: vi.fn(),
   listPasskeys: vi.fn(),
+  confirmTwoFactor: vi.fn(),
+  turnOffTwoFactor: vi.fn(),
 }));
 vi.mock("../../api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/client")>(),
   stepUp: vi.fn(),
-  confirmTwoFactor: vi.fn(),
-  turnOffTwoFactor: vi.fn(),
   changePassword: vi.fn(),
   logout: vi.fn(),
   setOnTokensChanged: vi.fn(),

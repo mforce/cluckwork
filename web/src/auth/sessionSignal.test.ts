@@ -8,12 +8,14 @@ const fresh = async () => {
   vi.resetModules();
   return {
     session: await import("../api/session"),
+    twoFactor: await import("../api/cluckwork/twoFactor"),
     refresh: await import("../api/refresh"),
     state: await import("../api/sessionState"),
     tokens: await import("./tokenStore"),
     signal: await import("./sessionSignal"),
   };
 };
+type Modules = Awaited<ReturnType<typeof fresh>>;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
@@ -196,18 +198,19 @@ describe("the session signal", () => {
 
   it.each([
     ["confirming an enrolment", "/auth/two-factor/confirm", () => pair({ recoveryCodes: ["a"] }),
-      (s: typeof import("../api/session")) => s.confirmTwoFactor("123456")],
+      (m: Modules) => m.twoFactor.confirmTwoFactor("123456")],
     ["changing the password", "/auth/change-password", () => pair(),
-      (s: typeof import("../api/session")) => s.changePassword({ currentPassword: crypto.randomUUID(), newPassword: crypto.randomUUID() })],
+      (m: Modules) => m.session.changePassword({ currentPassword: crypto.randomUUID(), newPassword: crypto.randomUUID() })],
     ["turning two-factor off", "/auth/two-factor", () => pair(),
-      (s: typeof import("../api/session")) => s.turnOffTwoFactor(crypto.randomUUID())],
+      (m: Modules) => m.twoFactor.turnOffTwoFactor(crypto.randomUUID())],
   ])("sends nothing for a write that hands this tab new tokens: %s", async (_, path, answer, write) => {
     serve(path, answer);
-    const { session, tokens, signal } = await fresh();
+    const modules = await fresh();
+    const { tokens, signal } = modules;
     const other = otherTab(signal.SESSION_CHANNEL);
     holdSession(tokens);
 
-    await write(session);
+    await write(modules);
 
     expect(tokens.getAccessToken()).not.toBeNull();
     expect(await other.heardSoFar()).toEqual([]);
