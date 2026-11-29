@@ -1,10 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { useDialogAction } from "../../components/useDialogAction";
+import { useDialogAction } from "./useDialogAction";
 import { useStepUpDialog } from "./useStepUpDialog";
 
 const auth = vi.hoisted(() => ({ isAuthenticated: true }));
-vi.mock("../../auth/useAuth", () => ({ useAuth: () => auth }));
+vi.mock("../auth/useAuth", () => ({ useAuth: () => auth }));
 
 // #1466 r1 — the hook ends its own open dialog's session on logout, so a
 // caller that relies on it alone sees current() false for an attempt that

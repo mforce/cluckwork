@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { NO_PROOF, stepUp } from "../../api/client";
-import type { StepUpProof } from "../../api/client";
-import { useAuth } from "../../auth/useAuth";
+import { NO_PROOF, stepUp } from "../api/client";
+import type { StepUpProof } from "../api/client";
+import { useAuth } from "../auth/useAuth";
 
-// #1277/#1284 — the Security section's step-up dialogs: which one is open,
+// #1277/#1284 — a screen's step-up dialogs (Account → Security, and the Users
+// page's factor resets since #1466's review): which one is open,
 // what it acts on, and the proof typed into it. The proof never outlives the
 // dialog or the session (#308): every way out clears it (cancel, send,
 // logout), so opening does not. A closed dialog keeps what it showed, so its

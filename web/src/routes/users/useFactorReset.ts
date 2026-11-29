@@ -1,11 +1,9 @@
-import { useEffect, useState } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { listUsers, removeUserPasskeys, resetUserTwoFactor } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
 import { ApiError, currentSessionGeneration, isSessionLive, stepUp, NO_PROOF } from "../../api/client";
-import type { StepUpProof } from "../../api/client";
-import { useAuth } from "../../auth/useAuth";
 import type { DialogAction } from "../../components/useDialogAction";
+import { useStepUpDialog } from "../../components/useStepUpDialog";
 import i18n from "../../i18n";
 
 // #1280 — an Owner resets another user's two-factor so they can enrol again.
@@ -33,10 +31,9 @@ export const wordsFor = (u: User) => ({ name: u.displayName ?? u.email, count: u
 type Reset = { kind: FactorReset; user: User };
 
 // Same shape as useDisableEnable: the flight guard, the message slots and the
-// idempotency keys stay on the page (#703). One dialog serves every kind, so
-// one proof does too, and both end with the session (#308). A closed dialog
-// keeps what it showed, so its words stay through the exit fade; only an open
-// one (active) can act.
+// idempotency keys stay on the page (#703). One dialog serves every kind. Its
+// open payload, proof, exit fade and logout cleanup are the shared step-up
+// dialog's, as on the Account page.
 export function useFactorReset({
   dialog,
   setUsers,
@@ -50,29 +47,13 @@ export function useFactorReset({
   clearKey: (scope: string) => void;
   setMessage: Dispatch<SetStateAction<string | null>>;
 }) {
-  const { isAuthenticated } = useAuth();
-  const { busy, run, openDialog, dismissDialog } = dialog;
-  const [shown, setShown] = useState<{ reset: Reset; open: boolean } | null>(null);
-  const [proof, setProof] = useState<StepUpProof>(NO_PROOF);
-  const active = shown?.open ? shown.reset : null;
-  useEffect(() => {
-    if (isAuthenticated) return;
-    setProof(NO_PROOF);
-    setShown(null);
-    for (const kind of Object.keys(FACTOR_RESETS) as FactorReset[]) dismissDialog(kind);
-  }, [isAuthenticated, dismissDialog]);
+  const { busy, run } = dialog;
+  const resetDialog = useStepUpDialog<Reset>(dialog);
+  const { active, proof, setProof } = resetDialog;
 
   function openReset(user: User, kind: FactorReset) {
-    openDialog(kind);
     setMessage(null);
-    setProof(NO_PROOF);
-    setShown({ reset: { kind, user }, open: true });
-  }
-
-  function closeReset() {
-    setProof(NO_PROOF);
-    setShown((s) => s && { ...s, open: false });
-    if (active) dismissDialog(active.kind);
+    resetDialog.open({ kind, user });
   }
 
   async function onReset(e: FormEvent) {
@@ -106,9 +87,9 @@ export function useFactorReset({
       setUsers(users);
       if (!current()) return;
       setMessage(i18n.t(`users:${config.done}`, { email: user.email }));
-      closeReset();
+      resetDialog.close();
     }, { dialog: kind });
   }
 
-  return { shown: shown?.reset ?? null, active, openReset, closeReset, onReset, proof, setProof };
+  return { shown: resetDialog.shown, active, openReset, closeReset: resetDialog.close, onReset, proof, setProof };
 }

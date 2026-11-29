@@ -10,7 +10,7 @@ import i18n from "../../i18n";
 import { newId } from "../../lib/ids";
 import { useMe } from "../../session/SessionContext";
 import { useRecoveryCodesSlot } from "./recoveryCodes";
-import { useStepUpDialog } from "./useStepUpDialog";
+import { useStepUpDialog } from "../../components/useStepUpDialog";
 import type { Delivery } from "./recoveryCodes";
 
 // #1277 — the Security section's two-factor authentication. Start,

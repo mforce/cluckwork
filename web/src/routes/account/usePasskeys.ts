@@ -7,7 +7,7 @@ import { useAuth } from "../../auth/useAuth";
 import { useDialogAction } from "../../components/useDialogAction";
 import { useLatestLoad } from "../../components/useLatestLoad";
 import i18n from "../../i18n";
-import { useStepUpDialog } from "./useStepUpDialog";
+import { useStepUpDialog } from "../../components/useStepUpDialog";
 
 // #1284 — the Security section's passkeys (record 1282). Add steps up first,
 // then names the passkey and runs the browser's ceremony (#1283

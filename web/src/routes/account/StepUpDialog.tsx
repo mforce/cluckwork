@@ -8,7 +8,7 @@ import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
 import type { DialogAction } from "../../components/useDialogAction";
 import type { en } from "../../i18n/en";
-import type { StepUpDialogState } from "./useStepUpDialog";
+import type { StepUpDialogState } from "../../components/useStepUpDialog";
 
 type AccountKey = keyof typeof en.account;
 
