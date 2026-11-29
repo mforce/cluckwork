@@ -9,15 +9,15 @@ import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
 import type { DialogErrors } from "../../components/useDialogErrors";
-import { FACTOR_RESETS } from "./useFactorReset";
+import { FACTOR_RESETS, wordsFor } from "./useFactorReset";
 import type { FactorReset } from "./useFactorReset";
 
 // #1280 — the two-factor reset's confirmation, the #1275 "Users reset" design:
 // who is reset and what that ends, then who confirms it with the step-up proof.
 // #1284 — the passkey removal's, the #1283 "Users A" design, the same way.
 export function FactorResetDialog({
-  kind,
-  resetUser,
+  shown,
+  active,
   closeReset,
   onReset,
   busy,
@@ -26,8 +26,9 @@ export function FactorResetDialog({
   proof,
   setProof,
 }: {
-  kind: FactorReset;
-  resetUser: User | null;
+  // What the dialog shows, kept after a close; active only while it is open.
+  shown: { kind: FactorReset; user: User } | null;
+  active: { kind: FactorReset; user: User } | null;
   closeReset: () => void;
   onReset: (e: FormEvent) => void;
   busy: boolean;
@@ -38,22 +39,22 @@ export function FactorResetDialog({
 }) {
   const identityId = useId();
   const warningId = useId();
-  // Re-renders the dialog when the language changes; FACTOR_RESETS reads i18n.
-  useTranslation("users");
+  const { t } = useTranslation("users");
   const { t: tc } = useTranslation("common");
-  const config = FACTOR_RESETS[kind];
+  const config = shown && FACTOR_RESETS[shown.kind];
+  const words = shown && wordsFor(shown.user);
   return (
     <Dialog
-      open={resetUser !== null}
-      title={resetUser ? config.title(resetUser) : ""}
+      open={active !== null}
+      title={config && words ? t(config.title, words) : ""}
       onClose={closeReset}
       describedBy={`${identityId} ${warningId}`}
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeReset}>{tc("cancel")}</button>
           <BusyButton variant="contained" type="submit" color="error" disabled={busy}
-            busy={resetUser !== null && isPending(`${kind}:${resetUser.id}`)}>
-            {config.submit()}
+            busy={active !== null && isPending(`${active.kind}:${active.user.id}`)}>
+            {config && t(config.submit)}
           </BusyButton>
         </DialogActions>
       )}
@@ -61,14 +62,14 @@ export function FactorResetDialog({
     >
       <Stack spacing={2}>
         <Typography id={identityId} sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-          {[resetUser?.displayName, resetUser?.email].filter(Boolean).join(" · ")}
+          {[shown?.user.displayName, shown?.user.email].filter(Boolean).join(" · ")}
         </Typography>
         <Typography id={warningId} color="text.secondary" sx={{ lineHeight: 1.55 }}>
-          {resetUser && config.warning(resetUser)}
+          {config && words && t(config.warning, words)}
         </Typography>
-        {config.note && <Typography color="text.secondary" sx={{ lineHeight: 1.55 }}>{config.note()}</Typography>}
+        {config?.note && <Typography color="text.secondary" sx={{ lineHeight: 1.55 }}>{t(config.note)}</Typography>}
         <ConfirmItsYou value={proof} onChange={setProof} />
-        <DialogError errors={errors} scope={kind} />
+        {shown && <DialogError errors={errors} scope={shown.kind} />}
       </Stack>
     </Dialog>
   );

@@ -84,7 +84,6 @@ export function UsersPage() {
   const [createStepUpProof, setCreateStepUpProof] = useState<StepUpProof>(NO_PROOF);
   const [pwStepUpProof, setPwStepUpProof] = useState<StepUpProof>(NO_PROOF);
   const [roleStepUpProof, setRoleStepUpProof] = useState<StepUpProof>(NO_PROOF);
-  const [resetStepUpProof, setResetStepUpProof] = useState<StepUpProof>(NO_PROOF);
 
   const { isAuthenticated, userId: myId } = useAuth();
   // #356 — this screen's own identity, so the disable/enable actions can be
@@ -106,7 +105,6 @@ export function UsersPage() {
       setCreateStepUpProof(NO_PROOF);
       setPwStepUpProof(NO_PROOF);
       setRoleStepUpProof(NO_PROOF);
-      setResetStepUpProof(NO_PROOF);
       setStepUpProof(NO_PROOF);
       setFlockStepUpProof(NO_PROOF);
       // `emailStepUpProof` is cleared by the change-email effect below,
@@ -221,10 +219,8 @@ export function UsersPage() {
   const { openEmail } = email;
   const disable = useDisableEnable({ dialog, setUsers, keyFor, clearKey, setMessage, stepUpProof, setStepUpProof });
   const { openStepUp } = disable;
-  const resets = { dialog, setUsers, keyFor, clearKey, setMessage, proof: resetStepUpProof, setProof: setResetStepUpProof };
-  const resetTwoFactor = useFactorReset({ kind: "reset-two-factor", ...resets });
-  const { openReset } = resetTwoFactor;
-  const removePasskeys = useFactorReset({ kind: "remove-passkeys", ...resets });
+  const reset = useFactorReset({ dialog, setUsers, keyFor, clearKey, setMessage });
+  const { openReset } = reset;
   const flock = useFlockAccess({
     dialog, keyFor, clearKey,
     assignFlock, setAssignFlock, setAssignFlockGen, assignFlockSnapshot, setAssignPickerOpen,
@@ -242,12 +238,12 @@ export function UsersPage() {
 
   function renderActions(u: User, location: "row" | "inspector") {
     const reset = u.twoFactorEnabled && (
-      <BusyButton variant="text" sx={CONSOLE_DESTRUCTIVE_LINK_SX} disabled={busy} onClick={() => openReset(u)}>
+      <BusyButton variant="text" sx={CONSOLE_DESTRUCTIVE_LINK_SX} disabled={busy} onClick={() => openReset(u, "reset-two-factor")}>
         <ShieldOff size={14} aria-hidden /> {t("resetTwoFactorButton")}
       </BusyButton>
     );
     const passkeys = u.passkeyCount > 0 && (
-      <BusyButton variant="text" sx={CONSOLE_DESTRUCTIVE_LINK_SX} disabled={busy} onClick={() => removePasskeys.openReset(u)}>
+      <BusyButton variant="text" sx={CONSOLE_DESTRUCTIVE_LINK_SX} disabled={busy} onClick={() => openReset(u, "remove-passkeys")}>
         <Fingerprint size={14} aria-hidden /> {t("removePasskeysButton")}
       </BusyButton>
     );
@@ -405,9 +401,7 @@ export function UsersPage() {
 
       <DisableEnableDialog {...disable} {...{ busy, isPending, errors, stepUpProof, setStepUpProof }} />
 
-      <FactorResetDialog {...resetTwoFactor} {...{ busy, isPending, errors }} />
-
-      <FactorResetDialog {...removePasskeys} {...{ busy, isPending, errors }} />
+      <FactorResetDialog {...reset} {...{ busy, isPending, errors }} />
     </section>
   );
 }

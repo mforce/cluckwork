@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, within, fireEvent, act, waitFor } from "@testing-library/react";
+import { screen, within, fireEvent, act, render, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { UsersPage } from "./UsersPage";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { listUsers, removeUserPasskeys, resetUserTwoFactor } from "../api/cluckwork";
@@ -7,6 +8,10 @@ import type { Me, User } from "../api/cluckwork";
 import { ApiError, stepUp } from "../api/client";
 import { parseError } from "../api/errors";
 import i18n from "../i18n";
+import { AuthContext } from "../auth/AuthContext";
+import { FarmContext } from "../farm/FarmContext";
+import { MeContext } from "../session/SessionContext";
+import { farmState } from "../test/fixtures";
 
 // #1280 — an Owner resets another user's two-factor (#1274 decision 17, G5.2's
 // SPA part). #1284 — and removes their passkeys, a separate action (record 1282
@@ -56,7 +61,7 @@ const KINDS = [
     note: false,
     send: () => vi.mocked(resetUserTwoFactor),
     done: "users:twoFactorResetMessage",
-    notFound: "users:resetTwoFactorNotFoundError",
+    notFound: "users:userNotFoundError",
     own: "Users.CannotResetOwnTwoFactor",
     cleared: { ...ENROLLED, twoFactorEnabled: false },
   },
@@ -69,7 +74,7 @@ const KINDS = [
     note: true,
     send: () => vi.mocked(removeUserPasskeys),
     done: "users:passkeysRemovedMessage",
-    notFound: "users:removePasskeysNotFoundError",
+    notFound: "users:userNotFoundError",
     own: "Users.CannotRemoveOwnPasskeys",
     cleared: { ...ENROLLED, passkeyCount: 0 },
   },
@@ -191,8 +196,9 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
     expect(within(confirm).queryByText(t("users:removePasskeysNote")) !== null).toBe(k.note);
   });
 
-  // r3 (Fable H1) — the words stay while the dialog fades out after Cancel.
-  it("keeps its submit label and note while the dialog closes", async () => {
+  // r3 (Fable H1), #1466 review — every word stays while the dialog fades
+  // out after Cancel.
+  it("keeps its words while the dialog closes", async () => {
     renderWithProviders(<UsersPage />, { token: ADMIN });
     await screen.findByText(ENROLLED.email);
     fireEvent.click(action(ENROLLED.email)!);
@@ -202,6 +208,54 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
 
     expect(within(closing).getByRole("button", { name: k.submit, hidden: true })).toBeInTheDocument();
     expect(within(closing).queryByText(t("users:removePasskeysNote")) !== null).toBe(k.note);
+    for (const words of [k.title(), `Ben · ${ENROLLED.email}`, k.warning()]) expect(closing).toHaveTextContent(words);
+  });
+
+  // #1466 review — the screen ends the dialog with the session, as it does
+  // its other dialogs: it closes, its proof is gone, and a grant that lands
+  // afterwards sends nothing.
+  describe("when the session ends", () => {
+    const tree = (isAuthenticated: boolean) => (
+      <MemoryRouter>
+        <AuthContext.Provider value={{
+          isAuthenticated, isLoading: false, isAdmin: true, role: "Admin", userId: "u1",
+          mustChangePassword: false, twoFactor: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {},
+          credentialKey: null, unauthenticatedReason: null,
+          login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
+        }}>
+          <MeContext.Provider value={OWNER_ME}>
+            <FarmContext.Provider value={farmState({ farm: null })}><UsersPage /></FarmContext.Provider>
+          </MeContext.Provider>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+
+    it("closes the dialog and clears its proof", async () => {
+      const view = render(tree(true));
+      await screen.findByText(ENROLLED.email);
+      fireEvent.click(action(ENROLLED.email)!);
+      fireEvent.change(within(dialog()).getByLabelText(/Your current password/), { target: { value: PASSWORD } });
+
+      view.rerender(tree(false));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      view.rerender(tree(true));
+      fireEvent.click(action(ENROLLED.email)!);
+
+      expect(within(dialog()).getByLabelText(/Your current password/)).toHaveValue("");
+    });
+
+    it("sends nothing for a grant that lands after it", async () => {
+      let grant!: (value: { token: string; expiresAt: string }) => void;
+      mockStepUp.mockReturnValue(new Promise((resolve) => { grant = resolve; }));
+      const view = render(tree(true));
+      await screen.findByText(ENROLLED.email);
+      await openAndSubmit();
+
+      view.rerender(tree(false));
+      await act(async () => { grant({ token: "late-grant", expiresAt: "2026-01-01T00:05:00Z" }); });
+
+      expect(k.send()).not.toHaveBeenCalled();
+    });
   });
 
   it("names the target and the signed-in Owner who confirms it", async () => {

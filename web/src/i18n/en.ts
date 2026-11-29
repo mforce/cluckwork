@@ -2458,7 +2458,8 @@ export const en = {
     // {{email}} is the signed-in Owner's, DATA.
     signedInAsCaption: "Signed in as {{email}}",
     twoFactorResetMessage: "Two-factor authentication was reset for {{email}}.",
-    resetTwoFactorNotFoundError: "This user was not found. Reload the page.",
+    // Either factor reset whose target is gone (a 404).
+    userNotFoundError: "This user was not found. Reload the page.",
     // #1284 — an Owner removes another user's passkeys (#1283 "Users A").
     passkeysField: "Passkeys",
     passkeysNone: "None",
@@ -2475,7 +2476,6 @@ export const en = {
     removePasskeysNote:
       "Their authenticator app and recovery codes stay in place. Reset two-factor authentication is a separate action.",
     passkeysRemovedMessage: "Passkeys removed for {{email}}. Every session and connected app of this user ended.",
-    removePasskeysNotFoundError: "This user was not found. Reload the page.",
     ownPasskeysHint: "Manage your own passkeys in Account / Security.",
   },
   // Expenses screen — category management (a dialog panel: create/deactivate/
