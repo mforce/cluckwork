@@ -9,7 +9,7 @@ namespace Cluckwork.Application.Tests.Architecture;
 // index or a key of the real model. Calls are found by symbol; a method group passed as a delegate is not followed.
 public sealed class UniqueViolationConstraintTests
 {
-    private const string Helper = "Cluckwork.Infrastructure.Persistence.UniqueViolation.IsOn(System.Exception, string)";
+    private const string Helper = "Cluckwork.Infrastructure.Persistence.UniqueViolation.IsOn(Microsoft.EntityFrameworkCore.DbUpdateException, string)";
 
     // IsSlugConflict, IsUserEmailConflict (two names), the passkey duplicate catch and IsClientIdConflict on 2026-11-29.
     private const int CallFloor = 5;
