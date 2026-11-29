@@ -83,7 +83,7 @@ public sealed class PasskeyOwnershipTests
 
     private sealed record Hit(string Kind, string Container, string Method, string Name, string Location);
 
-    private static readonly Lazy<(Compilation Infrastructure, IReadOnlyList<Compilation> Dependents)> Compilations =
+    internal static readonly Lazy<(Compilation Infrastructure, IReadOnlyList<Compilation> Dependents)> Compilations =
         new(() => TwoFactorOwnershipTests.InfrastructureAndDependents(SourceRoot()));
 
     private static readonly Lazy<IReadOnlyList<Hit>> RealTree = new(() => Walk(SourceRoot()));
