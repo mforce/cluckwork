@@ -123,9 +123,9 @@ internal sealed class ClientMetadataDocuments(
             else
                 await applications.UpdateAsync(row, descriptor.Value, ct);
         }
-        // Frozen when CW1005 was added: this takes any unique violation on the applications table as the
-        // concurrent copy. Besides its key, the table's one unique index is IX_OpenIddictApplications_ClientId; naming it is a
-        // behaviour change that waits for a maintainer decision.
+        // CW1005: this takes any unique violation on the applications table as the concurrent copy. Besides its
+        // key, the table's one unique index is IX_OpenIddictApplications_ClientId; naming it changes behaviour, so it
+        // waits for a maintainer decision.
 #pragma warning disable CW1005
         catch (Exception exception) when (exception is OpenIddictExceptions.ValidationException
             or OpenIddictExceptions.ConcurrencyException

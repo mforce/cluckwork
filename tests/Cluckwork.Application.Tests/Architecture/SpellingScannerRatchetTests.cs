@@ -9,8 +9,8 @@ namespace Cluckwork.Application.Tests.Architecture;
 // find one bypass per round: aliases, generic arity, nested types, `global using`, `#if !DEBUG` (#1010, #1013,
 // #1033, #1056; 30 PRs in all, #1184). New C# invariants go in Cluckwork.Analyzers, where the compiler binds every
 // name. The types already written this way are listed by fully qualified name with their count of declared methods,
-// nested types' included: a listed type may change but not gain a method (#1465 added two to a text scanner), and a
-// row whose type shrank is lowered to match. The list only shrinks. Detection binds symbols itself, so an alias or
+// nested types' included: a listed type may change but not gain a method, and a row whose type shrank is lowered to
+// match. The list only shrinks. Detection binds symbols itself, so an alias or
 // `using static` of CSharpSyntaxTree is still a parse call.
 public sealed class SpellingScannerRatchetTests
 {

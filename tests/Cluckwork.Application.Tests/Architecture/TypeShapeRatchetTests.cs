@@ -14,6 +14,7 @@ namespace Cluckwork.Application.Tests.Architecture;
 // Migrations are excluded: each is one generated type across a migration and its Designer file.
 public sealed class TypeShapeRatchetTests
 {
+    // The maintainer's ceilings (2026-11-29); moving one needs the maintainer.
     private const int MaxConstructorParameters = 8;
     private const int MaxInterfaceMembers = 10;
     private const int MaxFilesPerType = 1;
