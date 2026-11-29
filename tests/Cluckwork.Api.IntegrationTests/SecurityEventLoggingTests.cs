@@ -310,11 +310,7 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
         // StepUpAuthTests' proven pattern; every other dependency comes off the
         // real host so login/token plumbing stays production code.
         var interceptor = new ThrowingRefreshTokenUpdateInterceptor();
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(factory.ConnectionString)
-            .AddInterceptors(interceptor)
-            .Options;
-        await using var db = new AppDbContext(options, new TenantContext(), new FlockScope());
+        await using var db = InterceptedDbContext(interceptor);
 
         var provider = IdentityProviderOn(db, services);
 
@@ -356,11 +352,7 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
         var tokens = await factory.LoginAsync(email);
 
         var interceptor = new ThrowingRefreshTokenUpdateInterceptor();
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(factory.ConnectionString)
-            .AddInterceptors(interceptor)
-            .Options;
-        await using var db = new AppDbContext(options, new TenantContext(), new FlockScope());
+        await using var db = InterceptedDbContext(interceptor);
 
         var provider = IdentityProviderOn(db, services);
 
