@@ -1,33 +1,30 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace Cluckwork.Analyzers;
 
-// A test for a unique violation (SQLSTATE 23505) names the constraint it expects in the same test. Without the name,
-// a violation of any other index on the table is handled as the expected one (#1465: PasskeyCredentials.RegisterAsync
-// caught every 23505 as a duplicate credential).
-//
-// The code is PostgresErrorCodes.UniqueViolation, or any constant "23505" (a literal, a const field or local) where
-// the same test reads a SqlState. The test is the if, while or ?: condition, the catch filter, the switch section's
-// labels or the switch arm's pattern and when clause (with the switch's governing expression for SqlState), or else
-// the enclosing statement, expression body or member. Naming the constraint means comparing ConstraintName with a
-// constant string in that test: `== "IX"`, `is "IX"`, or a property pattern of constant strings. A read that only
-// logs it, `not null`, or a check in another statement or branch does not count. Not followed, by design: SqlState
-// copied into a non-const local or passed to a helper (`IsUnique(e.SqlState)`).
+// Only Cluckwork.Infrastructure.Persistence.UniqueViolation.IsOn reads the unique-violation SQLSTATE, and it takes
+// the constraint it expects. #1465's PasskeyCredentials.RegisterAsync caught every 23505 as a duplicate credential;
+// two review rounds then found that an analyzer judging the shape of each condition keeps missing forms, so every
+// direct read is refused instead (maintainer, 2026-11-29). Refused outside the helper: a reference to
+// PostgresErrorCodes.UniqueViolation, or a constant "23505" (a literal, a const field or local, a concatenation) in a
+// member that reads a SqlState. A call to the helper must pass the constraint as a non-empty constant string.
+// Not followed: a constant "23505" in a member that never reads SqlState itself, such as a helper taking the state.
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
 {
-    private const string UniqueViolation = "23505";
-    private const string PostgresException = "Npgsql.PostgresException";
+    private const string UniqueViolationCode = "23505";
+    private const string Helper = "Cluckwork.Infrastructure.Persistence.UniqueViolation";
 
     internal static readonly DiagnosticDescriptor Unnamed = new(
-        "CW1005", "Unique violation tested without its constraint",
-        "This tests for a unique violation without naming its constraint; compare ConstraintName with the expected constraint's name in the same test, so a violation of another index is not handled as this one",
+        "CW1005", "Unique violation read outside UniqueViolation.IsOn", "{0}",
         "Reliability", DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+    private const string ReadElsewhere = "Only UniqueViolation.IsOn reads the unique-violation code; call UniqueViolation.IsOn(exception, \"<constraint>\") with the constraint you expect";
+    private const string UnnamedConstraint = "UniqueViolation.IsOn takes the expected constraint's name as a non-empty constant string";
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [Unnamed];
 
@@ -35,94 +32,42 @@ public sealed class UniqueViolationAnalyzer : DiagnosticAnalyzer
     {
         context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-        context.RegisterOperationAction(Check, OperationKind.FieldReference, OperationKind.Literal, OperationKind.LocalReference);
+        context.RegisterCompilationStartAction(start =>
+        {
+            var helper = start.Compilation.GetTypeByMetadataName(Helper)?.GetMembers("IsOn").OfType<IMethodSymbol>().FirstOrDefault();
+            start.RegisterOperationAction(c => CheckCode(c, helper),
+                OperationKind.FieldReference, OperationKind.Literal, OperationKind.LocalReference, OperationKind.Binary);
+            start.RegisterOperationAction(c => CheckCall(c, helper), OperationKind.Invocation);
+        });
     }
 
-    private static void Check(OperationAnalysisContext context)
+    private static void CheckCode(OperationAnalysisContext context, IMethodSymbol? helper)
     {
         var operation = context.Operation;
-        if (operation.ConstantValue is not { HasValue: true, Value: UniqueViolation })
+        if (operation.ConstantValue is not { HasValue: true, Value: UniqueViolationCode }
+            || SymbolEqualityComparer.Default.Equals(context.ContainingSymbol, helper))
             return;
-
-        var model = operation.SemanticModel!;
-        var (test, gate) = Test(operation.Syntax);
         var isErrorCode = operation is IFieldReferenceOperation { Field: { Name: "UniqueViolation" } field }
             && field.ContainingType.ToDisplayString() == "Npgsql.PostgresErrorCodes";
-        if (!isErrorCode && !test.Concat(gate).Any(node => ReadsSqlState(model, node, context.CancellationToken)))
-            return;
-        if (test.Any(node => NamesConstraint(model, node, context.CancellationToken)))
-            return;
-
-        context.ReportDiagnostic(Diagnostic.Create(Unnamed, operation.Syntax.GetLocation()));
+        var member = operation.Syntax.AncestorsAndSelf().OfType<MemberDeclarationSyntax>().FirstOrDefault(m => m is not BaseTypeDeclarationSyntax);
+        if (isErrorCode || member is not null && ReadsSqlState(operation.SemanticModel!, member, context.CancellationToken))
+            context.ReportDiagnostic(Diagnostic.Create(Unnamed, operation.Syntax.GetLocation(), ReadElsewhere));
     }
 
-    // The test that holds the code, and the switch's governing expression when the test is a switch label or arm.
-    private static (IReadOnlyList<SyntaxNode> Test, IReadOnlyList<SyntaxNode> Gate) Test(SyntaxNode node)
+    private static void CheckCall(OperationAnalysisContext context, IMethodSymbol? helper)
     {
-        var child = node;
-        for (var parent = node.Parent; parent is not null; child = parent, parent = parent.Parent)
-        {
-            switch (parent)
-            {
-                case IfStatementSyntax s when child == s.Condition:
-                    return ([s.Condition], []);
-                case WhileStatementSyntax s when child == s.Condition:
-                    return ([s.Condition], []);
-                case ConditionalExpressionSyntax c when child == c.Condition:
-                    return ([c.Condition], []);
-                case CatchFilterClauseSyntax filter:
-                    return ([filter.FilterExpression], []);
-                case SwitchSectionSyntax section when child is SwitchLabelSyntax:
-                    return ([.. section.Labels], [((SwitchStatementSyntax)section.Parent!).Expression]);
-                case SwitchExpressionArmSyntax arm when child != arm.Expression:
-                    return (arm.WhenClause is null ? [arm.Pattern] : [arm.Pattern, arm.WhenClause],
-                        [((SwitchExpressionSyntax)arm.Parent!).GoverningExpression]);
-                case StatementSyntax or ArrowExpressionClauseSyntax or MemberDeclarationSyntax:
-                    return ([parent], []);
-            }
-        }
-
-        return ([node.SyntaxTree.GetRoot()], []);
+        if (context.Operation is not IInvocationOperation invocation
+            || !SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.OriginalDefinition, helper))
+            return;
+        foreach (var argument in invocation.Arguments.Where(a => a.Parameter?.Type.SpecialType == SpecialType.System_String))
+            if (argument.Value.ConstantValue is not { HasValue: true, Value: string { Length: > 0 } })
+                context.ReportDiagnostic(Diagnostic.Create(Unnamed, argument.Syntax.GetLocation(), UnnamedConstraint));
     }
 
-    private static bool ReadsSqlState(SemanticModel model, SyntaxNode node, CancellationToken ct) =>
-        node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>().Any(name =>
+    private static bool ReadsSqlState(SemanticModel model, SyntaxNode member, CancellationToken ct) =>
+        member.DescendantNodes().OfType<IdentifierNameSyntax>().Any(name =>
             model.GetSymbolInfo(name, ct).Symbol is IPropertySymbol { Name: "SqlState" } property
-            && DerivesFrom(property.ContainingType, PostgresException, "System.Data.Common.DbException"));
-
-    private static bool NamesConstraint(SemanticModel model, SyntaxNode node, CancellationToken ct)
-    {
-        foreach (var name in node.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
-        {
-            if (model.GetSymbolInfo(name, ct).Symbol is not IPropertySymbol { Name: "ConstraintName" } property
-                || !DerivesFrom(property.ContainingType, PostgresException))
-                continue;
-            var reference = name.Parent is MemberAccessExpressionSyntax access && access.Name == name ? access : (ExpressionSyntax)name;
-            var named = reference.Parent switch
-            {
-                BaseExpressionColonSyntax { Parent: SubpatternSyntax subpattern } => ConstantStrings(model, subpattern.Pattern, ct),
-                BinaryExpressionSyntax equals when equals.IsKind(SyntaxKind.EqualsExpression) =>
-                    ConstantString(model, equals.Left == reference ? equals.Right : equals.Left, ct),
-                IsPatternExpressionSyntax isPattern when isPattern.Expression == reference => ConstantStrings(model, isPattern.Pattern, ct),
-                _ => false,
-            };
-            if (named)
-                return true;
-        }
-
-        return false;
-    }
-
-    private static bool ConstantStrings(SemanticModel model, PatternSyntax pattern, CancellationToken ct) => pattern switch
-    {
-        ConstantPatternSyntax constant => ConstantString(model, constant.Expression, ct),
-        BinaryPatternSyntax either when either.IsKind(SyntaxKind.OrPattern) => ConstantStrings(model, either.Left, ct) && ConstantStrings(model, either.Right, ct),
-        ParenthesizedPatternSyntax parenthesized => ConstantStrings(model, parenthesized.Pattern, ct),
-        _ => false,
-    };
-
-    private static bool ConstantString(SemanticModel model, ExpressionSyntax expression, CancellationToken ct) =>
-        model.GetConstantValue(expression, ct) is { HasValue: true, Value: string };
+            && DerivesFrom(property.ContainingType, "Npgsql.PostgresException", "System.Data.Common.DbException"));
 
     private static bool DerivesFrom(INamedTypeSymbol? type, params string[] names)
     {

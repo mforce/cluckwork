@@ -246,8 +246,7 @@ internal sealed class PasskeyCredentials(
             if (firstFactor) await MarkFactorChangedAsync(user);
             else Saved(await userManager.UpdateAsync(user));
         }
-        catch (DbUpdateException e) when (e.InnerException is Npgsql.PostgresException
-                   { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: "PK_AspNetUserPasskeys" })
+        catch (DbUpdateException e) when (UniqueViolation.IsOn(e, "PK_AspNetUserPasskeys"))
         {
             // The failed save leaves the row Added and the user Modified, so a
             // later save in this scope would retry both. Unchanged puts the

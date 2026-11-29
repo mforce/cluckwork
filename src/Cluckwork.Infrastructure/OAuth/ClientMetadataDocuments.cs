@@ -2,11 +2,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Cluckwork.Domain.Common;
+using Cluckwork.Infrastructure.Persistence;
 using Cluckwork.Infrastructure.SharedState;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -140,15 +139,7 @@ internal sealed class ClientMetadataDocuments(
     }
 
     // The database's answer to a second copy of a client id. Any other unique violation is not a concurrent copy.
-    internal static bool IsClientIdConflict(Exception exception) =>
-        exception is DbUpdateException
-        {
-            InnerException: PostgresException
-            {
-                SqlState: PostgresErrorCodes.UniqueViolation,
-                ConstraintName: "IX_OpenIddictApplications_ClientId",
-            },
-        };
+    internal static bool IsClientIdConflict(Exception exception) => UniqueViolation.IsOn(exception, "IX_OpenIddictApplications_ClientId");
 
     // OpenIddict's ID2111, reported through ValidationResult text only. A duplicate beside
     // any other result is still a refused document: the other copy being valid says nothing

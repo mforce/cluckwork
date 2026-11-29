@@ -3,7 +3,6 @@ using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Npgsql;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
@@ -151,11 +150,7 @@ public sealed partial class IdentityProvider
         Error.Conflict("Users.DuplicateEmail", "A user with this email already exists.");
 
     internal static bool IsUserEmailConflict(DbUpdateException exception) =>
-        exception.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "EmailIndex" or "UserNameIndex"
-        };
+        UniqueViolation.IsOn(exception, "EmailIndex") || UniqueViolation.IsOn(exception, "UserNameIndex");
 
     private sealed record TrackedEntrySnapshot(
         EntityEntry Entry,
