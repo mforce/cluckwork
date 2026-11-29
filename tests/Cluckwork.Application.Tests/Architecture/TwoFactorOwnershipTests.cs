@@ -155,6 +155,30 @@ public sealed class TwoFactorOwnershipTests
         Assert.True(missing.Count == 0, "TwoFactorEnabled is written without a CredentialEpoch write in:\n  " + string.Join("\n  ", missing));
     }
 
+    // #1481: a member that turns two-factor on or off checks the farm it was
+    // given is the resolved tenant, as ClearAsync now does. The check is
+    // TwoFactorCredentials' own method, called in the member's own body with
+    // one of its parameters, on a line before its first TwoFactorEnabled write.
+    // Not followed: the walk sees writes of the flag, not deletes of token
+    // rows, so a check placed after a member's row deletes but before its flag
+    // write passes; SecondFactorLoginTests.Reset.cs holds ClearAsync's order.
+    [Fact]
+    public void EveryMethodThatAssignsTwoFactorEnabled_ChecksTheTenantFirst()
+    {
+        static int Line(Hit h) => int.Parse(h.Location[(h.Location.LastIndexOf(':') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+        var firstWrite = RealTree.Value.Where(h => h.Kind is "assigns" or "selects" && h.Member == "TwoFactorEnabled")
+            .GroupBy(h => h.Method ?? "").ToDictionary(g => g.Key, g => g.Min(Line));
+        Assert.True(firstWrite.Count >= 2, $"the walk found {firstWrite.Count} members that write TwoFactorEnabled, below its floor of 2");
+        var firstCheck = RealTree.Value.Where(h => h.Kind == "checks tenant" && h.Member == TenantCheck)
+            .GroupBy(h => h.Method ?? "").ToDictionary(g => g.Key, g => g.Min(Line));
+        var missing = firstWrite.Where(w => !firstCheck.TryGetValue(w.Key, out var line) || line >= w.Value)
+            .Select(w => w.Key).Order(StringComparer.Ordinal).ToList();
+        Assert.True(missing.Count == 0, $"TwoFactorEnabled is written without first calling {TenantCheck} with the member's own parameter in:\n  "
+            + string.Join("\n  ", missing));
+    }
+
+    private const string TenantCheck = "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.TwoFactorCredentials.RequireTenant(System.Guid)";
+
     private static string SourceRoot() => Path.Combine(
         GuardScanner.FindRepoRoot(AppContext.BaseDirectory) ?? throw new InvalidOperationException("Cluckwork.slnx not found"), "src");
 
@@ -293,6 +317,11 @@ public sealed class TwoFactorOwnershipTests
                 yield return At(node, "assigns", target.Name);
             if (operation is IInvocationOperation invocation && EntrySelection(invocation).Any(p => p.Name == "TwoFactorEnabled" && IsUserColumn(p)))
                 yield return At(node, "selects", "TwoFactorEnabled");
+            if (operation is IInvocationOperation { TargetMethod.Name: "RequireTenant", Arguments: [{ Value: var argument }] } check
+                && model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol member
+                && Unconverted(argument) is IParameterReferenceOperation { Parameter: var farm }
+                && SymbolEqualityComparer.Default.Equals(farm.ContainingSymbol, member))
+                yield return At(node, "checks tenant", Key(check.TargetMethod));
         }
     }
 
