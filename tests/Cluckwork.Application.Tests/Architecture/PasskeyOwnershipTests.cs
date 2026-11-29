@@ -145,17 +145,33 @@ public sealed class PasskeyOwnershipTests
     // The interceptor stamps a new row's AccountId from the resolved tenant, so
     // every member that adds or deletes passkey rows checks the farm it was
     // given is that tenant (#1480). The check is the owner's own method, keyed
-    // by its declared signature.
+    // by its declared signature, called in the member's own body (not in a
+    // lambda or local function) with one of the member's parameters, on a line
+    // before the member's first write. A private helper that writes rows checks
+    // the farm itself, so it takes the farm as a parameter.
     [Fact]
-    public void EveryMemberThatAddsOrDeletesPasskeyRows_ChecksTheTenant()
+    public void EveryMemberThatAddsOrDeletesPasskeyRows_ChecksTheTenantFirst()
     {
         Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Method == TenantCheck);
         var writers = Writers(RealTree.Value);
         Assert.True(writers.Count >= 3, $"the walk found {writers.Count} members that write passkey rows, below its floor of 3");
-        var checking = RealTree.Value.Where(h => h.Kind == "checks tenant").Select(h => h.Method).ToHashSet();
-        var missing = writers.Where(w => !checking.Contains(w)).Order(StringComparer.Ordinal).ToList();
-        Assert.True(missing.Count == 0, $"passkey rows are added or deleted without calling {TenantCheck} in:\n  " + string.Join("\n  ", missing));
+        var missing = Unchecked(RealTree.Value, TenantCheck);
+        Assert.True(missing.Count == 0, $"passkey rows are added or deleted without first calling {TenantCheck} with the member's own parameter in:\n  "
+            + string.Join("\n  ", missing));
     }
+
+    [Theory]
+    [InlineData("NoCheck", "db.Remove(row);")]
+    [InlineData("CheckAfterTheWrite", "db.Remove(row);\nRequireTenant(accountId);")]
+    [InlineData("NotAParameter", "RequireTenant(Guid.Empty);\ndb.Remove(row);")]
+    [InlineData("InALocalFunction", "void Never() => RequireTenant(accountId);\ndb.Remove(row);")]
+    [InlineData("InALambda", "System.Action never = () => RequireTenant(accountId);\ndb.Remove(row);")]
+    public void AFixtureWrite_WithoutAnEarlierTenantCheck_IsCaught(string shape, string body) =>
+        Assert.True(Unchecked(WalkTenantFixture(body), FixtureTenantCheck).Contains(FixtureTenantMember), $"{shape}: not caught");
+
+    [Fact]
+    public void AFixtureWrite_AfterTheTenantCheck_IsNotFlagged() =>
+        Assert.Empty(Unchecked(WalkTenantFixture("RequireTenant(accountId);\ndb.Remove(row);"), FixtureTenantCheck));
 
     // Each branch of the write walk, on a fixture member outside the owner that
     // writes no count. Reverting the branch turns its row red.
@@ -250,6 +266,19 @@ public sealed class PasskeyOwnershipTests
             .Select(h => h.Method).ToHashSet();
     }
 
+    // Writers whose first call to the check comes on no earlier line than their first write.
+    private static List<string> Unchecked(IReadOnlyList<Hit> hits, string check)
+    {
+        static int Line(Hit h) => int.Parse(h.Location[(h.Location.LastIndexOf(':') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+        var genericWriters = hits.Where(h => h.Kind == "writes a type parameter").Select(h => h.Name).ToHashSet();
+        var firstWrite = hits.Where(h => h.Kind == "writes rows" || h.Kind == "calls with the entity" && genericWriters.Contains(h.Name))
+            .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(Line));
+        var firstCheck = hits.Where(h => h.Kind == "checks tenant" && h.Name == check)
+            .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(Line));
+        return firstWrite.Where(w => !firstCheck.TryGetValue(w.Key, out var line) || line >= w.Value)
+            .Select(w => w.Key).Order(StringComparer.Ordinal).ToList();
+    }
+
     private static HashSet<string> Uncounted(IReadOnlyList<Hit> hits)
     {
         var counting = hits.Where(h => h.Kind == "writes count").Select(h => h.Method).ToHashSet();
@@ -272,6 +301,23 @@ public sealed class PasskeyOwnershipTests
                 }
 
                 {{members}}
+            }
+            """);
+
+    private const string FixtureTenantMember = InInfrastructure
+        + "Cluckwork.Infrastructure.Fixture.Probe.Run(Microsoft.AspNetCore.Identity.IdentityUserPasskey<System.Guid>, System.Guid)";
+    private const string FixtureTenantCheck = InInfrastructure + "Cluckwork.Infrastructure.Fixture.Probe.RequireTenant(System.Guid)";
+
+    // A probe with its own tenant check; the body runs one statement per line.
+    private static IReadOnlyList<Hit> WalkTenantFixture(string body) => WalkSource($$"""
+            internal sealed class Probe(AppDbContext db)
+            {
+                public void Run(IdentityUserPasskey<Guid> row, Guid accountId)
+                {
+                    {{body}}
+                }
+
+                private void RequireTenant(Guid accountId) => _ = accountId;
             }
             """);
 
@@ -366,8 +412,12 @@ public sealed class PasskeyOwnershipTests
             foreach (var parameter in written.OfType<ITypeParameterSymbol>().Where(t => t.DeclaringMethod is not null).Distinct(SymbolEqualityComparer.Default))
                 yield return At(node, "writes a type parameter", TypeParameterKey(((ITypeParameterSymbol)parameter!).DeclaringMethod!, ((ITypeParameterSymbol)parameter).Ordinal));
             if (invocation is null) continue;
-            if (Key(invocation.TargetMethod) == TenantCheck)
-                yield return At(node, "checks tenant", TenantCheck);
+            if (invocation.TargetMethod.Name == "RequireTenant"
+                && model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol member
+                && invocation.Arguments is [{ Value: var argument }]
+                && Unconverted(argument) is IParameterReferenceOperation { Parameter: var checkedFarm }
+                && SymbolEqualityComparer.Default.Equals(checkedFarm.ContainingSymbol, member))
+                yield return At(node, "checks tenant", Key(invocation.TargetMethod));
             var arguments = invocation.TargetMethod.TypeArguments;
             for (var i = 0; i < arguments.Length; i++)
                 if (IsPasskey(arguments[i]) || ElementTypes(arguments[i]).Any(IsPasskey))
