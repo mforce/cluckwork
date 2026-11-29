@@ -6,12 +6,17 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Cluckwork.Application.Tests.Architecture;
 
 // Three ceilings on the shape of a type in src/, each counted from the compiler's declared symbols: the parameters of
-// a non-record class's widest constructor (a primary constructor included), the members an interface declares itself
-// (ordinary methods, properties and events), and the files a type is declared across. #1465 grew IIdentityProvider,
-// IdentityProvider's and AccessModule's constructors and IdentityProvider's partial files until an external review
-// found them. A type already over a ceiling is listed at its exact count: a count above or below its row fails, so a
-// shrink lowers the row and the ratchet never creeps back, and a row at or under the ceiling fails until it is deleted.
-// Migrations are excluded: each is one generated type across a migration and its Designer file.
+// a non-record class's widest constructor (a primary constructor included); an interface's members (ordinary methods,
+// properties and events), its own and those of every interface it inherits that this repo declares, each counted
+// once; and the files a type is declared across. #1465 grew IIdentityProvider, IdentityProvider's and AccessModule's
+// constructors and IdentityProvider's partial files until an external review found them. A type already over a
+// ceiling is listed at its exact count: a count above or below its row fails, so a shrink lowers the row and the
+// ratchet never creeps back, and a row at or under the ceiling fails until it is deleted.
+//
+// Excluded, by design: migrations (each is one generated type across a migration and its Designer file); records,
+// which are data carriers here (no record takes a service; the few explicit record constructors take 1 to 3
+// parameters); and structs, since no service is a struct. A file-local type is keyed by its file as well, because two
+// files may each declare one of the same name.
 public sealed class TypeShapeRatchetTests
 {
     // The maintainer's ceilings (2026-11-29); moving one needs the maintainer.
@@ -19,9 +24,10 @@ public sealed class TypeShapeRatchetTests
     private const int MaxInterfaceMembers = 10;
     private const int MaxFilesPerType = 1;
 
-    // Fails a walk that silently excludes a project; 519 classes and 86 interfaces on 2026-11-29.
+    // Fails a walk that silently excludes a project; 526 classes, 86 interfaces and 968 types on 2026-11-29.
     private const int ClassFloor = 400;
     private const int InterfaceFloor = 60;
+    private const int TypeFloor = 800;
 
     // "<assembly>: <type>" → its count when listed.
     private static readonly Dictionary<string, int> LegacyConstructors = new(StringComparer.Ordinal)
@@ -74,7 +80,7 @@ public sealed class TypeShapeRatchetTests
             ?? throw new InvalidOperationException("Cluckwork.slnx not found"), "src");
         var projects = Directory.EnumerateDirectories(src).Select(Path.GetFileName).OfType<string>()
             .Where(p => File.Exists(Path.Combine(src, p, p + ".csproj")));
-        return projects.AsParallel().SelectMany(project => Shapes(CompatibilityExceptionScanner.Compile(project,
+        return projects.AsParallel().SelectMany(project => Shapes(src, CompatibilityExceptionScanner.Compile(project,
                 GuardScanner.EnumerateSourceFiles(Path.Combine(src, project))
                     .Where(f => !GuardScanner.IsMigrationShaped(f.Replace('\\', '/')))
                     .Select(CompatibilityExceptionScanner.Parse),
@@ -87,7 +93,8 @@ public sealed class TypeShapeRatchetTests
     {
         var classes = RealTree.Value.Where(t => t.Value.ConstructorParameters is not null).ToDictionary(t => t.Key, t => t.Value.ConstructorParameters!.Value);
         Assert.True(classes.Count >= ClassFloor, $"Walked {classes.Count} classes, below the floor of {ClassFloor}; a project is missing.");
-        AssertWithin(Evaluate("parameters on its widest constructor", MaxConstructorParameters, classes, LegacyConstructors));
+        AssertWithin(Evaluate("parameters on its widest constructor", MaxConstructorParameters, classes, LegacyConstructors,
+            "Do not wrap dependencies in a parameter object or inject a service locator (IServiceProvider) to get under the number."));
     }
 
     [Fact]
@@ -95,17 +102,22 @@ public sealed class TypeShapeRatchetTests
     {
         var interfaces = RealTree.Value.Where(t => t.Value.InterfaceMembers is not null).ToDictionary(t => t.Key, t => t.Value.InterfaceMembers!.Value);
         Assert.True(interfaces.Count >= InterfaceFloor, $"Walked {interfaces.Count} interfaces, below the floor of {InterfaceFloor}; a project is missing.");
-        AssertWithin(Evaluate("members declared (methods, properties, events)", MaxInterfaceMembers, interfaces, LegacyInterfaces));
+        AssertWithin(Evaluate("members (methods, properties, events), its own and inherited", MaxInterfaceMembers, interfaces, LegacyInterfaces,
+            "Do not move members into another interface it inherits to get under the number: inherited members count."));
     }
 
     [Fact]
-    public void EveryType_StaysWithinTheFileCeiling() =>
-        AssertWithin(Evaluate("files declaring it", MaxFilesPerType, RealTree.Value.ToDictionary(t => t.Key, t => t.Value.Files), LegacyFiles));
+    public void EveryType_StaysWithinTheFileCeiling()
+    {
+        Assert.True(RealTree.Value.Count >= TypeFloor, $"Walked {RealTree.Value.Count} types, below the floor of {TypeFloor}; a project is missing.");
+        AssertWithin(Evaluate("files declaring it", MaxFilesPerType, RealTree.Value.ToDictionary(t => t.Key, t => t.Value.Files), LegacyFiles,
+            "Do not move the extra code into a base class or a helper type only to get under the number."));
+    }
 
     [Fact]
     public void Shapes_CountsWhatEachTypeDeclares()
     {
-        var shapes = Shapes(CSharpCompilation.Create("Fixture",
+        var shapes = Shapes("/fixture", CSharpCompilation.Create("Fixture",
         [
             CSharpSyntaxTree.ParseText("""
                 public sealed class Primary(int a, int b, int c) { public Primary(int a) : this(a, a, a) { } }
@@ -117,6 +129,14 @@ public sealed class TypeShapeRatchetTests
                 public static class Static { }
                 """, path: "/fixture/A.cs"),
             CSharpSyntaxTree.ParseText("public partial class Split { public class Nested { } }", path: "/fixture/B.cs"),
+            CSharpSyntaxTree.ParseText("""
+                namespace Cluckwork.Fixture;
+                public interface IPart1 { void A(); void B(); }
+                public interface IPart2 : IPart1 { void C(); }
+                public interface ICombined : IPart1, IPart2 { void D(); new void A(); }
+                file sealed class Local(int a) { }
+                """, path: "/fixture/C.cs"),
+            CSharpSyntaxTree.ParseText("namespace Cluckwork.Fixture; file sealed class Local(int a, int b) { }", path: "/fixture/D.cs"),
         ])).ToDictionary(StringComparer.Ordinal);
 
         Assert.Equal(new TypeShape(3, null, 1), shapes["Fixture: Primary"]);
@@ -126,6 +146,9 @@ public sealed class TypeShapeRatchetTests
         Assert.Equal(new TypeShape(1, null, 2), shapes["Fixture: Split"]);
         Assert.Equal(new TypeShape(0, null, 1), shapes["Fixture: Split.Nested"]);
         Assert.Equal(new TypeShape(0, null, 1), shapes["Fixture: Static"]);
+        Assert.Equal(new TypeShape(null, 5, 1), shapes["Fixture: Cluckwork.Fixture.ICombined"]);
+        Assert.Equal(new TypeShape(1, null, 1), shapes["Fixture: <file>:C.cs:Cluckwork.Fixture.Local"]);
+        Assert.Equal(new TypeShape(2, null, 1), shapes["Fixture: <file>:D.cs:Cluckwork.Fixture.Local"]);
     }
 
     [Fact]
@@ -134,14 +157,15 @@ public sealed class TypeShapeRatchetTests
         var failures = Evaluate("parameters", 8, new Dictionary<string, int>
         {
             ["New"] = 9, ["Fine"] = 8, ["Grew"] = 13, ["Shrank"] = 11, ["Back"] = 8, ["AtCeiling"] = 8, ["Held"] = 12,
-        }, new Dictionary<string, int> { ["Grew"] = 12, ["Shrank"] = 12, ["Back"] = 9, ["AtCeiling"] = 8, ["Held"] = 12, ["Gone"] = 10 });
+        }, new Dictionary<string, int> { ["Grew"] = 12, ["Shrank"] = 12, ["Back"] = 9, ["AtCeiling"] = 8, ["Held"] = 12, ["Gone"] = 10 }, "advice");
 
         Assert.Equal(["AtCeiling", "Back", "Gone", "Grew", "New", "Shrank"], failures.Select(f => f[..f.IndexOf(':')]).Order(StringComparer.Ordinal));
     }
 
-    // Every class, struct, interface and record each declared type holds, keyed by assembly and display name. A
-    // second key for one name throws in ToDictionary, so a key never stands for two types.
-    internal static IEnumerable<KeyValuePair<string, TypeShape>> Shapes(Compilation compilation)
+    // Every class, struct, interface and record declared, keyed by assembly and display name, and a file-local type by
+    // its file relative to root too. A second key for one name throws in ToDictionary, so a key never stands for two
+    // types.
+    internal static IEnumerable<KeyValuePair<string, TypeShape>> Shapes(string root, Compilation compilation)
     {
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var tree in compilation.SyntaxTrees.Where(t => t.FilePath.Length > 0))
@@ -155,15 +179,20 @@ public sealed class TypeShapeRatchetTests
                     ? type.InstanceConstructors.Select(c => c.Parameters.Length).DefaultIfEmpty(0).Max()
                     : (int?)null;
                 var members = type.TypeKind == TypeKind.Interface
-                    ? type.GetMembers().Count(m => m is IPropertySymbol or IEventSymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary })
+                    ? type.AllInterfaces.Where(i => i.ContainingNamespace.ToDisplayString().StartsWith("Cluckwork", StringComparison.Ordinal))
+                        .Prepend(type).SelectMany(i => i.GetMembers())
+                        .Where(m => m is IPropertySymbol or IEventSymbol or IMethodSymbol { MethodKind: MethodKind.Ordinary })
+                        .Distinct(SymbolEqualityComparer.Default).Count()
                     : (int?)null;
                 var files = type.DeclaringSyntaxReferences.Select(r => r.SyntaxTree.FilePath).Distinct(StringComparer.Ordinal).Count();
-                yield return new($"{compilation.AssemblyName}: {type.ToDisplayString()}", new TypeShape(constructor, members, files));
+                var file = type.IsFileLocal ? $"<file>:{Path.GetRelativePath(root, tree.FilePath).Replace('\\', '/')}:" : "";
+                yield return new($"{compilation.AssemblyName}: {file}{type.ToDisplayString()}", new TypeShape(constructor, members, files));
             }
         }
     }
 
-    internal static List<string> Evaluate(string rule, int ceiling, IReadOnlyDictionary<string, int> counts, IReadOnlyDictionary<string, int> legacy)
+    internal static List<string> Evaluate(string rule, int ceiling, IReadOnlyDictionary<string, int> counts, IReadOnlyDictionary<string, int> legacy,
+        string advice)
     {
         var failures = new List<string>();
         foreach (var (type, count) in counts.OrderBy(c => c.Key, StringComparer.Ordinal))
@@ -171,14 +200,12 @@ public sealed class TypeShapeRatchetTests
             if (!legacy.TryGetValue(type, out var row))
             {
                 if (count > ceiling)
-                    failures.Add($"{type}: {count} {rule}, over the ceiling of {ceiling}. Stop and report it to your coordinator. " +
-                        "Do not wrap dependencies in a parameter object, split the type across files or inject a service locator " +
-                        "(IServiceProvider) to get under the number.");
+                    failures.Add($"{type}: {count} {rule}, over the ceiling of {ceiling}. Stop and take the decision to the maintainer. {advice}");
             }
             else if (count <= ceiling)
                 failures.Add($"{type}: now {count} {rule}, within the ceiling of {ceiling}. Delete its legacy row.");
             else if (count > row)
-                failures.Add($"{type}: {count} {rule}, frozen at {row}. A listed type may not grow: stop and report it to your coordinator; raising a row needs a maintainer decision.");
+                failures.Add($"{type}: {count} {rule}, frozen at {row}. A listed type may not grow: stop and take the decision to the maintainer. {advice}");
             else if (count < row)
                 failures.Add($"{type}: {count} {rule}, frozen at {row}. Lower its row to {count}.");
         }
