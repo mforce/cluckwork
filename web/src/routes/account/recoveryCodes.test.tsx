@@ -35,6 +35,11 @@ beforeEach(setUpRecoveryCodesApp);
 
 afterEach(() => vi.unstubAllGlobals());
 
+// The page's own button. hidden: the codes dialog hides the page; and a closing
+// step-up dialog keeps its submit, of the same name, through its exit fade.
+const pageButton = (name: string) =>
+  screen.getAllByRole("button", { name, hidden: true }).find((button) => !button.closest("[role=dialog]"))!;
+
 describe("while confirm is in flight", () => {
   it.each(Object.keys(LEAVE) as (keyof typeof LEAVE)[])("%s leaves, and the codes still show when confirm settles", async (how) => {
     const answer = await confirmPending();
@@ -323,7 +328,7 @@ describe("what the slot holds after a request ends", () => {
     const answer = await regeneratePending();
     await act(async () => { answer.resolve({ recoveryCodes: freshCodes() }); });
     const dialog = await screen.findByRole("dialog", { name: t("codesHeading") });
-    const regenerate = () => screen.getByRole("button", { name: t("regenerateButton"), hidden: true });
+    const regenerate = () => pageButton(t("regenerateButton"));
     expect(regenerate()).toBeDisabled();
 
     fireEvent.click(within(dialog).getByRole("checkbox", { name: t("savedCheckbox") }));
@@ -409,7 +414,7 @@ describe("the status while it reloads after a request settles", () => {
     const answer = request === "confirm" ? await confirmPending() : await regeneratePending();
     const status = deferred<TwoFactorStatus>();
     vi.mocked(getTwoFactorStatus).mockReturnValueOnce(status.promise);
-    const button = () => screen.getByRole("button", { name: t(key), hidden: true });
+    const button = () => pageButton(t(key));
 
     await act(async () => { answer.resolve({ recoveryCodes: freshCodes() }); });
     await saveAndDone();

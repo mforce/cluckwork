@@ -51,14 +51,16 @@ export function AccountPage() {
   const passkeys = usePasskeys();
   const setUpRequest = useLocation().state as unknown;
   const { openProof, backToSummary } = twoFactorSection;
+  const { backToList } = passkeys;
   useEffect(() => {
     if (takeSetUpRequest(setUpRequest)) openProof("start");
   }, [setUpRequest, openProof]);
   // #1281 — back from the scan step (a Cancel, or a Replace), the control
-  // that opened it was unmounted, so the Security section's heading takes focus.
+  // that opened it was unmounted, so the Security section's heading takes
+  // focus. #1466 review — the same after the passkey flow.
   useEffect(() => {
-    if (backToSummary > 0) document.getElementById(SECURITY_SUMMARY_ID)?.focus();
-  }, [backToSummary]);
+    if (backToSummary > 0 || backToList > 0) document.getElementById(SECURITY_SUMMARY_ID)?.focus();
+  }, [backToSummary, backToList]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();

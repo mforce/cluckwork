@@ -14,11 +14,11 @@ type AccountKey = keyof typeof en.account;
 
 // The lab's proof() block in a dialog (#1275): what the action is about
 // (target), what it does, anything it adds (children), then the step-up proof.
-export function StepUpDialog<K extends string>({ stepUp, dialog, copy, danger = false, onSubmit, target, children }: {
-  stepUp: StepUpDialogState<K>;
-  dialog: Pick<DialogAction<K>, "busy" | "isPending" | "errors">;
+export function StepUpDialog<T extends { kind: string }>({ stepUp, dialog, copy, danger = false, onSubmit, target, children }: {
+  stepUp: StepUpDialogState<T>;
+  dialog: Pick<DialogAction<T["kind"]>, "busy" | "isPending" | "errors">;
   // The account catalog's keys for the open action's words.
-  copy: (action: K) => { title: AccountKey; body: AccountKey; submit: AccountKey };
+  copy: (kind: T["kind"]) => { title: AccountKey; body: AccountKey; submit: AccountKey };
   danger?: boolean;
   onSubmit: (e: FormEvent) => void;
   target?: ReactNode;
@@ -27,12 +27,12 @@ export function StepUpDialog<K extends string>({ stepUp, dialog, copy, danger = 
   const bodyId = useId();
   const { t } = useTranslation("account");
   const { t: tc } = useTranslation("common");
-  const { action, proof, setProof, close } = stepUp;
-  const words = action && copy(action);
+  const { active, shown, proof, setProof, close } = stepUp;
+  const words = shown && copy(shown.kind);
   const { busy, isPending, errors } = dialog;
   return (
     <Dialog
-      open={action !== null}
+      open={active !== null}
       title={words ? t(words.title) : ""}
       onClose={close}
       closeDisabled={busy}
@@ -41,7 +41,7 @@ export function StepUpDialog<K extends string>({ stepUp, dialog, copy, danger = 
         <DialogActions>
           <button type="button" className="link" onClick={close} disabled={busy}>{tc("cancel")}</button>
           <BusyButton variant="contained" type="submit" color={danger ? "error" : "primary"} disabled={busy}
-            busy={action !== null && isPending(action)}>
+            busy={active !== null && isPending(active.kind)}>
             {words && t(words.submit)}
           </BusyButton>
         </DialogActions>
@@ -53,7 +53,7 @@ export function StepUpDialog<K extends string>({ stepUp, dialog, copy, danger = 
         <Typography id={bodyId} sx={{ lineHeight: 1.55 }}>{words && t(words.body)}</Typography>
         {children}
         <ConfirmItsYou value={proof} onChange={setProof} disabled={busy} />
-        {action && <DialogError errors={errors} scope={action} />}
+        {shown && <DialogError errors={errors} scope={shown.kind} />}
       </Stack>
     </Dialog>
   );

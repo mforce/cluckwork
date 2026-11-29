@@ -3,32 +3,36 @@ import { NO_PROOF, stepUp } from "../../api/client";
 import type { StepUpProof } from "../../api/client";
 import { useAuth } from "../../auth/useAuth";
 
-// #1277/#1284 — the Security section's step-up dialogs: which one is open and
-// the proof typed into it. The proof never outlives the dialog or the session
-// (#308): every way out clears it (cancel, send, logout), so opening does not.
-export function useStepUpDialog<K extends string>({ openDialog, dismissDialog }: {
-  openDialog: (scope: K) => void;
-  dismissDialog: (scope: K) => void;
+// #1277/#1284 — the Security section's step-up dialogs: which one is open,
+// what it acts on, and the proof typed into it. The proof never outlives the
+// dialog or the session (#308): every way out clears it (cancel, send,
+// logout), so opening does not. A closed dialog keeps what it showed, so its
+// words stay through the exit fade; only an open one (active) can act.
+export function useStepUpDialog<T extends { kind: string }>({ openDialog, dismissDialog }: {
+  openDialog: (scope: T["kind"]) => void;
+  dismissDialog: (scope: T["kind"]) => void;
 }) {
   const { isAuthenticated } = useAuth();
-  const [action, setAction] = useState<K | null>(null);
+  const [shown, setShown] = useState<{ value: T; open: boolean } | null>(null);
   const [proof, setProof] = useState<StepUpProof>(NO_PROOF);
+  const active = shown?.open ? shown.value : null;
 
+  // The caller's own logout effect dismisses every scope of its dialog action.
   useEffect(() => {
     if (isAuthenticated) return;
     setProof(NO_PROOF);
-    setAction(null);
+    setShown(null);
   }, [isAuthenticated]);
 
-  const open = useCallback((next: K) => {
-    openDialog(next);
-    setAction(next);
+  const open = useCallback((value: T) => {
+    openDialog(value.kind);
+    setShown({ value, open: true });
   }, [openDialog]);
 
   function close() {
     setProof(NO_PROOF);
-    setAction(null);
-    if (action) dismissDialog(action);
+    setShown((s) => s && { ...s, open: false });
+    if (active) dismissDialog(active.kind);
   }
 
   // The step-up proof the dialog sends first; the grant it returns is spent once.
@@ -38,7 +42,7 @@ export function useStepUpDialog<K extends string>({ openDialog, dismissDialog }:
     return (await stepUp(entered)).token;
   }
 
-  return { action, proof, setProof, open, close, prove };
+  return { active, shown: shown?.value ?? null, proof, setProof, open, close, prove };
 }
 
-export type StepUpDialogState<K extends string> = ReturnType<typeof useStepUpDialog<K>>;
+export type StepUpDialogState<T extends { kind: string }> = ReturnType<typeof useStepUpDialog<T>>;

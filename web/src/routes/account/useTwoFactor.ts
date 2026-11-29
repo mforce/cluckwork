@@ -54,8 +54,8 @@ export function useTwoFactor() {
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const [flow, setFlow] = useState<Flow>(SUMMARY);
-  const stepUp = useStepUpDialog<ProofAction>(dialog);
-  const { action, prove } = stepUp;
+  const stepUp = useStepUpDialog<{ kind: ProofAction }>(dialog);
+  const { active, prove } = stepUp;
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const slot = useRecoveryCodesSlot();
@@ -81,7 +81,7 @@ export function useTwoFactor() {
 
   const { open } = stepUp;
   const openProof = useCallback((next: ProofAction) => {
-    open(next);
+    open({ kind: next });
     setMessage(null);
   }, [open]);
 
@@ -126,7 +126,7 @@ export function useTwoFactor() {
 
   async function onProof(e: FormEvent) {
     e.preventDefault();
-    const next = action;
+    const next = active?.kind;
     if (!next || busy) return;
     setMessage(null);
     await run(next, async (current) => {

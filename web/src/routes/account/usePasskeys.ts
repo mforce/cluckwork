@@ -35,25 +35,27 @@ function browserError(err: unknown): Error {
   return new Error(i18n.t(exists ? "account:passkeyExists" : "account:passkeyFailed"));
 }
 
+// Add's and Remove's step-up, with the passkey Remove acts on.
+type PasskeyStepUp = { kind: "add" } | { kind: "remove"; passkey: Passkey };
+
 export function usePasskeys() {
   const { isAuthenticated, twoFactor: enrolled, credentialKey } = useAuth();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
-  const stepUp = useStepUpDialog<"add" | "remove">(dialog);
+  const stepUp = useStepUpDialog<PasskeyStepUp>(dialog);
   const list = useLatestLoad([credentialKey], listPasskeys);
   const [flow, setFlow] = useState<PasskeyFlow>(LIST);
-  const [removing, setRemoving] = useState<Passkey | null>(null);
   const [renaming, setRenaming] = useState<Passkey | null>(null);
-  const [newName, setNewName] = useState("");
-  const [createName, setCreateName] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  // Counts returns from the flow to the list, so the page can move focus to
+  // where the user comes back: the control that started the flow is gone.
+  const [backToList, setBackToList] = useState(0);
 
   // #308 — a grant never outlives the session.
   useEffect(() => {
     if (isAuthenticated) return;
     setFlow(LIST);
     setRenaming(null);
-    setRemoving(null);
     for (const scope of SCOPES) dismissDialog(scope);
   }, [isAuthenticated, dismissDialog]);
 
@@ -63,19 +65,17 @@ export function usePasskeys() {
       setFlow({ step: "unsupported" });
       return;
     }
-    stepUp.open("add");
+    stepUp.open({ kind: "add" });
   }
 
   function openRemove(passkey: Passkey) {
     setMessage(null);
-    setRemoving(passkey);
-    stepUp.open("remove");
+    stepUp.open({ kind: "remove", passkey });
   }
 
   function openRename(passkey: Passkey) {
     setMessage(null);
     openDialog("rename");
-    setNewName(passkey.name ?? "");
     setRenaming(passkey);
   }
 
@@ -86,40 +86,35 @@ export function usePasskeys() {
 
   async function onStepUp(e: FormEvent) {
     e.preventDefault();
-    const kind = stepUp.action;
-    const target = removing;
-    if (!kind || busy) return;
-    await run(kind, async (current) => {
+    const target = stepUp.active;
+    if (!target || busy) return;
+    await run(target.kind, async (current) => {
       const grant = await stepUp.prove();
       if (!current()) return;
-      if (kind === "add") {
+      if (target.kind === "add") {
         stepUp.close();
-        // Start again, after a refused finish, keeps the name the user typed.
-        // Maintainer, 2026-11-24: one neutral name for everyone, no device guess.
-        if (flow.step !== "create") setCreateName(i18n.t("account:passkeyDefaultName"));
         openDialog("create");
         const first = !enrolled && list.data?.passkeys.length === 0;
         setFlow({ step: "create", first, phase: "ready", grant });
         return;
       }
-      if (!target) return;
-      await removePasskey(target.id, grant);
-      list.retry();
+      await removePasskey(target.passkey.id, grant);
       if (!current()) return;
+      list.retry();
       setMessage(i18n.t("account:passkeyRemovedMessage"));
       stepUp.close();
-      setRemoving(null);
-    }, { dialog: kind });
+    }, { dialog: target.kind });
   }
 
-  async function onRename(e: FormEvent) {
+  async function onRename(e: FormEvent, name: string) {
     e.preventDefault();
     const target = renaming;
-    if (!target || busy || !newName.trim()) return;
+    if (!target || busy || !name.trim()) return;
     await run("rename", async (current) => {
-      await renamePasskey(target.id, newName.trim());
+      await renamePasskey(target.id, name.trim());
+      if (!current()) return;
       list.retry();
-      if (current()) closeRename();
+      closeRename();
     });
   }
 
@@ -128,7 +123,7 @@ export function usePasskeys() {
     setFlow((f) => (f.step === "create" ? { step: "create", first: f.first, ...next } : f));
   }
 
-  async function onCreate(e: FormEvent) {
+  async function onCreate(e: FormEvent, name: string) {
     e.preventDefault();
     if (flow.step !== "create" || busy) return;
     if (flow.phase === "spent") {
@@ -136,7 +131,7 @@ export function usePasskeys() {
       return;
     }
     const { grant } = flow;
-    const chosen = createName.trim();
+    const chosen = name.trim();
     if (!chosen) return;
     await run("create", async (current) => {
       toPhase({ phase: "ready", grant });
@@ -155,8 +150,8 @@ export function usePasskeys() {
       const passkey = await registerPasskey(
         { ceremony, credential, name: chosen }, grant,
       );
-      list.retry();
       if (!current()) return;
+      list.retry();
       dismissDialog("create");
       setFlow({ step: "created", name: passkey.name ?? chosen });
     });
@@ -165,10 +160,11 @@ export function usePasskeys() {
   function leaveFlow() {
     dismissDialog("create");
     setFlow(LIST);
+    setBackToList((n) => n + 1);
   }
 
   return {
-    list, flow, stepUp, removing, renaming, newName, setNewName, createName, setCreateName, message, dialog,
+    list, flow, stepUp, renaming, message, dialog, backToList,
     openAdd, openRemove, openRename, closeRename, onStepUp, onRename, onCreate, leaveFlow,
   };
 }

@@ -7,7 +7,7 @@ import { account, farmState } from "../../test/fixtures";
 import { AuthContext } from "../../auth/AuthContext";
 import { FarmContext } from "../../farm/FarmContext";
 import { MeContext } from "../../session/SessionContext";
-import { RecoveryCodesProvider } from "./recoveryCodes";
+import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "./recoveryCodes";
 import { getTwoFactorStatus, listMyConnectedApps, listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
 import type { Passkey, PasskeyList } from "../../api/cluckwork";
 import { ApiError, stepUp } from "../../api/client";
@@ -378,6 +378,26 @@ describe("renaming and removing", () => {
     expect(screen.getByRole("dialog", { name: t("renamePasskeyTitle") })).toHaveAccessibleDescription(t("renamePasskeyBody"));
   });
 
+  // #1466 review — the typed name lives in the dialog; each open starts from
+  // the passkey's own name, never from a name typed into an earlier one.
+  it("opens Rename with the passkey's own name each time", async () => {
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "Laptop" }), passkey({ name: "Phone" })] });
+    const row = (name: string) => within(section()).getByText(name).closest("li")!;
+    const field = () => within(dialog()).getByLabelText(new RegExp(t("passkeyNameLabel")));
+    await press(t("renameButton"), row("Laptop"));
+    expect(field()).toHaveValue("Laptop");
+    fireEvent.change(field(), { target: { value: "Barn tablet" } });
+    await press(tc("cancel"), dialog());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await press(t("renameButton"), row("Laptop"));
+    expect(field()).toHaveValue("Laptop");
+    await press(tc("cancel"), dialog());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await press(t("renameButton"), row("Phone"));
+    expect(field()).toHaveValue("Phone");
+  });
+
   it("renames with the trimmed name and no step-up", async () => {
     const key = passkey();
     await renderAccount({ enabled: true, passkeys: [key] });
@@ -497,6 +517,27 @@ describe("the grant and the proof", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  // #1466 review — a removal that answers after the session ended reads
+  // nothing for it.
+  it("reads no list for a removal that answers after the session ended", async () => {
+    mockList.mockResolvedValue({ enabled: true, passkeys: [passkey()] });
+    const view = render(tree(true));
+    await screen.findByRole("region", { name: t("passkeysHeading") });
+    let answer!: () => void;
+    mockRemove.mockReturnValueOnce(new Promise<void>((resolve) => { answer = resolve; }));
+    await press(t("removeButton"), section());
+    fireEvent.change(passwordField(), { target: { value: freshPassword() } });
+    await press(t("removePasskeyButton"), dialog());
+    await waitFor(() => expect(mockRemove).toHaveBeenCalled());
+    const reads = mockList.mock.calls.length;
+
+    view.rerender(tree(false));
+    await act(async () => { answer(); });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(mockList).toHaveBeenCalledTimes(reads);
+  });
+
   it("drops the create step's grant on Cancel, so Add steps up again", async () => {
     await renderAccount({ enabled: true, passkeys: [] });
     await toCreateStep();
@@ -520,6 +561,44 @@ describe("the grant and the proof", () => {
     expect(passwordField()).toHaveValue("");
   });
 
+  // #1466 review — a Remove left by Cancel, X or Escape must leave no target
+  // behind for the next step-up: Add names no passkey and removes nothing, and
+  // the next Remove acts on the passkey it was opened on.
+  it.each([
+    ["Cancel", () => press(tc("cancel"), dialog())],
+    ["X", () => press(tc("close"), dialog())],
+    ["Escape", async () => { await act(async () => { fireEvent.keyDown(dialog(), { key: "Escape" }); }); }],
+  ])("leaves no Remove target behind after %s", async (_, leave) => {
+    const laptop = passkey({ name: "Laptop" });
+    const phone = passkey({ name: "Phone" });
+    await renderAccount({ enabled: true, passkeys: [laptop, phone] });
+    const row = (name: string) => within(section()).getByText(name).closest("li")!;
+    await press(t("removeButton"), row("Laptop"));
+    await leave();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await press(t("removeButton"), row("Phone"));
+    expect(dialog()).toHaveTextContent("Phone");
+    expect(dialog()).not.toHaveTextContent("Laptop");
+    await press(tc("cancel"), dialog());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await press(t("addPasskeyButton"), section());
+    expect(dialog()).not.toHaveTextContent("Laptop");
+    expect(within(dialog()).queryByText(t("passkeySessionWarning"))).not.toBeInTheDocument();
+    fireEvent.change(passwordField(), { target: { value: freshPassword() } });
+    await press(t("continueButton"), dialog());
+    await screen.findByRole("heading", { name: t("createPasskeyHeading") });
+    expect(mockRemove).not.toHaveBeenCalled();
+
+    await press(tc("cancel"));
+    await press(t("removeButton"), row("Phone"));
+    expect(dialog()).toHaveTextContent("Phone");
+    expect(dialog()).not.toHaveTextContent("Laptop");
+    fireEvent.change(passwordField(), { target: { value: freshPassword() } });
+    await press(t("removePasskeyButton"), dialog());
+    expect(mockRemove).toHaveBeenCalledExactlyOnceWith(phone.id, expect.any(String));
+  });
+
   it("clears the typed proof as the step-up is sent, so a refused one is typed again", async () => {
     await renderAccount({ enabled: true, passkeys: [passkey()] });
     mockStepUp.mockRejectedValueOnce(new ApiError(400, "Users.CurrentPasswordIncorrect", "The current password is incorrect."));
@@ -531,6 +610,54 @@ describe("the grant and the proof", () => {
     expect(await within(dialog()).findByText("The current password is incorrect.")).toBeInTheDocument();
     expect(passwordField()).toHaveValue("");
   });
+});
+
+// #1466 review — the page's flow takes over the Security section, so the
+// control that started it is gone when the user comes back; focus goes to
+// the section's heading, as it does after the two-factor flow.
+describe("focus after the passkey flow", () => {
+  const toCreated = async () => {
+    mockStart.mockResolvedValue({ ceremony: crypto.randomUUID(), options: {} as PublicKeyCredentialCreationOptionsJSON });
+    create.mockResolvedValue(credential().value);
+    mockRegister.mockResolvedValueOnce(passkey({ name: "Phone" }));
+    await toCreateStep();
+    await press(t("createPasskeyButton"));
+    await screen.findByRole("button", { name: t("doneButton") });
+  };
+  it.each([
+    ["Cancel on the create step", async () => { await toCreateStep(); await press(tc("cancel")); }],
+    ["Done on the created step", async () => { await toCreated(); await press(t("doneButton")); }],
+    ["Back to Security on the unsupported step", async () => {
+      vi.stubGlobal("PublicKeyCredential", undefined);
+      await press(t("addPasskeyButton"), section());
+      await press(t("backToSecurityButton"));
+    }],
+  ])("moves to the Security section's heading after %s", async (_, leave) => {
+    await renderAccount({ enabled: true, passkeys: [] });
+    await leave();
+    await waitFor(() => expect(document.getElementById(SECURITY_SUMMARY_ID)).toHaveFocus());
+  });
+
+  it("leaves focus in the step-up when the unsupported step sets up the app", async () => {
+    vi.stubGlobal("PublicKeyCredential", undefined);
+    await renderAccount({ enabled: true, passkeys: [] });
+    await press(t("addPasskeyButton"), section());
+    await press(t("setUpTitle"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(dialog()).toContainElement(document.activeElement as HTMLElement);
+  });
+});
+
+// #1466 review — a closing dialog keeps its words through the exit fade.
+it("keeps the Remove dialog's words while it closes", async () => {
+  await renderAccount({ enabled: true, passkeys: [passkey({ name: "Laptop" })] });
+  await press(t("removeButton"), section());
+  await press(tc("cancel"), dialog());
+
+  const closing = screen.getByRole("dialog", { hidden: true });
+  for (const words of [t("removePasskeyTitle"), "Laptop", t("removePasskeyBody"), t("passkeySessionWarning"), t("removePasskeyButton")])
+    expect(closing).toHaveTextContent(words);
 });
 
 describe("more of what the screens say", () => {

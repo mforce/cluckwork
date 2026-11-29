@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Box, Button, Paper, Stack, TextField, Typography } from "@mui/material";
 import { PASSKEY_NAME_MAX } from "../../api/cluckwork";
@@ -19,7 +19,11 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
   const { twoFactor: enrolled } = useAuth();
   const email = useMe()?.email;
   const farm = useFarm().farm?.name;
-  const { flow, createName, setCreateName, onCreate, leaveFlow, dialog: { busy, isPending, errors } } = passkeys;
+  const { flow, onCreate, leaveFlow, dialog: { busy, isPending, errors } } = passkeys;
+  // The flow leaves the page between two create steps, so a new one starts
+  // from the default name and Start again keeps the one the user typed.
+  // Maintainer, 2026-11-24: one neutral name for everyone, no device guess.
+  const [createName, setCreateName] = useState<string>(() => t("passkeyDefaultName"));
   // The control that opened this step has left the page, so its heading takes focus.
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -55,7 +59,7 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
     const waiting = isPending("create");
     const blank = !createName.trim();
     body = (
-      <Stack spacing={2} component="form" onSubmit={onCreate} sx={{ maxWidth: "32rem" }}>
+      <Stack spacing={2} component="form" onSubmit={(e) => onCreate(e, createName)} sx={{ maxWidth: "32rem" }}>
         <Typography variant="h2" ref={headingRef} tabIndex={-1}>{t("createPasskeyHeading")}</Typography>
         <Typography color="text.secondary">{t("createPasskeyHint")}</Typography>
         {flow.phase === "cancelled" && <Alert severity="warning">{t("passkeyCancelled")}</Alert>}
