@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { Alert, Box, Button, IconButton, Stack, TextField, Typography } from "@mui/material";
 import { useAuth } from "../auth/useAuth";
-import { ApiError } from "../api/client";
+import { ApiError, CREDENTIALS_SUPERSEDED } from "../api/client";
 import type { SecondFactor } from "../api/client";
 import { AuthShell } from "../components/AuthShell";
 import { BusyButton } from "../components/BusyButton";
@@ -30,7 +30,6 @@ interface LocationState {
 // account has no Owner. Mirrors AuthEndpoints.NoOwnerProvisionedCode; it
 // rides the ProblemDetails `title`, which parseError puts on ApiError.title.
 const NO_OWNER_PROVISIONED = "Auth.NoOwnerProvisioned";
-const CREDENTIALS_SUPERSEDED = "Auth.CredentialsSuperseded";
 const ACCOUNT_DISABLED = "Auth.AccountDisabled";
 // #532 — several per-farm cookies, no selector: the tab was torn down and the
 // user lands here to pick a farm and sign in (the picker lands below).

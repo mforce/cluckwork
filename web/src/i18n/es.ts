@@ -1912,7 +1912,8 @@ export const es = {
     confirmItsYouHeading: "Confirme que es usted",
     signedInAsCaption: "Sesión iniciada como {{email}}",
     twoFactorResetMessage: "Se restableció la autenticación en dos pasos de {{email}}.",
-    resetTwoFactorNotFoundError: "No se encontró este usuario. Recargue la página.",
+    // Either factor reset whose target is gone (a 404).
+    userNotFoundError: "No se encontró este usuario. Recargue la página.",
     // #1284 — an Owner removes another user's passkeys (#1283 "Users A").
     passkeysField: "Llaves de acceso",
     passkeysNone: "Ninguna",
@@ -1929,7 +1930,6 @@ export const es = {
     removePasskeysNote:
       "Su aplicación de autenticación y sus códigos de recuperación se mantienen. Restablecer la autenticación en dos pasos es una acción aparte.",
     passkeysRemovedMessage: "Se quitaron las llaves de acceso de {{email}}. Terminaron todas las sesiones y aplicaciones conectadas de este usuario.",
-    removePasskeysNotFoundError: "No se encontró este usuario. Recargue la página.",
     ownPasskeysHint: "Administre sus propias llaves de acceso en Cuenta / Seguridad.",
   },
 

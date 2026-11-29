@@ -1,110 +1,93 @@
-import { useState } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { listUsers, removeUserPasskeys, resetUserTwoFactor } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
-import { ApiError, stepUp, NO_PROOF } from "../../api/client";
-import type { StepUpProof } from "../../api/client";
+import { ApiError, currentSessionGeneration, isSessionLive } from "../../api/client";
 import type { DialogAction } from "../../components/useDialogAction";
+import { useStepUpDialog } from "../../components/useStepUpDialog";
 import i18n from "../../i18n";
 
 // #1280 — an Owner resets another user's two-factor so they can enrol again.
 // #1284 — and, as a separate action, removes their passkeys (record 1282
 // decision 10). Each kind is its own dialog, run scope and idempotency key,
-// and one record here says everything about it.
-export type FactorReset = "reset-two-factor" | "remove-passkeys";
-
-const name = (u: User) => u.displayName ?? u.email;
-
-// Every text field is the translated words, for the target user where they
-// name one; submit and note name none, so a closing dialog keeps them.
-type Words = (u: User) => string;
-export const FACTOR_RESETS: Record<FactorReset, {
-  send: (id: string, key?: string, stepUpToken?: string) => Promise<void>;
-  title: Words; warning: Words; note: (() => string) | null; submit: () => string; done: Words; notFound: () => string;
-}> = {
+// and one record here says everything about it: its request and the users
+// catalog's keys for its words.
+export const FACTOR_RESETS = {
   "reset-two-factor": {
     send: resetUserTwoFactor,
-    title: () => i18n.t("users:resetTwoFactorTitle"),
-    warning: () => i18n.t("users:resetTwoFactorWarningBody"),
-    note: null,
-    submit: () => i18n.t("users:resetTwoFactorSubmitButton"),
-    done: (u) => i18n.t("users:twoFactorResetMessage", { email: u.email }),
-    notFound: () => i18n.t("users:resetTwoFactorNotFoundError"),
+    title: "resetTwoFactorTitle", warning: "resetTwoFactorWarningBody", note: null,
+    submit: "resetTwoFactorSubmitButton", done: "twoFactorResetMessage",
   },
   "remove-passkeys": {
     send: removeUserPasskeys,
-    title: (u) => i18n.t("users:removePasskeysTitle", { name: name(u) }),
-    warning: (u) => i18n.t("users:removePasskeysWarningBody", { count: u.passkeyCount }),
-    note: () => i18n.t("users:removePasskeysNote"),
-    submit: () => i18n.t("users:removePasskeysSubmitButton"),
-    done: (u) => i18n.t("users:passkeysRemovedMessage", { email: u.email }),
-    notFound: () => i18n.t("users:removePasskeysNotFoundError"),
+    title: "removePasskeysTitle", warning: "removePasskeysWarningBody", note: "removePasskeysNote",
+    submit: "removePasskeysSubmitButton", done: "passkeysRemovedMessage",
   },
-};
+} as const;
+export type FactorReset = keyof typeof FACTOR_RESETS;
+
+// What the dialog's words may name about the target user.
+export const wordsFor = (u: User) => ({ name: u.displayName ?? u.email, count: u.passkeyCount });
+
+type Reset = { kind: FactorReset; user: User };
 
 // Same shape as useDisableEnable: the flight guard, the message slots and the
-// idempotency keys stay on the page (#703), as does the step-up proof the
-// page clears on logout (#308). One proof serves every kind: only one of
-// their dialogs is open at a time, and each open and close clears it.
+// idempotency keys stay on the page (#703). One dialog serves every kind. Its
+// open payload, its proof and the proof's send, the exit fade and the logout
+// cleanup are the shared step-up dialog's, as on the Account page.
 export function useFactorReset({
-  kind,
   dialog,
   setUsers,
   keyFor,
   clearKey,
   setMessage,
-  proof,
-  setProof,
 }: {
-  kind: FactorReset;
   dialog: DialogAction<FactorReset>;
   setUsers: Dispatch<SetStateAction<User[] | null>>;
   keyFor: (scope: string) => string;
   clearKey: (scope: string) => void;
   setMessage: Dispatch<SetStateAction<string | null>>;
-  proof: StepUpProof;
-  setProof: Dispatch<SetStateAction<StepUpProof>>;
 }) {
-  const { busy, run, openDialog, dismissDialog } = dialog;
-  const [resetUser, setResetUser] = useState<User | null>(null);
-  const config = FACTOR_RESETS[kind];
+  const { busy, run } = dialog;
+  const resetDialog = useStepUpDialog<Reset>(dialog);
+  const { active, proof, setProof } = resetDialog;
 
-  function openReset(u: User) {
-    openDialog(kind);
+  function openReset(user: User, kind: FactorReset) {
     setMessage(null);
-    setProof(NO_PROOF);
-    setResetUser(u);
-  }
-
-  function closeReset() {
-    setProof(NO_PROOF);
-    setResetUser(null);
-    dismissDialog(kind);
+    resetDialog.open({ kind, user });
   }
 
   async function onReset(e: FormEvent) {
     e.preventDefault();
-    const target = resetUser;
+    const target = active;
     if (!target || busy) return;
+    const { kind, user } = target;
+    const config = FACTOR_RESETS[kind];
     setMessage(null);
-    const scope = `${kind}:${target.id}`;
+    const scope = `${kind}:${user.id}`;
+    // A request that settles after a Cancel or an unmount still reads the list
+    // again, but not once this session is over: a logout or a new sign-in
+    // changes the generation, and a refused refresh clears the token. Either
+    // unmounts this page with no render that sees it, so the session is read
+    // here, before the list read and again before its answer is written.
+    const generation = currentSessionGeneration();
     await run(scope, async (current) => {
-      const enteredProof = proof;
-      setProof(NO_PROOF);
-      const token = (await stepUp(enteredProof)).token;
+      const token = await resetDialog.prove();
       if (!current()) return;
 
-      await config.send(target.id, keyFor(scope), token).catch((err: unknown) => {
+      await config.send(user.id, keyFor(scope), token).catch((err: unknown) => {
         // A 404 has no problem body for the errors catalog to key on.
-        throw err instanceof ApiError && err.status === 404 ? new Error(config.notFound()) : err;
+        throw err instanceof ApiError && err.status === 404 ? new Error(i18n.t("users:userNotFoundError")) : err;
       });
       clearKey(scope);
-      setUsers(await listUsers());
+      if (!isSessionLive(generation)) return;
+      const users = await listUsers();
+      if (!isSessionLive(generation)) return;
+      setUsers(users);
       if (!current()) return;
-      setMessage(config.done(target));
-      closeReset();
+      setMessage(i18n.t(`users:${config.done}`, { email: user.email }));
+      resetDialog.close();
     }, { dialog: kind });
   }
 
-  return { kind, resetUser, openReset, closeReset, onReset, proof, setProof };
+  return { shown: resetDialog.shown, active, openReset, closeReset: resetDialog.close, onReset, proof, setProof };
 }

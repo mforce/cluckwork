@@ -9,7 +9,7 @@ import { accountIdFromToken } from "../auth/claims";
 import { announceSessionChange } from "../auth/sessionSignal";
 import { newId } from "../lib/ids";
 import type { AccessTokenResponse, LoginRequest } from "./types";
-import { raw, CSRF_HEADER, ACCOUNT_HEADER, STEP_UP_HEADER } from "./request";
+import { raw, CSRF_HEADER, ACCOUNT_HEADER } from "./request";
 import { ApiError } from "./errors";
 import { StaleSessionError, revokeSupersededCookie, onTokensChanged } from "./sessionState";
 import { withAuthCookieLock, REFRESH_TIMEOUT_MS, abortInFlightAuthCookieOperation } from "./authCookieLock";
@@ -32,6 +32,11 @@ export let sessionGeneration = 0;
 // #1277 — read through a call, so a module spread (a test's partial mock)
 // still sees the live value.
 export const currentSessionGeneration = () => sessionGeneration;
+
+// Whether the session a caller captured with currentSessionGeneration() is
+// still the live one: no logout or new sign-in since, and a refused refresh
+// has not cleared its token.
+export const isSessionLive = (generation: number) => sessionGeneration === generation && getAccessToken() !== null;
 
 // #438 — the settlement handle of the login currently in flight, or null. A
 // request parked on a refresh that came back superseded cannot simply peek at
@@ -308,35 +313,15 @@ export async function changePassword(
   }), code);
 }
 
-// #1277 — confirming an enrolment ends every other session and hands this one
-// a fresh pair, as change-password does. A first enrolment's answer also holds
-// the recovery codes, which the caller shows once and keeps nowhere else.
-// The server keeps no response for any two-factor route (ResponseNotCacheable),
-// so the key each write must carry is a fresh one, as change-password's is.
-export function confirmTwoFactor(code: string): Promise<{ recoveryCodes?: string[] }> {
-  return adoptingWrite<AccessTokenResponse & { recoveryCodes?: string[] }>("/auth/two-factor/confirm", {
-    method: "POST",
-    headers: { "Idempotency-Key": newId() },
-    body: JSON.stringify({ code }),
-  }).then((res) => ({ recoveryCodes: res.recoveryCodes }));
-}
-
-// #1280 — 200 with a fresh pair when two-factor was on, 204 when it was not.
-export async function turnOffTwoFactor(stepUpToken: string): Promise<void> {
-  await adoptingWrite<AccessTokenResponse>("/auth/two-factor", {
-    method: "DELETE",
-    headers: { "Idempotency-Key": newId(), [STEP_UP_HEADER]: stepUpToken },
-  }, { pairOptional: true });
-}
-
 // A write whose answer rotates this farm's refresh cookie and hands this tab a
-// fresh pair. Only turn-off and passkey registration may answer without one
-// (a 204, or a body with no access token), which rotates nothing; from the
-// others such an answer is broken and throws.
+// fresh pair. allow names the one answer without a pair that a caller takes,
+// which rotates nothing: a 204 (turn-off) or a body with no access token
+// (passkey registration). Any other answer without a pair is broken and throws.
 export function adoptingWrite<T extends AccessTokenResponse>(path: string, init: RequestInit): Promise<T>;
-export function adoptingWrite<T extends Partial<AccessTokenResponse>>(path: string, init: RequestInit, options: { pairOptional: true }): Promise<T | undefined>;
+export function adoptingWrite<T extends AccessTokenResponse>(path: string, init: RequestInit, options: { allow: "no-content" }): Promise<T | undefined>;
+export function adoptingWrite<T extends Partial<AccessTokenResponse>>(path: string, init: RequestInit, options: { allow: "no-pair" }): Promise<T>;
 export async function adoptingWrite<T extends Partial<AccessTokenResponse>>(
-  path: string, init: RequestInit, { pairOptional = false }: { pairOptional?: boolean } = {},
+  path: string, init: RequestInit, { allow }: { allow?: "no-content" | "no-pair" } = {},
 ): Promise<T | undefined> {
   // #310 — this is a token-store writer like login/refresh, so it needs the
   // same generation guard: logout is reachable from every screen (AppLayout's
@@ -358,7 +343,8 @@ export async function adoptingWrite<T extends Partial<AccessTokenResponse>>(
     return apiFetch<T | undefined>(path, { ...init, signal }, { generation, signal });
   });
   if (!res?.accessToken) {
-    if (!pairOptional) throw new Error(`${path} answered ${res === undefined ? "204" : "with no access token"} instead of a fresh pair.`);
+    if (allow !== (res === undefined ? "no-content" : "no-pair"))
+      throw new Error(`${path} answered ${res === undefined ? "204" : "with no access token"} instead of a fresh pair.`);
     // No cookie to revoke, but a session that ended meanwhile is not told the
     // write happened, as the 200 path below does not tell it either.
     if (sessionGeneration !== generation) throw new StaleSessionError();
