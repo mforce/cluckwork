@@ -27,8 +27,8 @@ export const FACTOR_RESETS = {
 } as const;
 export type FactorReset = keyof typeof FACTOR_RESETS;
 
-// What every kind's words may name about the target user.
-export const wordsFor = (u: User) => ({ name: u.displayName ?? u.email, count: u.passkeyCount, email: u.email });
+// What the dialog's words may name about the target user.
+export const wordsFor = (u: User) => ({ name: u.displayName ?? u.email, count: u.passkeyCount });
 
 type Reset = { kind: FactorReset; user: User };
 
