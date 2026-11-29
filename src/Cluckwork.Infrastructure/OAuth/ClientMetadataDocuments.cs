@@ -123,17 +123,12 @@ internal sealed class ClientMetadataDocuments(
             else
                 await applications.UpdateAsync(row, descriptor.Value, ct);
         }
-        // CW1005: this takes any unique violation on the applications table as the concurrent copy. Besides its
-        // key, the table's one unique index is IX_OpenIddictApplications_ClientId; naming it changes behaviour, so it
-        // waits for a maintainer decision.
-#pragma warning disable CW1005
         catch (Exception exception) when (exception is OpenIddictExceptions.ValidationException
             or OpenIddictExceptions.ConcurrencyException
-            || exception is DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } })
-#pragma warning restore CW1005
+            || IsClientIdConflict(exception))
         {
             // A concurrent request stored its copy first (a duplicate client id to OpenIddict,
-            // a unique or concurrency conflict to the database), and that copy passed the same
+            // the client id's unique index or a concurrency conflict to the database), and that copy passed the same
             // checks. Any other refusal is OpenIddict's own, which DCR meets too: an iss
             // parameter in a redirect URI, for one (issuer fixation).
             if (exception is OpenIddictExceptions.ValidationException validation
@@ -143,6 +138,17 @@ internal sealed class ClientMetadataDocuments(
 
         return Result.Success();
     }
+
+    // The database's answer to a second copy of a client id. Any other unique violation is not a concurrent copy.
+    internal static bool IsClientIdConflict(Exception exception) =>
+        exception is DbUpdateException
+        {
+            InnerException: PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "IX_OpenIddictApplications_ClientId",
+            },
+        };
 
     // OpenIddict's ID2111, reported through ValidationResult text only. A duplicate beside
     // any other result is still a refused document: the other copy being valid says nothing
