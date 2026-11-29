@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { relative, sep } from "node:path";
 import { parse } from "@babel/parser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setOnTokensChanged, setOnUnauthenticated, STEP_UP_HEADER } from "./client";
@@ -12,6 +12,8 @@ import { clearAccessToken, clearBoundAccount, getAccessToken, setAccessToken } f
 import i18n from "../i18n";
 import { freshCode } from "../test/codes";
 import { freshPassword } from "../test/passwords";
+import { isNode, productionSources, SRC } from "../test/stepUpCallers";
+import type { Node } from "../test/stepUpCallers";
 
 // #1284 (r1 Opus, r2 Opus and Fable) — every request that carries a step-up
 // grant spends it, so a 401 Auth.CredentialsSuperseded on it goes back to the
@@ -108,86 +110,101 @@ describe("an expired token's plain 401", () => {
 
 // 407 "walk everything": WITH_GRANT must name every production function that
 // puts the step-up header on a request, so a new grant-carrying call fails
-// here until it is listed. A top-level statement is a sender when it is an
-// exported function that names the header: STEP_UP_HEADER by any import alias
-// or as a member (api.STEP_UP_HEADER), or the header's own text. Any other
-// statement that names it (a helper, a re-export, a constant) is a violation,
-// so a use the walk cannot attribute fails instead of escaping.
-// Out of reach: a header name built from pieces at run time.
-const SRC = resolve(process.cwd(), "src");
-// request.ts declares the header, client.ts re-exports it to the API modules,
-// and refresh.ts reads it to refuse a resend; none sends a grant.
-const NOT_SENDERS = new Set(["api/request.ts", "api/client.ts", "api/refresh.ts"]);
-const HEADER_TEXT = /x-cluckwork-step-up/i;
+// here until it is listed. Every production module is parsed, and each
+// top-level statement that names the header is one of:
+// - a sender: an exported function, listed in WITH_GRANT;
+// - the header's declaration, its re-export under its own name, or a
+//   module-private reader, each listed in OTHER_USES with its file;
+// - anything else (a renamed re-export, an exported constant), a violation.
+// A statement names the header through STEP_UP_HEADER by any import alias,
+// as a member (api.STEP_UP_HEADER or api["STEP_UP_HEADER"]), or the header's
+// own text in a string or a template, escapes read as written.
+// Out of reach: a name built from pieces at run time.
+const HEADER_TEXT = /^x-cluckwork-step-up$/i;
+const OTHER_USES = [
+  "api/client.ts: re-exports STEP_UP_HEADER",
+  "api/refresh.ts: reads it in isUnresendable",
+  "api/request.ts: declares STEP_UP_HEADER",
+];
 
-type Node = { type: string; loc?: { start: { line: number } } } & Record<string, unknown>;
-const isNode = (value: unknown): value is Node =>
-  typeof value === "object" && value !== null && typeof (value as Node).type === "string";
+const nameOf = (node: unknown) => (isNode(node) ? (node.name ?? node.value) : undefined) as string | undefined;
 
 function namesHeader(node: unknown, header: Set<string>): boolean {
   if (!isNode(node)) return false;
   if (node.type === "Identifier" && header.has(node.name as string)) return true;
-  if (node.type === "StringLiteral" && HEADER_TEXT.test(node.value as string)) return true;
-  if (node.type === "TemplateElement" && HEADER_TEXT.test((node.value as { raw: string }).raw)) return true;
+  const text = node.type === "StringLiteral" ? node.value as string
+    : node.type === "TemplateElement" ? (node.value as { cooked?: string }).cooked : undefined;
+  if (text !== undefined && (header.has(text) || HEADER_TEXT.test(text))) return true;
   return Object.entries(node).some(([key, child]) => key !== "loc" && [child].flat().some((c) => namesHeader(c, header)));
 }
 
-// The exported function a top-level statement declares, if it is one.
-function exportedFunction(statement: Node): string | null {
-  const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : null;
-  if (!isNode(declaration)) return null;
-  if (declaration.type === "FunctionDeclaration") return (declaration.id as { name: string }).name;
-  const [only, ...more] = declaration.type === "VariableDeclaration" ? declaration.declarations as Node[] : [];
-  const init = only?.init;
-  return only && more.length === 0 && isNode(init) && /^(Arrow)?Function(Expression)?$/.test(init.type)
-    ? (only.id as { name: string }).name : null;
+// What a top-level statement that names the header is, by what it declares.
+function classify(statement: Node, file: string): { sender: string } | { other: string } {
+  const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
+  const declarators = isNode(declaration) && declaration.type === "VariableDeclaration" ? declaration.declarations as Node[] : [];
+  const declared = isNode(declaration) && declaration.type === "FunctionDeclaration" ? [nameOf(declaration.id)]
+    : declarators.map((d) => nameOf(d.id));
+  const functionValued = isNode(declaration) && (declaration.type === "FunctionDeclaration"
+    || (declarators.length === 1 && /^(Arrow)?Function(Expression)?$/.test((declarators[0]!.init as Node | undefined)?.type ?? "")));
+  const specifiers = (statement.specifiers as Node[] | undefined) ?? [];
+
+  if (declared.includes("STEP_UP_HEADER")) return { other: `${file}: declares STEP_UP_HEADER` };
+  if (statement.type === "ExportNamedDeclaration" && isNode(statement.declaration) && functionValued && declared.length === 1)
+    return { sender: declared[0]! };
+  if (statement.type === "ExportNamedDeclaration" && !statement.declaration && specifiers.length > 0
+    && specifiers.every((s) => s.type === "ExportSpecifier" && nameOf(s.local) === "STEP_UP_HEADER" && nameOf(s.exported) === "STEP_UP_HEADER"))
+    return { other: `${file}: re-exports STEP_UP_HEADER` };
+  if (statement.type !== "ExportNamedDeclaration" && declared.length === 1 && declared[0])
+    return { other: `${file}: reads it in ${declared[0]}` };
+  return { other: `${file}:${statement.loc?.start.line}: names the header` };
 }
 
 function headerUses(file: string, source: string) {
-  const body = parse(source, { sourceType: "module", plugins: ["typescript", "jsx"] }).program.body as unknown as Node[];
+  const plugins = ["typescript" as const, ...(/x$/.test(file) ? ["jsx" as const] : [])];
+  const body = parse(source, { sourceType: "module", plugins }).program.body as unknown as Node[];
   const header = new Set(["STEP_UP_HEADER"]);
   for (const statement of body)
     if (statement.type === "ImportDeclaration")
       for (const spec of statement.specifiers as Node[])
-        if (spec.type === "ImportSpecifier" && namesHeader(spec.imported, header)) header.add((spec.local as { name: string }).name);
+        if (spec.type === "ImportSpecifier" && namesHeader(spec.imported, header)) header.add(nameOf(spec.local)!);
   const senders: string[] = [];
-  const violations: string[] = [];
+  const others: string[] = [];
   for (const statement of body) {
     if (statement.type === "ImportDeclaration" || !namesHeader(statement, header)) continue;
-    const sender = exportedFunction(statement);
-    if (sender) senders.push(sender);
-    else violations.push(`${file}:${statement.loc!.start.line}`);
+    const use = classify(statement, file);
+    if ("sender" in use) senders.push(use.sender);
+    else others.push(use.other);
   }
-  return { senders, violations };
+  return { senders, others };
 }
 
-const productionFiles = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-  const path = join(dir, entry.name);
-  if (entry.isDirectory()) return path === join(SRC, "test") ? [] : productionFiles(path);
-  return /\.tsx?$/.test(entry.name) && !/\.test\.tsx?$/.test(entry.name) ? [path] : [];
-});
-
 describe("the step-up header's senders", () => {
-  it("are exactly WITH_GRANT, and nothing else in the SPA names the header", () => {
-    const uses = productionFiles(SRC)
-      .map((path) => ({ file: relative(SRC, path), source: readFileSync(path, "utf8") }))
-      .filter(({ file, source }) => !NOT_SENDERS.has(file) && (source.includes("STEP_UP_HEADER") || HEADER_TEXT.test(source)))
-      .map(({ file, source }) => headerUses(file, source));
+  it("are exactly WITH_GRANT, and the header has no other use", () => {
+    const uses = productionSources().map((path) =>
+      headerUses(relative(SRC, path).split(sep).join("/"), readFileSync(path, "utf8")));
 
     const senders = uses.flatMap((u) => u.senders).sort();
-    expect(uses.flatMap((u) => u.violations)).toEqual([]);
+    expect(uses.flatMap((u) => u.others).sort()).toEqual(OTHER_USES);
     expect(senders.length).toBeGreaterThanOrEqual(16);
     // As lists, not sets: two senders of one name would each need a row.
     expect(senders).toEqual(WITH_GRANT.map((c) => c.name.split(" ")[0]).sort());
   });
 
   it.each([
-    ["an alias", `import { STEP_UP_HEADER as H } from "../client";\nexport const f = (t: string) => ({ [H]: t });`, ["f"], []],
-    ["a member", `import * as api from "../client";\nexport function f(t: string) { return { [api.STEP_UP_HEADER]: t }; }`, ["f"], []],
-    ["the header's text", `export const f = (t: string) => ({ "X-Cluckwork-Step-Up": t });`, ["f"], []],
-    ["a re-export", `export { STEP_UP_HEADER as H } from "../client";`, [], ["x.ts:1"]],
-    ["a helper", `import { STEP_UP_HEADER } from "../client";\nconst h = (t: string) => ({ [STEP_UP_HEADER]: t });\nexport const f = () => h("t");`, [], ["x.ts:2"]],
-  ])("finds the sender, or the violation, through %s", (_, source, senders, violations) => {
-    expect(headerUses("x.ts", source)).toEqual({ senders, violations });
+    ["an alias", "x.ts", `import { STEP_UP_HEADER as H } from "../client";\nexport const f = (t: string) => ({ [H]: t });`, ["f"], []],
+    ["a string-named import", "x.ts", `import { "STEP_UP_HEADER" as H } from "../client";\nexport const f = (t: string) => ({ [H]: t });`, ["f"], []],
+    ["a member", "x.ts", `import * as api from "../client";\nexport function f(t: string) { return { [api.STEP_UP_HEADER]: t }; }`, ["f"], []],
+    ["a computed member", "x.ts", `import * as api from "../client";\nexport const f = (t: string) => ({ [api["STEP_UP_HEADER"]]: t });`, ["f"], []],
+    ["the header's text", "x.ts", `export const f = (t: string) => ({ "X-Cluckwork-Step-Up": t });`, ["f"], []],
+    ["the header's text with an escape", "x.ts", `export const f = (t: string) => ({ "\\x58-Cluckwork-Step-Up": t });`, ["f"], []],
+    ["the header's text in a template", "x.ts", "export const f = (t: string) => ({ [`\\x58-cluckwork-step-up`]: t });", ["f"], []],
+    ["a renamed re-export", "api/client.ts", `export { STEP_UP_HEADER as GRANT_HEADER } from "./request";`, [], ["api/client.ts:1: names the header"]],
+    ["a sender added to refresh.ts", "api/refresh.ts",
+      `import { STEP_UP_HEADER } from "./request";\nexport const apiPostGranted = (path: string, grant: string) => apiPost(path, undefined, undefined, { [STEP_UP_HEADER]: grant });`,
+      ["apiPostGranted"], []],
+    ["a helper", "x.ts", `import { STEP_UP_HEADER } from "../client";\nconst h = (t: string) => ({ [STEP_UP_HEADER]: t });\nexport const f = () => h("t");`, [], ["x.ts: reads it in h"]],
+    ["an exported constant", "x.ts", `import { STEP_UP_HEADER } from "../client";\nexport const GRANT = { name: STEP_UP_HEADER };`, [], ["x.ts:2: names the header"]],
+  ])("finds the sender, or the other use, through %s", (_, file, source, senders, others) => {
+    expect(headerUses(file, source)).toEqual({ senders, others });
   });
 });
