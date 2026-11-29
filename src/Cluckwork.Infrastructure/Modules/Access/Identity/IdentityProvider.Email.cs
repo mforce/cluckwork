@@ -22,7 +22,7 @@ public sealed partial class IdentityProvider
             if (user is null)
                 return Result.Failure(Error.NotFound("Users", userId));
 
-            var actor = await RequireActiveOwnerAsync(accountId, actingUserId, token);
+            var actor = await sessions.RequireActiveOwnerAsync(accountId, actingUserId, token);
             if (actor.IsFailure)
                 return actor;
 
@@ -111,7 +111,7 @@ public sealed partial class IdentityProvider
                 }
 
                 user.CredentialEpoch++;
-                await RevokeAllActiveForUserAsync(user.Id, timeProvider.GetUtcNow(), token);
+                await sessions.RevokeAllActiveForUserAsync(user.Id, timeProvider.GetUtcNow(), token);
                 await audit.WriteAsync(AuditActions.UserEmailChanged, "User", user.Id,
                     reason: null, details: new { oldEmail, newEmail = email }, ct: token);
 

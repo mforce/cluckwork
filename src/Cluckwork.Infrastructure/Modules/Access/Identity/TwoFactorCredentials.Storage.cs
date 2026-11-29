@@ -94,7 +94,7 @@ internal sealed partial class TwoFactorCredentials
     private void RequireTenant(Guid accountId)
     {
         if (ResolvedAccountId() != accountId)
-            throw new InvalidOperationException("Enrolment runs under the resolved tenant of the user's farm.");
+            throw new InvalidOperationException("Two-factor writes run under the resolved tenant of the user's farm.");
     }
 
     private Guid ResolvedAccountId() => tenant.IsResolved

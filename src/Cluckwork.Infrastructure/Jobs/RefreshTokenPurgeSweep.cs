@@ -8,7 +8,7 @@ namespace Cluckwork.Infrastructure.Jobs;
 // row and rotation keeps inserting, but nothing ever deletes an
 // expired/revoked row. This sweep purges rows whose OWN ExpiresAt — the
 // token's originally-promised lifetime, set once at mint time (see
-// IdentityProvider.NewToken) and never touched by rotation — is older than
+// UserSessionControl.NewToken) and never touched by rotation — is older than
 // PurgeGrace. Runs from the DurableJobWorker poll, alongside DailyEntryLockSweep.
 //
 // Deliberately keyed on ExpiresAt, NEVER on RevokedAt/CreatedAt. A rotated

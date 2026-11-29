@@ -11,7 +11,7 @@ public sealed partial class IdentityProvider
 {
     public async Task<Result<TokenPair>> RefreshAsync(string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null)
     {
-        var presentedHash = Hash(refreshToken);
+        var presentedHash = UserSessionControl.Hash(refreshToken);
 
         var stored = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == presentedHash, ct);
         if (stored is null)
@@ -129,7 +129,7 @@ public sealed partial class IdentityProvider
                 // revocation to credentials minted by a LATER epoch: a stale
                 // token could keep killing sessions created by a password reset
                 // that already superseded it.
-                await RevokeAllActiveForUserAsync(stored.UserId, stored.IssuedEpoch, now, RefreshRevocationReason.ReplayDetected, ct);
+                await sessions.RevokeAllActiveForUserAsync(stored.UserId, stored.IssuedEpoch, now, RefreshRevocationReason.ReplayDetected, ct);
                 return Result.Failure<TokenPair>(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
             }
             stored = graced;
@@ -153,13 +153,13 @@ public sealed partial class IdentityProvider
         // token minted here can be rotated normally, but this just-revoked link
         // can never itself be grace-advanced, so a stolen token can't be
         // leap-frogged down the chain.
-        var (rawToken, newHash) = GenerateRefreshToken();
+        var (rawToken, newHash) = UserSessionControl.GenerateRefreshToken();
         stored.RevokedAt = now;
         stored.RevocationReason = RefreshRevocationReason.Rotated;
         stored.ReplacedByTokenHash = newHash;
         stored.RevokedByGrace = viaGrace;
         stored.ConcurrencyStamp = Guid.NewGuid().ToString(); // rotate the CAS token (#176)
-        var minted = NewToken(user, newHash, stored.SignedInAt);
+        var minted = sessions.NewToken(user, newHash, stored.SignedInAt);
         db.RefreshTokens.Add(minted);
         try
         {
@@ -221,7 +221,7 @@ public sealed partial class IdentityProvider
             }
             catch (Exception) when (ex is not OperationCanceledException)
             {
-                LogRevocationFailed(ex, user.Id);
+                sessions.LogRevocationFailed(ex, user.Id);
                 ExceptionDispatchInfo.Capture(ex).Throw();
                 throw; // unreachable; satisfies flow analysis
             }
@@ -267,7 +267,7 @@ public sealed partial class IdentityProvider
                 // hangup/cancellation aborting the save is not a security signal
                 // worth alerting on.
                 if (ex is not OperationCanceledException)
-                    LogRevocationFailed(ex, user.Id);
+                    sessions.LogRevocationFailed(ex, user.Id);
                 throw;
             }
         }
