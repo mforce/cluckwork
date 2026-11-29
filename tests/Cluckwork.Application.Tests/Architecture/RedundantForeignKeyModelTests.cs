@@ -6,9 +6,10 @@ namespace Cluckwork.Application.Tests.Architecture;
 // A foreign key is redundant when another key from the same table to the same principal holds every row it does: each
 // of its (dependent column, principal column) pairs is in the other key, and the other key's extra dependent columns
 // are never null, since Postgres's default MATCH SIMPLE skips a key with a null column. It adds nothing but a second
-// cascade path (#1465's extra AspNetUserPasskeys key, dropped in #1481). An exact duplicate, the same pairs in any
+// cascade path (#1465's extra AspNetUserPasskeys key, dropped in #1480). An exact duplicate, the same pairs in any
 // order, counts too. The walk covers every entity type's keys, inherited ones included. The keys already written this
-// way are listed by table and constraint name, which Postgres keeps unique per table, and may only be deleted.
+// way are listed by schema (when set), table and constraint name, which Postgres keeps unique per table, and may
+// only be deleted. Tables compare with their schema, and a key on an entity with no table is never redundant.
 public sealed class RedundantForeignKeyModelTests
 {
     // 47 foreign keys and 50 entity types on 2026-11-29.
@@ -57,20 +58,24 @@ public sealed class RedundantForeignKeyModelTests
     {
         var keys = model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()).Distinct().ToList();
         return keys.Where(narrow => keys.Any(wide => wide != narrow && Covers(wide, narrow)))
-            .Select(k => $"{k.DeclaringEntityType.GetTableName()}.{k.GetConstraintName()}")
+            .Select(k => string.Join(".", new[] { k.DeclaringEntityType.GetSchema(), k.DeclaringEntityType.GetTableName(), k.GetConstraintName() }.OfType<string>()))
             .Order(StringComparer.Ordinal)
             .ToList();
     }
 
     private static bool Covers(IForeignKey wide, IForeignKey narrow)
     {
-        if (wide.DeclaringEntityType.GetTableName() != narrow.DeclaringEntityType.GetTableName()
-            || wide.PrincipalEntityType.GetTableName() != narrow.PrincipalEntityType.GetTableName())
+        if (narrow.DeclaringEntityType.GetTableName() is null
+            || !SameTable(wide.DeclaringEntityType, narrow.DeclaringEntityType)
+            || !SameTable(wide.PrincipalEntityType, narrow.PrincipalEntityType))
             return false;
         var narrowPairs = Pairs(narrow).ToHashSet();
         return narrowPairs.IsSubsetOf(Pairs(wide))
             && wide.Properties.Where(p => !narrowPairs.Any(pair => pair.Dependent == p.GetColumnName())).All(p => !p.IsColumnNullable());
     }
+
+    private static bool SameTable(IEntityType a, IEntityType b) =>
+        a.GetTableName() == b.GetTableName() && a.GetSchema() == b.GetSchema();
 
     private static IEnumerable<(string Dependent, string Principal)> Pairs(IForeignKey key) =>
         key.Properties.Zip(key.PrincipalKey.Properties, (d, p) => (d.GetColumnName(), p.GetColumnName()));
@@ -138,6 +143,12 @@ public sealed class RedundantForeignKeyModelTests
                 line.HasOne<Party>().WithMany().HasForeignKey(l => l.BuyerId);
                 line.HasOne<Party>().WithMany().HasForeignKey(l => new { l.BuyerId, l.TenantId })
                     .HasPrincipalKey(p => new { p.TenantId, p.Id });
+            });
+            // Same table name as Orders, in another schema: Orders' (BuyerId, TenantId) key holds none of its rows.
+            modelBuilder.SharedTypeEntity<Line>("ArchivedLine", line =>
+            {
+                line.ToTable("Orders", "archive");
+                line.HasOne<Party>().WithMany().HasForeignKey(l => l.BuyerId);
             });
             modelBuilder.SharedTypeEntity<Line>("Duplicate", line =>
             {
