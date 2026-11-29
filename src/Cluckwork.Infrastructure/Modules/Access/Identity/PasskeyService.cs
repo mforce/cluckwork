@@ -10,7 +10,7 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // Owner's removal of another user's. Every write runs outside IdempotentUnit,
 // under /api/v1/auth/passkeys on ResponseNotCacheable, except the Owner's
 // removal, which runs inside it as the two-factor reset does.
-public sealed class PasskeyService(
+internal sealed class PasskeyService(
     AppDbContext db,
     IPasskeyCredentials passkeys,
     UserSessionControl sessions,

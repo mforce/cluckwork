@@ -1,4 +1,3 @@
-using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Microsoft.AspNetCore.Identity;
 
@@ -30,7 +29,6 @@ internal static class CluckworkPasskeyServiceCollectionExtensions
         });
         services.AddScoped<PasskeyHandler<ApplicationUser>>();
         services.AddPasskeyCredentials();
-        services.AddScoped<IPasskeyService, PasskeyService>();
     }
 
     // #1282 decision 5: every Passkeys:Origins entry is an https origin (an
