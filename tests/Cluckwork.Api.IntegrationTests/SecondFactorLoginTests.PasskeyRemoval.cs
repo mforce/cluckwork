@@ -222,31 +222,48 @@ public sealed partial class SecondFactorLoginTests
 
     // The two-factor reset and an Owner's passkey removal lock the farm the
     // tenant resolves to, and refuse with the given farm's 404 when that is
-    // another farm, before the actor check and before any write.
+    // another farm, before the actor check and before any write. The actor is
+    // another farm's Owner, or the named farm's own Owner, whose actor check
+    // would pass.
     [Theory]
-    [InlineData("ResetTwoFactor")]
-    [InlineData("RemovePasskeys")]
-    public async Task AnOwnersFactorReset_UnderAnotherFarmsTenant_IsNotFound_AndChangesNothing(string operation)
+    [InlineData("ResetTwoFactor", "other farm's Owner")]
+    [InlineData("ResetTwoFactor", "own Owner")]
+    [InlineData("RemovePasskeys", "other farm's Owner")]
+    [InlineData("RemovePasskeys", "own Owner")]
+    public async Task AnOwnersFactorReset_UnderAnotherFarmsTenant_IsNotFound_AndChangesNothing(string operation, string actor)
     {
-        var (accountId, _, _) = await FarmWithOwnerAsync();
+        var (accountId, ownerId, _) = await FarmWithOwnerAsync();
         var email = $"pk-{Guid.NewGuid():N}@test.local";
         await factory.SeedUserAsync(accountId, email, Roles.Manager);
         var userId = await UserIdAsync(accountId, email);
+        await factory.EnrolTwoFactorAsync(email);
+        await StartEnrolmentAsync(accountId, userId);
         await factory.SeedPasskeysAsync(accountId, userId, 1);
         var (otherFarm, otherOwnerId, _) = await FarmWithOwnerAsync();
+        var actingUserId = actor == "own Owner" ? ownerId : otherOwnerId;
+        var rowsBefore = await TwoFactorRowsAsync(accountId, userId);
+        var factorBefore = await FactorStateAsync(accountId, userId);
+        Assert.Contains(ProtectedTwoFactorValue.PendingAuthenticator.RowName, rowsBefore);
 
-        using var scope = factory.Services.CreateScope().ResolveTenantAndActor(otherFarm, otherOwnerId);
+        using var scope = factory.Services.CreateScope().ResolveTenantAndActor(otherFarm, actingUserId);
         var result = operation switch
         {
             "ResetTwoFactor" => await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
-                .ResetUserTwoFactorAsync(accountId, userId, otherOwnerId),
+                .ResetUserTwoFactorAsync(accountId, userId, actingUserId),
             "RemovePasskeys" => await scope.ServiceProvider.GetRequiredService<IPasskeyService>()
-                .RemoveUserPasskeysAsync(accountId, userId, otherOwnerId),
+                .RemoveUserPasskeysAsync(accountId, userId, actingUserId),
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
         };
 
         Assert.Equal(Error.NotFound("Accounts", accountId).Code, result.Error.Code);
+        Assert.Equal(rowsBefore.Order(), (await TwoFactorRowsAsync(accountId, userId)).Order());
+        Assert.Equal(factorBefore, await FactorStateAsync(accountId, userId));
         Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+        foreach (var farm in new[] { accountId, otherFarm })
+        {
+            Assert.Empty(await AuditRowsAsync(farm, userId, AuditActions.UserTwoFactorReset));
+            Assert.Empty(await AuditRowsAsync(farm, userId, AuditActions.UserPasskeysRemovedByOwner));
+        }
     }
 
     // G7.10: an Owner's password reset and the user's own password change
