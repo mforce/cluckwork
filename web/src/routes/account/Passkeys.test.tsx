@@ -705,6 +705,22 @@ describe("focus after the passkey flow", () => {
   });
 });
 
+// #1466 r1 (Opus P3-1) — the closing dialog keeps its form through the fade,
+// but only an open one acts: a submit from it sends nothing.
+it("sends nothing from a Remove dialog that is closing", async () => {
+  await renderAccount({ enabled: true, passkeys: [passkey({ name: "Laptop" })] });
+  await press(t("removeButton"), section());
+  await press(tc("cancel"), dialog());
+
+  const closing = screen.getByRole("dialog", { hidden: true });
+  fireEvent.change(closing.querySelector("input[type=password]")!, { target: { value: freshPassword() } });
+  await act(async () => { fireEvent.submit(closing.querySelector("form") ?? closing.closest("form")!); });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+  expect(mockStepUp).not.toHaveBeenCalled();
+  expect(mockRemove).not.toHaveBeenCalled();
+});
+
 // #1466 review — a closing dialog keeps its words through the exit fade.
 it("keeps the Remove dialog's words while it closes", async () => {
   await renderAccount({ enabled: true, passkeys: [passkey({ name: "Laptop" })] });

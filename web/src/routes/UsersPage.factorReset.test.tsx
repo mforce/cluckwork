@@ -211,6 +211,23 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
     for (const words of [k.title(), `Ben · ${ENROLLED.email}`, k.warning()]) expect(closing).toHaveTextContent(words);
   });
 
+  // #1466 r1 (Opus P3-1) — only an open dialog acts: a submit from the
+  // closing one, its form still there through the fade, sends nothing.
+  it("sends nothing from a dialog that is closing", async () => {
+    renderWithProviders(<UsersPage />, { token: ADMIN });
+    await screen.findByText(ENROLLED.email);
+    fireEvent.click(action(ENROLLED.email)!);
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+
+    const closing = screen.getByRole("dialog", { hidden: true });
+    fireEvent.change(closing.querySelector("input[type=password]")!, { target: { value: PASSWORD } });
+    await act(async () => { fireEvent.submit(closing.querySelector("form") ?? closing.closest("form")!); });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(mockStepUp).not.toHaveBeenCalled();
+    expect(k.send()).not.toHaveBeenCalled();
+  });
+
   // #1466 review — the screen ends the dialog with the session, as it does
   // its other dialogs: it closes, its proof is gone, and a grant that lands
   // afterwards sends nothing.
