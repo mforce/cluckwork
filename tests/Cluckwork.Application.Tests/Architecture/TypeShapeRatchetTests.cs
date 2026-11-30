@@ -81,7 +81,7 @@ public sealed class TypeShapeRatchetTests
     // Each src/ project compiled from source, with the web implicit usings for Api. The test project does not
     // reference Api's or AppHost's packages, so an interface base from one of those packages does not resolve and is not
     // counted: inherited members are counted only for bases the walk resolves, which every interface of this repo is.
-    private static readonly Lazy<IReadOnlyList<Compilation>> Compilations = new(() =>
+    private static readonly Lazy<Dictionary<string, TypeShape>> RealTree = new(() =>
     {
         var src = Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)
             ?? throw new InvalidOperationException("Cluckwork.slnx not found"), "src");
@@ -94,13 +94,8 @@ public sealed class TypeShapeRatchetTests
                     .Select(CompatibilityExceptionScanner.Parse),
                 CompatibilityExceptionScanner.ImplicitUsings + (project == "Cluckwork.Api" ? CompatibilityExceptionScanner.WebImplicitUsings : ""),
                 CompatibilityExceptionScanner.References(project)))
-            .ToList();
-    });
-
-    private static readonly Lazy<Dictionary<string, TypeShape>> RealTree = new(() =>
-    {
-        var src = Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)!, "src");
-        return Compilations.Value.SelectMany(c => Shapes(src, c)).ToDictionary(StringComparer.Ordinal);
+            .ToList()
+            .SelectMany(c => Shapes(src, c)).ToDictionary(StringComparer.Ordinal);
     });
 
     [Theory]
