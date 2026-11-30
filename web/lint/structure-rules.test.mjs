@@ -71,7 +71,7 @@ const rows = [
   ['no-restricted-syntax', frozen, 'export function A() { useTranslation(); return null; }', 0],
   [bareHook, frozen, 'export function A() { useTranslation("common"); return null; }', 1],
   [bareHook, frozen, 'export function A() { hooks.useTranslation(); return null; }', 1],
-  [bareHook, outsideTest, 'it("renders", () => { useTranslation(); });', 1],
+  [bareHook, outsideTest, 'it("throws", () => { expect(() => { useTranslation(); }).toThrow(); });', 0],
   [bareHook, frozen, 'export function A() { const { t } = useTranslation(); return t("x"); }', 0],
   // not followed: a call made an expression by `void`.
   [bareHook, frozen, 'export function A() { void useTranslation(); return null; }', 0],

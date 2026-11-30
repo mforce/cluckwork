@@ -80,6 +80,12 @@ export default tseslint.config(
       'prefer-const': 'off',
       'preserve-caught-error': 'off',
       'no-restricted-syntax': ['error', ...mountedFlagCleanup],
+    },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: testFiles,
+    rules: {
       'cluckwork/no-bare-use-translation': ['error', {
         selector: 'ExpressionStatement > CallExpression:matches([callee.name="useTranslation"], [callee.property.name="useTranslation"])',
         message: 'Use the t that useTranslation returns (const { t } = useTranslation()), not the global i18n.t '
@@ -118,8 +124,8 @@ export default tseslint.config(
         'TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked="Auth.CredentialsSuperseded"]',
       ].map((selector) => ({
         selector,
-        message: 'Import CREDENTIALS_SUPERSEDED or isCredentialsSuperseded from api/client instead of spelling the '
-          + 'error code (#1482).' + noDisable,
+        message: 'Import CREDENTIALS_SUPERSEDED or isCredentialsSuperseded instead of spelling the error code: from '
+          + 'api/client, or from ./errors inside src/api/, where api/client would make an import cycle (#1482).' + noDisable,
       }))],
     },
   },
