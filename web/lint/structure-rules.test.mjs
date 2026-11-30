@@ -10,6 +10,8 @@ const eslint = new ESLint({ cwd: web });
 
 // Paths name existing files, so the typed parser's project service accepts the in-memory text.
 const endpoint = 'src/api/cluckwork/flocks.ts';
+const outside = 'src/routes/Login.tsx';
+const outsideTest = 'src/routes/Login.test.tsx';
 
 // [rule, path, source, expected count of that rule's messages]. A 0 under "not followed" pins a known gap.
 const rows = [
@@ -32,6 +34,33 @@ const rows = [
   // not followed: a dynamic import and an import type.
   ['no-restricted-imports', endpoint, 'export const load = () => import("../session");', 0],
   ['no-restricted-imports', endpoint, 'export type Session = typeof import("../session");', 0],
+
+  // 8b: outside web/src/api, non-test code imports only api/client, api/cluckwork, api/oauth and api/errorReport.
+  ['no-restricted-imports', outside, 'import { stepUp } from "../api/client";', 0],
+  ['no-restricted-imports', outside, 'import { stepUp } from "../api/client.ts";', 0],
+  ['no-restricted-imports', outside, 'import type { ApiError } from "../api/client";', 0],
+  ['no-restricted-imports', outside, 'import { listFlocks } from "../api/cluckwork";', 0],
+  ['no-restricted-imports', outside, 'import { previewConsent } from "../api/oauth";', 0],
+  ['no-restricted-imports', outside, 'import { reportClientError } from "../api/errorReport";', 0],
+  ['no-restricted-imports', outside, 'import { newId } from "../lib/ids";', 0],
+  ['no-restricted-imports', outsideTest, 'import { logout } from "../api/session";', 0],
+  ['no-restricted-imports', outside, 'import { FARM_SUSPENDED } from "../api/session";', 1],
+  ['no-restricted-imports', outside, 'import { FARM_SUSPENDED } from "../api/session.ts";', 1],
+  ['no-restricted-imports', outside, 'import { FARM_SUSPENDED } from "../api/session.js";', 1],
+  ['no-restricted-imports', outside, 'import type { ApiError } from "../api/errors";', 1],
+  ['no-restricted-imports', outside, 'export { FARM_SUSPENDED } from "../api/session";', 1],
+  ['no-restricted-imports', outside, 'export * from "../api/types";', 1],
+  ['no-restricted-imports', outside, 'import { FARM_SUSPENDED } from "../api/../api/session";', 1],
+  ['no-restricted-imports', outside, 'import { FARM_SUSPENDED } from "../lib/../api/session";', 1],
+  ['no-restricted-imports', outside, 'import { stepUp } from "../api/client/../session";', 1],
+  ['no-restricted-imports', outside, 'import { FARM_SUSPENDED } from "/src/api/session";', 1],
+  ['no-restricted-imports', outside, 'import { startTwoFactor } from "../api/cluckwork/twoFactor";', 1],
+  ['no-restricted-imports', outside, 'import session = require("../api/session");', 1],
+  ['no-restricted-imports', 'src/main.tsx', 'import { STEP_UP_HEADER } from "./api/request";', 1],
+  ['no-restricted-imports', 'src/routes/account/usePasskeys.ts', 'import { apiFetch } from "../../api/refresh";', 1],
+  // not followed: a dynamic import and an import type.
+  ['no-restricted-imports', outside, 'export const load = () => import("../api/session");', 0],
+  ['no-restricted-imports', outside, 'export type Session = typeof import("../api/session");', 0],
 ];
 
 for (const [rule, path, code, expected] of rows) {

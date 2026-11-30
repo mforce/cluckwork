@@ -19,6 +19,8 @@ const mountedFlagCleanup = [
     + 'run a task after the commit that removes the screen, so a continuation in between still acts (#1395).',
 }));
 
+// Test code as FileSizeLimitTests reads it: *.test/*.spec files and anything in a test/ or tests/ folder.
+const testFiles = ['src/**/*.{test,spec}.{ts,tsx}', 'src/**/test/**', 'src/**/tests/**'];
 const noDisable = ' Do not silence this with an eslint-disable comment (web/AGENTS.md).';
 // An optional .ts/.js-style ending, then the end of the specifier.
 const leaf = '(?:\\.[cm]?[jt]sx?)?$';
@@ -28,6 +30,13 @@ const endpointImports = {
   regex: `^\\.(?!\\./client${leaf}|/[\\w-]+${leaf}|\\./\\.\\./lib/[\\w-]+(?:/[\\w-]+)*${leaf})`,
   message: 'An endpoint module reaches the transport only through ../client; it may also import ./<sibling> and '
     + '../../lib/<helper>. Export what it needs from api/client.ts (#1482).' + noDisable,
+};
+// Outside web/src/api, the API layer's public surface is these four modules. Any other path through an api/ folder
+// fails, a deep import into api/cluckwork/<file> included.
+const apiSurface = {
+  regex: `(?:^|/)api/(?!(?:client|cluckwork|oauth|errorReport)${leaf})`,
+  message: 'Import API code from api/client, or from the endpoint modules api/cluckwork, api/oauth and '
+    + 'api/errorReport. Re-export what you need from api/client.ts (#1482).' + noDisable,
 };
 
 export default tseslint.config(
@@ -68,5 +77,10 @@ export default tseslint.config(
   {
     files: ['src/api/cluckwork/**/*.{ts,tsx}'],
     rules: { 'no-restricted-imports': ['error', { patterns: [endpointImports] }] },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/api/**', ...testFiles],
+    rules: { 'no-restricted-imports': ['error', { patterns: [apiSurface] }] },
   },
 );
