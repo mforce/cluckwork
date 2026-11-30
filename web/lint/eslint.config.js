@@ -19,6 +19,17 @@ const mountedFlagCleanup = [
     + 'run a task after the commit that removes the screen, so a continuation in between still acts (#1395).',
 }));
 
+const noDisable = ' Do not silence this with an eslint-disable comment (web/AGENTS.md).';
+// An optional .ts/.js-style ending, then the end of the specifier.
+const leaf = '(?:\\.[cm]?[jt]sx?)?$';
+// An endpoint module under api/cluckwork/ may import ../client, a sibling, or a helper under ../../lib/. Any other
+// relative path fails, including one that walks through `..` to reach an allowed name.
+const endpointImports = {
+  regex: `^\\.(?!\\./client${leaf}|/[\\w-]+${leaf}|\\./\\.\\./lib/[\\w-]+(?:/[\\w-]+)*${leaf})`,
+  message: 'An endpoint module reaches the transport only through ../client; it may also import ./<sibling> and '
+    + '../../lib/<helper>. Export what it needs from api/client.ts (#1482).' + noDisable,
+};
+
 export default tseslint.config(
   { ignores: ['dist/', 'dev-dist/', 'coverage/', 'lint/'] },
   {
@@ -53,5 +64,9 @@ export default tseslint.config(
         ...mountedFlagCleanup,
       ],
     },
+  },
+  {
+    files: ['src/api/cluckwork/**/*.{ts,tsx}'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [endpointImports] }] },
   },
 );
