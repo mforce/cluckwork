@@ -19,7 +19,7 @@ Rules for the React SPA. The root [`AGENTS.md`](../AGENTS.md) applies too.
 
 ## API layer
 
-- `src/api/client.ts` is the facade over the transport (`session`, `refresh`, `request`, `errors`, `types` and the rest of `src/api/`). Outside `src/api/`, code imports only `api/client` and the endpoint modules built on it: `api/cluckwork`, `api/oauth` and `api/errorReport`. A module under `src/api/cluckwork/` imports only `../client`, its siblings and helpers under `../../lib/`; `oauth.ts`, `errorReport.ts` and the `cluckwork.ts` barrel import only `./client`, `./cluckwork/<module>` and helpers under `../lib/`. When a caller needs a transport export, re-export it from `client.ts`. Test code may import the internals. Product code imports nothing from a `test/` or `tests/` folder, which the rules do not read. Lint holds this (#1482).
+- `src/api/client.ts` is the facade over the transport (`session`, `refresh`, `request`, `errors`, `types` and the rest of `src/api/`). Outside `src/api/`, code imports only `api/client` and the endpoint modules built on it: `api/cluckwork`, `api/oauth` and `api/errorReport`. A module under `src/api/cluckwork/` imports only `../client`, its siblings and helpers under `../../lib/`; `oauth.ts`, `errorReport.ts` and the `cluckwork.ts` barrel import only `./client`, `./cluckwork/<module>` and helpers under `../lib/`. When a caller needs a transport export, re-export it from `client.ts`. Test code may import the internals. Outside `src/api/`, product code imports nothing from a `test/` or `tests/` folder, which the rules do not read. Lint holds this (#1482).
 
 ## Lint
 
