@@ -39,17 +39,19 @@ const localeCatalogs = ['src/i18n/[a-z][a-z].ts'];
 const noDisable = ' Do not silence this with an eslint-disable comment (web/AGENTS.md).';
 // An optional .ts/.js-style ending, then the end of the specifier.
 const leaf = '(?:\\.[cm]?[jt]sx?)?$';
+// A file or folder name, dots inside it allowed (shared.types); never `.` or `..`.
+const name = '[\\w-]+(?:\\.[\\w-]+)*';
 // An endpoint module under api/cluckwork/ may import ../client, a sibling, or a helper under ../../lib/. Any other
 // relative path fails, including one that walks through `..` to reach an allowed name.
 const endpointImports = {
-  regex: `^\\.(?!\\./client${leaf}|/[\\w-]+${leaf}|\\./\\.\\./lib/[\\w-]+(?:/[\\w-]+)*${leaf})`,
+  regex: `^\\.(?!\\./client${leaf}|/${name}${leaf}|\\./\\.\\./lib/${name}(?:/${name})*${leaf})`,
   message: 'An endpoint module reaches the transport only through ../client; it may also import ./<sibling> and '
     + '../../lib/<helper>. Export what it needs from api/client.ts (#1482).' + noDisable,
 };
-// Outside web/src/api, the API layer's public surface is these four modules. Any other path through an api/ folder
-// fails, a deep import into api/cluckwork/<file> included.
+// Outside web/src/api, the API layer's public surface is these four modules. Any other relative or root-relative path
+// through an api/ folder fails, a deep import into api/cluckwork/<file> included; a package path is not looked at.
 const apiSurface = {
-  regex: `(?:^|/)api/(?!(?:client|cluckwork|oauth|errorReport)${leaf})`,
+  regex: `^\\.{0,2}/(?:.*/)?api/(?!(?:client|cluckwork|oauth|errorReport)${leaf})`,
   message: 'Import API code from api/client, or from the endpoint modules api/cluckwork, api/oauth and '
     + 'api/errorReport. Re-export what you need from api/client.ts (#1482).' + noDisable,
 };

@@ -23,6 +23,8 @@ const rows = [
   ['no-restricted-imports', endpoint, 'import { apiGet } from "../client.ts";', 0],
   ['no-restricted-imports', endpoint, 'import type { Page } from "./shared";', 0],
   ['no-restricted-imports', endpoint, 'import { newId } from "../../lib/ids";', 0],
+  ['no-restricted-imports', endpoint, 'import type { Page } from "./shared.types";', 0],
+  ['no-restricted-imports', endpoint, 'import { newId } from "../../lib/ids.helpers";', 0],
   ['no-restricted-imports', endpoint, 'import { useState } from "react";', 0],
   ['no-restricted-imports', endpoint, 'import { FARM_SUSPENDED } from "../session";', 1],
   ['no-restricted-imports', endpoint, 'import type { AccessTokenResponse } from "../types";', 1],
@@ -34,9 +36,10 @@ const rows = [
   ['no-restricted-imports', endpoint, 'import { FARM_SUSPENDED } from "../../api/session";', 1],
   ['no-restricted-imports', endpoint, 'import { listFlocks } from "../cluckwork";', 1],
   ['no-restricted-imports', endpoint, 'import session = require("../session");', 1],
-  // not followed: a dynamic import() and a typeof import() type.
+  // not followed: a dynamic import() and a typeof import() type; a root-relative path, which tsc refuses (TS2307).
   ['no-restricted-imports', endpoint, 'export const load = () => import("../session");', 0],
   ['no-restricted-imports', endpoint, 'export type Session = typeof import("../session");', 0],
+  ['no-restricted-imports', endpoint, 'import { FARM_SUSPENDED } from "/src/api/session";', 0],
 
   // Outside web/src/api, non-test code imports only api/client, api/cluckwork, api/oauth and api/errorReport.
   ['no-restricted-imports', outside, 'import { stepUp } from "../api/client";', 0],
@@ -46,6 +49,7 @@ const rows = [
   ['no-restricted-imports', outside, 'import { previewConsent } from "../api/oauth";', 0],
   ['no-restricted-imports', outside, 'import { reportClientError } from "../api/errorReport";', 0],
   ['no-restricted-imports', outside, 'import { newId } from "../lib/ids";', 0],
+  ['no-restricted-imports', outside, 'import { thing } from "some-pkg/api/thing";', 0],
   ['no-restricted-imports', outsideTest, 'import { logout } from "../api/session";', 0],
   ['no-restricted-imports', outside, 'import { FARM_SUSPENDED } from "../api/session";', 1],
   ['no-restricted-imports', outside, 'import { FARM_SUSPENDED } from "../api/session.ts";', 1],
