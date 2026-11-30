@@ -1,5 +1,4 @@
-import { ApiError } from "../api/client";
-import { FARM_SUSPENDED } from "../api/session";
+import { ApiError, FARM_SUSPENDED } from "../api/client";
 import { PasskeyBrowserError } from "../auth/passkey";
 import i18n from "../i18n";
 

@@ -1,4 +1,4 @@
-import type { ApiError } from "../api/errors";
+import type { ApiError } from "../api/client";
 import i18n from "../i18n";
 
 // #1274 "What a caller sees": the second-factor answers shared by the login
