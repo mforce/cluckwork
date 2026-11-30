@@ -64,6 +64,13 @@ const apiSurface = {
   message: 'Import API code from api/client, or from the endpoint modules api/cluckwork, api/oauth and '
     + 'api/errorReport. Re-export what you need from api/client.ts (#1482).' + noDisable,
 };
+// The rules leave test code out, so product code placed in a test/ or tests/ folder would escape them. Product code
+// outside src/api imports nothing from such a folder.
+const testFolderImports = {
+  regex: '^\\.{0,2}/(?:.*/)?tests?/',
+  message: 'Product code imports nothing from a test/ or tests/ folder: the structure rules do not read code there. '
+    + 'Move the code out of that folder.' + noDisable,
+};
 
 export default tseslint.config(
   { ignores: ['dist/', 'dev-dist/', 'coverage/', 'lint/'] },
@@ -128,7 +135,7 @@ export default tseslint.config(
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/api/**', ...testFiles],
-    rules: { 'no-restricted-imports': ['error', { patterns: [apiSurface] }] },
+    rules: { 'no-restricted-imports': ['error', { patterns: [apiSurface, testFolderImports] }] },
   },
   {
     files: ['src/**/*.{ts,tsx}'],
