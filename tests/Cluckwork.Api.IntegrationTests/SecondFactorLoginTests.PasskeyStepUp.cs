@@ -3,7 +3,9 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
+using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -269,5 +271,40 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.OK, await AppProbeAsync(app));
         Assert.True((await ValidateGrantAsync(user.AccountId, user.UserId, grant!)).IsFailure, "consent did not spend the passkey grant");
         Assert.Equal((HttpStatusCode.BadRequest, SecondFactorErrorCodes.Required), await TitleOf(passwordOnly));
+    }
+
+    // Maintainer, 2026-11-30: a wrong password at step-up logs LoginFailed only
+    // and no Auth.PasskeyFailed.
+    [Fact]
+    public async Task AWrongPasswordAtStepUp_LogsLoginFailedOnly_AndNoPasskeyEvent()
+    {
+        var (_, client, _) = await SignedInPasskeyUserAsync();
+        factory.Sink.Events.Clear();
+
+        var response = await StepUpAsync(client, WrongPassword);
+
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
+        Assert.Single(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+    }
+
+    // Promised 2026-11-27 event test: VerifyAsync itself logs nothing for a
+    // refused passkey; only the finish that asked does.
+    [Fact]
+    public async Task VerifyAsync_LogsNoEvent_ForARefusedPasskey()
+    {
+        var (user, _, _) = await SignedInPasskeyUserAsync();
+        factory.Sink.Events.Clear();
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var row = await db.Users.IgnoreQueryFilters().AsNoTracking().SingleAsync(u => u.Id == user.UserId);
+        var binding = new ProofBinding(row.CredentialEpoch, ProofBinding.HashStamp(row.SecurityStamp), SignIns: null);
+        var twoFactor = scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>();
+        var outcome = await TestHarness.InTransactionAsync(db, ct => twoFactor.VerifyAsync(user.AccountId, user.UserId,
+            new FactorProof.Passkey(Ceremony: null, "{}", ExpectedCredentialId: null, "localhost"), binding, ct));
+
+        Assert.IsType<FactorOutcome.Rejected>(outcome);
+        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 }
