@@ -160,15 +160,19 @@ for (const [path, rule, expected] of configRows) {
   });
 }
 
-// A comment can switch a structure rule off for a line, and no ESLint setting refuses it. Every eslint-disable
-// comment in src/ (line, next-line or block form) must name its rules, and none of them a structure rule.
+// A comment can switch a structure rule off, and no ESLint setting refuses it. Every eslint-disable comment in src/
+// (line, next-line or block form) must name its rules, and none of them a structure rule; an `/* eslint … */` rule
+// setting must not name one at all.
 const structureRule = /^(?:cluckwork\/|no-restricted-imports$|max-lines$)/;
-test('no eslint-disable comment in src/ switches off a structure rule', () => {
+const namesStructureRule = /cluckwork\/|no-restricted-imports|max-lines/;
+test('no comment in src/ switches off a structure rule', () => {
   const files = globSync('src/**/*.{ts,tsx}', { cwd: web });
   assert.ok(files.length > 400, `walked only ${files.length} files`);
-  const found = files.flatMap((file) => [...readFileSync(`${web}${file}`, 'utf8').matchAll(/eslint-disable(?:-next-line|-line)?([^\n]*)/g)]
-    .filter(([, rest]) => {
-      const names = rest.split('--')[0].replace('*/', '').split(',').map((s) => s.trim()).filter(Boolean);
+  const found = files.flatMap((file) => [...readFileSync(`${web}${file}`, 'utf8')
+    .matchAll(/eslint-disable(?:-next-line|-line)?([^\n]*)|\/\*\s*eslint\s([^*]*)\*\//g)]
+    .filter(([, disabled, setting]) => {
+      if (setting !== undefined) return namesStructureRule.test(setting);
+      const names = disabled.split('--')[0].replace('*/', '').split(',').map((s) => s.trim()).filter(Boolean);
       return names.length === 0 || names.some((n) => structureRule.test(n));
     })
     .map(([comment]) => `${file}: ${comment}`));
