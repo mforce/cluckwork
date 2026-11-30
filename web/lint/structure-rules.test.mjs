@@ -93,12 +93,35 @@ const rows = [
   // not followed: a code built from parts.
   [code, outside, 'export const c = "Auth." + "CredentialsSuperseded";', 0],
   [code, outside, 'export const c = `Auth.${"CredentialsSuperseded"}`;', 0],
+
+  // max-lines: 500 for source files, 1,500 for test code, none for the locale catalogs. A final newline adds no line.
+  ['max-lines', outside, lines(500), 0],
+  ['max-lines', outside, lines(501), 1],
+  ['max-lines', outsideTest, lines(1500), 0],
+  ['max-lines', outsideTest, lines(1501), 1],
+  ['max-lines', 'src/test/stepUpCallers.ts', lines(600), 0],
+  ['max-lines', 'src/test/stepUpCallers.ts', lines(1501), 1],
+  ['max-lines', 'src/i18n/en.ts', lines(600), 0],
+  ['max-lines', 'src/i18n/resolve.ts', lines(501), 1],
 ];
 
-for (const [rule, path, code, expected] of rows) {
-  test(`${rule} ${expected} at ${path}: ${code.split('\n')[0].slice(0, 70)}`, async () => {
-    const [result] = await eslint.lintText(code, { filePath: `${web}${path}` });
+function lines(count) {
+  return `// ${count} lines\n` + 'export const a = 1;\n'.repeat(count - 1);
+}
+
+for (const [rule, path, source, expected] of rows) {
+  test(`${rule} ${expected} at ${path}: ${source.split('\n')[0].slice(0, 70)}`, async () => {
+    const [result] = await eslint.lintText(source, { filePath: `${web}${path}` });
     assert.deepEqual(result.messages.filter((m) => m.fatal), []);
     assert.equal(result.messages.filter((m) => m.ruleId === rule).length, expected, JSON.stringify(result.messages));
+  });
+}
+
+// Test-code shapes the tree has no file of yet; the config each one gets stands in for a lint.
+const testCodePaths = ['src/routes/Login.spec.ts', 'src/routes/tests/helpers.ts', 'src/lib/test/fake.tsx'];
+for (const path of testCodePaths) {
+  test(`max-lines allows ${path} 1,500 lines`, async () => {
+    const config = await eslint.calculateConfigForFile(`${web}${path}`);
+    assert.deepEqual(config.rules['max-lines'], [2, { max: 1500 }]);
   });
 }

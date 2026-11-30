@@ -116,4 +116,8 @@ export default tseslint.config(
       }))],
     },
   },
+  // FileSizeLimitTests' limits, met at lint time. The legacy test files over 1,500 lines are suppressed here, while
+  // FileSizeLimitTests holds each one to its cap.
+  { files: ['src/**/*.{ts,tsx}'], ignores: [...testFiles, ...localeCatalogs], rules: { 'max-lines': ['error', { max: 500 }] } },
+  { files: testFiles, rules: { 'max-lines': ['error', { max: 1500 }] } },
 );
