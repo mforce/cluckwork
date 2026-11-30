@@ -145,7 +145,8 @@ public sealed class PasskeyOwnershipTests
 
     // The interceptor stamps a new row's AccountId from the resolved tenant, so
     // every member that adds, deletes or updates passkey rows (an update is an
-    // assignment to a stored passkey's or its data's property) checks the farm
+    // assignment to a stored passkey's or its data's property, or an
+    // ExecuteUpdate of passkey rows) checks the farm
     // it was given is that tenant (#1480). Held today: RegisterAsync,
     // RemoveAsync, RemoveAllAsync, RenameAsync and RecordUseAsync. Not held:
     // StartRegistrationAsync, which writes a ceremony through
@@ -164,8 +165,8 @@ public sealed class PasskeyOwnershipTests
     public void EveryMemberThatWritesPasskeyRows_ChecksTheTenantFirst()
     {
         Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Method == TenantCheck);
-        var writers = Writers(RealTree.Value);
-        Assert.True(writers.Count >= 3, $"the walk found {writers.Count} members that write passkey rows, below its floor of 3");
+        var writers = TenantWriters(RealTree.Value).Count;
+        Assert.True(writers >= 5, $"the walk found {writers} members that write passkey rows, below its floor of 5");
         var missing = Unchecked(RealTree.Value, TenantCheck);
         Assert.True(missing.Count == 0, $"passkey rows are written without first calling {TenantCheck} with the member's own parameter in:\n  "
             + string.Join("\n  ", missing));
@@ -180,6 +181,7 @@ public sealed class PasskeyOwnershipTests
     [InlineData("InALocalFunctionWithItsOwnParameter", "void Check(Guid farm) => RequireTenant(farm);\nCheck(accountId);\ndb.Remove(row);")]
     [InlineData("InALambdaWithItsOwnParameter", "System.Action<Guid> check = farm => RequireTenant(farm);\ncheck(accountId);\ndb.Remove(row);")]
     [InlineData("AnUpdateWithNoCheck", "row.Data.Name = \"x\";")]
+    [InlineData("ABulkUpdateWithNoCheck", "_ = db.UserPasskeys.Where(p => p.UserId == row.UserId).ExecuteUpdateAsync(s => s.SetProperty(p => p.Data.Name, \"x\"));")]
     public void AFixtureWrite_WithoutAnEarlierTenantCheck_IsCaught(string shape, string body) =>
         Assert.True(Unchecked(WalkTenantFixture(body), FixtureTenantCheck).Contains(FixtureTenantMember), $"{shape}: not caught");
 
@@ -283,12 +285,18 @@ public sealed class PasskeyOwnershipTests
             .Select(h => h.Method).ToHashSet();
     }
 
+    // Each member that adds, deletes or updates passkey rows, with the position of its first such write.
+    private static Dictionary<string, int> TenantWriters(IReadOnlyList<Hit> hits)
+    {
+        var genericWriters = hits.Where(h => h.Kind == "writes a type parameter").Select(h => h.Name).ToHashSet();
+        return hits.Where(h => h.Kind is "writes rows" or "updates rows" || h.Kind == "calls with the entity" && genericWriters.Contains(h.Name))
+            .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
+    }
+
     // Writers whose first call to the check does not come before their first write in the tree.
     private static List<string> Unchecked(IReadOnlyList<Hit> hits, string check)
     {
-        var genericWriters = hits.Where(h => h.Kind == "writes a type parameter").Select(h => h.Name).ToHashSet();
-        var firstWrite = hits.Where(h => h.Kind is "writes rows" or "updates rows" || h.Kind == "calls with the entity" && genericWriters.Contains(h.Name))
-            .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
+        var firstWrite = TenantWriters(hits);
         var firstCheck = hits.Where(h => h.Kind == "checks tenant" && h.Name == check)
             .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
         return firstWrite.Where(w => !firstCheck.TryGetValue(w.Key, out var position) || position >= w.Value)
@@ -433,6 +441,9 @@ public sealed class PasskeyOwnershipTests
             foreach (var parameter in written.OfType<ITypeParameterSymbol>().Where(t => t.DeclaringMethod is not null).Distinct(SymbolEqualityComparer.Default))
                 yield return At(node, "writes a type parameter", TypeParameterKey(((ITypeParameterSymbol)parameter!).DeclaringMethod!, ((ITypeParameterSymbol)parameter).Ordinal));
             if (invocation is null) continue;
+            if (invocation.TargetMethod.Name is "ExecuteUpdate" or "ExecuteUpdateAsync"
+                && (invocation.Arguments.FirstOrDefault()?.Value.Type as INamedTypeSymbol)?.TypeArguments.FirstOrDefault() is { } bulk && IsPasskey(bulk))
+                yield return At(node, "updates rows", invocation.TargetMethod.Name);
             if (invocation.TargetMethod.Name == "RequireTenant"
                 && model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol { MethodKind: not (MethodKind.LocalFunction or MethodKind.AnonymousFunction) } member
                 && invocation.Arguments is [{ Value: var argument }]
