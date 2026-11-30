@@ -19,14 +19,13 @@ internal static class SecondFactorProof
     // without it the failure propagates.
     internal static async Task<Result<T>> ProveAsync<T>(
         AppDbContext db, ITwoFactorCredentials twoFactor, IPasskeyCredentials passkeys,
-        AuthSecurityEventLogger securityEvents, Guid accountId, ApplicationUser user, SecondFactorInput? input,
+        AuthSecurityEventLogger securityEvents, Guid accountId, ApplicationUser user, SecondFactorInput input,
         Func<FactorOutcome.Accepted, CancellationToken, Task<Result<T>>> onAccepted,
         Func<Exception, Error>? commitFailed, CancellationToken ct)
     {
         FactorProof? parsedCode = null;
-        if (input is null or SecondFactorInput.Code)
+        if (input is SecondFactorInput.Code(var raw))
         {
-            var raw = (input as SecondFactorInput.Code)?.Raw;
             // The SPA sends an empty field as no code.
             if (string.IsNullOrWhiteSpace(raw))
                 return Result.Failure<T>(SecondFactorErrors.Required);

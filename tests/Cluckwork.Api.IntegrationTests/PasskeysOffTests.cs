@@ -4,6 +4,7 @@ using Cluckwork.Api.Hosting;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Domain.Modules.Farm.Contracts;
+using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -117,7 +118,7 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
         var (accountId, userId, client) = await SignedInAsync(email);
         await factory.SeedPasskeysAsync(accountId, userId, 1);
         var passkey = new { ceremony = Guid.NewGuid(), credential = new { id = "AQID" } };
-        var newPassword = Cluckwork.Infrastructure.Modules.Access.Identity.TemporaryPassword.Generate();
+        var newPassword = TemporaryPassword.Generate();
 
         var options = await client.PostAsync("/api/v1/auth/step-up/passkey-options", null);
         var stepUpPasskey = await client.PostWithKeyAsync("/api/v1/auth/step-up", Guid.NewGuid().ToString(), new { passkey });
