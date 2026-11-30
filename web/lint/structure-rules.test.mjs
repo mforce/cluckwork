@@ -189,15 +189,20 @@ for (const [path, rule, expected] of configRows) {
 // A comment can switch a rule off, and no ESLint setting refuses one. With inline configuration off, ESLint ignores
 // every directive, so the tree must still pass the structure rules that have no other backstop. max-lines is left out:
 // its 12 legacy files are suppressed, and FileSizeLimitTests holds every file's cap whatever a comment says. These
-// rules need no type information, so the pass skips the type-aware parser setup.
-const noBackstop = new Set(['no-restricted-imports', 'cluckwork/no-bare-use-translation', 'cluckwork/no-credentials-superseded-literal']);
+// rules need no type information, so the pass skips the type-aware parser setup. It first checks its own options: one
+// violation per rule behind a bare disable comment must still be reported.
 test('web/src passes the structure rules with inline configuration off', async () => {
-  const results = await new ESLint({
+  const inlineOff = new ESLint({
     cwd: web,
     allowInlineConfig: false,
-    ruleFilter: ({ ruleId }) => noBackstop.has(ruleId),
+    ruleFilter: ({ ruleId }) => ruleId === 'no-restricted-imports' || ruleId.startsWith('cluckwork/'),
     overrideConfig: { languageOptions: { parserOptions: { projectService: false } } },
-  }).lintFiles(['src']);
+  });
+  const hidden = '/* eslint-disable */\nimport { a } from "../api/session";\n'
+    + 'export function A() { useTranslation(); return a ?? "Auth.CredentialsSuperseded"; }\n';
+  const [check] = await inlineOff.lintText(hidden, { filePath: `${web}${outside}` });
+  assert.deepEqual(check.messages.map((m) => m.ruleId ?? m.message).sort(), [bareHook, code, 'no-restricted-imports']);
+  const results = await inlineOff.lintFiles(['src']);
   assert.ok(results.length > 400, `linted only ${results.length} files`);
   assert.deepEqual(results.flatMap((r) => r.messages.map((m) => `${r.filePath}:${m.line} ${m.ruleId ?? m.message}`)), []);
 });
