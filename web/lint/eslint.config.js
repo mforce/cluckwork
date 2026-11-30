@@ -101,6 +101,7 @@ export default tseslint.config(
   },
   {
     files: ['src/api/cluckwork/**/*.{ts,tsx}'],
+    ignores: testFiles,
     rules: { 'no-restricted-imports': ['error', { patterns: [endpointImports] }] },
   },
   {

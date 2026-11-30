@@ -117,11 +117,17 @@ for (const [rule, path, source, expected] of rows) {
   });
 }
 
-// Test-code shapes the tree has no file of yet; the config each one gets stands in for a lint.
-const testCodePaths = ['src/routes/Login.spec.ts', 'src/routes/tests/helpers.ts', 'src/lib/test/fake.tsx'];
-for (const path of testCodePaths) {
-  test(`max-lines allows ${path} 1,500 lines`, async () => {
-    const config = await eslint.calculateConfigForFile(`${web}${path}`);
-    assert.deepEqual(config.rules['max-lines'], [2, { max: 1500 }]);
+// Paths the tree has no file at yet; the config each one gets stands in for a lint. [path, rule, expected setting],
+// where 0 means the rule is off or not configured there.
+const configRows = [
+  ['src/routes/Login.spec.ts', 'max-lines', [2, { max: 1500 }]],
+  ['src/routes/tests/helpers.ts', 'max-lines', [2, { max: 1500 }]],
+  ['src/lib/test/fake.tsx', 'max-lines', [2, { max: 1500 }]],
+  ['src/api/cluckwork/flocks.test.ts', 'no-restricted-imports', 0],
+];
+for (const [path, rule, expected] of configRows) {
+  test(`${rule} at ${path} is ${JSON.stringify(expected)}`, async () => {
+    const setting = (await eslint.calculateConfigForFile(`${web}${path}`))?.rules?.[rule];
+    assert.deepEqual(expected === 0 ? (setting?.[0] ?? 0) : setting, expected);
   });
 }
