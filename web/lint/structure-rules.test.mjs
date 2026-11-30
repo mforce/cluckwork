@@ -14,6 +14,7 @@ const outside = 'src/routes/Login.tsx';
 const outsideTest = 'src/routes/Login.test.tsx';
 const frozen = 'src/routes/Dashboard.tsx';
 const bareHook = 'cluckwork/no-bare-use-translation';
+const code = 'cluckwork/no-credentials-superseded-literal';
 
 // [rule, path, source, expected count of that rule's messages]. A 0 under "not followed" pins a known gap.
 const rows = [
@@ -74,6 +75,24 @@ const rows = [
   [bareHook, frozen, 'export function A() { const { t } = useTranslation(); return t("x"); }', 0],
   // not followed: a call made an expression by `void`.
   [bareHook, frozen, 'export function A() { void useTranslation(); return null; }', 0],
+
+  // 9b: no "Auth.CredentialsSuperseded" literal outside api/errors.ts, the locale catalogs and test code.
+  [code, frozen, 'export const f = (e: { title: string }) => e.title === "Auth.CredentialsSuperseded";', 1],
+  ['no-restricted-syntax', frozen, 'export const f = (e: { title: string }) => e.title === "Auth.CredentialsSuperseded";', 0],
+  [code, outside, 'export const c = `Auth.CredentialsSuperseded`;', 1],
+  [code, outside, 'export type Code = "Auth.CredentialsSuperseded";', 1],
+  [code, outside, 'export const x = <i data-code="Auth.CredentialsSuperseded" />;', 1],
+  [code, 'src/i18n/resolve.ts', 'export const c = "Auth.CredentialsSuperseded";', 1],
+  [code, 'src/api/refresh.ts', 'export const c = "Auth.CredentialsSuperseded";', 1],
+  [code, 'src/api/errors.ts', 'export const CREDENTIALS_SUPERSEDED = "Auth.CredentialsSuperseded";', 0],
+  [code, 'src/i18n/en.ts', 'export const m = { "Auth.CredentialsSuperseded": "Your sign-in changed." };', 0],
+  [code, outsideTest, 'it("x", () => { expect(title).toBe("Auth.CredentialsSuperseded"); });', 0],
+  [code, 'src/test/stepUpCallers.ts', 'export const c = "Auth.CredentialsSuperseded";', 0],
+  [code, outside, 'export const c = "Auth.CredentialsSupersededLater";', 0],
+  [code, outside, '// a 401 "Auth.CredentialsSuperseded" is handled by the client\nexport const c = 1;', 0],
+  // not followed: a code built from parts.
+  [code, outside, 'export const c = "Auth." + "CredentialsSuperseded";', 0],
+  [code, outside, 'export const c = `Auth.${"CredentialsSuperseded"}`;', 0],
 ];
 
 for (const [rule, path, code, expected] of rows) {

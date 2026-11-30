@@ -28,6 +28,8 @@ const mountedFlagCleanup = [
 
 // Test code as FileSizeLimitTests reads it: *.test/*.spec files and anything in a test/ or tests/ folder.
 const testFiles = ['src/**/*.{test,spec}.{ts,tsx}', 'src/**/test/**', 'src/**/tests/**'];
+// The per-locale message catalogs, as FileSizeLimitTests reads them.
+const localeCatalogs = ['src/i18n/[a-z][a-z].ts'];
 const noDisable = ' Do not silence this with an eslint-disable comment (web/AGENTS.md).';
 // An optional .ts/.js-style ending, then the end of the specifier.
 const leaf = '(?:\\.[cm]?[jt]sx?)?$';
@@ -58,7 +60,9 @@ export default tseslint.config(
     },
     plugins: {
       'react-hooks': reactHooks,
-      cluckwork: { rules: { 'no-bare-use-translation': restrictedSyntax } },
+      cluckwork: {
+        rules: { 'no-bare-use-translation': restrictedSyntax, 'no-credentials-superseded-literal': restrictedSyntax },
+      },
     },
     rules: {
       'react-hooks/rules-of-hooks': 'error',
@@ -97,5 +101,19 @@ export default tseslint.config(
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/api/**', ...testFiles],
     rules: { 'no-restricted-imports': ['error', { patterns: [apiSurface] }] },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/api/errors.ts', ...localeCatalogs, ...testFiles],
+    rules: {
+      'cluckwork/no-credentials-superseded-literal': ['error', ...[
+        'Literal[value="Auth.CredentialsSuperseded"]',
+        'TemplateLiteral[expressions.length=0] > TemplateElement[value.cooked="Auth.CredentialsSuperseded"]',
+      ].map((selector) => ({
+        selector,
+        message: 'Import CREDENTIALS_SUPERSEDED or isCredentialsSuperseded from api/client instead of spelling the '
+          + 'error code (#1482).' + noDisable,
+      }))],
+    },
   },
 );
