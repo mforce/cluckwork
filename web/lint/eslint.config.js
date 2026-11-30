@@ -9,11 +9,13 @@ import tseslint from 'typescript-eslint';
 const restrictedSyntax = {
   meta: {
     type: 'problem',
-    schema: { type: 'array', items: { type: 'object', required: ['selector', 'message'], additionalProperties: false,
-      properties: { selector: { type: 'string' }, message: { type: 'string' } } } },
+    schema: { type: 'array', minItems: 1, items: { type: 'object', required: ['selector', 'message'], additionalProperties: false,
+      properties: { selector: { type: 'string', minLength: 1 }, message: { type: 'string', minLength: 1 } } } },
   },
-  create: (context) => Object.fromEntries(context.options.map(({ selector, message }) =>
-    [selector, (node) => context.report({ node, message })])),
+  create(context) {
+    if (new Set(context.options.map((o) => o.selector)).size < context.options.length) throw new Error(`${context.id}: a selector is listed twice`);
+    return Object.fromEntries(context.options.map(({ selector, message }) => [selector, (node) => context.report({ node, message })]));
+  },
 };
 
 const inEffect = 'CallExpression:matches([callee.name="useEffect"], [callee.property.name="useEffect"])';

@@ -143,6 +143,19 @@ for (const path of [frozen, 'src/lib/secondFactorMessage.ts']) {
   }
 }
 
+// The local rule refuses a configuration that would check nothing or drop a selector without a word. Linted as a test
+// file, which the configured rule leaves out, because a severity-only setting keeps the options an earlier block set.
+const misconfigured = {
+  'an empty selector list': [],
+  'a selector listed twice': [{ selector: 'Literal', message: 'a' }, { selector: 'Literal', message: 'b' }],
+};
+for (const [shape, options] of Object.entries(misconfigured)) {
+  test(`${bareHook} refuses ${shape}`, async () => {
+    const strict = new ESLint({ cwd: web, overrideConfig: { files: ['src/**/*.{ts,tsx}'], rules: { [bareHook]: ['error', ...options] } } });
+    await assert.rejects(strict.lintText('export const c = "x";', { filePath: `${web}${outsideTest}` }));
+  });
+}
+
 // Paths the tree has no file at yet; the config each one gets stands in for a lint. [path, rule, expected setting],
 // where 0 means the rule is off or not configured there.
 const configRows = [
