@@ -225,7 +225,7 @@ public sealed class TypeShapeRatchetTests
         {
             "constructor" => "Move the new responsibility into a new class that takes the new dependency. Do not wrap dependencies in a " +
                 "parameter object or inject a service locator (IServiceProvider) to get under the number.",
-            "interface" when ModuleContracts.OwnerOf(name[..name.LastIndexOf('.')], false) is not null =>
+            "interface" when ModuleContracts.OwnerOf(name[..Math.Max(0, name.LastIndexOf('.'))], false) is not null =>
                 "Put the new members on a new small contract interface in the module's Contracts folder, as IAccessOperations sits beside IAccessModule.",
             "interface" => "Put the new members on a new small interface beside this one, in the same module; moving a type into a " +
                 "Contracts folder is a reviewed policy change.",
@@ -248,6 +248,7 @@ public sealed class TypeShapeRatchetTests
     [InlineData("interface", "Cluckwork.Application: Cluckwork.Application.Modules.Access.Contracts.IAccessModule", "a new small contract interface in the module's Contracts folder")]
     [InlineData("interface", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IPasskeyCredentials", "a new small interface beside this one, in the same module")]
     [InlineData("interface", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Farm.Contracts.IFarmLookAlike", "a new small interface beside this one, in the same module")]
+    [InlineData("interface", "Cluckwork.Api: IGlobalNamespace", "a new small interface beside this one, in the same module")]
     [InlineData("files", "Cluckwork.Api: Cluckwork.Api.Modules.Access.Auth.AuthEndpoints", "a new endpoints class")]
     [InlineData("files", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider", "into a new type")]
     public void Advice_FitsWhatTheTypeIs(string kind, string type, string way) => Assert.Contains(way, Advice(kind, type), StringComparison.Ordinal);
