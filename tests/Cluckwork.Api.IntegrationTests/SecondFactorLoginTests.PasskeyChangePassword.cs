@@ -7,8 +7,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Cluckwork.Api.IntegrationTests;
 
 // #1443 (record 1282 decisions 9 and 12): change-password with a passkey, G9.2
-// and the 2026-11-30 event rule (Auth.PasskeyFailed only when the passkey
-// proof itself was checked and refused).
+// and the 2026-11-30 event rule (Auth.PasskeyFailed when the passkey step
+// refused the proof).
 public sealed partial class SecondFactorLoginTests
 {
     private static Task<HttpResponseMessage> ChangePasswordWithPasskeyAsync(
@@ -117,7 +117,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task ARefusedChangePasswordPasskey_AnswersOneBody_ChargesNothing_AndLogsOneEvent(string kind)
     {
         var (user, client, _) = await SignedInPasskeyUserAsync();
-        var (ceremony, credential) = await RefusedStepUpProofAsync(kind, user, client);
+        var (ceremony, credential, other) = await RefusedStepUpProofAsync(kind, user, client);
         var before = await CountersAsync(user.AccountId, user.UserId);
         factory.Sink.Events.Clear();
 
@@ -125,7 +125,10 @@ public sealed partial class SecondFactorLoginTests
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
-        AssertPasskeyFailedIdentityFree(before: 0, user, ceremony, credential);
+        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, ceremony, credential,
+            other is null
+                ? [user.Key.Id]
+                : [user.Key.Id, other.Email, other.UserId.ToString(), other.UserId.ToString("N"), other.Key.Id]);
         Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
         Assert.False(await CeremonyExistsAsync(ceremony), "a refused finish kept the ceremony");
         Assert.True(await PasswordSignsInAsync(user.Email, TestHarness.Password));
@@ -214,15 +217,55 @@ public sealed partial class SecondFactorLoginTests
         Assert.True(await PasswordSignsInAsync(user.Email, NewPassword));
     }
 
-    // Maintainer, 2026-11-30 ("Refuse in all three"): an unenrolled user who
-    // sends a passkey at change-password is refused with 400 Auth.PasskeyRefused,
-    // spends the ceremony, logs one identity-free event, charges nothing, leaves
-    // the password unchanged and revokes no session.
+    // Maintainer, 2026-11-30 ("Refuse in all three"): a user with no passkey
+    // (unenrolled or app-only) who sends a passkey at change-password is
+    // refused with 400 Auth.PasskeyRefused, spends the ceremony, logs one
+    // identity-free event, charges nothing, leaves the password unchanged and
+    // revokes no session.
     [Fact]
-    public async Task AnUnenrolledUser_SendingAPasskeyAtChangePassword_IsRefused_AndSpendsTheCeremony()
+    public async Task AUserWithNoPasskey_IsRefusedAtChangePassword_WhenSendingAPasskey()
+    {
+        var (plainEmail, plainAccountId, plainUserId, plainClient, _) = await SignedInPlainAsync(asOwner: false);
+        var plainOtherTokens = await factory.LoginAsync(plainEmail);
+        var (appEmail, appFactor, appClient) = await SignedInEnrolledAsync();
+        factory.Clock.Advance(TimeSpan.FromSeconds(30));
+        var appOtherTokens = await factory.LoginAsync(appEmail);
+        var key = new SoftwareAuthenticator();
+        var unbound = await StartPasskeySignInAsync();
+        var assertion = key.Assert(unbound.Options);
+
+        foreach (var (email, accountId, userId, client, otherRefresh) in new[]
+                 {
+                     (plainEmail, plainAccountId, plainUserId, plainClient, plainOtherTokens.RefreshToken),
+                     (appEmail, appFactor.AccountId, appFactor.UserId, appClient, appOtherTokens.RefreshToken),
+                 })
+        {
+            var ceremonyId = await SeedStepUpCeremonyAsync(userId);
+            var before = await CountersAsync(accountId, userId);
+            factory.Sink.Events.Clear();
+
+            var response = await ChangePasswordWithPasskeyAsync(client, TestHarness.Password, NewPassword, ceremonyId, assertion);
+
+            await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
+            Assert.Equal(before, await CountersAsync(accountId, userId));
+            AssertPasskeyFailedIdentityFree(before: 0, email, userId, ceremonyId, assertion);
+            Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+            Assert.False(await CeremonyExistsAsync(ceremonyId), "a refused finish kept the ceremony");
+            Assert.Equal(HttpStatusCode.OK, (await Anonymous()
+                .PostRefreshAsync(otherRefresh, expectedAccount: accountId.ToString())).StatusCode);
+            Assert.True(await PasswordSignsInAsync(email, TestHarness.Password));
+            Assert.False(await PasswordSignsInAsync(email, NewPassword));
+        }
+    }
+
+    // An unenrolled user who sends a passkey with a wrong current password
+    // runs the enrolled check order: 400 Users.CurrentPasswordIncorrect,
+    // lockout charged by one, one Auth.LoginFailed, no Auth.PasskeyFailed,
+    // ceremony kept, password unchanged.
+    [Fact]
+    public async Task AnUnenrolledUser_SendingAPasskeyWithAWrongPasswordAtChangePassword_ChargesAndLogsLoginFailed()
     {
         var (email, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: false);
-        var otherTokens = await factory.LoginAsync(email);
         var ceremonyId = await SeedStepUpCeremonyAsync(userId);
         var key = new SoftwareAuthenticator();
         var unbound = await StartPasskeySignInAsync();
@@ -230,15 +273,13 @@ public sealed partial class SecondFactorLoginTests
         var before = await CountersAsync(accountId, userId);
         factory.Sink.Events.Clear();
 
-        var response = await ChangePasswordWithPasskeyAsync(client, TestHarness.Password, NewPassword, ceremonyId, assertion);
+        var response = await ChangePasswordWithPasskeyAsync(client, WrongPassword, NewPassword, ceremonyId, assertion);
 
-        await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
-        Assert.Equal(before, await CountersAsync(accountId, userId));
-        AssertPasskeyFailedIdentityFree(before: 0, new PasskeyUser(email, accountId, userId, key), ceremonyId, assertion);
-        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
-        Assert.False(await CeremonyExistsAsync(ceremonyId), "a refused finish kept the ceremony");
-        Assert.Equal(HttpStatusCode.OK, (await Anonymous()
-            .PostRefreshAsync(otherTokens.RefreshToken, expectedAccount: accountId.ToString())).StatusCode);
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
+        Assert.Equal(before.AccessFailed + 1, (await CountersAsync(accountId, userId)).AccessFailed);
+        Assert.Single(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.True(await CeremonyExistsAsync(ceremonyId), "a wrong current password consumed the ceremony");
         Assert.True(await PasswordSignsInAsync(email, TestHarness.Password));
         Assert.False(await PasswordSignsInAsync(email, NewPassword));
     }

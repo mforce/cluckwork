@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
@@ -96,17 +97,47 @@ public sealed partial class SecondFactorLoginTests
             email, factor.UserId.ToString(), factor.UserId.ToString("N"), challenge, code);
 
     // Authenticated passkey refusals also carry AccountId from the request's
-    // tenant log scope, never the user id, email, ceremony or credential.
-    private void AssertPasskeyFailedIdentityFree(int before, PasskeyUser user, Guid ceremony, string credential) =>
-        AssertIdentityFree(SecurityEvents.PasskeyFailed, before, allowAccountId: true,
-            user.Email, user.UserId.ToString(), user.UserId.ToString("N"), ceremony.ToString(), ceremony.ToString("N"), credential);
+    // tenant log scope, never the user id, email, ceremony, credential JSON or
+    // credential id.
+    private void AssertPasskeyFailedIdentityFree(
+        int before, string email, Guid userId, Guid ceremony, string credential, params string[] extraSecrets)
+    {
+        var secrets = new List<string>(extraSecrets.Length + 7)
+        {
+            email, userId.ToString(), userId.ToString("N"), ceremony.ToString(), ceremony.ToString("N"), credential,
+        };
+        if (CredentialIdOf(credential) is { } credentialId) secrets.Add(credentialId);
+        secrets.AddRange(extraSecrets);
+        AssertIdentityFree(SecurityEvents.PasskeyFailed, before, allowAccountId: true, [.. secrets]);
+    }
+
+    private static string? CredentialIdOf(string credentialJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(credentialJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("id", out var id)
+                && id.ValueKind == JsonValueKind.String
+                && id.GetString() is { Length: > 0 } value
+                ? value
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private void AssertIdentityFree(string securityEvent, int before, bool allowAccountId, params string[] secrets)
     {
         var during = factory.Sink.Events.Skip(before).ToList();
         var emitted = Assert.Single(during, e =>
             e.Properties.TryGetValue("SecurityEvent", out var value) && value is ScalarValue { Value: string name } && name == securityEvent);
-        Assert.StartsWith("`ClientIp` only", PolicyFieldsFor(securityEvent));
+        var expectedPolicyPrefix = allowAccountId
+            ? "`ClientIp` only, besides the farm's `AccountId` on signed-in routes"
+            : "`ClientIp` only.";
+        Assert.StartsWith(expectedPolicyPrefix, PolicyFieldsFor(securityEvent));
         Assert.Equal(["ClientIp", "SecurityEvent"],
             emitted.Properties.Keys.Where(key => !HostMetadata.Contains(key) && (!allowAccountId || key != "AccountId")).Order());
         foreach (var logged in during)

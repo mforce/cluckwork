@@ -232,6 +232,27 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync(pending.Challenge, await factory.NextTotpCodeAsync(user.Email))).StatusCode);
     }
 
+    // A passkey answer with no credential object is refused at the route
+    // before the module runs, keeping the ceremony and logging no event.
+    [Fact]
+    public async Task ASecondStepWithNoCredential_Is400_AndKeepsTheCeremony()
+    {
+        var user = await AppAndPasskeyUserAsync();
+        var pending = await factory.PasswordStepAsync(user.Email);
+        var ceremony = await StartSecondStepAsync(pending.Challenge);
+        factory.Sink.Events.Clear();
+
+        var response = await Anonymous().PostAsJsonAsync(TestHarness.SecondFactorPath, new
+        {
+            challenge = pending.Challenge,
+            passkey = new { ceremony = ceremony.Id },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
+        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+    }
+
     // #143, #1274 decision 6, #1282 decision 13: every anonymous route under
     // /api/v1/auth carries its named per-address policy. A new anonymous route
     // fails this until it gets a row.
@@ -262,27 +283,38 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(expected.OrderBy(r => r.Key), routes.OrderBy(r => r.Key));
     }
 
-    // #1282 decision 13, #1443: every authenticated passkey options route under
-    // /api/v1/auth carries the login rate-limit policy.
+    // #1282 decision 13, #1443: every authenticated passkey route under
+    // /api/v1/auth carries its named rate-limit policy (or an explicit null
+    // entry explaining why it carries none). A new authenticated passkey route
+    // fails this until it gets a row.
     [Fact]
-    public void AuthenticatedPasskeyOptionsRoutes_CarryTheLoginRateLimit()
+    public void EveryAuthenticatedPasskeyRoute_CarriesItsNamedRateLimit()
     {
         var expected = new Dictionary<string, string?>
         {
             ["POST /api/v1/auth/passkeys/options"] = RateLimitingOptions.LoginPolicyName,
             ["POST /api/v1/auth/step-up/passkey-options"] = RateLimitingOptions.LoginPolicyName,
+            // Registration requires a single-use step-up grant, already rate-limited at step-up.
+            ["POST /api/v1/auth/passkeys"] = null,
+            // Listing the caller's own passkeys is a read and spends no credential.
+            ["GET /api/v1/auth/passkeys"] = null,
+            // Renaming the caller's own passkey checks no credential.
+            ["PATCH /api/v1/auth/passkeys/{id}"] = null,
+            // Removal requires a single-use step-up grant, already rate-limited at step-up.
+            ["DELETE /api/v1/auth/passkeys/{id}"] = null,
         };
         var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText is { } raw
                 && raw.StartsWith("/api/v1/auth/", StringComparison.Ordinal)
-                && (raw.EndsWith("/options", StringComparison.Ordinal) || raw.EndsWith("/passkey-options", StringComparison.Ordinal))
+                && raw.Contains("passkey", StringComparison.Ordinal)
                 && e.Metadata.GetMetadata<IAllowAnonymous>() is null
                 && e.Metadata.GetOrderedMetadata<IAuthorizeData>().Count > 0)
             .SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(method => new KeyValuePair<string, string?>(
                 $"{method} {e.RoutePattern.RawText}", e.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName)))
             .ToList();
 
-        Assert.True(routes.Count >= 2, $"the walk found {routes.Count} authenticated passkey options routes, below its floor of 2");
+        Assert.True(routes.Count >= expected.Count,
+            $"the walk found {routes.Count} authenticated passkey routes, below its floor of {expected.Count}");
         Assert.Equal(expected.OrderBy(r => r.Key), routes.OrderBy(r => r.Key));
     }
 }
