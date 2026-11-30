@@ -164,10 +164,9 @@ public sealed class TwoFactorOwnershipTests
     // count) with one of the member's own parameters, before its first such
     // write in the tree. Held today: StartEnrolmentAsync, ConfirmEnrolmentAsync,
     // RegenerateRecoveryCodesAsync and ClearAsync. The two staging methods are
-    // keyed by their declared signatures. Not followed: a token row added
-    // directly (only the private AddRow does so today, called by the two
-    // staging methods, which take no farm and check the tenant is resolved),
-    // token-row deletes (VerifyRecoveryAsync deletes a used recovery code at sign-in, with
+    // keyed by their declared signatures, and only they may call the private
+    // AddRow (OnlyTheStagingWriters_AddTokenRows). Not followed: a token row
+    // added to the token set other than through AddRow, token-row deletes (VerifyRecoveryAsync deletes a used recovery code at sign-in, with
     // no check; a check after a member's deletes but before its flag write or
     // staging passes), and a check in a branch (behind an early return, under
     // if (false), in a try with an empty catch) or with the member's other Guid
@@ -202,6 +201,20 @@ public sealed class TwoFactorOwnershipTests
     [InlineData("BeforeStaging", "RequireTenant(accountId);\ncredentials.StageRecoveryCodes(user.Id, []);")]
     public void AFixtureWrite_AfterTheTenantCheck_IsNotFlagged(string shape, string body) =>
         Assert.True(Unchecked(WalkFixture(body), FixtureTenantCheck).Count == 0, $"{shape}: flagged");
+
+    // The private AddRow is the one place that adds a token row; only the two staging writers call it, so a third
+    // caller cannot add rows past the tenant fact.
+    [Fact]
+    public void OnlyTheStagingWriters_AddTokenRows()
+    {
+        Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Member == AddRow);
+        var callers = RealTree.Value.Where(h => h.Kind == "adds a token row").Select(h => h.Method ?? "").ToHashSet();
+        Assert.True(callers.Count >= 2, $"the walk found {callers.Count} callers of AddRow, below its floor of 2");
+        var others = callers.Where(c => !StagingWriters.Contains(c)).Order(StringComparer.Ordinal).ToList();
+        Assert.True(others.Count == 0, "AddRow is called outside the two staging writers in:\n  " + string.Join("\n  ", others));
+    }
+
+    private const string AddRow = "Cluckwork.Infrastructure: " + Identity + "TwoFactorCredentials.AddRow(System.Guid, string, string?)";
 
     private static bool IsWrite(Hit h) => h.Kind is "assigns" or "selects" && h.Member == "TwoFactorEnabled" || h.Kind == "stages";
 
@@ -404,6 +417,8 @@ public sealed class TwoFactorOwnershipTests
                 yield return At(node, "checks tenant", Key(check.TargetMethod));
             if (operation is IInvocationOperation { TargetMethod: var staging } && StagingWriters.Contains(Key(staging.OriginalDefinition)))
                 yield return At(node, "stages", staging.Name);
+            if (operation is IInvocationOperation { TargetMethod: var adding } && Key(adding.OriginalDefinition) == AddRow)
+                yield return At(node, "adds a token row", "AddRow");
         }
     }
 
