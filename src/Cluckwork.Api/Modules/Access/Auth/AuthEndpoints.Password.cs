@@ -9,14 +9,21 @@ namespace Cluckwork.Api.Modules.Access.Auth;
 public static partial class AuthEndpoints
 {
     private static async Task<IResult> ChangePassword(
-        ChangeOwnPasswordRequest request, IAccessModule access,
+        ChangeOwnPasswordRequest request, HttpRequest http, IAccessModule access,
         IValidator<ChangeOwnPasswordCommand> validator, ICurrentUser currentUser,
         TenantContext tenant, HttpResponse response, IWebHostEnvironment env,
         CancellationToken ct)
     {
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
 
-        var command = new ChangeOwnPasswordCommand(request.CurrentPassword, request.NewPassword, request.Code);
+        SecondFactorInput.Passkey? passkey = null;
+        if (request.Passkey is { } answer)
+        {
+            if (CredentialJsonOf(answer.Credential) is not { } credential) return MissingCredential();
+            passkey = new SecondFactorInput.Passkey(answer.Ceremony, credential, http.Host.Host);
+        }
+
+        var command = new ChangeOwnPasswordCommand(request.CurrentPassword, request.NewPassword, request.Code, passkey);
         var validation = await validator.ValidateAsync(command, ct);
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
@@ -26,11 +33,13 @@ public static partial class AuthEndpoints
         var result = await access.ChangeOwnPasswordAsync(command, tenant.AccountId, currentUser.UserId, ct);
         if (!result.IsSuccess)
             // #1274 decision 12: 400, never 401, which would make the SPA
-            // refresh and send the code again; a spent daily budget is 429.
-            // Users.Conflict stays 400 here.
+            // refresh and send the code again; a spent daily budget is 429;
+            // Passkeys.Off is 404. Users.Conflict stays 400 here.
             return result.Error is RetryLaterError retry
                 ? RetryLater(response, retry)
-                : Results.Problem(result.Error.Description, statusCode: 400, title: result.Error.Code);
+                : result.Error is { Code: PasskeyErrorCodes.Off }
+                    ? Results.Problem(result.Error.Description, statusCode: StatusCodes.Status404NotFound, title: result.Error.Code)
+                    : Results.Problem(result.Error.Description, statusCode: 400, title: result.Error.Code);
 
         // Every prior session was revoked; hand this device a fresh cookie + access
         // token so the one that made the change stays signed in.

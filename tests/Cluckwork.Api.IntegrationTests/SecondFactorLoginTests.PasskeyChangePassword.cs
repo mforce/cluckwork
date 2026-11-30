@@ -1,0 +1,188 @@
+using System.Net;
+using Cluckwork.Api.IntegrationTests.Infrastructure;
+using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Access.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Cluckwork.Api.IntegrationTests;
+
+// #1443 (record 1282 decisions 9 and 12): change-password with a passkey, G9.2
+// and the 2026-11-30 event rule (Auth.PasskeyFailed only when the passkey
+// proof itself was checked and refused).
+public sealed partial class SecondFactorLoginTests
+{
+    private static Task<HttpResponseMessage> ChangePasswordWithPasskeyAsync(
+        HttpClient client, string currentPassword, string newPassword, Guid ceremony, string credentialJson) =>
+        client.PostWithKeyAsync(ChangePasswordPath, Guid.NewGuid().ToString(), new
+        {
+            currentPassword,
+            newPassword,
+            passkey = new { ceremony, credential = Credential(credentialJson) },
+        });
+
+    private static async Task<HttpResponseMessage> ChangePasswordWithKeyAsync(
+        HttpClient client, string currentPassword, string newPassword, SoftwareAuthenticator key)
+    {
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        return await ChangePasswordWithPasskeyAsync(client, currentPassword, newPassword, ceremony.Id, key.Assert(ceremony.Options));
+    }
+
+    // G9.2: a user with a passkey and no app changes the password with the
+    // current password and a StepUp passkey ceremony.
+    [Fact]
+    public async Task APasskeyUser_ChangesPassword_WithCurrentPasswordAndPasskey()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync(counts: true);
+        var countBefore = await factory.WithTenantScopeAsync(user.AccountId, db =>
+            db.UserPasskeys.Where(p => p.UserId == user.UserId).Select(p => p.Data.SignCount).SingleAsync());
+        var ceremony = await StartStepUpPasskeyAsync(client);
+
+        var response = await ChangePasswordWithPasskeyAsync(
+            client, TestHarness.Password, NewPassword, ceremony.Id, user.Key.Assert(ceremony.Options));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(string.IsNullOrEmpty((await TestHarness.ReadTokensAsync(response)).AccessToken));
+        Assert.False(await CeremonyExistsAsync(ceremony.Id), "the finish kept the ceremony");
+        Assert.True(await PasswordSignsInAsync(user.Email, NewPassword));
+        Assert.False(await PasswordSignsInAsync(user.Email, TestHarness.Password));
+        var countAfter = await factory.WithTenantScopeAsync(user.AccountId, db =>
+            db.UserPasskeys.Where(p => p.UserId == user.UserId).Select(p => p.Data.SignCount).SingleAsync());
+        Assert.True(countAfter > countBefore, "RecordUseAsync did not save the new sign count");
+    }
+
+    // G9.2: the password alone answers 400 Auth.SecondFactorRequired and
+    // charges nothing for a user with a passkey.
+    [Fact]
+    public async Task APasskeyUsersPasswordAlone_AtChangePassword_IsSecondFactorRequired_AndChargesNothing()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var before = await CountersAsync(user.AccountId, user.UserId);
+
+        var response = await ChangePasswordAsync(client, TestHarness.Password, NewPassword, code: null);
+
+        Assert.Equal((HttpStatusCode.BadRequest, SecondFactorErrorCodes.Required), await TitleOf(response));
+        Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
+        Assert.True(await PasswordSignsInAsync(user.Email, TestHarness.Password));
+        Assert.False(await PasswordSignsInAsync(user.Email, NewPassword));
+    }
+
+    // A passkey-only user has no authenticator app, so current password plus a
+    // code keeps today's answer and charges nothing.
+    [Fact]
+    public async Task APasskeyOnlyUsersPasswordAndCode_AtChangePassword_IsACurrentPasswordRefusal_AndChargesNothing()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var before = await CountersAsync(user.AccountId, user.UserId);
+
+        var response = await ChangePasswordAsync(client, TestHarness.Password, NewPassword, "123456");
+
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
+        Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
+    }
+
+    // A user with the app and a passkey changes the password with either.
+    [Fact]
+    public async Task AUserWithTheAppAndAPasskey_ChangesPasswordWithEither()
+    {
+        var user = await AppAndPasskeyUserAsync();
+        var firstClient = factory.CreateAuthedClient((await factory.LoginAsync(user.Email)).AccessToken);
+
+        var byPasskey = await ChangePasswordWithKeyAsync(firstClient, TestHarness.Password, NewPassword, user.Key);
+        Assert.Equal(HttpStatusCode.OK, byPasskey.StatusCode);
+
+        var secondClient = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(byPasskey)).AccessToken);
+        factory.Clock.Advance(TimeSpan.FromSeconds(30));
+        var byCode = await ChangePasswordAsync(secondClient, NewPassword, TestHarness.Password, await factory.NextTotpCodeAsync(user.Email));
+        Assert.Equal(HttpStatusCode.OK, byCode.StatusCode);
+    }
+
+    // G9.2 and the 2026-11-30 event rule: each kind of refused passkey answers
+    // the one 400 body, charges nothing, consumes the ceremony, leaves the
+    // password unchanged, and logs exactly one Auth.PasskeyFailed.
+    [Theory]
+    [InlineData("replay")]
+    [InlineData("foreignCeremony")]
+    [InlineData("foreignPasskey")]
+    [InlineData("noUserVerification")]
+    public async Task ARefusedChangePasswordPasskey_AnswersOneBody_ChargesNothing_AndLogsOneEvent(string kind)
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var (ceremony, credential) = await RefusedStepUpProofAsync(kind, user, client);
+        var before = await CountersAsync(user.AccountId, user.UserId);
+        factory.Sink.Events.Clear();
+
+        var response = await ChangePasswordWithPasskeyAsync(client, TestHarness.Password, NewPassword, ceremony, credential);
+
+        await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
+        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.False(await CeremonyExistsAsync(ceremony), "a refused finish kept the ceremony");
+        Assert.True(await PasswordSignsInAsync(user.Email, TestHarness.Password));
+        Assert.False(await PasswordSignsInAsync(user.Email, NewPassword));
+    }
+
+    // Maintainer, 2026-11-30: a wrong current password with a valid passkey
+    // returns before the passkey proof runs, logs LoginFailed once, logs no
+    // Auth.PasskeyFailed, and keeps the ceremony.
+    [Fact]
+    public async Task AWrongCurrentPassword_WithAValidPasskey_LogsLoginFailedOnly_AndKeepsTheCeremony()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var assertion = user.Key.Assert(ceremony.Options);
+        factory.Sink.Events.Clear();
+
+        var response = await ChangePasswordWithPasskeyAsync(client, WrongPassword, NewPassword, ceremony.Id, assertion);
+
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
+        Assert.Single(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.True(await CeremonyExistsAsync(ceremony.Id), "a wrong current password consumed the ceremony");
+    }
+
+    // Maintainer, 2026-11-30: a weak new password with a valid passkey returns
+    // before the passkey proof runs, logs neither event, and keeps the ceremony.
+    [Fact]
+    public async Task AWeakNewPassword_WithAValidPasskey_LogsNeitherEvent_AndKeepsTheCeremony()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var assertion = user.Key.Assert(ceremony.Options);
+        var before = await CountersAsync(user.AccountId, user.UserId);
+        factory.Sink.Events.Clear();
+
+        var response = await ChangePasswordWithPasskeyAsync(client, TestHarness.Password, WeakPassword(), ceremony.Id, assertion);
+
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.PasswordRejected"), await TitleOf(response));
+        Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
+        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.True(await CeremonyExistsAsync(ceremony.Id), "a weak new password consumed the ceremony");
+    }
+
+    // Malformed bodies are refused before the module runs, keeping the ceremony
+    // and logging no passkey event.
+    [Theory]
+    [InlineData("codeAndPasskey")]
+    [InlineData("noCredential")]
+    public async Task AChangePasswordBodyWithMalformedPasskey_Is400_AndKeepsTheCeremony(string shape)
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var passkey = new { ceremony = ceremony.Id, credential = Credential(user.Key.Assert(ceremony.Options)) };
+        object body = shape switch
+        {
+            "codeAndPasskey" => new { currentPassword = TestHarness.Password, newPassword = NewPassword, code = "123456", passkey },
+            "noCredential" => new { currentPassword = TestHarness.Password, newPassword = NewPassword, passkey = new { ceremony = ceremony.Id } },
+            _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
+        };
+        factory.Sink.Events.Clear();
+
+        var response = await client.PostWithKeyAsync(ChangePasswordPath, Guid.NewGuid().ToString(), body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
+        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+    }
+}

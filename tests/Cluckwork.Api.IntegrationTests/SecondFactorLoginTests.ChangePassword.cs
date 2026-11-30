@@ -279,7 +279,7 @@ public sealed partial class SecondFactorLoginTests
         using var scope = factory.Services.CreateScope();
         var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
 
-        var result = await identity.ChangeOwnPasswordAsync(Guid.NewGuid(), Guid.NewGuid(), TestHarness.Password, NewPassword, code: null);
+        var result = await identity.ChangeOwnPasswordAsync(Guid.NewGuid(), Guid.NewGuid(), TestHarness.Password, NewPassword, code: null, passkey: null);
 
         Assert.Equal("Users.CurrentPasswordIncorrect", result.Error.Code);
     }

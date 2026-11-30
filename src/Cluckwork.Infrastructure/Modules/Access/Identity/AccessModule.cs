@@ -155,7 +155,9 @@ public sealed class AccessModule(
 
     public Task<Result<TokenPair>> ChangeOwnPasswordAsync(
         ChangeOwnPasswordCommand command, Guid accountId, Guid userId, CancellationToken ct) =>
-        changeOwnPassword.HandleAsync(command, accountId, userId, ct);
+        command.Passkey is { } passkey
+            ? WhenPasskeysOnAsync(passkey.RequestHost, () => changeOwnPassword.HandleAsync(command, accountId, userId, ct))
+            : changeOwnPassword.HandleAsync(command, accountId, userId, ct);
 
     // #1274 decision 8: an enrolled user's step-up proved the password and a
     // code, so the grant is the proof.

@@ -141,13 +141,13 @@ public sealed partial class IdentityProvider
 
     public async Task<Result<TokenPair>> ChangeOwnPasswordAsync(
         Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
-        CancellationToken ct = default)
+        SecondFactorInput.Passkey? passkey, CancellationToken ct = default)
     {
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user is null || user.AccountId != accountId)
             return Result.Failure<TokenPair>(CurrentPasswordCheck.Incorrect);
-        if (user.TwoFactorEnabled)
-            return await ChangeEnrolledPasswordAsync(accountId, userId, currentPassword, newPassword, code, ct);
+        if (TwoFactorCredentials.SecondFactorsOf(user).Count > 0)
+            return await ChangeEnrolledPasswordAsync(accountId, userId, currentPassword, newPassword, code, passkey, ct);
 
         // One transaction around change + revoke + re-issue: the bulk revoke is
         // immediate SQL, so a failure before the fresh token is saved would sign
@@ -176,28 +176,31 @@ public sealed partial class IdentityProvider
         }, ct);
     }
 
-    // #1274 decision 11: an enrolled user proves the current password and a
-    // code, in that order, and only an accepted code writes the hash. The
-    // password step charges the lockout and fires LoginFailed, as at step-up.
+    // #1274 decision 11, #1443 (record 1282 decision 9): a user with the app
+    // or a passkey proves the current password and a code or passkey, in that
+    // order, and only an accepted proof writes the hash. The password step
+    // charges the lockout and fires LoginFailed, as at step-up.
     private async Task<Result<TokenPair>> ChangeEnrolledPasswordAsync(
-        Guid accountId, Guid userId, string currentPassword, string newPassword, string? code, CancellationToken ct)
+        Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
+        SecondFactorInput.Passkey? passkey, CancellationToken ct)
     {
         if (await CurrentPasswordCheck.CheckCurrentPasswordAsync(
                 userManager, db, securityEvents, accountId, userId, currentPassword) is not { } user)
             return Result.Failure<TokenPair>(CurrentPasswordCheck.Incorrect);
 
-        // Before the code, so a weak password spends no code.
+        // Before the second factor, so a weak password spends no code or ceremony.
         var weak = new List<IdentityError>();
         foreach (var validator in userManager.PasswordValidators)
             weak.AddRange((await validator.ValidateAsync(userManager, user, newPassword)).Errors);
         if (weak.Count > 0)
             return Result.Failure<TokenPair>(Error.Validation("Users.PasswordRejected", Describe(IdentityResult.Failed([.. weak]))));
 
-        // Outside IdempotentUnit, so a refused outcome's charge stands. A fault
-        // of the commit itself is not caught: the exception handler answers it
-        // by type, with no pair, as it does for an unenrolled user (decided by
-        // the maintainer on 2026-10-21, "Keep today's 500").
-        return await SecondFactorProof.ProveAsync(db, twoFactor, passkeys, securityEvents, accountId, user, new SecondFactorInput.Code(code),
+        // Outside IdempotentUnit, so a refused outcome's charge or consumed
+        // ceremony stands. A fault of the commit itself is not caught: the
+        // exception handler answers it by type, with no pair, as it does for an
+        // unenrolled user (decided by the maintainer on 2026-10-21, "Keep today's 500").
+        SecondFactorInput input = passkey is not null ? passkey : new SecondFactorInput.Code(code);
+        return await SecondFactorProof.ProveAsync(db, twoFactor, passkeys, securityEvents, accountId, user, input,
             async (accepted, token) =>
             {
                 // ChangePasswordAsync verifies the current password again. Keep

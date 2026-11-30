@@ -26,5 +26,12 @@ public sealed class ChangeOwnPasswordValidator : AbstractValidator<ChangeOwnPass
             .NotEqual(x => x.CurrentPassword)
             .WithMessage("The new password must be different from the current one.")
             .WithErrorCode("Me.NewPassword.Different");
+        When(x => x.Passkey is not null, () =>
+        {
+            RuleFor(x => x.Code)
+                .Must(v => v is null)
+                .WithMessage("Send a code or a passkey, not both.")
+                .WithErrorCode("Me.SecondFactor.MultipleProofs");
+        });
     }
 }

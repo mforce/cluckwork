@@ -6,5 +6,6 @@ public sealed class ChangeOwnPasswordHandler(IIdentityProvider identity)
 {
     public Task<Result<TokenPair>> HandleAsync(
         ChangeOwnPasswordCommand command, Guid accountId, Guid userId, CancellationToken ct) =>
-        identity.ChangeOwnPasswordAsync(accountId, userId, command.CurrentPassword, command.NewPassword, command.Code, ct);
+        identity.ChangeOwnPasswordAsync(
+            accountId, userId, command.CurrentPassword, command.NewPassword, command.Code, command.Passkey, ct);
 }

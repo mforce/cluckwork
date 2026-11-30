@@ -295,8 +295,7 @@ public sealed partial class SecondFactorLoginTests
         var signedIn = await SignInWithPasskeyAsync(key);
         Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
         var user = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(signedIn)).AccessToken);
-        var change = await user.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
-            new { currentPassword = TestHarness.Password, newPassword = NewPassword });
+        var change = await ChangePasswordWithKeyAsync(user, TestHarness.Password, NewPassword, key);
 
         Assert.Equal(HttpStatusCode.OK, change.StatusCode);
         Assert.Equal(before, await PasskeysOfAsync(accountId, userId));

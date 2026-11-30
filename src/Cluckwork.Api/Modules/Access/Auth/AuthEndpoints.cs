@@ -138,11 +138,9 @@ public static partial class AuthEndpoints
         group.MapPost("/change-password", ChangePassword)
             .RequireAuthorization()
             .RequireRateLimiting(RateLimitingOptions.LoginPolicyName)
-            // #309 — 4 KB, not 2 KB: two maximum-length (256-char) passwords
-            // escaped by System.Text.Json's default \uXXXX encoder (see the
-            // login comment above) measured at ~3.1 KB; 4 KB still caps the body
-            // ahead of binding and the current-password PBKDF2 verify.
-            .WithMaxRequestBodyBytes(4096)
+            // #1443: raised from 4 KB to 8 KB to carry a passkey assertion,
+            // matching the second sign-in step and step-up.
+            .WithMaxRequestBodyBytes(8192)
             .WithName("ChangeOwnPassword")
             .WithSummary("Change your own password; signs out other devices.");
 
@@ -271,8 +269,9 @@ public sealed record SecondFactorLoginRequest(string Challenge, string? Code, Pa
     public override string ToString() => "[redacted]";
 }
 
-// Code is an authenticator or recovery code, which an enrolled user must send.
-public sealed record ChangeOwnPasswordRequest(string CurrentPassword, string NewPassword, string? Code = null)
+// Code or Passkey is the second factor when the user has the app or a passkey (#1443).
+public sealed record ChangeOwnPasswordRequest(
+    string CurrentPassword, string NewPassword, string? Code = null, PasskeyAnswer? Passkey = null)
 {
     public override string ToString() => "[redacted]";
 }

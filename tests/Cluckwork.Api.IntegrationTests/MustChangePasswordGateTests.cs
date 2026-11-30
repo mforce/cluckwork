@@ -212,7 +212,7 @@ internal sealed class ChangePasswordThrowingIdentityProvider(IIdentityProvider i
 {
     public override Task<Result<TokenPair>> ChangeOwnPasswordAsync(
         Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
-        CancellationToken ct = default) =>
+        SecondFactorInput.Passkey? passkey, CancellationToken ct = default) =>
         throw new InvalidOperationException(
             "Simulated failure (MustChangePasswordGateTests) — verifies the /error re-execution path is not gated.");
 }

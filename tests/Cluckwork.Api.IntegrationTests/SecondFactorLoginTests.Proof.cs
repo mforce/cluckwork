@@ -29,7 +29,7 @@ public sealed partial class SecondFactorLoginTests
             var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
             // The caller's transaction ends without a commit.
             var changed = await AmbientTransaction.RunAsync(db.Database, (_, token) =>
-                identity.ChangeOwnPasswordAsync(session.AccountId, session.UserId, TestHarness.Password, NewPassword, code: null, token));
+                identity.ChangeOwnPasswordAsync(session.AccountId, session.UserId, TestHarness.Password, NewPassword, code: null, passkey: null, token));
             Assert.True(changed.IsSuccess);
         }
 

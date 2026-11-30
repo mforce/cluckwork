@@ -423,7 +423,7 @@ public sealed partial class SecondFactorLoginTests
         var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => TestHarness.InTransactionAsync(db,
-            _ => identity.ChangeOwnPasswordAsync(factor.AccountId, factor.UserId, TestHarness.Password, NewPassword, WrongCode(factor))));
+            _ => identity.ChangeOwnPasswordAsync(factor.AccountId, factor.UserId, TestHarness.Password, NewPassword, WrongCode(factor), passkey: null)));
     }
 
     [Fact]
