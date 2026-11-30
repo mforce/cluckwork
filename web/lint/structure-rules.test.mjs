@@ -18,7 +18,7 @@ const code = 'cluckwork/no-credentials-superseded-literal';
 
 // [rule, path, source, expected count of that rule's messages]. A 0 under "not followed" pins a known gap.
 const rows = [
-  // 8a: an endpoint module imports only ../client, ./<sibling> and ../../lib/<helper>.
+  // An endpoint module imports only ../client, ./<sibling> and ../../lib/<helper>.
   ['no-restricted-imports', endpoint, 'import { apiGet } from "../client";', 0],
   ['no-restricted-imports', endpoint, 'import { apiGet } from "../client.ts";', 0],
   ['no-restricted-imports', endpoint, 'import type { Page } from "./shared";', 0],
@@ -34,11 +34,11 @@ const rows = [
   ['no-restricted-imports', endpoint, 'import { FARM_SUSPENDED } from "../../api/session";', 1],
   ['no-restricted-imports', endpoint, 'import { listFlocks } from "../cluckwork";', 1],
   ['no-restricted-imports', endpoint, 'import session = require("../session");', 1],
-  // not followed: a dynamic import and an import type.
+  // not followed: a dynamic import() and a typeof import() type.
   ['no-restricted-imports', endpoint, 'export const load = () => import("../session");', 0],
   ['no-restricted-imports', endpoint, 'export type Session = typeof import("../session");', 0],
 
-  // 8b: outside web/src/api, non-test code imports only api/client, api/cluckwork, api/oauth and api/errorReport.
+  // Outside web/src/api, non-test code imports only api/client, api/cluckwork, api/oauth and api/errorReport.
   ['no-restricted-imports', outside, 'import { stepUp } from "../api/client";', 0],
   ['no-restricted-imports', outside, 'import { stepUp } from "../api/client.ts";', 0],
   ['no-restricted-imports', outside, 'import type { ApiError } from "../api/client";', 0],
@@ -61,11 +61,11 @@ const rows = [
   ['no-restricted-imports', outside, 'import session = require("../api/session");', 1],
   ['no-restricted-imports', 'src/main.tsx', 'import { STEP_UP_HEADER } from "./api/request";', 1],
   ['no-restricted-imports', 'src/routes/account/usePasskeys.ts', 'import { apiFetch } from "../../api/refresh";', 1],
-  // not followed: a dynamic import and an import type.
+  // not followed: a dynamic import() and a typeof import() type.
   ['no-restricted-imports', outside, 'export const load = () => import("../api/session");', 0],
   ['no-restricted-imports', outside, 'export type Session = typeof import("../api/session");', 0],
 
-  // 9a: no useTranslation call as a bare statement. Dashboard.tsx holds a frozen no-restricted-syntax count, so the
+  // No useTranslation call as a bare statement. Dashboard.tsx holds a frozen no-restricted-syntax count, so the
   // rows there also prove the hit is reported under its own name and not under the shared one.
   [bareHook, frozen, 'export function A() { useTranslation(); return null; }', 1],
   ['no-restricted-syntax', frozen, 'export function A() { useTranslation(); return null; }', 0],
@@ -76,7 +76,7 @@ const rows = [
   // not followed: a call made an expression by `void`.
   [bareHook, frozen, 'export function A() { void useTranslation(); return null; }', 0],
 
-  // 9b: no "Auth.CredentialsSuperseded" literal outside api/errors.ts, the locale catalogs and test code.
+  // No "Auth.CredentialsSuperseded" literal outside api/errors.ts, the locale catalogs and test code.
   [code, frozen, 'export const f = (e: { title: string }) => e.title === "Auth.CredentialsSuperseded";', 1],
   ['no-restricted-syntax', frozen, 'export const f = (e: { title: string }) => e.title === "Auth.CredentialsSuperseded";', 0],
   [code, outside, 'export const c = `Auth.CredentialsSuperseded`;', 1],
