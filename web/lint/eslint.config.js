@@ -1,14 +1,20 @@
 import js from '@eslint/js';
-import { builtinRules } from 'eslint/use-at-your-own-risk';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-// ESLint's own no-restricted-syntax, registered again under local names so that each check keeps its own count in
-// eslint-suppressions.json: under the shared name, a new hit in a file with a frozen no-restricted-syntax count could
-// take the place of a fixed one. ESLint marks this entry point unstable. If an upgrade moves it, config loading
-// fails; import the rule from where that ESLint version exports it, and never fall back to the shared name.
-const restrictedSyntax = builtinRules.get('no-restricted-syntax');
+// Reports each { selector, message } option, as no-restricted-syntax does, under a local rule name, so that each
+// check keeps its own count in eslint-suppressions.json: under the shared name, a new hit in a file with a frozen
+// no-restricted-syntax count could take the place of a fixed one.
+const restrictedSyntax = {
+  meta: {
+    type: 'problem',
+    schema: { type: 'array', items: { type: 'object', required: ['selector', 'message'], additionalProperties: false,
+      properties: { selector: { type: 'string' }, message: { type: 'string' } } } },
+  },
+  create: (context) => Object.fromEntries(context.options.map(({ selector, message }) =>
+    [selector, (node) => context.report({ node, message })])),
+};
 
 const inEffect = 'CallExpression:matches([callee.name="useEffect"], [callee.property.name="useEffect"])';
 const rawAsyncEffect = 'Load data with useLatestLoad or usePagedList (web/src/components/). '
