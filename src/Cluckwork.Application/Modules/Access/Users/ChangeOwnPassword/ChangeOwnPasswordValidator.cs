@@ -29,7 +29,7 @@ public sealed class ChangeOwnPasswordValidator : AbstractValidator<ChangeOwnPass
         When(x => x.Passkey is not null, () =>
         {
             RuleFor(x => x.Code)
-                .Must(string.IsNullOrEmpty)
+                .Must(string.IsNullOrWhiteSpace)
                 .WithMessage("Send a code or a passkey, not both.")
                 .WithErrorCode("Me.SecondFactor.MultipleProofs");
         });

@@ -333,10 +333,12 @@ public sealed partial class SecondFactorLoginTests
         Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
     }
 
-    // An empty password or code beside a passkey counts as absent and mints a grant.
+    // An empty or whitespace-only password or code beside a passkey counts as absent and mints a grant.
     [Theory]
     [InlineData("emptyPassword")]
+    [InlineData("whitespacePassword")]
     [InlineData("emptyCode")]
+    [InlineData("whitespaceCode")]
     public async Task AStepUpPasskeyWithAnEmptyPasswordOrCode_MintsAGrant(string shape)
     {
         var (user, client, _) = await SignedInPasskeyUserAsync();
@@ -345,7 +347,9 @@ public sealed partial class SecondFactorLoginTests
         object body = shape switch
         {
             "emptyPassword" => new { password = "", passkey },
+            "whitespacePassword" => new { password = "   ", passkey },
             "emptyCode" => new { code = "", passkey },
+            "whitespaceCode" => new { code = "   ", passkey },
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
         };
 

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Common;
@@ -60,7 +61,7 @@ public static partial class AuthEndpoints
 
     private static bool TryReadPasskey(
         PasskeyAnswer? answer, HttpRequest http,
-        out SecondFactorInput.Passkey? passkey, out IResult? invalid)
+        out SecondFactorInput.Passkey? passkey, [NotNullWhen(false)] out IResult? invalid)
     {
         passkey = null;
         invalid = null;

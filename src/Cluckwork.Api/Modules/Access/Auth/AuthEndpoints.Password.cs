@@ -17,7 +17,7 @@ public static partial class AuthEndpoints
     {
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
 
-        if (!TryReadPasskey(request.Passkey, http, out var passkey, out var invalid)) return invalid!;
+        if (!TryReadPasskey(request.Passkey, http, out var passkey, out var invalid)) return invalid;
 
         var command = new ChangeOwnPasswordCommand(request.CurrentPassword, request.NewPassword, request.Code, passkey);
         var validation = await validator.ValidateAsync(command, ct);
@@ -57,7 +57,7 @@ public static partial class AuthEndpoints
     {
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
 
-        if (!TryReadPasskey(request.Passkey, http, out var passkey, out var invalid)) return invalid!;
+        if (!TryReadPasskey(request.Passkey, http, out var passkey, out var invalid)) return invalid;
 
         var validation = await validator.ValidateAsync(request, ct);
         if (!validation.IsValid)

@@ -22,9 +22,9 @@ public sealed class StepUpRequestValidator : AbstractValidator<StepUpRequest>
         When(x => x.Passkey is not null, () =>
         {
             RuleFor(x => x.Password)
-                .Must(string.IsNullOrEmpty).WithMessage("Send a password or a passkey, not both.").WithErrorCode("Auth.StepUp.MultipleProofs");
+                .Must(string.IsNullOrWhiteSpace).WithMessage("Send a password or a passkey, not both.").WithErrorCode("Auth.StepUp.MultipleProofs");
             RuleFor(x => x.Code)
-                .Must(string.IsNullOrEmpty).WithMessage("Send a password or a passkey, not both.").WithErrorCode("Auth.StepUp.MultipleProofs");
+                .Must(string.IsNullOrWhiteSpace).WithMessage("Send a password or a passkey, not both.").WithErrorCode("Auth.StepUp.MultipleProofs");
         });
     }
 }

@@ -196,16 +196,18 @@ public sealed partial class SecondFactorLoginTests
         Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
-    // An empty code beside a passkey counts as absent and changes the password.
-    [Fact]
-    public async Task AChangePasswordPasskeyWithAnEmptyCode_ChangesThePassword()
+    // An empty or whitespace-only code beside a passkey counts as absent and changes the password.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task AChangePasswordPasskeyWithAnEmptyCode_ChangesThePassword(string code)
     {
         var (user, client, _) = await SignedInPasskeyUserAsync();
         var ceremony = await StartStepUpPasskeyAsync(client);
         var passkey = new { ceremony = ceremony.Id, credential = Credential(user.Key.Assert(ceremony.Options)) };
 
         var response = await client.PostWithKeyAsync(ChangePasswordPath, Guid.NewGuid().ToString(),
-            new { currentPassword = TestHarness.Password, newPassword = NewPassword, code = "", passkey });
+            new { currentPassword = TestHarness.Password, newPassword = NewPassword, code, passkey });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(await CeremonyExistsAsync(ceremony.Id));
