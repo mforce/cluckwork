@@ -23,7 +23,8 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // access) and are untouched by this — break-glass in particular stays a CLI
 // verb, never reachable from this browser flow.
 //
-// Mechanism: current-password re-confirmation. POST /auth/step-up mints a
+// Mechanism: current-password (with a code when enrolled) or passkey
+// re-confirmation. POST /auth/step-up mints a
 // SEPARATE, short-lived JWT — the "step-up grant" — that the caller presents
 // (as the X-Cluckwork-Step-Up header, never the request body) alongside the
 // normal Bearer access token on every gated call — every CreateUser
@@ -130,6 +131,9 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 //     AND an authenticator or recovery code, and gets the same grant. The
 //     password is checked first, so a wrong one never reveals whether a code
 //     was right.
+//   - Passkey (#1443, record 1282 decision 9): a passkey alone (from a StepUp
+//     ceremony bound to the caller) mints the same grant; a user with a passkey
+//     cannot step up with the password alone.
 public sealed class StepUpGrantService(
     UserManager<ApplicationUser> userManager,
     AppDbContext db,
@@ -145,7 +149,7 @@ public sealed class StepUpGrantService(
         StepUpErrorCodes.Required, "Recent re-authentication is required for this action.");
 
     private static readonly Error RetryError = Error.Validation(
-        StepUpErrorCodes.Retry, "Your confirmation could not be saved. Step up again with the next code.");
+        StepUpErrorCodes.Retry, "Your confirmation could not be saved. Step up again.");
 
     public async Task<Result<StepUpGrant>> IssueAsync(
         Guid accountId, Guid userId, string? currentPassword, string? code,

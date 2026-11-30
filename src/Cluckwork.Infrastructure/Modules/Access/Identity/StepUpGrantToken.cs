@@ -84,7 +84,7 @@ public sealed class StepUpGrantToken(IOptions<JwtOptions> jwtOptions, TimeProvid
             ValidateIssuerSigningKey = true,
             // CacheSignatureProviders = false, exactly as Mint does for
             // the signing side, and for the same reason — found while adding
-            // the atomic-admission test below, but a defect in its own right.
+            // the atomic-admission test in StepUpAuthTests, but a defect in its own right.
             // `rsa` is disposed when this method returns, while the DEFAULT
             // CryptoProviderFactory caches the verifying SignatureProvider
             // process-wide, keyed on the KEY MATERIAL. Two validations close

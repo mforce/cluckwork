@@ -24,7 +24,7 @@ internal static class SecondFactorChallenge
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
 
     // A real challenge is a few hundred bytes; this caps parsing, as
-    // StepUpGrantService.ValidateAsync caps the grant.
+    // StepUpGrantToken.Read caps the grant.
     private const int MaxLength = 4096;
 
     internal static LoginStep.SecondFactorRequired Issue(

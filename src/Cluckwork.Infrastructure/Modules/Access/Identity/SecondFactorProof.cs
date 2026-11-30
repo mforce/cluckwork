@@ -75,9 +75,9 @@ internal static class SecondFactorProof
             }
 
             // Maintainer, 2026-11-30: Auth.PasskeyFailed is written once here
-            // only when the passkey proof itself was checked and refused —
-            // never for a wrong current password or a weak new password. This
-            // differs from CompleteSecondFactorLoginAsync on purpose.
+            // when the passkey step refused the proof — never for a wrong
+            // current password or a weak new password. This differs from
+            // CompleteSecondFactorLoginAsync on purpose.
             if (proof is FactorProof.Passkey && outcome is not FactorOutcome.Accepted)
                 securityEvents.PasskeyFailed();
 
