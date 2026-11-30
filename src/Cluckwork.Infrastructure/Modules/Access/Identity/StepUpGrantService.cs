@@ -153,7 +153,7 @@ public sealed class StepUpGrantService(
     {
         if (passkey is not null)
         {
-            if (currentPassword is not null)
+            if (currentPassword is not null || code is not null)
                 throw new ArgumentException("Send either a password or a passkey, not both.", nameof(passkey));
 
             var passkeyUser = await userManager.FindByIdAsync(userId.ToString());

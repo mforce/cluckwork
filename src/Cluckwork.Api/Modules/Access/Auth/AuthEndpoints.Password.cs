@@ -77,7 +77,10 @@ public static partial class AuthEndpoints
         }
 
         var result = await access.IssueStepUpGrantAsync(
-            tenant.AccountId, currentUser.UserId, request.Password, request.Code, passkey, ct);
+            tenant.AccountId, currentUser.UserId,
+            passkey is null ? request.Password : null,
+            passkey is null ? request.Code : null,
+            passkey, ct);
         if (result.Error is RetryLaterError retry)
             return RetryLater(response, retry);
         if (result.Error is { Code: PasskeyErrorCodes.Off })

@@ -68,8 +68,12 @@ internal sealed class PasskeyCredentials(
         StartAssertionAsync(CeremonyPurpose.SignIn, user: null, requestHost, ct);
 
     public Task<PasskeyCeremonyStart> StartBoundAsync(
-        ApplicationUser user, CeremonyPurpose purpose, string requestHost, CancellationToken ct) =>
-        StartAssertionAsync(purpose, user, requestHost, ct);
+        ApplicationUser user, CeremonyPurpose purpose, string requestHost, CancellationToken ct)
+    {
+        if (purpose is not (CeremonyPurpose.SecondStep or CeremonyPurpose.StepUp))
+            throw new ArgumentOutOfRangeException(nameof(purpose), purpose, "Only SecondStep and StepUp ceremonies are bound assertions.");
+        return StartAssertionAsync(purpose, user, requestHost, ct);
+    }
 
     // A bound ceremony's state names the user, so Identity checks the
     // credential against them; the row carries their id for ConsumeAsync.

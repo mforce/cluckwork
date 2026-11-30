@@ -26,8 +26,10 @@ internal static class SecondFactorProof
         FactorProof? parsedCode = null;
         if (input is SecondFactorInput.Code(var raw))
         {
-            // The SPA sends an empty field as no code.
-            if (string.IsNullOrWhiteSpace(raw))
+            // A user with no authenticator app cannot prove a code, and the SPA
+            // sends an empty field as no code.
+            if (!TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Authenticator)
+                || string.IsNullOrWhiteSpace(raw))
                 return Result.Failure<T>(SecondFactorErrors.Required);
             if (!SecondFactorCode.TryParse(raw, out var parsed))
                 return Result.Failure<T>(SecondFactorErrors.Incorrect);

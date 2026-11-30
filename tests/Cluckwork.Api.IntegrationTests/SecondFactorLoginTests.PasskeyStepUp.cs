@@ -171,17 +171,19 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
     }
 
-    // A passkey-only user has no authenticator app, so a password and a code
-    // keep today's answer and charge nothing.
-    [Fact]
-    public async Task APasskeyOnlyUsersPasswordAndCode_IsACurrentPasswordRefusal_AndChargesNothing()
+    // A passkey-only user has no authenticator app, so a password with a code
+    // of any format answers 400 Auth.SecondFactorRequired and charges nothing.
+    [Theory]
+    [InlineData("123456")]
+    [InlineData("12345")]
+    public async Task APasskeyOnlyUsersPasswordAndCode_IsSecondFactorRequired_AndChargesNothing(string code)
     {
         var (user, client, _) = await SignedInPasskeyUserAsync();
         var before = await CountersAsync(user.AccountId, user.UserId);
 
-        var response = await StepUpAsync(client, TestHarness.Password, "123456");
+        var response = await StepUpAsync(client, TestHarness.Password, code);
 
-        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
+        Assert.Equal((HttpStatusCode.BadRequest, SecondFactorErrorCodes.Required), await TitleOf(response));
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
     }
 
@@ -225,6 +227,45 @@ public sealed partial class SecondFactorLoginTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
+    }
+
+    // An empty password or code beside a passkey counts as absent and mints a grant.
+    [Theory]
+    [InlineData("emptyPassword")]
+    [InlineData("emptyCode")]
+    public async Task AStepUpPasskeyWithAnEmptyPasswordOrCode_MintsAGrant(string shape)
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var passkey = new { ceremony = ceremony.Id, credential = Credential(user.Key.Assert(ceremony.Options)) };
+        object body = shape switch
+        {
+            "emptyPassword" => new { password = "", passkey },
+            "emptyCode" => new { code = "", passkey },
+            _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
+        };
+
+        var response = await client.PostWithKeyAsync(StepUpPath, Guid.NewGuid().ToString(), body);
+
+        Assert.NotNull(await GrantOf(response));
+        Assert.False(await CeremonyExistsAsync(ceremony.Id));
+    }
+
+    // A direct caller sending a code beside a passkey is refused as sending both proofs.
+    [Fact]
+    public async Task IssueAsync_WithBothCodeAndPasskey_Throws()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var passkey = new SecondFactorInput.Passkey(ceremony.Id, user.Key.Assert(ceremony.Options), "localhost");
+
+        using var scope = factory.Services.CreateScope();
+        scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
+        var stepUp = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IStepUpGrantService>();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            stepUp.IssueAsync(user.AccountId, user.UserId, currentPassword: null, code: "123456", passkey));
+        Assert.True(await CeremonyExistsAsync(ceremony.Id));
     }
 
     // G9.1: even if a ceremony row's Identity state were unbound, ConsumeAsync's

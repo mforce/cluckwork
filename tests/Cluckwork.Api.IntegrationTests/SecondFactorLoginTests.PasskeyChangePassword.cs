@@ -67,16 +67,18 @@ public sealed partial class SecondFactorLoginTests
     }
 
     // A passkey-only user has no authenticator app, so current password plus a
-    // code keeps today's answer and charges nothing.
-    [Fact]
-    public async Task APasskeyOnlyUsersPasswordAndCode_AtChangePassword_IsACurrentPasswordRefusal_AndChargesNothing()
+    // code of any format answers 400 Auth.SecondFactorRequired and charges nothing.
+    [Theory]
+    [InlineData("123456")]
+    [InlineData("12345")]
+    public async Task APasskeyOnlyUsersPasswordAndCode_AtChangePassword_IsSecondFactorRequired_AndChargesNothing(string code)
     {
         var (user, client, _) = await SignedInPasskeyUserAsync();
         var before = await CountersAsync(user.AccountId, user.UserId);
 
-        var response = await ChangePasswordAsync(client, TestHarness.Password, NewPassword, "123456");
+        var response = await ChangePasswordAsync(client, TestHarness.Password, NewPassword, code);
 
-        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
+        Assert.Equal((HttpStatusCode.BadRequest, SecondFactorErrorCodes.Required), await TitleOf(response));
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
     }
 
@@ -184,5 +186,21 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
         Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+    }
+
+    // An empty code beside a passkey counts as absent and changes the password.
+    [Fact]
+    public async Task AChangePasswordPasskeyWithAnEmptyCode_ChangesThePassword()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var passkey = new { ceremony = ceremony.Id, credential = Credential(user.Key.Assert(ceremony.Options)) };
+
+        var response = await client.PostWithKeyAsync(ChangePasswordPath, Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword = NewPassword, code = "", passkey });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(await CeremonyExistsAsync(ceremony.Id));
+        Assert.True(await PasswordSignsInAsync(user.Email, NewPassword));
     }
 }
