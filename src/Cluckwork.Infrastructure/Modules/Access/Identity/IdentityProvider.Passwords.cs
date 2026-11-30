@@ -146,7 +146,7 @@ public sealed partial class IdentityProvider
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user is null || user.AccountId != accountId)
             return Result.Failure<TokenPair>(CurrentPasswordCheck.Incorrect);
-        if (TwoFactorCredentials.SecondFactorsOf(user).Count > 0)
+        if (passkey is not null || TwoFactorCredentials.SecondFactorsOf(user).Count > 0)
             return await ChangeEnrolledPasswordAsync(accountId, userId, currentPassword, newPassword, code, passkey, ct);
 
         // One transaction around change + revoke + re-issue: the bulk revoke is

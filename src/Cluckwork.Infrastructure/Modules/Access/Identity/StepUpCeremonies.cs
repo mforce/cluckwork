@@ -21,7 +21,7 @@ internal sealed class StepUpCeremonies(
 
         var user = await db.Users.AsNoTracking()
             .SingleOrDefaultAsync(u => u.Id == userId && u.AccountId == accountId, ct);
-        if (user is null)
+        if (user is null || !TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Passkey))
             return Result.Failure<PasskeyCeremonyStart>(SecondFactorErrors.PasskeyRefused);
 
         return Result.Success(await passkeys.StartBoundAsync(user, CeremonyPurpose.StepUp, requestHost, ct));

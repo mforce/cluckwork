@@ -92,6 +92,72 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(user.UserId, stored.UserId);
     }
 
+    // Maintainer, 2026-11-30 ("Refuse in all three"): a caller with no passkey
+    // (unenrolled or app-only) gets 400 Auth.PasskeyRefused from the options
+    // route, storing no ceremony row and logging no event.
+    [Fact]
+    public async Task StepUpPasskeyOptions_RefusesACallerWithNoPasskey_AndStoresNothing()
+    {
+        var (_, _, plainUserId, plainClient, _) = await SignedInPlainAsync(asOwner: false);
+        var (_, appFactor, appClient) = await SignedInEnrolledAsync();
+        factory.Sink.Events.Clear();
+
+        var plain = await plainClient.PostAsync(StepUpPasskeyOptionsPath, null);
+        var appOnly = await appClient.PostAsync(StepUpPasskeyOptionsPath, null);
+
+        Assert.Equal((HttpStatusCode.BadRequest, PasskeyErrorCodes.Refused), await TitleOf(plain));
+        Assert.Equal((HttpStatusCode.BadRequest, PasskeyErrorCodes.Refused), await TitleOf(appOnly));
+        Assert.Equal(0, await CeremoniesAsync(db => db.PasskeyCeremonies.CountAsync(c => c.UserId == plainUserId || c.UserId == appFactor.UserId)));
+        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+    }
+
+    // Maintainer, 2026-11-30 ("Refuse in all three"): a user with no passkey
+    // (unenrolled or app-only) who sends a passkey at step-up gets 400
+    // Auth.PasskeyRefused, spends the ceremony, charges nothing and logs once.
+    [Fact]
+    public async Task AUserWithNoPasskey_IsRefusedAtStepUp_WhenSendingAPasskey()
+    {
+        var (plainEmail, plainAccountId, plainUserId, plainClient, _) = await SignedInPlainAsync(asOwner: false);
+        var (appEmail, appFactor, appClient) = await SignedInEnrolledAsync();
+        var key = new SoftwareAuthenticator();
+        var unbound = await StartPasskeySignInAsync();
+        var assertion = key.Assert(unbound.Options);
+
+        foreach (var (email, accountId, userId, client) in new[]
+                 {
+                     (plainEmail, plainAccountId, plainUserId, plainClient),
+                     (appEmail, appFactor.AccountId, appFactor.UserId, appClient),
+                 })
+        {
+            var ceremonyId = await SeedStepUpCeremonyAsync(userId);
+            var before = await CountersAsync(accountId, userId);
+            factory.Sink.Events.Clear();
+
+            var response = await StepUpWithPasskeyAsync(client, ceremonyId, assertion);
+
+            await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
+            Assert.Equal(before, await CountersAsync(accountId, userId));
+            AssertPasskeyFailedIdentityFree(before: 0, new PasskeyUser(email, accountId, userId, key), ceremonyId, assertion);
+            Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+            Assert.False(await CeremonyExistsAsync(ceremonyId), "a refused finish kept the ceremony");
+        }
+    }
+
+    private async Task<Guid> SeedStepUpCeremonyAsync(Guid userId)
+    {
+        var id = Guid.NewGuid();
+        await CeremoniesAsync(async db =>
+        {
+            db.PasskeyCeremonies.Add(new PasskeyCeremony
+            {
+                Id = id, Purpose = CeremonyPurpose.StepUp, UserId = userId,
+                State = "state", ExpiresAt = factory.Clock.GetUtcNow().AddMinutes(5),
+            });
+            return await db.SaveChangesAsync();
+        });
+        return id;
+    }
+
     // G9.1: a passkey alone mints the #308 grant, which passes ValidateAsync
     // once; the finish consumes the ceremony, clears AccessFailedCount and
     // records the passkey's new sign count.

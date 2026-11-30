@@ -211,4 +211,33 @@ public sealed partial class SecondFactorLoginTests
         Assert.False(await CeremonyExistsAsync(ceremony.Id));
         Assert.True(await PasswordSignsInAsync(user.Email, NewPassword));
     }
+
+    // Maintainer, 2026-11-30 ("Refuse in all three"): an unenrolled user who
+    // sends a passkey at change-password is refused with 400 Auth.PasskeyRefused,
+    // spends the ceremony, logs one identity-free event, charges nothing, leaves
+    // the password unchanged and revokes no session.
+    [Fact]
+    public async Task AnUnenrolledUser_SendingAPasskeyAtChangePassword_IsRefused_AndSpendsTheCeremony()
+    {
+        var (email, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: false);
+        var otherTokens = await factory.LoginAsync(email);
+        var ceremonyId = await SeedStepUpCeremonyAsync(userId);
+        var key = new SoftwareAuthenticator();
+        var unbound = await StartPasskeySignInAsync();
+        var assertion = key.Assert(unbound.Options);
+        var before = await CountersAsync(accountId, userId);
+        factory.Sink.Events.Clear();
+
+        var response = await ChangePasswordWithPasskeyAsync(client, TestHarness.Password, NewPassword, ceremonyId, assertion);
+
+        await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(before, await CountersAsync(accountId, userId));
+        AssertPasskeyFailedIdentityFree(before: 0, new PasskeyUser(email, accountId, userId, key), ceremonyId, assertion);
+        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.False(await CeremonyExistsAsync(ceremonyId), "a refused finish kept the ceremony");
+        Assert.Equal(HttpStatusCode.OK, (await Anonymous()
+            .PostRefreshAsync(otherTokens.RefreshToken, expectedAccount: accountId.ToString())).StatusCode);
+        Assert.True(await PasswordSignsInAsync(email, TestHarness.Password));
+        Assert.False(await PasswordSignsInAsync(email, NewPassword));
+    }
 }

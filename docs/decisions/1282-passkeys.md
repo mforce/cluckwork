@@ -143,6 +143,8 @@ POST /api/v1/auth/step-up                      {"passkey":{"ceremony":"…","cre
 400 (#1274's step-up answers otherwise)
 ```
 
+*Amended 2026-11-30:* A caller with no passkey gets 400 `Auth.PasskeyRefused` from `POST /api/v1/auth/step-up/passkey-options`, which stores nothing, and a passkey from a user who has none is refused at step-up and at change-password; decided by the maintainer on 2026-11-30: "Refuse in all three (Recommended)".
+
 Registering, listing, renaming and removing (#1284):
 
 ```text
@@ -366,7 +368,7 @@ A refused passkey never calls `AccessFailedAsync` or `AccountLockout.RecordFaile
 
 Connected-app consent spends the same grant (`OAuthEndpoints.cs:198`), so it follows the same rule with no change of its own.
 
-Change-password follows step-up. Decided by the maintainer on 2026-11-17: "Password + passkey (Recommended)". A user with a passkey and no app changes the password with the current password and a passkey; a user with the app sends a code or a passkey; a user with neither sends the password, as today. `ChangeOwnPasswordAsync` gains the passkey as `IssueAsync` does, in #1443. It uses the step-up options route and a `StepUp` ceremony bound to the caller, so both consumers check the same purpose and user. The forced-change path never needs a passkey (decision 19), so `MustChangePasswordMiddleware`'s allowed paths do not change.
+Change-password follows step-up. Decided by the maintainer on 2026-11-17: "Password + passkey (Recommended)". A user with a passkey and no app changes the password with the current password and a passkey; a user with the app sends a code or a passkey; a user with neither sends the password, as today. `ChangeOwnPasswordAsync` gains the passkey as `IssueAsync` does, in #1443. It uses the step-up options route and a `StepUp` ceremony bound to the caller, so both consumers check the same purpose and user. The forced-change path never needs a passkey (decision 19), so `MustChangePasswordMiddleware`'s allowed paths do not change. *Amended 2026-11-30:* A caller with no passkey gets 400 `Auth.PasskeyRefused` from the options route, which stores nothing, and a passkey from a user who has none is refused at step-up and at change-password; decided by the maintainer on 2026-11-30: "Refuse in all three (Recommended)".
 
 Every user keeps a password; nothing removes it, and recovery uses it (decision 10). There are no passkey-only users.
 
