@@ -58,6 +58,22 @@ public static partial class AuthEndpoints
     private static string? CredentialJsonOf(JsonElement? credential) =>
         credential is { ValueKind: JsonValueKind.Object } json ? json.GetRawText() : null;
 
+    private static bool TryReadPasskey(
+        PasskeyAnswer? answer, HttpRequest http,
+        out SecondFactorInput.Passkey? passkey, out IResult? invalid)
+    {
+        passkey = null;
+        invalid = null;
+        if (answer is null) return true;
+        if (CredentialJsonOf(answer.Credential) is not { } credential)
+        {
+            invalid = MissingCredential();
+            return false;
+        }
+        passkey = new SecondFactorInput.Passkey(answer.Ceremony, credential, http.Host.Host);
+        return true;
+    }
+
     private static IResult MissingCredential() =>
         Results.ValidationProblem(new Dictionary<string, string[]> { ["credential"] = ["The passkey response is missing."] });
 }

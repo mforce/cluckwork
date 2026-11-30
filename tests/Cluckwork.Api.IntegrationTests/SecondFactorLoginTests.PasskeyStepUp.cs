@@ -100,8 +100,7 @@ public sealed partial class SecondFactorLoginTests
     {
         var (user, client, _) = await SignedInPasskeyUserAsync(counts: true);
         await SetUserAsync(user.AccountId, user.UserId, u => u.AccessFailedCount = 2);
-        var countBefore = await factory.WithTenantScopeAsync(user.AccountId, db =>
-            db.UserPasskeys.Where(p => p.UserId == user.UserId).Select(p => p.Data.SignCount).SingleAsync());
+        var countBefore = await SignCountOfAsync(user.AccountId, user.UserId);
 
         var ceremony = await StartStepUpPasskeyAsync(client);
         var response = await StepUpWithPasskeyAsync(client, ceremony.Id, user.Key.Assert(ceremony.Options));
@@ -110,8 +109,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.NotNull(grant);
         Assert.False(await CeremonyExistsAsync(ceremony.Id), "the finish kept the ceremony");
         Assert.Equal(0, (await CountersAsync(user.AccountId, user.UserId)).AccessFailed);
-        var countAfter = await factory.WithTenantScopeAsync(user.AccountId, db =>
-            db.UserPasskeys.Where(p => p.UserId == user.UserId).Select(p => p.Data.SignCount).SingleAsync());
+        var countAfter = await SignCountOfAsync(user.AccountId, user.UserId);
         Assert.True(countAfter > countBefore, "RecordUseAsync did not save the new sign count");
         Assert.True((await ValidateGrantAsync(user.AccountId, user.UserId, grant!)).IsSuccess);
         Assert.True((await ValidateGrantAsync(user.AccountId, user.UserId, grant!)).IsFailure, "the grant was not single-use");

@@ -2,7 +2,6 @@ using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -33,8 +32,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task APasskeyUser_ChangesPassword_WithCurrentPasswordAndPasskey()
     {
         var (user, client, _) = await SignedInPasskeyUserAsync(counts: true);
-        var countBefore = await factory.WithTenantScopeAsync(user.AccountId, db =>
-            db.UserPasskeys.Where(p => p.UserId == user.UserId).Select(p => p.Data.SignCount).SingleAsync());
+        var countBefore = await SignCountOfAsync(user.AccountId, user.UserId);
         var ceremony = await StartStepUpPasskeyAsync(client);
 
         var response = await ChangePasswordWithPasskeyAsync(
@@ -45,8 +43,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.False(await CeremonyExistsAsync(ceremony.Id), "the finish kept the ceremony");
         Assert.True(await PasswordSignsInAsync(user.Email, NewPassword));
         Assert.False(await PasswordSignsInAsync(user.Email, TestHarness.Password));
-        var countAfter = await factory.WithTenantScopeAsync(user.AccountId, db =>
-            db.UserPasskeys.Where(p => p.UserId == user.UserId).Select(p => p.Data.SignCount).SingleAsync());
+        var countAfter = await SignCountOfAsync(user.AccountId, user.UserId);
         Assert.True(countAfter > countBefore, "RecordUseAsync did not save the new sign count");
     }
 
