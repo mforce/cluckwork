@@ -411,7 +411,7 @@ public sealed partial class SecondFactorLoginTests
         var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => TestHarness.InTransactionAsync(db,
-            _ => stepUp.IssueAsync(factor.AccountId, factor.UserId, TestHarness.Password, WrongCode(factor))));
+            _ => stepUp.IssueAsync(factor.AccountId, factor.UserId, TestHarness.Password, WrongCode(factor), passkey: null)));
     }
 
     [Fact]

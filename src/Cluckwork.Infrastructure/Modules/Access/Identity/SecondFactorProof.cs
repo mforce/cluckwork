@@ -6,37 +6,58 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// #1274 decision 11: the code half of an enrolled user's step-up and
-// change-password, after CurrentPasswordCheck accepted the password. One
-// sequence for both routes: parse, bind, the owned transaction, the code, the
-// refused outcome's committed charge and the 400/429 answer (decision 12).
+// #1274 decision 11, #1443 (record 1282 decision 9): the second-factor half of
+// step-up and change-password. One sequence for both routes: parse a code or
+// consume a StepUp ceremony as the owned transaction's first statement, bind,
+// verify, record passkey use, commit refused outcomes too, and answer 400/429.
 internal static class SecondFactorProof
 {
     // onAccepted does the route's writes and returns its value, or a failure
     // that rolls the whole unit back. The unit commits after it, and after a
-    // refused code too, so a client that hangs up cannot roll a charge back.
-    // commitFailed maps a failed commit to an answer; without it the failure
-    // propagates.
+    // refused proof too, so a client that hangs up cannot roll a charge or a
+    // consumed ceremony back. commitFailed maps a failed commit to an answer;
+    // without it the failure propagates.
     internal static async Task<Result<T>> ProveAsync<T>(
-        AppDbContext db, ITwoFactorCredentials twoFactor, Guid accountId, ApplicationUser user, string? code,
+        AppDbContext db, ITwoFactorCredentials twoFactor, IPasskeyCredentials passkeys,
+        AuthSecurityEventLogger securityEvents, Guid accountId, ApplicationUser user, SecondFactorInput? input,
         Func<FactorOutcome.Accepted, CancellationToken, Task<Result<T>>> onAccepted,
         Func<Exception, Error>? commitFailed, CancellationToken ct)
     {
-        // The SPA sends an empty field as no code.
-        if (string.IsNullOrWhiteSpace(code))
-            return Result.Failure<T>(SecondFactorErrors.Required);
-        if (!SecondFactorCode.TryParse(code, out var parsed))
-            return Result.Failure<T>(SecondFactorErrors.Incorrect);
+        FactorProof? parsedCode = null;
+        if (input is null or SecondFactorInput.Code)
+        {
+            var raw = (input as SecondFactorInput.Code)?.Raw;
+            // The SPA sends an empty field as no code.
+            if (string.IsNullOrWhiteSpace(raw))
+                return Result.Failure<T>(SecondFactorErrors.Required);
+            if (!SecondFactorCode.TryParse(raw, out var parsed))
+                return Result.Failure<T>(SecondFactorErrors.Incorrect);
+            parsedCode = new FactorProof.Code(parsed);
+        }
 
         var binding = await BindAsync(db, user, ct);
         return await AmbientTransaction.RunOwnedAsync(db.Database, async (transaction, token) =>
         {
-            var outcome = await twoFactor.VerifyAsync(accountId, user.Id, new FactorProof.Code(parsed), binding, token);
+            // Record 1282 decision 3: the ceremony is consumed by the owned
+            // transaction's first statement, so every refusal after it spends it.
+            FactorProof proof = input is SecondFactorInput.Passkey passkey
+                ? new FactorProof.Passkey(
+                    await passkeys.ConsumeAsync(passkey.Ceremony, CeremonyPurpose.StepUp, user.Id, token),
+                    passkey.CredentialJson, ExpectedCredentialId: null, passkey.RequestHost)
+                : parsedCode!;
+
+            var outcome = await twoFactor.VerifyAsync(accountId, user.Id, proof, binding, token);
             Result<T> result;
             if (outcome is FactorOutcome.Accepted accepted)
             {
+                if (accepted.Passkey is { } used)
+                    await passkeys.RecordUseAsync(used, accountId, user.Id, token);
                 result = await onAccepted(accepted, token);
                 if (result.IsFailure) return result;
+            }
+            else if (proof is FactorProof.Passkey)
+            {
+                result = Result.Failure<T>(SecondFactorErrors.PasskeyRefused);
             }
             else
             {
@@ -51,6 +72,14 @@ internal static class SecondFactorProof
             {
                 return Result.Failure<T>(commitFailed(ex));
             }
+
+            // Maintainer, 2026-11-30: Auth.PasskeyFailed is written once here
+            // only when the passkey proof itself was checked and refused —
+            // never for a wrong current password or a weak new password. This
+            // differs from CompleteSecondFactorLoginAsync on purpose.
+            if (proof is FactorProof.Passkey && outcome is not FactorOutcome.Accepted)
+                securityEvents.PasskeyFailed();
+
             return result;
         }, ct);
     }

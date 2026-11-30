@@ -152,10 +152,11 @@ public sealed partial class SecondFactorLoginTests
         var email = $"pk-{Guid.NewGuid():N}@test.local";
         await factory.SeedUserAsync(accountId, email, Roles.Manager);
         var userId = await UserIdAsync(accountId, email);
-        // Signed in first: a user with a passkey gets the second step for a password (#1285).
+        // Signed in and app connected first: once a passkey is stored, neither
+        // sign-in nor consent's step-up accepts the password alone (#1285, #1443).
         var session = await factory.LoginAsync(email);
-        await factory.SeedPasskeysAsync(accountId, userId, 2);
         var app = await ConnectedAppToken.IssueAsync(factory, session.AccessToken);
+        await factory.SeedPasskeysAsync(accountId, userId, 2);
 
         var response = await DeleteWithGrantAsync(owner, UserPasskeysPath(userId), await OwnerGrantAsync(owner));
 
@@ -177,8 +178,9 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnOwnersPasskeyRemoval_OfTheirOwnId_Is400_BeforeTheGrantIsSpent()
     {
         var (accountId, ownerId, owner) = await FarmWithOwnerAsync();
-        await factory.SeedPasskeysAsync(accountId, ownerId, 1);
-        var grant = await OwnerGrantAsync(owner);
+        var existing = new SoftwareAuthenticator();
+        await factory.SeedPasskeyAsync(accountId, ownerId, existing);
+        var grant = (await GrantOf(await StepUpWithKeyAsync(owner, existing)))!;
 
         var response = await DeleteWithGrantAsync(owner, UserPasskeysPath(ownerId), grant);
 

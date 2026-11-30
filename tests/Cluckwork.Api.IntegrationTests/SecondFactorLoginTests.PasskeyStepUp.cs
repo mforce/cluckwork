@@ -1,25 +1,78 @@
+using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
+using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Api.IntegrationTests;
 
 // #1443 (record 1282 decisions 9 and 12): step-up with a passkey, G9.1 to G9.3.
+// A refused passkey answers 400 Auth.PasskeyRefused, charges nothing, mints
+// nothing, and logs Auth.PasskeyFailed once.
 public sealed partial class SecondFactorLoginTests
 {
     private const string StepUpPasskeyOptionsPath = StepUpPath + "/passkey-options";
 
     // A user with no app and one passkey, signed in with the passkey, and that
     // session's client.
-    private async Task<(PasskeyUser User, HttpClient Client, string Jwt)> SignedInPasskeyUserAsync()
+    private async Task<(PasskeyUser User, HttpClient Client, string Jwt)> SignedInPasskeyUserAsync(bool counts = false)
     {
-        var user = await PasskeyUserAsync();
+        var user = await PasskeyUserAsync(counts: counts);
         var jwt = (await TestHarness.ReadTokensAsync(await SignInWithPasskeyAsync(user.Key))).AccessToken;
         return (user, factory.CreateAuthedClient(jwt), jwt);
     }
 
     private static async Task<Ceremony> StartStepUpPasskeyAsync(HttpClient client) =>
         await CeremonyOf(await client.PostAsync(StepUpPasskeyOptionsPath, null));
+
+    private static Task<HttpResponseMessage> StepUpWithPasskeyAsync(HttpClient client, Guid ceremony, string credentialJson) =>
+        client.PostWithKeyAsync(StepUpPath, Guid.NewGuid().ToString(),
+            new { passkey = new { ceremony, credential = Credential(credentialJson) } });
+
+    private static async Task<HttpResponseMessage> StepUpWithKeyAsync(HttpClient client, SoftwareAuthenticator key)
+    {
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        return await StepUpWithPasskeyAsync(client, ceremony.Id, key.Assert(ceremony.Options));
+    }
+
+    // One refused passkey of each kind for a finish that takes a step-up
+    // ceremony: a replay of a used ceremony and its assertion (the key reports
+    // sign count 0, as a synced passkey does), another user's ceremony,
+    // another user's passkey, and an assertion without user verification.
+    private async Task<(Guid Ceremony, string CredentialJson)> RefusedStepUpProofAsync(
+        string kind, PasskeyUser user, HttpClient client)
+    {
+        switch (kind)
+        {
+            case "replay":
+            {
+                var used = await StartStepUpPasskeyAsync(client);
+                var assertion = user.Key.Assert(used.Options);
+                Assert.Equal(HttpStatusCode.OK, (await StepUpWithPasskeyAsync(client, used.Id, assertion)).StatusCode);
+                return (used.Id, assertion);
+            }
+            case "foreignCeremony":
+            {
+                var (_, other, _) = await SignedInPasskeyUserAsync();
+                var theirs = await StartStepUpPasskeyAsync(other);
+                return (theirs.Id, user.Key.Assert(theirs.Options));
+            }
+            case "foreignPasskey":
+            {
+                var (other, _, _) = await SignedInPasskeyUserAsync();
+                var mine = await StartStepUpPasskeyAsync(client);
+                return (mine.Id, other.Key.Assert(mine.Options));
+            }
+            case "noUserVerification":
+            {
+                var mine = await StartStepUpPasskeyAsync(client);
+                return (mine.Id, user.Key.Assert(mine.Options, uv: false));
+            }
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
+    }
 
     // Decision 3 & 9: the step-up options route issues a StepUp ceremony bound
     // to the caller, listing their passkeys in allowCredentials.
@@ -35,5 +88,140 @@ public sealed partial class SecondFactorLoginTests
         var stored = await CeremoniesAsync(db => db.PasskeyCeremonies.AsNoTracking().SingleAsync(c => c.Id == ceremony.Id));
         Assert.Equal(CeremonyPurpose.StepUp, stored.Purpose);
         Assert.Equal(user.UserId, stored.UserId);
+    }
+
+    // G9.1: a passkey alone mints the #308 grant, which passes ValidateAsync
+    // once; the finish consumes the ceremony, clears AccessFailedCount and
+    // records the passkey's new sign count.
+    [Fact]
+    public async Task APasskeyAlone_MintsAStepUpGrant_ThatPassesValidation()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync(counts: true);
+        await SetUserAsync(user.AccountId, user.UserId, u => u.AccessFailedCount = 2);
+        var countBefore = await factory.WithTenantScopeAsync(user.AccountId, db =>
+            db.UserPasskeys.Where(p => p.UserId == user.UserId).Select(p => p.Data.SignCount).SingleAsync());
+
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var response = await StepUpWithPasskeyAsync(client, ceremony.Id, user.Key.Assert(ceremony.Options));
+        var grant = await GrantOf(response);
+
+        Assert.NotNull(grant);
+        Assert.False(await CeremonyExistsAsync(ceremony.Id), "the finish kept the ceremony");
+        Assert.Equal(0, (await CountersAsync(user.AccountId, user.UserId)).AccessFailed);
+        var countAfter = await factory.WithTenantScopeAsync(user.AccountId, db =>
+            db.UserPasskeys.Where(p => p.UserId == user.UserId).Select(p => p.Data.SignCount).SingleAsync());
+        Assert.True(countAfter > countBefore, "RecordUseAsync did not save the new sign count");
+        Assert.True((await ValidateGrantAsync(user.AccountId, user.UserId, grant!)).IsSuccess);
+        Assert.True((await ValidateGrantAsync(user.AccountId, user.UserId, grant!)).IsFailure, "the grant was not single-use");
+    }
+
+    // G9.1: each kind of refused passkey answers the one 400 body, mints no
+    // grant, charges nothing, consumes the ceremony and logs one PasskeyFailed.
+    [Theory]
+    [InlineData("replay")]
+    [InlineData("foreignCeremony")]
+    [InlineData("foreignPasskey")]
+    [InlineData("noUserVerification")]
+    public async Task ARefusedStepUpPasskey_AnswersOneBody_ChargesNothing_AndLogsOneEvent(string kind)
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var (ceremony, credential) = await RefusedStepUpProofAsync(kind, user, client);
+        var before = await CountersAsync(user.AccountId, user.UserId);
+        factory.Sink.Events.Clear();
+
+        var response = await StepUpWithPasskeyAsync(client, ceremony, credential);
+
+        await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
+        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.False(await CeremonyExistsAsync(ceremony), "a refused finish kept the ceremony");
+    }
+
+    // G9.1: an unbound sign-in ceremony is refused at step-up and spent.
+    [Fact]
+    public async Task AnUnboundSignInCeremony_IsRefusedAtStepUp_AndSpent()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var unbound = await StartPasskeySignInAsync();
+        var before = await CountersAsync(user.AccountId, user.UserId);
+        factory.Sink.Events.Clear();
+
+        var response = await StepUpWithPasskeyAsync(client, unbound.Id, user.Key.Assert(unbound.Options));
+
+        await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
+        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.False(await CeremonyExistsAsync(unbound.Id), "a refused finish kept the ceremony");
+    }
+
+    // G9.2: the password alone mints nothing for a user with a passkey; the
+    // answer asks for the second factor and charges nothing.
+    [Fact]
+    public async Task APasskeyUsersPasswordAlone_IsSecondFactorRequired_AndChargesNothing()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var before = await CountersAsync(user.AccountId, user.UserId);
+
+        var response = await StepUpAsync(client, TestHarness.Password);
+
+        Assert.Equal((HttpStatusCode.BadRequest, SecondFactorErrorCodes.Required), await TitleOf(response));
+        Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
+    }
+
+    // A passkey-only user has no authenticator app, so a password and a code
+    // keep today's answer and charge nothing.
+    [Fact]
+    public async Task APasskeyOnlyUsersPasswordAndCode_IsACurrentPasswordRefusal_AndChargesNothing()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var before = await CountersAsync(user.AccountId, user.UserId);
+
+        var response = await StepUpAsync(client, TestHarness.Password, "123456");
+
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
+        Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
+    }
+
+    // A user with the app and a passkey steps up with either.
+    [Fact]
+    public async Task AUserWithTheAppAndAPasskey_StepsUpWithEither()
+    {
+        var user = await AppAndPasskeyUserAsync();
+        var client = factory.CreateAuthedClient((await factory.LoginAsync(user.Email)).AccessToken);
+
+        var byPasskey = await GrantOf(await StepUpWithKeyAsync(client, user.Key));
+        factory.Clock.Advance(TimeSpan.FromSeconds(30));
+        var byCode = await GrantOf(await StepUpAsync(client, TestHarness.Password, await factory.NextTotpCodeAsync(user.Email)));
+
+        Assert.NotNull(byPasskey);
+        Assert.NotNull(byCode);
+    }
+
+    // The route refuses a body that is not one proof before the module runs,
+    // so the ceremony stays for the sweep.
+    [Theory]
+    [InlineData("passwordAndPasskey")]
+    [InlineData("codeAndPasskey")]
+    [InlineData("neither")]
+    [InlineData("noCredential")]
+    public async Task AStepUpBodyThatIsNotOneProof_Is400_AndKeepsTheCeremony(string shape)
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var passkey = new { ceremony = ceremony.Id, credential = Credential(user.Key.Assert(ceremony.Options)) };
+        object body = shape switch
+        {
+            "passwordAndPasskey" => new { password = TestHarness.Password, passkey },
+            "codeAndPasskey" => new { code = "123456", passkey },
+            "neither" => new { },
+            "noCredential" => new { passkey = new { ceremony = ceremony.Id } },
+            _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
+        };
+
+        var response = await client.PostWithKeyAsync(StepUpPath, Guid.NewGuid().ToString(), body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
     }
 }

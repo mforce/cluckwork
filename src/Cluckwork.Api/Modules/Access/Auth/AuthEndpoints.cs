@@ -158,11 +158,11 @@ public static partial class AuthEndpoints
         group.MapPost("/step-up", StepUp)
             .RequireAuthorization()
             .RequireRateLimiting(RateLimitingOptions.LoginPolicyName)
-            // A single ≤256-char password; mirrors change-password's 4 KB cap
-            // (System.Text.Json's \uXXXX escaping of non-ASCII, #309).
-            .WithMaxRequestBodyBytes(4096)
+            // #1443: raised from 4 KB to 8 KB to carry a passkey assertion,
+            // matching the second sign-in step.
+            .WithMaxRequestBodyBytes(8192)
             .WithName("StepUp")
-            .WithSummary("Re-confirm the current password; returns a short-lived step-up grant.");
+            .WithSummary("Re-confirm the current password (and code) or a passkey; returns a short-lived step-up grant.");
 
         // #1280 — under /api/v1/auth so the fresh pair can rotate the refresh
         // cookie, which is path-scoped there. Not rate-limited: the step-up
@@ -285,9 +285,9 @@ public sealed record AccessTokenResponse(string AccessToken, DateTimeOffset Acce
     public override string ToString() => "[redacted]";
 }
 
-// Code is an authenticator or recovery code, which an enrolled user must send.
-// Both members are credentials, so the record never prints them.
-public sealed record StepUpRequest(string Password, string? Code = null)
+// Either Password (with an optional Code) or Passkey (#1443).
+// Every member is a credential, so the record never prints them.
+public sealed record StepUpRequest(string? Password = null, string? Code = null, PasskeyAnswer? Passkey = null)
 {
     public override string ToString() => "[redacted]";
 }

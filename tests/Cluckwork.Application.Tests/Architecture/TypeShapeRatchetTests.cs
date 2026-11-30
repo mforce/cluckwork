@@ -46,6 +46,7 @@ public sealed class TypeShapeRatchetTests
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.AccessModule"] = 24,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider"] = 19,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyCredentials"] = 10,
+        ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.StepUpGrantService"] = 9,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Persistence.DemoDataSeeder"] = 13,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Persistence.SimulationDataSeeder"] = 24,
     };

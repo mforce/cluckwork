@@ -955,7 +955,9 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
             new StepUpGrantToken(services.GetRequiredService<IOptions<JwtOptions>>(), services.GetRequiredService<TimeProvider>()),
             registry,
             services.GetRequiredService<AuthSecurityEventLogger>(),
-            services.GetRequiredService<ITwoFactorCredentials>(), services.GetRequiredService<IAuditWriter>(),
+            services.GetRequiredService<ITwoFactorCredentials>(),
+            services.GetRequiredService<IPasskeyCredentials>(),
+            services.GetRequiredService<IAuditWriter>(),
             services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StepUpGrantService>>());
 
         return (stepUp, db, accountId, user!.Id);
@@ -978,7 +980,9 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
                 new InProcessClaimOnceStore(services.GetRequiredService<TimeProvider>()),
                 db),
             services.GetRequiredService<AuthSecurityEventLogger>(),
-            services.GetRequiredService<ITwoFactorCredentials>(), services.GetRequiredService<IAuditWriter>(),
+            services.GetRequiredService<ITwoFactorCredentials>(),
+            services.GetRequiredService<IPasskeyCredentials>(),
+            services.GetRequiredService<IAuditWriter>(),
             services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StepUpGrantService>>());
         var user = await userManager.FindByIdAsync(userId.ToString());
         Assert.NotNull(user);
@@ -986,7 +990,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         var disabled = await userManager.UpdateAsync(user);
         Assert.True(disabled.Succeeded);
 
-        var result = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null);
+        var result = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null, passkey: null);
 
         Assert.True(result.IsFailure);
         Assert.Equal("Users.CurrentPasswordIncorrect", result.Error.Code);
@@ -1008,10 +1012,12 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
             scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), db,
             new StepUpGrantToken(scope.ServiceProvider.GetRequiredService<IOptions<JwtOptions>>(), timeProvider), spy,
             scope.ServiceProvider.GetRequiredService<AuthSecurityEventLogger>(),
-            scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(), scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
+            scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(),
+            scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>(),
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StepUpGrantService>>());
 
-        var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null);
+        var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null, passkey: null);
         Assert.True(issued.IsSuccess);
 
         // Issuance is registry-free: a grant is only ever recorded when it is
@@ -1063,7 +1069,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         scope.ResolveTenantAndActor(accountId, userId);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
-        var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null);
+        var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null, passkey: null);
         Assert.True(issued.IsSuccess);
         db.ChangeTracker.Clear();
 
@@ -1112,12 +1118,14 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
             new StepUpGrantToken(repeatedServices.GetRequiredService<IOptions<JwtOptions>>(), repeatedTp),
             new PersistentStepUpGrantRegistry(new InProcessClaimOnceStore(repeatedTp), db),
             repeatedServices.GetRequiredService<AuthSecurityEventLogger>(),
-            repeatedServices.GetRequiredService<ITwoFactorCredentials>(), repeatedServices.GetRequiredService<IAuditWriter>(),
+            repeatedServices.GetRequiredService<ITwoFactorCredentials>(),
+            repeatedServices.GetRequiredService<IPasskeyCredentials>(),
+            repeatedServices.GetRequiredService<IAuditWriter>(),
             repeatedServices.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StepUpGrantService>>());
 
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null);
+            var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null, passkey: null);
             Assert.True(issued.IsSuccess);
 
             var validated = await stepUp.ValidateAsync(accountId, userId, issued.Value.Token);

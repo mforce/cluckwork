@@ -220,8 +220,11 @@ public sealed class AccessModule(
     }
 
     public Task<Result<StepUpGrant>> IssueStepUpGrantAsync(
-        Guid accountId, Guid userId, string currentPassword, string? code, CancellationToken ct) =>
-        stepUp.IssueAsync(accountId, userId, currentPassword, code, ct);
+        Guid accountId, Guid userId, string? currentPassword, string? code,
+        SecondFactorInput.Passkey? passkey, CancellationToken ct) =>
+        passkey is not null
+            ? WhenPasskeysOnAsync(passkey.RequestHost, () => stepUp.IssueAsync(accountId, userId, currentPassword, code, passkey, ct))
+            : stepUp.IssueAsync(accountId, userId, currentPassword, code, passkey: null, ct);
 
     public Task<Result> ConsumeStepUpGrantAsync(
         Guid accountId, Guid userId, string? stepUpToken, CancellationToken ct) =>

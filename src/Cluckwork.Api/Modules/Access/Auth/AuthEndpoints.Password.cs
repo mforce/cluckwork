@@ -51,7 +51,7 @@ public static partial class AuthEndpoints
     // specific authenticated user re-confirming their OWN credential — see
     // the class-level threat model on StepUpGrantService).
     private static async Task<IResult> StepUp(
-        StepUpRequest request, IAccessModule access, IValidator<StepUpRequest> validator,
+        StepUpRequest request, HttpRequest http, IAccessModule access, IValidator<StepUpRequest> validator,
         ICurrentUser currentUser, TenantContext tenant, HttpResponse response, CancellationToken ct)
     {
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
@@ -60,10 +60,19 @@ public static partial class AuthEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
+        SecondFactorInput.Passkey? passkey = null;
+        if (request.Passkey is { } answer)
+        {
+            if (CredentialJsonOf(answer.Credential) is not { } credential) return MissingCredential();
+            passkey = new SecondFactorInput.Passkey(answer.Ceremony, credential, http.Host.Host);
+        }
+
         var result = await access.IssueStepUpGrantAsync(
-            tenant.AccountId, currentUser.UserId, request.Password, request.Code, ct);
+            tenant.AccountId, currentUser.UserId, request.Password, request.Code, passkey, ct);
         if (result.Error is RetryLaterError retry)
             return RetryLater(response, retry);
+        if (result.Error is { Code: PasskeyErrorCodes.Off })
+            return Results.Problem(result.Error.Description, statusCode: StatusCodes.Status404NotFound, title: result.Error.Code);
         if (result.Error is { Code: StepUpErrorCodes.Retry })
         {
             // #1274 decision 11: the step could not be saved, so no grant.

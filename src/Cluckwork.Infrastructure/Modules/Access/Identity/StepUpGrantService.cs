@@ -137,6 +137,7 @@ public sealed class StepUpGrantService(
     IStepUpGrantRegistry registry,
     AuthSecurityEventLogger securityEvents,
     ITwoFactorCredentials twoFactor,
+    IPasskeyCredentials passkeys,
     IAuditWriter audit,
     ILogger<StepUpGrantService> logger) : IStepUpGrantService
 {
@@ -147,14 +148,28 @@ public sealed class StepUpGrantService(
         StepUpErrorCodes.Retry, "Your confirmation could not be saved. Step up again with the next code.");
 
     public async Task<Result<StepUpGrant>> IssueAsync(
-        Guid accountId, Guid userId, string currentPassword, string? code, CancellationToken ct = default)
+        Guid accountId, Guid userId, string? currentPassword, string? code,
+        SecondFactorInput.Passkey? passkey, CancellationToken ct = default)
     {
+        if (passkey is not null)
+        {
+            if (currentPassword is not null)
+                throw new ArgumentException("Send either a password or a passkey, not both.", nameof(passkey));
+
+            var passkeyUser = await userManager.FindByIdAsync(userId.ToString());
+            if (passkeyUser is null || passkeyUser.AccountId != accountId)
+                return Result.Failure<StepUpGrant>(SecondFactorErrors.PasskeyRefused);
+            return await IssueWithSecondFactorAsync(accountId, passkeyUser, passkey, ct);
+        }
+
+        ArgumentNullException.ThrowIfNull(currentPassword);
+
         if (await CurrentPasswordCheck.CheckCurrentPasswordAsync(
                 userManager, db, securityEvents, accountId, userId, currentPassword) is not { } user)
             return Result.Failure<StepUpGrant>(CurrentPasswordCheck.Incorrect);
 
-        if (user.TwoFactorEnabled)
-            return await IssueWithSecondFactorAsync(accountId, user, code, ct);
+        if (TwoFactorCredentials.SecondFactorsOf(user).Count > 0)
+            return await IssueWithSecondFactorAsync(accountId, user, new SecondFactorInput.Code(code), ct);
 
         // ResetFailedAccessCountAsync can reload a concurrently reset/disabled
         // row after an optimistic-concurrency loss. Preserve the exact
@@ -178,19 +193,18 @@ public sealed class StepUpGrantService(
         return Result.Success(grantToken.Mint(accountId, user));
     }
 
-    // #1274 decision 11. The password is already right; nothing is charged
-    // until the code is checked, and only an accepted code clears the lockout
-    // counter (decision 5). A failed commit hands out no grant, whatever the
-    // outcome, because the step may not have been saved.
+    // #1274 decision 11, #1443 (record 1282 decision 9): a passkey alone, or a
+    // code after the password was checked. A failed commit hands out no grant,
+    // whatever the outcome, because the step may not have been saved.
     private Task<Result<StepUpGrant>> IssueWithSecondFactorAsync(
-        Guid accountId, ApplicationUser user, string? code, CancellationToken ct) =>
-        SecondFactorProof.ProveAsync(db, twoFactor, accountId, user, code,
+        Guid accountId, ApplicationUser user, SecondFactorInput input, CancellationToken ct) =>
+        SecondFactorProof.ProveAsync(db, twoFactor, passkeys, securityEvents, accountId, user, input,
             async (accepted, token) =>
             {
                 await SecondFactorProof.WriteRecoveryCodeUsedAsync(audit, user.Id, accepted, token);
                 await db.SaveChangesAsync(token);
-                // The code check locked and reloaded this same tracked user, so
-                // the grant reads the row as it stands under the lock.
+                // The proof check locked and reloaded this same tracked user,
+                // so the grant reads the row as it stands under the lock.
                 return Result.Success(grantToken.Mint(accountId, user));
             },
             commitFailed: exception =>

@@ -197,7 +197,7 @@ public sealed partial class IdentityProvider
         // of the commit itself is not caught: the exception handler answers it
         // by type, with no pair, as it does for an unenrolled user (decided by
         // the maintainer on 2026-10-21, "Keep today's 500").
-        return await SecondFactorProof.ProveAsync(db, twoFactor, accountId, user, code,
+        return await SecondFactorProof.ProveAsync(db, twoFactor, passkeys, securityEvents, accountId, user, new SecondFactorInput.Code(code),
             async (accepted, token) =>
             {
                 // ChangePasswordAsync verifies the current password again. Keep
