@@ -151,6 +151,7 @@ const configRows = [
   ['src/routes/tests/helpers.ts', 'max-lines', [2, { max: 1500 }]],
   ['src/lib/test/fake.tsx', 'max-lines', [2, { max: 1500 }]],
   ['src/api/cluckwork/flocks.test.ts', 'no-restricted-imports', 0],
+  ['src/test/fixture.js', 'max-lines', 0],
 ];
 for (const [path, rule, expected] of configRows) {
   test(`${rule} at ${path} is ${JSON.stringify(expected)}`, async () => {

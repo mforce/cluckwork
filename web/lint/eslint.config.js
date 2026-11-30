@@ -33,7 +33,7 @@ const mountedFlagCleanup = [
 }));
 
 // Test code as FileSizeLimitTests reads it: *.test/*.spec files and anything in a test/ or tests/ folder.
-const testFiles = ['src/**/*.{test,spec}.{ts,tsx}', 'src/**/test/**', 'src/**/tests/**'];
+const testFiles = ['src/**/*.{test,spec}.{ts,tsx}', 'src/**/test/**/*.{ts,tsx}', 'src/**/tests/**/*.{ts,tsx}'];
 // The per-locale message catalogs, as FileSizeLimitTests reads them.
 const localeCatalogs = ['src/i18n/[a-z][a-z].ts'];
 const noDisable = ' Do not silence this with an eslint-disable comment (web/AGENTS.md).';
