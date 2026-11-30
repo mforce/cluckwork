@@ -91,17 +91,28 @@ public sealed partial class SecondFactorLoginTests
     // the client address only. Nothing the sink received during the request,
     // in any event's message, properties or exception, names the user or a
     // credential.
-    private void AssertIdentityFree(string securityEvent, int before, string email, EnrolledFactor factor, string challenge, string code)
+    private void AssertIdentityFree(string securityEvent, int before, string email, EnrolledFactor factor, string challenge, string code) =>
+        AssertIdentityFree(securityEvent, before, allowAccountId: false,
+            email, factor.UserId.ToString(), factor.UserId.ToString("N"), challenge, code);
+
+    // Authenticated passkey refusals also carry AccountId from the request's
+    // tenant log scope, never the user id, email, ceremony or credential.
+    private void AssertPasskeyFailedIdentityFree(int before, PasskeyUser user, Guid ceremony, string credential) =>
+        AssertIdentityFree(SecurityEvents.PasskeyFailed, before, allowAccountId: true,
+            user.Email, user.UserId.ToString(), user.UserId.ToString("N"), ceremony.ToString(), ceremony.ToString("N"), credential);
+
+    private void AssertIdentityFree(string securityEvent, int before, bool allowAccountId, params string[] secrets)
     {
         var during = factory.Sink.Events.Skip(before).ToList();
         var emitted = Assert.Single(during, e =>
             e.Properties.TryGetValue("SecurityEvent", out var value) && value is ScalarValue { Value: string name } && name == securityEvent);
-        Assert.StartsWith("`ClientIp` only.", PolicyFieldsFor(securityEvent));
-        Assert.Equal(["ClientIp", "SecurityEvent"], emitted.Properties.Keys.Where(key => !HostMetadata.Contains(key)).Order());
+        Assert.StartsWith("`ClientIp` only", PolicyFieldsFor(securityEvent));
+        Assert.Equal(["ClientIp", "SecurityEvent"],
+            emitted.Properties.Keys.Where(key => !HostMetadata.Contains(key) && (!allowAccountId || key != "AccountId")).Order());
         foreach (var logged in during)
         {
             var everything = $"{logged.RenderMessage()} {string.Join(" ", logged.Properties.Select(p => $"{p.Key}={p.Value}"))} {logged.Exception}";
-            foreach (var secret in new[] { email, factor.UserId.ToString(), factor.UserId.ToString("N"), challenge, code })
+            foreach (var secret in secrets)
                 Assert.DoesNotContain(secret, everything, StringComparison.OrdinalIgnoreCase);
         }
     }

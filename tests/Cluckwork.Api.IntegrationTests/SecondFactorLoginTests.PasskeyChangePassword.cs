@@ -2,6 +2,7 @@ using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
+using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -32,6 +33,10 @@ public sealed partial class SecondFactorLoginTests
     public async Task APasskeyUser_ChangesPassword_WithCurrentPasswordAndPasskey()
     {
         var (user, client, _) = await SignedInPasskeyUserAsync(counts: true);
+        var otherTokens = await TestHarness.ReadTokensAsync(await SignInWithPasskeyAsync(user.Key));
+        await SetUserAsync(user.AccountId, user.UserId, u => u.AccessFailedCount = 2);
+        var epochBefore = await factory.WithTenantScopeAsync(user.AccountId, db => db.Users.AsNoTracking()
+            .Where(u => u.Id == user.UserId).Select(u => u.CredentialEpoch).SingleAsync());
         var countBefore = await SignCountOfAsync(user.AccountId, user.UserId);
         var ceremony = await StartStepUpPasskeyAsync(client);
 
@@ -41,10 +46,16 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(string.IsNullOrEmpty((await TestHarness.ReadTokensAsync(response)).AccessToken));
         Assert.False(await CeremonyExistsAsync(ceremony.Id), "the finish kept the ceremony");
-        Assert.True(await PasswordSignsInAsync(user.Email, NewPassword));
-        Assert.False(await PasswordSignsInAsync(user.Email, TestHarness.Password));
+        Assert.Equal(0, (await CountersAsync(user.AccountId, user.UserId)).AccessFailed);
+        var epochAfter = await factory.WithTenantScopeAsync(user.AccountId, db => db.Users.AsNoTracking()
+            .Where(u => u.Id == user.UserId).Select(u => u.CredentialEpoch).SingleAsync());
+        Assert.Equal(epochBefore + 1, epochAfter);
         var countAfter = await SignCountOfAsync(user.AccountId, user.UserId);
         Assert.True(countAfter > countBefore, "RecordUseAsync did not save the new sign count");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Anonymous()
+            .PostRefreshAsync(otherTokens.RefreshToken, expectedAccount: user.AccountId.ToString())).StatusCode);
+        Assert.True(await PasswordSignsInAsync(user.Email, NewPassword));
+        Assert.False(await PasswordSignsInAsync(user.Email, TestHarness.Password));
     }
 
     // G9.2: the password alone answers 400 Auth.SecondFactorRequired and
@@ -114,7 +125,7 @@ public sealed partial class SecondFactorLoginTests
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        AssertPasskeyFailedIdentityFree(before: 0, user, ceremony, credential);
         Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
         Assert.False(await CeremonyExistsAsync(ceremony), "a refused finish kept the ceremony");
         Assert.True(await PasswordSignsInAsync(user.Email, TestHarness.Password));

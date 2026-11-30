@@ -133,9 +133,49 @@ public sealed partial class SecondFactorLoginTests
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        AssertPasskeyFailedIdentityFree(before: 0, user, ceremony, credential);
         Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
         Assert.False(await CeremonyExistsAsync(ceremony), "a refused finish kept the ceremony");
+    }
+
+    // G9.1: the caller's own SecondStep ceremony is refused at step-up and spent.
+    [Fact]
+    public async Task ASecondStepCeremony_IsRefusedAtStepUp_AndSpent()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var pending = await factory.PasswordStepAsync(user.Email);
+        var secondStep = await StartSecondStepAsync(pending.Challenge);
+        var assertion = user.Key.Assert(secondStep.Options);
+        var before = await CountersAsync(user.AccountId, user.UserId);
+        factory.Sink.Events.Clear();
+
+        var response = await StepUpWithPasskeyAsync(client, secondStep.Id, assertion);
+
+        await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
+        AssertPasskeyFailedIdentityFree(before: 0, user, secondStep.Id, assertion);
+        Assert.False(await CeremonyExistsAsync(secondStep.Id), "a refused finish kept the ceremony");
+    }
+
+    // Record 1282 decision 8: a locked-out user is refused a passkey step-up,
+    // gets no grant, spends the ceremony, charges nothing and logs one event.
+    [Fact]
+    public async Task ALockedPasskeyUser_IsRefusedAtStepUp_AndChargesNothing()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        await SetUserAsync(user.AccountId, user.UserId, u => u.LockoutEnd = factory.Clock.GetUtcNow().AddMinutes(15));
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var assertion = user.Key.Assert(ceremony.Options);
+        var before = await CountersAsync(user.AccountId, user.UserId);
+        factory.Sink.Events.Clear();
+
+        var response = await StepUpWithPasskeyAsync(client, ceremony.Id, assertion);
+
+        await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
+        Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
+        AssertPasskeyFailedIdentityFree(before: 0, user, ceremony.Id, assertion);
+        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.False(await CeremonyExistsAsync(ceremony.Id), "a refused finish kept the ceremony");
     }
 
     // G9.1: an unbound sign-in ceremony is refused at step-up and spent.
@@ -328,22 +368,36 @@ public sealed partial class SecondFactorLoginTests
     }
 
     // Promised 2026-11-27 event test: VerifyAsync itself logs nothing for a
-    // refused passkey; only the finish that asked does.
+    // refused passkey (neither on a missing ceremony nor after AssertAsync
+    // refuses an assertion); only the finish that asked does.
     [Fact]
     public async Task VerifyAsync_LogsNoEvent_ForARefusedPasskey()
     {
-        var (user, _, _) = await SignedInPasskeyUserAsync();
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var assertion = user.Key.Assert(ceremony.Options, uv: false);
         factory.Sink.Events.Clear();
 
         using var scope = factory.Services.CreateScope();
+        scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var row = await db.Users.IgnoreQueryFilters().AsNoTracking().SingleAsync(u => u.Id == user.UserId);
         var binding = new ProofBinding(row.CredentialEpoch, ProofBinding.HashStamp(row.SecurityStamp), SignIns: null);
         var twoFactor = scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>();
-        var outcome = await TestHarness.InTransactionAsync(db, ct => twoFactor.VerifyAsync(user.AccountId, user.UserId,
-            new FactorProof.Passkey(Ceremony: null, "{}", ExpectedCredentialId: null, "localhost"), binding, ct));
+        var passkeys = scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>();
 
-        Assert.IsType<FactorOutcome.Rejected>(outcome);
+        var refusedNull = await TestHarness.InTransactionAsync(db, ct => twoFactor.VerifyAsync(user.AccountId, user.UserId,
+            new FactorProof.Passkey(Ceremony: null, "{}", ExpectedCredentialId: null, "localhost"), binding, ct));
+        var refusedAssertion = await TestHarness.InTransactionAsync(db, async ct =>
+        {
+            var consumed = await passkeys.ConsumeAsync(ceremony.Id, CeremonyPurpose.StepUp, user.UserId, ct);
+            Assert.NotNull(consumed);
+            return await twoFactor.VerifyAsync(user.AccountId, user.UserId,
+                new FactorProof.Passkey(consumed, assertion, ExpectedCredentialId: null, "localhost"), binding, ct);
+        });
+
+        Assert.IsType<FactorOutcome.Rejected>(refusedNull);
+        Assert.IsType<FactorOutcome.Rejected>(refusedAssertion);
         Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 }

@@ -261,4 +261,28 @@ public sealed partial class SecondFactorLoginTests
         Assert.True(routes.Count >= 7, $"the walk found {routes.Count} anonymous auth routes, below its floor of 7");
         Assert.Equal(expected.OrderBy(r => r.Key), routes.OrderBy(r => r.Key));
     }
+
+    // #1282 decision 13, #1443: every authenticated passkey options route under
+    // /api/v1/auth carries the login rate-limit policy.
+    [Fact]
+    public void AuthenticatedPasskeyOptionsRoutes_CarryTheLoginRateLimit()
+    {
+        var expected = new Dictionary<string, string?>
+        {
+            ["POST /api/v1/auth/passkeys/options"] = RateLimitingOptions.LoginPolicyName,
+            ["POST /api/v1/auth/step-up/passkey-options"] = RateLimitingOptions.LoginPolicyName,
+        };
+        var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText is { } raw
+                && raw.StartsWith("/api/v1/auth/", StringComparison.Ordinal)
+                && (raw.EndsWith("/options", StringComparison.Ordinal) || raw.EndsWith("/passkey-options", StringComparison.Ordinal))
+                && e.Metadata.GetMetadata<IAllowAnonymous>() is null
+                && e.Metadata.GetOrderedMetadata<IAuthorizeData>().Count > 0)
+            .SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(method => new KeyValuePair<string, string?>(
+                $"{method} {e.RoutePattern.RawText}", e.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName)))
+            .ToList();
+
+        Assert.True(routes.Count >= 2, $"the walk found {routes.Count} authenticated passkey options routes, below its floor of 2");
+        Assert.Equal(expected.OrderBy(r => r.Key), routes.OrderBy(r => r.Key));
+    }
 }

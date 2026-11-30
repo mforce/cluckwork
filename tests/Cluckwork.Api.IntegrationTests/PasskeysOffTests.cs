@@ -109,16 +109,29 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
 
     // #1443 (record 1282 decision 5): while passkeys are off, the step-up
     // options route and passkey answers at step-up and change-password answer
-    // 404 Passkeys.Off, and a seeded passkey user's password alone still
-    // answers 400 Auth.SecondFactorRequired on both routes.
+    // 404 Passkeys.Off without spending a ceremony, charging a counter or
+    // logging an event; a seeded passkey user's password alone still answers
+    // 400 Auth.SecondFactorRequired on both routes.
     [Fact]
     public async Task APasskeyUsersStepUpAndChangePassword_Answer404Off_AndPasswordAloneIsSecondFactorRequired_WhilePasskeysAreOff()
     {
         var email = $"off-stepup-{Guid.NewGuid():N}@test.local";
         var (accountId, userId, client) = await SignedInAsync(email);
         await factory.SeedPasskeysAsync(accountId, userId, 1);
-        var passkey = new { ceremony = Guid.NewGuid(), credential = new { id = "AQID" } };
+        var ceremonyId = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Cluckwork.Infrastructure.Persistence.AppDbContext>();
+            db.PasskeyCeremonies.Add(new PasskeyCeremony
+            {
+                Id = ceremonyId, Purpose = CeremonyPurpose.StepUp, UserId = userId,
+                State = "state", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
+            });
+            await db.SaveChangesAsync();
+        }
+        var passkey = new { ceremony = ceremonyId, credential = new { id = "AQID" } };
         var newPassword = TemporaryPassword.Generate();
+        var eventsBefore = factory.Sink.Events.Count;
 
         var options = await client.PostAsync("/api/v1/auth/step-up/passkey-options", null);
         var stepUpPasskey = await client.PostWithKeyAsync("/api/v1/auth/step-up", Guid.NewGuid().ToString(), new { passkey });
@@ -134,6 +147,20 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
         Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(changePasskey));
         Assert.Equal((HttpStatusCode.BadRequest, "Auth.SecondFactorRequired"), await TitleOf(stepUpPassword));
         Assert.Equal((HttpStatusCode.BadRequest, "Auth.SecondFactorRequired"), await TitleOf(changePassword));
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Cluckwork.Infrastructure.Persistence.AppDbContext>();
+            Assert.True(await db.PasskeyCeremonies.AnyAsync(c => c.Id == ceremonyId), "Passkeys.Off spent an existing ceremony");
+        }
+        var counters = await factory.WithTenantScopeAsync(accountId, db => db.Users.AsNoTracking()
+            .Where(u => u.Id == userId).Select(u => new { u.AccessFailedCount, u.SecondFactorFailures }).SingleAsync());
+        Assert.Equal(new { AccessFailedCount = 0, SecondFactorFailures = 0 }, counters);
+        var loggedEvents = factory.Sink.Events.Skip(eventsBefore)
+            .Where(e => e.Properties.TryGetValue("SecurityEvent", out var v)
+                && v is ScalarValue { Value: Cluckwork.Application.Common.SecurityEvents.PasskeyFailed
+                    or Cluckwork.Application.Common.SecurityEvents.LoginFailed })
+            .ToList();
+        Assert.Empty(loggedEvents);
     }
 
     // Decision 5: a finish while off answers 404 before the grant is read, so a
