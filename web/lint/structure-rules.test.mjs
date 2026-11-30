@@ -162,11 +162,14 @@ test('the two local rules report their own messages', async () => {
 const misconfigured = {
   'an empty selector list': [],
   'a selector listed twice': [{ selector: 'Literal', message: 'a' }, { selector: 'Literal', message: 'b' }],
+  'an empty selector': [{ selector: '', message: 'a' }],
+  'an empty message': [{ selector: 'Literal', message: '' }],
 };
 for (const [shape, options] of Object.entries(misconfigured)) {
   test(`${bareHook} refuses ${shape}`, async () => {
     const strict = new ESLint({ cwd: web, overrideConfig: { files: ['src/**/*.{ts,tsx}'], rules: { [bareHook]: ['error', ...options] } } });
-    await assert.rejects(strict.lintText('export const c = "x";', { filePath: `${web}${outsideTest}` }));
+    // A text no selector matches, so only the configuration can be refused.
+    await assert.rejects(strict.lintText('export {};', { filePath: `${web}${outsideTest}` }));
   });
 }
 
