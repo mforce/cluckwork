@@ -86,7 +86,8 @@ public sealed class TwoFactorOwnershipTests
     // TwoFactorCredentials held 25 owned references on 2026-10-29.
     private const int OwnedFloor = 20;
 
-    private sealed record Hit(string Kind, string Container, string? Method, string Member, string Location);
+    // Position is the node's start in its file, so two hits of one member compare by order in the tree.
+    private sealed record Hit(string Kind, string Container, string? Method, string Member, string Location, int Position = 0);
 
     private static readonly Lazy<IReadOnlyList<Hit>> RealTree = new(() => Walk(SourceRoot()));
 
@@ -155,17 +156,124 @@ public sealed class TwoFactorOwnershipTests
         Assert.True(missing.Count == 0, "TwoFactorEnabled is written without a CredentialEpoch write in:\n  " + string.Join("\n  ", missing));
     }
 
+    // #1481: a member that turns two-factor on or off, or stages token rows
+    // (StageProtectedAsync, StageRecoveryCodes), checks the farm it was given
+    // is the resolved tenant, as ClearAsync now does. The check is
+    // TwoFactorCredentials' own method, keyed by its declared signature, called
+    // directly in the member (a call inside a lambda or local function does not
+    // count) with one of the member's own parameters, before its first such
+    // write in the tree. Held today: StartEnrolmentAsync, ConfirmEnrolmentAsync,
+    // RegenerateRecoveryCodesAsync and ClearAsync. The two staging methods are
+    // keyed by their declared signatures, and only they may call the private
+    // AddRow (OnlyTheStagingWriters_AddTokenRows). Not followed: a token row
+    // added to the token set other than through AddRow, token-row deletes (VerifyRecoveryAsync deletes a used recovery code at sign-in, with
+    // no check; a check after a member's deletes but before its flag write or
+    // staging passes), and a check in a branch (behind an early return, under
+    // if (false), in a try with an empty catch) or with the member's other Guid
+    // parameter. A write inside a local function counts where
+    // the function is declared, not where it is called: one declared after the
+    // check but called before it passes, and the mirror form fails closed.
+    [Fact]
+    public void EveryMemberThatWritesTwoFactorState_ChecksTheTenantFirst()
+    {
+        Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Member == TenantCheck);
+        Assert.All(StagingWriters, staging => Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Member == staging));
+        var writers = RealTree.Value.Where(IsWrite).Select(h => h.Method).Distinct().Count();
+        Assert.True(writers >= 4, $"the walk found {writers} members that write two-factor state, below its floor of 4");
+        var missing = Unchecked(RealTree.Value, TenantCheck);
+        Assert.True(missing.Count == 0, $"two-factor state is written without first calling {TenantCheck} with the member's own parameter in:\n  "
+            + string.Join("\n  ", missing));
+    }
+
+    [Theory]
+    [InlineData("NoCheck", "user.TwoFactorEnabled = true;")]
+    [InlineData("CheckAfterTheWrite", "user.TwoFactorEnabled = true;\nRequireTenant(accountId);")]
+    [InlineData("NotAParameter", "RequireTenant(Guid.Empty);\nuser.TwoFactorEnabled = true;")]
+    [InlineData("InALambda", "System.Action never = () => RequireTenant(accountId);\nuser.TwoFactorEnabled = true;")]
+    [InlineData("InALocalFunctionWithItsOwnParameter", "void Check(Guid farm) => RequireTenant(farm);\nCheck(accountId);\nuser.TwoFactorEnabled = true;")]
+    [InlineData("StagingWithNoCheck", "credentials.StageRecoveryCodes(user.Id, []);")]
+    public void AFixtureWrite_WithoutAnEarlierTenantCheck_IsCaught(string shape, string body) =>
+        Assert.True(Unchecked(WalkFixture(body), FixtureTenantCheck).Contains(FixtureMember), $"{shape}: not caught");
+
+    [Theory]
+    [InlineData("OnTheLineBefore", "RequireTenant(accountId);\nuser.TwoFactorEnabled = true;")]
+    [InlineData("OnTheSameLine", "RequireTenant(accountId); user.TwoFactorEnabled = true;")]
+    [InlineData("BeforeStaging", "RequireTenant(accountId);\ncredentials.StageRecoveryCodes(user.Id, []);")]
+    public void AFixtureWrite_AfterTheTenantCheck_IsNotFlagged(string shape, string body) =>
+        Assert.True(Unchecked(WalkFixture(body), FixtureTenantCheck).Count == 0, $"{shape}: flagged");
+
+    // The private AddRow is the one place that adds a token row; only the two staging writers call it, so a third
+    // caller cannot add rows past the tenant fact.
+    [Fact]
+    public void OnlyTheStagingWriters_AddTokenRows()
+    {
+        Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Member == AddRow);
+        var callers = RealTree.Value.Where(h => h.Kind == "adds a token row").Select(h => h.Method ?? "").ToHashSet();
+        Assert.True(callers.Count >= 2, $"the walk found {callers.Count} callers of AddRow, below its floor of 2");
+        var others = callers.Where(c => !StagingWriters.Contains(c)).Order(StringComparer.Ordinal).ToList();
+        Assert.True(others.Count == 0, "AddRow is called outside the two staging writers in:\n  " + string.Join("\n  ", others));
+    }
+
+    private const string AddRow = "Cluckwork.Infrastructure: " + Identity + "TwoFactorCredentials.AddRow(System.Guid, string, string?)";
+
+    private static bool IsWrite(Hit h) => h.Kind is "assigns" or "selects" && h.Member == "TwoFactorEnabled" || h.Kind == "stages";
+
+    // Writers whose first call to the check does not come before their first write in the tree.
+    private static List<string> Unchecked(IReadOnlyList<Hit> hits, string check)
+    {
+        var firstWrite = hits.Where(IsWrite).GroupBy(h => h.Method ?? "").ToDictionary(g => g.Key, g => g.Min(h => h.Position));
+        var firstCheck = hits.Where(h => h.Kind == "checks tenant" && h.Member == check)
+            .GroupBy(h => h.Method ?? "").ToDictionary(g => g.Key, g => g.Min(h => h.Position));
+        return firstWrite.Where(w => !firstCheck.TryGetValue(w.Key, out var position) || position >= w.Value)
+            .Select(w => w.Key).Order(StringComparer.Ordinal).ToList();
+    }
+
+    private const string TenantCheck = "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.TwoFactorCredentials.RequireTenant(System.Guid)";
+
+    // The two methods that stage token rows, keyed by their declared signatures.
+    private static readonly string[] StagingWriters =
+    [
+        "Cluckwork.Infrastructure: " + Identity + "TwoFactorCredentials.StageProtectedAsync(System.Guid, " + Identity
+            + "ProtectedTwoFactorValue, string, System.Threading.CancellationToken)",
+        "Cluckwork.Infrastructure: " + Identity + "TwoFactorCredentials.StageRecoveryCodes(System.Guid, System.Collections.Generic.IEnumerable<string>)",
+    ];
+    private const string FixtureMember = "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Fixture.Probe.Run(" + UserType + ", System.Guid)";
+    private const string FixtureTenantCheck = "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Fixture.Probe.RequireTenant(System.Guid)";
+
+    // One member, Probe.Run, compiled into the real Infrastructure compilation; its body runs one statement per line.
+    private static IReadOnlyList<Hit> WalkFixture(string body)
+    {
+        var infrastructure = PasskeyOwnershipTests.Compilations.Value.Infrastructure;
+        var source = $$"""
+            using Cluckwork.Infrastructure.Modules.Access.Identity;
+
+            namespace Cluckwork.Infrastructure.Fixture;
+
+            internal sealed class Probe(TwoFactorCredentials credentials)
+            {
+                public void Run(ApplicationUser user, Guid accountId)
+                {
+                    {{body}}
+                }
+
+                private void RequireTenant(Guid accountId) => _ = accountId;
+            }
+            """;
+        var tree = CSharpSyntaxTree.ParseText(source, (CSharpParseOptions)infrastructure.SyntaxTrees.First().Options,
+            Path.Combine(SourceRoot(), "Cluckwork.Infrastructure", "Fixture", "Probe.cs"));
+        var model = infrastructure.AddSyntaxTrees(tree).GetSemanticModel(tree);
+        var errors = model.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        Assert.True(errors.Count == 0, "the fixture does not compile:\n" + string.Join("\n", errors));
+        return [.. WalkTree(model, tree, SourceRoot(), OwnedColumns(infrastructure))];
+    }
+
     private static string SourceRoot() => Path.Combine(
         GuardScanner.FindRepoRoot(AppContext.BaseDirectory) ?? throw new InvalidOperationException("Cluckwork.slnx not found"), "src");
 
     private static IReadOnlyList<Hit> Walk(string srcRoot)
     {
-        var (infrastructure, dependents) = InfrastructureAndDependents(srcRoot);
-
-        var user = infrastructure.GetTypeByMetadataName(UserType) ?? throw new InvalidOperationException(UserType + " not found");
-        var owned = user.GetMembers().OfType<IPropertySymbol>().Select(p => p.Name)
-            .Where(n => n.StartsWith("SecondFactor", StringComparison.Ordinal)).Append("TwoFactorEnabled").ToHashSet();
-        Assert.True(owned.Count >= OwnedColumnFloor, $"found {owned.Count} owned columns on {UserType}, below its floor of {OwnedColumnFloor}");
+        var (infrastructure, dependents) = PasskeyOwnershipTests.Compilations.Value;
+        var owned = OwnedColumns(infrastructure);
 
         var hits = owned.Select(column => new Hit("column", UserType, null, column, UserType)).ToList();
         foreach (var compilation in dependents.Prepend(infrastructure))
@@ -196,6 +304,15 @@ public sealed class TwoFactorOwnershipTests
         return (infrastructure, dependents);
     }
 
+    private static HashSet<string> OwnedColumns(Compilation infrastructure)
+    {
+        var user = infrastructure.GetTypeByMetadataName(UserType) ?? throw new InvalidOperationException(UserType + " not found");
+        var owned = user.GetMembers().OfType<IPropertySymbol>().Select(p => p.Name)
+            .Where(n => n.StartsWith("SecondFactor", StringComparison.Ordinal)).Append("TwoFactorEnabled").ToHashSet();
+        Assert.True(owned.Count >= OwnedColumnFloor, $"found {owned.Count} owned columns on {UserType}, below its floor of {OwnedColumnFloor}");
+        return owned;
+    }
+
     private static IEnumerable<Hit> WalkTree(SemanticModel model, SyntaxTree tree, string srcRoot, HashSet<string> ownedColumns)
     {
         var root = tree.GetRoot();
@@ -210,7 +327,7 @@ public sealed class TwoFactorOwnershipTests
             var container = enclosing?.ContainingType ?? enclosing as INamedTypeSymbol;
             while (container?.ContainingType is { } outer) container = outer;
             var line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-            return new Hit(kind, container is null ? "<none>" : Key(container), method is null ? null : Key(method), member, $"{file}:{line}");
+            return new Hit(kind, container is null ? "<none>" : Key(container), method is null ? null : Key(method), member, $"{file}:{line}", node.SpanStart);
         }
 
         foreach (var declaration in root.DescendantNodes().Where(n => n is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax))
@@ -293,6 +410,15 @@ public sealed class TwoFactorOwnershipTests
                 yield return At(node, "assigns", target.Name);
             if (operation is IInvocationOperation invocation && EntrySelection(invocation).Any(p => p.Name == "TwoFactorEnabled" && IsUserColumn(p)))
                 yield return At(node, "selects", "TwoFactorEnabled");
+            if (operation is IInvocationOperation { TargetMethod.Name: "RequireTenant", Arguments: [{ Value: var argument }] } check
+                && model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol { MethodKind: not (MethodKind.LocalFunction or MethodKind.AnonymousFunction) } member
+                && Unconverted(argument) is IParameterReferenceOperation { Parameter: var farm }
+                && SymbolEqualityComparer.Default.Equals(farm.ContainingSymbol, member))
+                yield return At(node, "checks tenant", Key(check.TargetMethod));
+            if (operation is IInvocationOperation { TargetMethod: var staging } && StagingWriters.Contains(Key(staging.OriginalDefinition)))
+                yield return At(node, "stages", staging.Name);
+            if (operation is IInvocationOperation { TargetMethod: var adding } && Key(adding.OriginalDefinition) == AddRow)
+                yield return At(node, "adds a token row", "AddRow");
         }
     }
 
