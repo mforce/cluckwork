@@ -24,7 +24,7 @@ Rules for the React SPA. The root [`AGENTS.md`](../AGENTS.md) applies too.
 ## Lint
 
 - `npm run lint` runs ESLint from its own install in `web/lint/`. Run `npm ci --prefix lint` once.
-- Never silence a structure rule (the API facade, `cluckwork/*`, `max-lines`) with an `eslint-disable` comment; fix the code. Nothing refuses such a comment but review. Each structure rule has rows in `lint/structure-rules.test.mjs`, which CI runs with every `lint/*.test.mjs`.
+- Never silence a structure rule (the API facade, `cluckwork/*`, `max-lines`) with an `eslint-disable` comment; fix the code. A row in `lint/structure-rules.test.mjs` fails on such a comment in `src/`, and on one that names no rule. Each structure rule has rows in `lint/structure-rules.test.mjs`, which CI runs with every `lint/*.test.mjs`.
 - `max-lines` holds `FileSizeLimitTests`' limits: 500 lines, 1,500 for test code. Split a file that reaches it. The legacy test files are suppressed for it, and `FileSizeLimitTests` holds each to its cap.
 - `web/lint/eslint-suppressions.json` may only shrink. The one exception is a rule the base config did not apply to a file: its entry may record at most the sites that rule finds in the file's base source. Never run `--suppress-all` or `--suppress-rule` to admit a new violation. After you fix a suppressed violation, run `npm run lint -- --prune-suppressions`, and delete entries for deleted files by hand.
 - Never fix an `exhaustive-deps` finding with auto-fix. A wrong dependency array can loop renders.

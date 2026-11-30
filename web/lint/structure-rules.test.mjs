@@ -1,6 +1,7 @@
 // Rows for the structure rules in eslint.config.js, linted in memory with the real config.
 // Run from web/: node --test lint/structure-rules.test.mjs (CI's Lint step runs every lint/*.test.mjs).
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { ESLint } from 'eslint';
@@ -157,3 +158,18 @@ for (const [path, rule, expected] of configRows) {
     assert.deepEqual(expected === 0 ? (setting?.[0] ?? 0) : setting, expected);
   });
 }
+
+// A comment can switch a structure rule off for a line, and no ESLint setting refuses it. Every eslint-disable
+// comment in src/ (line, next-line or block form) must name its rules, and none of them a structure rule.
+const structureRule = /^(?:cluckwork\/|no-restricted-imports$|max-lines$)/;
+test('no eslint-disable comment in src/ switches off a structure rule', () => {
+  const files = globSync('src/**/*.{ts,tsx}', { cwd: web });
+  assert.ok(files.length > 400, `walked only ${files.length} files`);
+  const found = files.flatMap((file) => [...readFileSync(`${web}${file}`, 'utf8').matchAll(/eslint-disable(?:-next-line|-line)?([^\n]*)/g)]
+    .filter(([, rest]) => {
+      const names = rest.split('--')[0].replace('*/', '').split(',').map((s) => s.trim()).filter(Boolean);
+      return names.length === 0 || names.some((n) => structureRule.test(n));
+    })
+    .map(([comment]) => `${file}: ${comment}`));
+  assert.deepEqual(found, []);
+});
