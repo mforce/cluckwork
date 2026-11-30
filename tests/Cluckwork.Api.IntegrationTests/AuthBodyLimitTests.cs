@@ -260,7 +260,7 @@ public sealed class AuthBodyLimitTests(AuthBodyLimitFactory factory)
             new { role = new string('a', 4096) });
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, changeRole.StatusCode);
 
-        // change-password (authenticated, 8 KB cap since #1443)
+        // change-password (authenticated, 8 KB cap)
         var changePassword = await client.PostAsJsonAsync("/api/v1/auth/change-password",
             new { currentPassword = TestHarness.Password, newPassword = new string('a', 8192) });
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, changePassword.StatusCode);

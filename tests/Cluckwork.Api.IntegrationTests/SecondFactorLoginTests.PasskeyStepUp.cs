@@ -443,9 +443,9 @@ public sealed partial class SecondFactorLoginTests
         Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
-    // Promised 2026-11-27 event test: VerifyAsync itself logs nothing for a
-    // refused passkey (neither on a missing ceremony nor after AssertAsync
-    // refuses an assertion); only the finish that asked does.
+    // VerifyAsync itself logs nothing for a refused passkey (neither on a
+    // missing ceremony nor after AssertAsync refuses an assertion); only the
+    // finish that asked does.
     [Fact]
     public async Task VerifyAsync_LogsNoEvent_ForARefusedPasskey()
     {

@@ -138,8 +138,7 @@ public static partial class AuthEndpoints
         group.MapPost("/change-password", ChangePassword)
             .RequireAuthorization()
             .RequireRateLimiting(RateLimitingOptions.LoginPolicyName)
-            // #1443: raised from 4 KB to 8 KB to carry a passkey assertion,
-            // matching the second sign-in step and step-up.
+            // 8 KB: carries a passkey assertion (#1443).
             .WithMaxRequestBodyBytes(8192)
             .WithName("ChangeOwnPassword")
             .WithSummary("Change your own password; signs out other devices.");
@@ -156,8 +155,7 @@ public static partial class AuthEndpoints
         group.MapPost("/step-up", StepUp)
             .RequireAuthorization()
             .RequireRateLimiting(RateLimitingOptions.LoginPolicyName)
-            // #1443: raised from 4 KB to 8 KB to carry a passkey assertion,
-            // matching the second sign-in step.
+            // 8 KB: carries a passkey assertion, matching the second sign-in step (#1443).
             .WithMaxRequestBodyBytes(8192)
             .WithName("StepUp")
             .WithSummary("Re-confirm the current password (and code) or a passkey; returns a short-lived step-up grant.");
