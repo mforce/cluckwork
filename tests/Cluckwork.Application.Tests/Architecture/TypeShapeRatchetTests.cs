@@ -1,3 +1,4 @@
+using Cluckwork.Analyzers;
 using Cluckwork.Application.Tests.TenantBypass;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -213,10 +214,10 @@ public sealed class TypeShapeRatchetTests
         }
     }
 
-    // The way out a failure names, by what the type is: a module contract grows by a new contract beside it, any other
-    // interface by a new interface beside it in its module, an endpoints class by a new endpoints class, any other
-    // type by a new type that takes the new responsibility. Only a worker who believes the type should grow anyway
-    // takes the decision to the maintainer.
+    // The way out a failure names, by what the type is: a module contract (ModuleContracts.OwnerOf, the rule every
+    // guard reads) grows by a new contract beside it, any other interface by a new interface beside it in its module,
+    // an endpoints class by a new endpoints class, any other type by a new type that takes the new responsibility.
+    // Only a worker who believes the type should grow anyway takes the decision to the maintainer.
     internal static string Advice(string kind, string type)
     {
         var name = type[(type.IndexOf(": ", StringComparison.Ordinal) + 2)..];
@@ -224,7 +225,7 @@ public sealed class TypeShapeRatchetTests
         {
             "constructor" => "Move the new responsibility into a new class that takes the new dependency. Do not wrap dependencies in a " +
                 "parameter object or inject a service locator (IServiceProvider) to get under the number.",
-            "interface" when name.Contains(".Contracts.", StringComparison.Ordinal) =>
+            "interface" when ModuleContracts.OwnerOf(name[..name.LastIndexOf('.')], false) is not null =>
                 "Put the new members on a new small contract interface in the module's Contracts folder, as IAccessOperations sits beside IAccessModule.",
             "interface" => "Put the new members on a new small interface beside this one, in the same module; moving a type into a " +
                 "Contracts folder is a reviewed policy change.",
@@ -246,6 +247,7 @@ public sealed class TypeShapeRatchetTests
     [InlineData("constructor", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.AccessModule", "a new class that takes the new dependency")]
     [InlineData("interface", "Cluckwork.Application: Cluckwork.Application.Modules.Access.Contracts.IAccessModule", "a new small contract interface in the module's Contracts folder")]
     [InlineData("interface", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IPasskeyCredentials", "a new small interface beside this one, in the same module")]
+    [InlineData("interface", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Farm.Contracts.IFarmLookAlike", "a new small interface beside this one, in the same module")]
     [InlineData("files", "Cluckwork.Api: Cluckwork.Api.Modules.Access.Auth.AuthEndpoints", "a new endpoints class")]
     [InlineData("files", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider", "into a new type")]
     public void Advice_FitsWhatTheTypeIs(string kind, string type, string way) => Assert.Contains(way, Advice(kind, type), StringComparison.Ordinal);
