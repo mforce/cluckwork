@@ -5,7 +5,6 @@ using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Api.RateLimiting;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -253,11 +252,12 @@ public sealed partial class SecondFactorLoginTests
         Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
-    // #143, #1274 decision 6, #1282 decision 13: every anonymous route under
-    // /api/v1/auth carries its named per-address policy. A new anonymous route
-    // fails this until it gets a row.
+    // #143, #1274 decision 6, #1282 decision 13, #1443: every route under
+    // /api/v1/auth — anonymous and authenticated — carries its named rate-limit
+    // policy (or an explicit null entry with the reason it carries none). Any
+    // new route under /api/v1/auth fails this until it gets a row.
     [Fact]
-    public void EveryAnonymousAuthRoute_CarriesItsNamedRateLimit()
+    public void EveryAuthRoute_CarriesItsNamedRateLimit()
     {
         var expected = new Dictionary<string, string?>
         {
@@ -269,32 +269,21 @@ public sealed partial class SecondFactorLoginTests
             ["POST /api/v1/auth/refresh"] = RateLimitingOptions.RefreshPolicyName,
             // Logout ends a session and spends nothing a guesser wants.
             ["POST /api/v1/auth/logout"] = null,
-        };
-        var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/auth/", StringComparison.Ordinal) == true
-                // The group has no authorization and the app no fallback policy,
-                // so a route with no IAuthorizeData is anonymous too.
-                && (e.Metadata.GetMetadata<IAllowAnonymous>() is not null || e.Metadata.GetOrderedMetadata<IAuthorizeData>().Count == 0))
-            .SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(method => new KeyValuePair<string, string?>(
-                $"{method} {e.RoutePattern.RawText}", e.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName)))
-            .ToList();
-
-        Assert.True(routes.Count >= 7, $"the walk found {routes.Count} anonymous auth routes, below its floor of 7");
-        Assert.Equal(expected.OrderBy(r => r.Key), routes.OrderBy(r => r.Key));
-    }
-
-    // #1282 decision 13, #1443: every authenticated passkey route under
-    // /api/v1/auth carries its named rate-limit policy (or an explicit null
-    // entry explaining why it carries none). A new authenticated passkey route
-    // fails this until it gets a row.
-    [Fact]
-    public void EveryAuthenticatedPasskeyRoute_CarriesItsNamedRateLimit()
-    {
-        var expected = new Dictionary<string, string?>
-        {
-            ["POST /api/v1/auth/passkeys/options"] = RateLimitingOptions.LoginPolicyName,
+            ["POST /api/v1/auth/change-password"] = RateLimitingOptions.LoginPolicyName,
+            ["POST /api/v1/auth/step-up"] = RateLimitingOptions.LoginPolicyName,
             ["POST /api/v1/auth/step-up/passkey-options"] = RateLimitingOptions.LoginPolicyName,
-            // Registration requires a single-use step-up grant, already rate-limited at step-up.
+            // Spends a single-use step-up grant, already rate-limited at step-up.
+            ["DELETE /api/v1/auth/two-factor"] = null,
+            // Authenticated read of the caller's own two-factor status; checks no credential.
+            ["GET /api/v1/auth/two-factor"] = null,
+            // Spends a single-use step-up grant, already rate-limited at step-up.
+            ["POST /api/v1/auth/two-factor/start"] = null,
+            // Enrolment confirm is bounded by its own 5-attempt cap per step-up-gated enrolment (#1277).
+            ["POST /api/v1/auth/two-factor/confirm"] = null,
+            // Spends a single-use step-up grant, already rate-limited at step-up.
+            ["POST /api/v1/auth/two-factor/recovery-codes"] = null,
+            ["POST /api/v1/auth/passkeys/options"] = RateLimitingOptions.LoginPolicyName,
+            // Registration requires a single-use step-up grant and a ceremony from rate-limited /passkeys/options.
             ["POST /api/v1/auth/passkeys"] = null,
             // Listing the caller's own passkeys is a read and spends no credential.
             ["GET /api/v1/auth/passkeys"] = null,
@@ -304,17 +293,13 @@ public sealed partial class SecondFactorLoginTests
             ["DELETE /api/v1/auth/passkeys/{id}"] = null,
         };
         var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .Where(e => e.RoutePattern.RawText is { } raw
-                && raw.StartsWith("/api/v1/auth/", StringComparison.Ordinal)
-                && raw.Contains("passkey", StringComparison.Ordinal)
-                && e.Metadata.GetMetadata<IAllowAnonymous>() is null
-                && e.Metadata.GetOrderedMetadata<IAuthorizeData>().Count > 0)
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/auth/", StringComparison.Ordinal) == true)
             .SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(method => new KeyValuePair<string, string?>(
                 $"{method} {e.RoutePattern.RawText}", e.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName)))
             .ToList();
 
         Assert.True(routes.Count >= expected.Count,
-            $"the walk found {routes.Count} authenticated passkey routes, below its floor of {expected.Count}");
+            $"the walk found {routes.Count} auth routes, below its floor of {expected.Count}");
         Assert.Equal(expected.OrderBy(r => r.Key), routes.OrderBy(r => r.Key));
     }
 }

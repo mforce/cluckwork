@@ -125,10 +125,7 @@ public sealed partial class SecondFactorLoginTests
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
-        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, ceremony, credential,
-            other is null
-                ? [user.Key.Id]
-                : [user.Key.Id, other.Email, other.UserId.ToString(), other.UserId.ToString("N"), other.Key.Id]);
+        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, ceremony, credential, ForeignSecretsOf(kind, user, other));
         Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
         Assert.False(await CeremonyExistsAsync(ceremony), "a refused finish kept the ceremony");
         Assert.True(await PasswordSignsInAsync(user.Email, TestHarness.Password));

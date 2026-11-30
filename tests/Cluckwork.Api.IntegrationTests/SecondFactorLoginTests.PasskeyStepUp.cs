@@ -181,6 +181,13 @@ public sealed partial class SecondFactorLoginTests
         Assert.True((await ValidateGrantAsync(user.AccountId, user.UserId, grant!)).IsFailure, "the grant was not single-use");
     }
 
+    // Extra secrets beyond the caller's email/id and the signed credential's id
+    // (which AssertPasskeyFailedIdentityFree parses from the assertion itself).
+    private static string[] ForeignSecretsOf(string kind, PasskeyUser user, PasskeyUser? other) =>
+        other is null ? [] : kind == "foreignPasskey"
+            ? [other.Email, other.UserId.ToString(), other.UserId.ToString("N"), user.Key.Id]
+            : [other.Email, other.UserId.ToString(), other.UserId.ToString("N"), other.Key.Id];
+
     // G9.1: each kind of refused passkey answers the one 400 body, mints no
     // grant, charges nothing, consumes the ceremony and logs one PasskeyFailed.
     [Theory]
@@ -199,10 +206,7 @@ public sealed partial class SecondFactorLoginTests
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
-        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, ceremony, credential,
-            other is null
-                ? [user.Key.Id]
-                : [user.Key.Id, other.Email, other.UserId.ToString(), other.UserId.ToString("N"), other.Key.Id]);
+        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, ceremony, credential, ForeignSecretsOf(kind, user, other));
         Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
         Assert.False(await CeremonyExistsAsync(ceremony), "a refused finish kept the ceremony");
     }
@@ -222,7 +226,7 @@ public sealed partial class SecondFactorLoginTests
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
-        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, secondStep.Id, assertion, user.Key.Id);
+        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, secondStep.Id, assertion);
         Assert.False(await CeremonyExistsAsync(secondStep.Id), "a refused finish kept the ceremony");
     }
 
@@ -242,7 +246,7 @@ public sealed partial class SecondFactorLoginTests
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
-        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, ceremony.Id, assertion, user.Key.Id);
+        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, ceremony.Id, assertion);
         Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
         Assert.False(await CeremonyExistsAsync(ceremony.Id), "a refused finish kept the ceremony");
     }
@@ -261,7 +265,7 @@ public sealed partial class SecondFactorLoginTests
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
-        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, unbound.Id, assertion, user.Key.Id);
+        AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, unbound.Id, assertion);
         Assert.False(await CeremonyExistsAsync(unbound.Id), "a refused finish kept the ceremony");
     }
 
@@ -406,7 +410,7 @@ public sealed partial class SecondFactorLoginTests
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, foreignRowId, assertion,
-            user.Key.Id, other.Email, other.UserId.ToString(), other.UserId.ToString("N"), other.Key.Id);
+            other.Email, other.UserId.ToString(), other.UserId.ToString("N"), other.Key.Id);
         Assert.False(await CeremonyExistsAsync(foreignRowId), "a refused finish kept the ceremony");
     }
 

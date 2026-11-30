@@ -98,35 +98,27 @@ public sealed partial class SecondFactorLoginTests
 
     // Authenticated passkey refusals also carry AccountId from the request's
     // tenant log scope, never the user id, email, ceremony, credential JSON or
-    // credential id.
+    // credential id. Every caller passes a credential JSON with a string id;
+    // CredentialIdOf fails the test if it cannot read one.
     private void AssertPasskeyFailedIdentityFree(
         int before, string email, Guid userId, Guid ceremony, string credential, params string[] extraSecrets)
     {
-        var secrets = new List<string>(extraSecrets.Length + 7)
-        {
-            email, userId.ToString(), userId.ToString("N"), ceremony.ToString(), ceremony.ToString("N"), credential,
-        };
-        if (CredentialIdOf(credential) is { } credentialId) secrets.Add(credentialId);
-        secrets.AddRange(extraSecrets);
-        AssertIdentityFree(SecurityEvents.PasskeyFailed, before, allowAccountId: true, [.. secrets]);
+        var credentialId = CredentialIdOf(credential);
+        Assert.NotNull(credentialId);
+        Assert.False(string.IsNullOrEmpty(credentialId), "expected a non-empty string credential id");
+        AssertIdentityFree(SecurityEvents.PasskeyFailed, before, allowAccountId: true,
+            [email, userId.ToString(), userId.ToString("N"), ceremony.ToString(), ceremony.ToString("N"), credential, credentialId, .. extraSecrets]);
     }
 
-    private static string? CredentialIdOf(string credentialJson)
+    private static string CredentialIdOf(string credentialJson)
     {
-        try
-        {
-            using var doc = JsonDocument.Parse(credentialJson);
-            return doc.RootElement.ValueKind == JsonValueKind.Object
-                && doc.RootElement.TryGetProperty("id", out var id)
-                && id.ValueKind == JsonValueKind.String
-                && id.GetString() is { Length: > 0 } value
-                ? value
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        using var doc = JsonDocument.Parse(credentialJson);
+        Assert.Equal(JsonValueKind.Object, doc.RootElement.ValueKind);
+        Assert.True(doc.RootElement.TryGetProperty("id", out var id), "credential JSON had no id property");
+        Assert.Equal(JsonValueKind.String, id.ValueKind);
+        var value = id.GetString();
+        Assert.False(string.IsNullOrEmpty(value), "credential JSON had an empty id");
+        return value;
     }
 
     private void AssertIdentityFree(string securityEvent, int before, bool allowAccountId, params string[] secrets)
@@ -134,9 +126,9 @@ public sealed partial class SecondFactorLoginTests
         var during = factory.Sink.Events.Skip(before).ToList();
         var emitted = Assert.Single(during, e =>
             e.Properties.TryGetValue("SecurityEvent", out var value) && value is ScalarValue { Value: string name } && name == securityEvent);
-        var expectedPolicyPrefix = allowAccountId
-            ? "`ClientIp` only, besides the farm's `AccountId` on signed-in routes"
-            : "`ClientIp` only.";
+        var expectedPolicyPrefix = securityEvent == SecurityEvents.SecondFactorChallengeExpired
+            ? "`ClientIp` only."
+            : "`ClientIp` only, besides the farm's `AccountId` on signed-in routes";
         Assert.StartsWith(expectedPolicyPrefix, PolicyFieldsFor(securityEvent));
         Assert.Equal(["ClientIp", "SecurityEvent"],
             emitted.Properties.Keys.Where(key => !HostMetadata.Contains(key) && (!allowAccountId || key != "AccountId")).Order());
