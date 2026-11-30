@@ -1,7 +1,14 @@
 import js from '@eslint/js';
+import { builtinRules } from 'eslint/use-at-your-own-risk';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+
+// ESLint's own no-restricted-syntax, registered again under local names so that each check keeps its own count in
+// eslint-suppressions.json: under the shared name, a new hit in a file with a frozen no-restricted-syntax count could
+// take the place of a fixed one. ESLint marks this entry point unstable. If an upgrade moves it, config loading
+// fails; import the rule from where that ESLint version exports it, and never fall back to the shared name.
+const restrictedSyntax = builtinRules.get('no-restricted-syntax');
 
 const inEffect = 'CallExpression:matches([callee.name="useEffect"], [callee.property.name="useEffect"])';
 const rawAsyncEffect = 'Load data with useLatestLoad or usePagedList (web/src/components/). '
@@ -49,7 +56,10 @@ export default tseslint.config(
       globals: globals.browser,
       parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname + '/..' },
     },
-    plugins: { 'react-hooks': reactHooks },
+    plugins: {
+      'react-hooks': reactHooks,
+      cluckwork: { rules: { 'no-bare-use-translation': restrictedSyntax } },
+    },
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
@@ -60,6 +70,11 @@ export default tseslint.config(
       'prefer-const': 'off',
       'preserve-caught-error': 'off',
       'no-restricted-syntax': ['error', ...mountedFlagCleanup],
+      'cluckwork/no-bare-use-translation': ['error', {
+        selector: 'ExpressionStatement > CallExpression:matches([callee.name="useTranslation"], [callee.property.name="useTranslation"])',
+        message: 'Use the t that useTranslation returns (const { t } = useTranslation()), not the global i18n.t '
+          + 'beside a bare call (#1482).' + noDisable,
+      }],
     },
   },
   {

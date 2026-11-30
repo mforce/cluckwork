@@ -12,6 +12,8 @@ const eslint = new ESLint({ cwd: web });
 const endpoint = 'src/api/cluckwork/flocks.ts';
 const outside = 'src/routes/Login.tsx';
 const outsideTest = 'src/routes/Login.test.tsx';
+const frozen = 'src/routes/Dashboard.tsx';
+const bareHook = 'cluckwork/no-bare-use-translation';
 
 // [rule, path, source, expected count of that rule's messages]. A 0 under "not followed" pins a known gap.
 const rows = [
@@ -61,6 +63,17 @@ const rows = [
   // not followed: a dynamic import and an import type.
   ['no-restricted-imports', outside, 'export const load = () => import("../api/session");', 0],
   ['no-restricted-imports', outside, 'export type Session = typeof import("../api/session");', 0],
+
+  // 9a: no useTranslation call as a bare statement. Dashboard.tsx holds a frozen no-restricted-syntax count, so the
+  // rows there also prove the hit is reported under its own name and not under the shared one.
+  [bareHook, frozen, 'export function A() { useTranslation(); return null; }', 1],
+  ['no-restricted-syntax', frozen, 'export function A() { useTranslation(); return null; }', 0],
+  [bareHook, frozen, 'export function A() { useTranslation("common"); return null; }', 1],
+  [bareHook, frozen, 'export function A() { hooks.useTranslation(); return null; }', 1],
+  [bareHook, outsideTest, 'it("renders", () => { useTranslation(); });', 1],
+  [bareHook, frozen, 'export function A() { const { t } = useTranslation(); return t("x"); }', 0],
+  // not followed: a call made an expression by `void`.
+  [bareHook, frozen, 'export function A() { void useTranslation(); return null; }', 0],
 ];
 
 for (const [rule, path, code, expected] of rows) {
