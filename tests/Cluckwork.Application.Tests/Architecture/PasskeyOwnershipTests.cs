@@ -160,7 +160,10 @@ public sealed class PasskeyOwnershipTests
     // under if (false), in a try with an empty catch) or with the member's
     // other Guid parameter still counts. A write inside a local function counts where
     // the function is declared, not where it is called: one declared after the
-    // check but called before it passes, and the mirror form fails closed.
+    // check but called before it passes, and the mirror form fails closed. An
+    // ExecuteUpdate or ExecuteDelete is read from its first argument in source
+    // order, so a static call that names its arguments in reverse
+    // (ExecuteUpdateAsync(setPropertyCalls: …, source: db.UserPasskeys)) is not seen.
     [Fact]
     public void EveryMemberThatWritesPasskeyRows_ChecksTheTenantFirst()
     {
