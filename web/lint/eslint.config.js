@@ -48,6 +48,13 @@ const endpointImports = {
   message: 'An endpoint module reaches the transport only through ../client; it may also import ./<sibling> and '
     + '../../lib/<helper>. Export what it needs from api/client.ts (#1482).' + noDisable,
 };
+// The API entry modules beside client.ts (oauth.ts, errorReport.ts and the cluckwork.ts barrel) may import ./client,
+// ./cluckwork/<module> and a helper under ../lib/.
+const entryImports = {
+  regex: `^\\.(?!/client${leaf}|/cluckwork/${name}${leaf}|\\./lib/${name}(?:/${name})*${leaf})`,
+  message: 'An API entry module reaches the transport only through ./client; it may also import ./cluckwork/<module> '
+    + 'and ../lib/<helper>. Export what it needs from api/client.ts (#1482).' + noDisable,
+};
 // Outside web/src/api, the API layer's public surface is these four modules. Any other relative or root-relative path
 // through an api/ folder fails, a deep import into api/cluckwork/<file> included; a package path is not looked at.
 const apiSurface = {
@@ -111,6 +118,10 @@ export default tseslint.config(
     files: ['src/api/cluckwork/**/*.{ts,tsx}'],
     ignores: testFiles,
     rules: { 'no-restricted-imports': ['error', { patterns: [endpointImports] }] },
+  },
+  {
+    files: ['src/api/oauth.ts', 'src/api/errorReport.ts', 'src/api/cluckwork.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [entryImports] }] },
   },
   {
     files: ['src/**/*.{ts,tsx}'],

@@ -41,6 +41,15 @@ const rows = [
   ['no-restricted-imports', endpoint, 'export type Session = typeof import("../session");', 0],
   ['no-restricted-imports', endpoint, 'import { FARM_SUSPENDED } from "/src/api/session";', 0],
 
+  // An API entry module (oauth.ts, errorReport.ts, cluckwork.ts) imports only ./client, ./cluckwork/<module> and
+  // ../lib/<helper>.
+  ['no-restricted-imports', 'src/api/oauth.ts', 'import { apiFetch } from "./client";', 0],
+  ['no-restricted-imports', 'src/api/errorReport.ts', 'import { newTraceparent } from "../lib/traceparent";', 0],
+  ['no-restricted-imports', 'src/api/cluckwork.ts', 'export * from "./cluckwork/flocks";', 0],
+  ['no-restricted-imports', 'src/api/oauth.ts', 'import { logout } from "./session";', 1],
+  ['no-restricted-imports', 'src/api/errorReport.ts', 'import type { ApiError } from "./errors";', 1],
+  ['no-restricted-imports', 'src/api/cluckwork.ts', 'export * from "./cluckwork/../session";', 1],
+
   // Outside web/src/api, non-test code imports only api/client, api/cluckwork, api/oauth and api/errorReport.
   ['no-restricted-imports', outside, 'import { stepUp } from "../api/client";', 0],
   ['no-restricted-imports', outside, 'import { stepUp } from "../api/client.ts";', 0],
