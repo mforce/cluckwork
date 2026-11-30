@@ -143,6 +143,16 @@ for (const path of [frozen, 'src/lib/secondFactorMessage.ts']) {
   }
 }
 
+// Each local rule reports the message configured for it: fed one violation each, the two report two messages.
+test('the two local rules report their own messages', async () => {
+  const source = 'export function A() { useTranslation(); return "Auth.CredentialsSuperseded"; }';
+  const [result] = await eslint.lintText(source, { filePath: `${web}${outside}` });
+  const messageOf = (rule) => result.messages.filter((m) => m.ruleId === rule).map((m) => m.message);
+  assert.equal(messageOf(bareHook).length, 1);
+  assert.equal(messageOf(code).length, 1);
+  assert.notEqual(messageOf(bareHook)[0], messageOf(code)[0]);
+});
+
 // The local rule refuses a configuration that would check nothing or drop a selector without a word. Linted as a test
 // file, which the configured rule leaves out, because a severity-only setting keeps the options an earlier block set.
 const misconfigured = {
