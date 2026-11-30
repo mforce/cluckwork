@@ -78,10 +78,8 @@ const rows = [
   ['no-restricted-imports', outside, 'export const load = () => import("../api/session");', 0],
   ['no-restricted-imports', outside, 'export type Session = typeof import("../api/session");', 0],
 
-  // No useTranslation call as a bare statement. Dashboard.tsx holds a frozen no-restricted-syntax count, so the
-  // rows there also prove the hit is reported under its own name and not under the shared one.
+  // No useTranslation call as a bare statement.
   [bareHook, frozen, 'export function A() { useTranslation(); return null; }', 1],
-  ['no-restricted-syntax', frozen, 'export function A() { useTranslation(); return null; }', 0],
   [bareHook, frozen, 'export function A() { useTranslation("common"); return null; }', 1],
   [bareHook, frozen, 'export function A() { hooks.useTranslation(); return null; }', 1],
   [bareHook, outsideTest, 'it("throws", () => { expect(() => { useTranslation(); }).toThrow(); });', 0],
@@ -91,7 +89,6 @@ const rows = [
 
   // No "Auth.CredentialsSuperseded" literal outside api/errors.ts, the locale catalogs and test code.
   [code, frozen, 'export const f = (e: { title: string }) => e.title === "Auth.CredentialsSuperseded";', 1],
-  ['no-restricted-syntax', frozen, 'export const f = (e: { title: string }) => e.title === "Auth.CredentialsSuperseded";', 0],
   [code, outside, 'export const c = `Auth.CredentialsSuperseded`;', 1],
   [code, outside, 'export type Code = "Auth.CredentialsSuperseded";', 1],
   [code, outside, 'export const x = <i data-code="Auth.CredentialsSuperseded" />;', 1],
@@ -128,6 +125,22 @@ for (const [rule, path, source, expected] of rows) {
     assert.deepEqual(result.messages.filter((m) => m.fatal), []);
     assert.equal(result.messages.filter((m) => m.ruleId === rule).length, expected, JSON.stringify(result.messages));
   });
+}
+
+// Each selector reports under exactly its own rule name, once, in a file of each block that carries it. A copy under
+// the other local name or under no-restricted-syntax would report it twice, or let a frozen count absorb it.
+const selectorRules = ['no-restricted-syntax', bareHook, code];
+const ownName = [
+  [bareHook, 'export function A() { useTranslation(); return null; }'],
+  [code, 'export const c = "Auth.CredentialsSuperseded";'],
+];
+for (const path of [frozen, 'src/lib/secondFactorMessage.ts']) {
+  for (const [rule, source] of ownName) {
+    test(`${rule} alone reports its selector at ${path}`, async () => {
+      const [result] = await eslint.lintText(source, { filePath: `${web}${path}` });
+      assert.deepEqual(result.messages.filter((m) => selectorRules.includes(m.ruleId)).map((m) => m.ruleId), [rule]);
+    });
+  }
 }
 
 // Paths the tree has no file at yet; the config each one gets stands in for a lint. [path, rule, expected setting],
