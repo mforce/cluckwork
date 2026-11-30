@@ -1,7 +1,6 @@
 // Rows for the structure rules in eslint.config.js, linted in memory with the real config.
 // Run from web/: node --test lint/structure-rules.test.mjs (CI's Lint step runs every lint/*.test.mjs).
 import assert from 'node:assert/strict';
-import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { ESLint } from 'eslint';
@@ -160,21 +159,18 @@ for (const [path, rule, expected] of configRows) {
   });
 }
 
-// A comment can switch a structure rule off, and no ESLint setting refuses it. Every eslint-disable comment in src/
-// (line, next-line or block form) must name its rules, and none of them a structure rule; an `/* eslint … */` rule
-// setting must not name one at all.
-const structureRule = /^(?:cluckwork\/|no-restricted-imports$|max-lines$)/;
-const namesStructureRule = /cluckwork\/|no-restricted-imports|max-lines/;
-test('no comment in src/ switches off a structure rule', () => {
-  const files = globSync('src/**/*.{ts,tsx}', { cwd: web });
-  assert.ok(files.length > 400, `walked only ${files.length} files`);
-  const found = files.flatMap((file) => [...readFileSync(`${web}${file}`, 'utf8')
-    .matchAll(/eslint-disable(?:-next-line|-line)?([^\n]*)|\/\*\s*eslint\s([^*]*)\*\//g)]
-    .filter(([, disabled, setting]) => {
-      if (setting !== undefined) return namesStructureRule.test(setting);
-      const names = disabled.split('--')[0].replace('*/', '').split(',').map((s) => s.trim()).filter(Boolean);
-      return names.length === 0 || names.some((n) => structureRule.test(n));
-    })
-    .map(([comment]) => `${file}: ${comment}`));
-  assert.deepEqual(found, []);
+// A comment can switch a rule off, and no ESLint setting refuses one. With inline configuration off, ESLint ignores
+// every directive, so the tree must still pass the structure rules that have no other backstop. max-lines is left out:
+// its 12 legacy files are suppressed, and FileSizeLimitTests holds every file's cap whatever a comment says. These
+// rules need no type information, so the pass skips the type-aware parser setup.
+const noBackstop = new Set(['no-restricted-imports', 'cluckwork/no-bare-use-translation', 'cluckwork/no-credentials-superseded-literal']);
+test('web/src passes the structure rules with inline configuration off', async () => {
+  const results = await new ESLint({
+    cwd: web,
+    allowInlineConfig: false,
+    ruleFilter: ({ ruleId }) => noBackstop.has(ruleId),
+    overrideConfig: { languageOptions: { parserOptions: { projectService: false } } },
+  }).lintFiles(['src']);
+  assert.ok(results.length > 400, `linted only ${results.length} files`);
+  assert.deepEqual(results.flatMap((r) => r.messages.map((m) => `${r.filePath}:${m.line} ${m.ruleId ?? m.message}`)), []);
 });
