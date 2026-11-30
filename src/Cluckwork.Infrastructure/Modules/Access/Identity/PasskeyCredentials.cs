@@ -67,8 +67,9 @@ internal sealed class PasskeyCredentials(
     public Task<PasskeyCeremonyStart> StartSignInAsync(string requestHost, CancellationToken ct) =>
         StartAssertionAsync(CeremonyPurpose.SignIn, user: null, requestHost, ct);
 
-    public Task<PasskeyCeremonyStart> StartSecondStepAsync(ApplicationUser user, string requestHost, CancellationToken ct) =>
-        StartAssertionAsync(CeremonyPurpose.SecondStep, user, requestHost, ct);
+    public Task<PasskeyCeremonyStart> StartBoundAsync(
+        ApplicationUser user, CeremonyPurpose purpose, string requestHost, CancellationToken ct) =>
+        StartAssertionAsync(purpose, user, requestHost, ct);
 
     // A bound ceremony's state names the user, so Identity checks the
     // credential against them; the row carries their id for ConsumeAsync.

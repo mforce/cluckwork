@@ -24,6 +24,12 @@ internal static class SecondFactorErrors
     internal static readonly Error FarmSuspended = Error.Validation(
         SecondFactorErrorCodes.FarmSuspended, "This farm is suspended. Contact your administrator.");
 
+    // #1282 decision 5: the routes that run a ceremony answer Passkeys.Off
+    // while Passkeys:Origins does not name this host, the finish before its
+    // step-up grant is read, so the grant stays unspent.
+    internal static readonly Error PasskeysOff =
+        new(PasskeyErrorCodes.Off, "Passkeys are not available at this address.");
+
     // #1282 decision 12: one body for every refused passkey.
     internal static readonly Error PasskeyRefused = new(PasskeyErrorCodes.Refused, "That passkey did not work. Try again.");
 

@@ -22,9 +22,10 @@ public interface IPasskeyCredentials
     // (decision 3), so allowCredentials is empty.
     Task<PasskeyCeremonyStart> StartSignInAsync(string requestHost, CancellationToken ct);
 
-    // #1285: the second sign-in step's ceremony, bound to the challenge's
-    // user, whom the caller checked; allowCredentials lists their passkeys.
-    Task<PasskeyCeremonyStart> StartSecondStepAsync(ApplicationUser user, string requestHost, CancellationToken ct);
+    // #1285, #1443: a ceremony bound to a user the caller checked (second
+    // sign-in step or step-up); allowCredentials lists their passkeys.
+    Task<PasskeyCeremonyStart> StartBoundAsync(
+        ApplicationUser user, CeremonyPurpose purpose, string requestHost, CancellationToken ct);
 
     // #1285 (decision 11): the one lookup made before the farm is known, by the
     // credential JSON's id alone. A routing hint: AssertAsync's signer check
@@ -118,6 +119,7 @@ public static class PasskeyCredentialsServiceCollectionExtensions
     {
         services.AddScoped<IPasskeyCredentials, PasskeyCredentials>();
         services.AddScoped<IPasskeyService, PasskeyService>();
+        services.AddScoped<IStepUpCeremonies, StepUpCeremonies>();
         services.AddScoped<IPasskeyCeremonyPurge, PasskeyCeremonyPurge>();
         return services;
     }

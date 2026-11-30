@@ -101,6 +101,7 @@ internal static partial class RealModuleLedger
         new("Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.RemovePasskey", ["Access"]),
         new("Cluckwork.Api.Modules.Access.Auth.PasskeyRegisteredResponse.ctor", ["Access"]),
         new("Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.TwoFactorStatus", ["Access"]),
+        new("Cluckwork.Api.Modules.Access.Auth.StepUpPasskeyEndpoints.StartStepUpPasskey", ["Access"]),
         new("Cluckwork.Api.Modules.Commerce.Catalog.ProductEndpoints.CreateProduct", ["Commerce"]),
         new("Cluckwork.Api.Modules.Commerce.Catalog.ProductEndpoints.ListConversions", ["Commerce"]),
         new("Cluckwork.Api.Modules.Commerce.Catalog.ProductEndpoints.ListProducts", ["Commerce"]),

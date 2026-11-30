@@ -37,7 +37,7 @@ public static partial class AuthEndpoints
             ? Results.Ok(OptionsResponse(result.Value))
             : LoginStepProblem(result.Error, refusedStatus: null);
 
-    private static PasskeyOptionsResponse OptionsResponse(PasskeyCeremonyStart start) =>
+    internal static PasskeyOptionsResponse OptionsResponse(PasskeyCeremonyStart start) =>
         new(start.Ceremony, JsonSerializer.Deserialize<JsonElement>(start.OptionsJson));
 
     // 401 when the user must sign in again, and for a refused passkey sign-in;

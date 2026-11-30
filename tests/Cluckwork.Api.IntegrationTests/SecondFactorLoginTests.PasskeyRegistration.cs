@@ -347,7 +347,7 @@ public sealed partial class SecondFactorLoginTests
             .SelectMany(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()!.HttpMethods
                 .Select(method => (Method: method, Path: e.RoutePattern.RawText!.Replace("{id}", "AQID", StringComparison.Ordinal))))
             .ToList();
-        Assert.True(routes.Count >= 8, $"the walk found {routes.Count} passkey routes, below its floor of 8");
+        Assert.True(routes.Count >= 9, $"the walk found {routes.Count} passkey routes, below its floor of 9");
         var records = await IdempotencyRecordsAsync(accountId);
 
         foreach (var (method, path) in routes)
@@ -378,6 +378,7 @@ public sealed partial class SecondFactorLoginTests
         {
             (HttpMethod.Post, PasskeysPath + "/options"), (HttpMethod.Post, PasskeysPath), (HttpMethod.Get, PasskeysPath),
             (HttpMethod.Patch, PasskeysPath + "/AQID"), (HttpMethod.Delete, PasskeysPath + "/AQID"),
+            (HttpMethod.Post, StepUpPasskeyOptionsPath),
         };
 
         foreach (var (method, path) in routes)
