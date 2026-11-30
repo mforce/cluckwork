@@ -21,7 +21,7 @@ public sealed partial class UniqueViolationConstraintTests
     // IsSlugConflict, IsUserEmailConflict (two names), the passkey duplicate catch and IsClientIdConflict on 2026-11-29.
     private const int CallFloor = 5;
 
-    // 78 CREATE UNIQUE INDEX rows in docs/schema on 2026-11-29.
+    // 79 CREATE UNIQUE INDEX rows in docs/schema on 2026-11-29.
     private const int SchemaUniqueIndexFloor = 60;
 
     // A row of a "## Indexes" section, with the name as the docs write it: Postgres truncates a long one and ends it
