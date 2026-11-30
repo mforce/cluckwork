@@ -175,6 +175,7 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         // just reaches the scoped AppDbContext directly. Registered via an
         // Infrastructure extension because the concrete type is internal.
         services.AddPersistentStepUpGrantRegistry();
+        services.AddScoped<StepUpGrantToken>();
         services.AddScoped<IStepUpGrantService, StepUpGrantService>();
         // #1274 — the one owner of two-factor state; internal, so registered
         // through its Infrastructure extension like the registry above.

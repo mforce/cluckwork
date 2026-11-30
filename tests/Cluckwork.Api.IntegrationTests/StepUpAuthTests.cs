@@ -952,8 +952,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         var stepUp = new StepUpGrantService(
             userManager,
             db,
-            services.GetRequiredService<IOptions<JwtOptions>>(),
-            services.GetRequiredService<TimeProvider>(),
+            new StepUpGrantToken(services.GetRequiredService<IOptions<JwtOptions>>(), services.GetRequiredService<TimeProvider>()),
             registry,
             services.GetRequiredService<AuthSecurityEventLogger>(),
             services.GetRequiredService<ITwoFactorCredentials>(), services.GetRequiredService<IAuditWriter>(),
@@ -974,8 +973,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         // placeholder registry was never invoked by IssueAsync.
         stepUp = new StepUpGrantService(
             userManager, db,
-            services.GetRequiredService<IOptions<JwtOptions>>(),
-            services.GetRequiredService<TimeProvider>(),
+            new StepUpGrantToken(services.GetRequiredService<IOptions<JwtOptions>>(), services.GetRequiredService<TimeProvider>()),
             new PersistentStepUpGrantRegistry(
                 new InProcessClaimOnceStore(services.GetRequiredService<TimeProvider>()),
                 db),
@@ -1008,8 +1006,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         // the same production instance the helper already resolved.
         stepUp = new StepUpGrantService(
             scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), db,
-            scope.ServiceProvider.GetRequiredService<IOptions<JwtOptions>>(),
-            timeProvider, spy,
+            new StepUpGrantToken(scope.ServiceProvider.GetRequiredService<IOptions<JwtOptions>>(), timeProvider), spy,
             scope.ServiceProvider.GetRequiredService<AuthSecurityEventLogger>(),
             scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(), scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StepUpGrantService>>());
@@ -1112,8 +1109,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         var repeatedTp = repeatedServices.GetRequiredService<TimeProvider>();
         stepUp = new StepUpGrantService(
             repeatedServices.GetRequiredService<UserManager<ApplicationUser>>(), db,
-            repeatedServices.GetRequiredService<IOptions<JwtOptions>>(),
-            repeatedTp,
+            new StepUpGrantToken(repeatedServices.GetRequiredService<IOptions<JwtOptions>>(), repeatedTp),
             new PersistentStepUpGrantRegistry(new InProcessClaimOnceStore(repeatedTp), db),
             repeatedServices.GetRequiredService<AuthSecurityEventLogger>(),
             repeatedServices.GetRequiredService<ITwoFactorCredentials>(), repeatedServices.GetRequiredService<IAuditWriter>(),
