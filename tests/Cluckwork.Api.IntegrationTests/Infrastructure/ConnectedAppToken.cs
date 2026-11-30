@@ -13,7 +13,8 @@ namespace Cluckwork.Api.IntegrationTests.Infrastructure;
 // steps up with code (#1279).
 internal static class ConnectedAppToken
 {
-    public static async Task<string> IssueAsync(WebApplicationFactory<Program> host, string sessionJwt, string? code = null)
+    public static async Task<string> IssueAsync(
+        WebApplicationFactory<Program> host, string sessionJwt, string? code = null, string? grant = null)
     {
         var clientId = $"client-{Guid.NewGuid():N}";
         await using (var scope = host.Services.CreateAsyncScope())
@@ -38,7 +39,7 @@ internal static class ConnectedAppToken
         var verifier = OAuthServerTests.NewCodeVerifier();
         var query = OAuthServerTests.AuthorizeQuery(clientId, verifier);
         query["scope"] = OAuthScopes.ReadFarm;
-        var location = await OAuthServerTests.ApproveAsync(host, sessionJwt, query, code: code);
+        var location = await OAuthServerTests.ApproveAsync(host, sessionJwt, query, code: code, grant: grant);
         using var token = await Client(host, bearer: null).PostAsync("/api/v1/oauth/token", new FormUrlEncodedContent(
             new Dictionary<string, string>
             {

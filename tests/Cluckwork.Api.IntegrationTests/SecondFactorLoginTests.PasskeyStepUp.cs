@@ -224,4 +224,50 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
     }
+
+    // G9.1: even if a ceremony row's Identity state were unbound, ConsumeAsync's
+    // own user check still refuses a StepUp ceremony owned by another user.
+    [Fact]
+    public async Task AStepUpCeremonyBoundToAnotherUser_WithAnUnboundState_IsRefused()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var (other, _, _) = await SignedInPasskeyUserAsync();
+        var unbound = await StartPasskeySignInAsync();
+        var foreignRowId = Guid.NewGuid();
+        await CeremoniesAsync(async db =>
+        {
+            var source = await db.PasskeyCeremonies.AsNoTracking().SingleAsync(c => c.Id == unbound.Id);
+            db.PasskeyCeremonies.Add(new PasskeyCeremony
+            {
+                Id = foreignRowId, Purpose = CeremonyPurpose.StepUp, UserId = other.UserId,
+                State = source.State, ExpiresAt = source.ExpiresAt,
+            });
+            return await db.SaveChangesAsync();
+        });
+        factory.Sink.Events.Clear();
+
+        var response = await StepUpWithPasskeyAsync(client, foreignRowId, user.Key.Assert(unbound.Options));
+
+        await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
+        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.False(await CeremonyExistsAsync(foreignRowId), "a refused finish kept the ceremony");
+    }
+
+    // G9.3: consent approves with a passkey grant, spends it, and refuses a
+    // password-only step-up request for a passkey user.
+    [Fact]
+    public async Task Consent_ApprovesWithAPasskeyGrant_AndAPasskeyUsersPasswordGetsNone()
+    {
+        var (user, client, jwt) = await SignedInPasskeyUserAsync();
+        var grant = await GrantOf(await StepUpWithKeyAsync(client, user.Key));
+        Assert.NotNull(grant);
+
+        var app = await ConnectedAppToken.IssueAsync(factory, jwt, grant: grant);
+        var passwordOnly = await StepUpAsync(client, TestHarness.Password);
+
+        Assert.False(string.IsNullOrEmpty(app));
+        Assert.Equal(HttpStatusCode.OK, await AppProbeAsync(app));
+        Assert.True((await ValidateGrantAsync(user.AccountId, user.UserId, grant!)).IsFailure, "consent did not spend the passkey grant");
+        Assert.Equal((HttpStatusCode.BadRequest, SecondFactorErrorCodes.Required), await TitleOf(passwordOnly));
+    }
 }
