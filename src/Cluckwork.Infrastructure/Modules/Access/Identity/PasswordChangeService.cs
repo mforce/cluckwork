@@ -11,8 +11,7 @@ internal sealed class PasswordChangeService(
     UserManager<ApplicationUser> userManager,
     AppDbContext db,
     AuthSecurityEventLogger securityEvents,
-    ITwoFactorCredentials twoFactor,
-    IPasskeyCredentials passkeys,
+    SecondFactorProof secondFactorProof,
     UserSessionControl sessions,
     IAuditWriter audit) : IPasswordChangeService
 {
@@ -77,7 +76,7 @@ internal sealed class PasswordChangeService(
         // exception handler answers it by type, with no pair, as it does for an
         // unenrolled user (decided by the maintainer on 2026-10-21, "Keep today's 500").
         SecondFactorInput input = passkey is not null ? passkey : new SecondFactorInput.Code(code);
-        return await SecondFactorProof.ProveAsync(db, twoFactor, passkeys, securityEvents, accountId, user, input,
+        return await secondFactorProof.ProveAsync(accountId, user, input,
             async (accepted, token) =>
             {
                 // ChangePasswordAsync verifies the current password again. Keep

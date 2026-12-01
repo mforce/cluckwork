@@ -12,16 +12,19 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // step-up and change-password. One sequence for both routes: parse a code or
 // consume a StepUp ceremony as the owned transaction's first statement, bind,
 // verify, record passkey use, commit refused outcomes too, and answer 400/429.
-internal static class SecondFactorProof
+internal sealed class SecondFactorProof(
+    AppDbContext db,
+    ITwoFactorCredentials twoFactor,
+    IPasskeyCredentials passkeys,
+    AuthSecurityEventLogger securityEvents)
 {
     // onAccepted does the route's writes and returns its value, or a failure
     // that rolls the whole unit back. The unit commits after it, and after a
     // refused proof too, so a client that hangs up cannot roll a charge or a
     // consumed ceremony back. commitFailed maps a failed commit to an answer;
     // without it the failure propagates.
-    internal static async Task<Result<T>> ProveAsync<T>(
-        AppDbContext db, ITwoFactorCredentials twoFactor, IPasskeyCredentials passkeys,
-        AuthSecurityEventLogger securityEvents, Guid accountId, ApplicationUser user, SecondFactorInput input,
+    internal async Task<Result<T>> ProveAsync<T>(
+        Guid accountId, ApplicationUser user, SecondFactorInput input,
         Func<FactorOutcome.Accepted, CancellationToken, Task<Result<T>>> onAccepted,
         Func<Exception, Error>? commitFailed, CancellationToken ct)
     {
@@ -38,7 +41,7 @@ internal static class SecondFactorProof
             parsedCode = new FactorProof.Code(parsed);
         }
 
-        var binding = await BindAsync(db, user, ct);
+        var binding = await BindAsync(user, ct);
         return await AmbientTransaction.RunOwnedAsync(db.Database, async (transaction, token) =>
         {
             // Record 1282 decision 3: the ceremony is consumed by the owned
@@ -100,7 +103,7 @@ internal static class SecondFactorProof
     // failed one advanced neither and leaves the user Modified, which the
     // user-row lock refuses, so it is reloaded. A writer that moved the row
     // meanwhile then fails the binding, and VerifyAsync answers Superseded.
-    private static async Task<ProofBinding> BindAsync(AppDbContext db, ApplicationUser user, CancellationToken ct)
+    private async Task<ProofBinding> BindAsync(ApplicationUser user, CancellationToken ct)
     {
         var entry = db.Entry(user);
         var binding = new ProofBinding(
@@ -119,6 +122,9 @@ public static class StepUpAndPasswordChangeRegistration
     // walk follows every dependency.
     public static IServiceCollection AddStepUpAndPasswordChange(this IServiceCollection services)
     {
+        services.AddScoped<StepUpGrantToken>();
+        services.AddScoped<SecondFactorProof>();
+        services.AddScoped<IStepUpGrantService, StepUpGrantService>();
         services.AddScoped<IPasswordChangeService, PasswordChangeService>();
         return services;
     }

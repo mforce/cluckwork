@@ -134,14 +134,13 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 //   - Passkey (#1443, record 1282 decision 9): a passkey alone (from a StepUp
 //     ceremony bound to the caller) mints the same grant; a user with a passkey
 //     cannot step up with the password alone.
-public sealed class StepUpGrantService(
+internal sealed class StepUpGrantService(
     UserManager<ApplicationUser> userManager,
     AppDbContext db,
     StepUpGrantToken grantToken,
     IStepUpGrantRegistry registry,
     AuthSecurityEventLogger securityEvents,
-    ITwoFactorCredentials twoFactor,
-    IPasskeyCredentials passkeys,
+    SecondFactorProof secondFactorProof,
     IAuditWriter audit,
     ILogger<StepUpGrantService> logger) : IStepUpGrantService
 {
@@ -202,7 +201,7 @@ public sealed class StepUpGrantService(
     // whatever the outcome, because the step may not have been saved.
     private Task<Result<StepUpGrant>> IssueWithSecondFactorAsync(
         Guid accountId, ApplicationUser user, SecondFactorInput input, CancellationToken ct) =>
-        SecondFactorProof.ProveAsync(db, twoFactor, passkeys, securityEvents, accountId, user, input,
+        secondFactorProof.ProveAsync(accountId, user, input,
             async (accepted, token) =>
             {
                 await SecondFactorProof.WriteRecoveryCodeUsedAsync(audit, user.Id, accepted, token);

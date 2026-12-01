@@ -57,9 +57,11 @@ public sealed partial class SecondFactorLoginTests
         var credentials = new CancelAfterCheck(scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(), cancel);
         var commitsBefore = factory.CommitFault.Commits;
 
-        var result = await SecondFactorProof.ProveAsync(db, credentials,
+        var proof = new SecondFactorProof(
+            db, credentials,
             scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>(),
-            scope.ServiceProvider.GetRequiredService<AuthSecurityEventLogger>(),
+            scope.ServiceProvider.GetRequiredService<AuthSecurityEventLogger>());
+        var result = await proof.ProveAsync(
             session.AccountId, user,
             new SecondFactorInput.Code(kind == "wrong" ? WrongCode(session.Factor!) : code),
             (_, _) => Task.FromResult(Result.Success(true)), commitFailed: null, cancel.Token);
@@ -91,10 +93,8 @@ public sealed partial class SecondFactorLoginTests
             scope.ResolveTenantAndActor(session.AccountId, session.UserId, session.Email);
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var user = await db.Users.SingleAsync(u => u.Id == session.UserId);
-            var result = await SecondFactorProof.ProveAsync(db,
-                scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(),
-                scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>(),
-                scope.ServiceProvider.GetRequiredService<AuthSecurityEventLogger>(),
+            var proof = scope.ServiceProvider.GetRequiredService<SecondFactorProof>();
+            var result = await proof.ProveAsync(
                 session.AccountId, user, new SecondFactorInput.Code(code),
                 (_, _) => Task.FromResult(Result.Failure<bool>(Error.Validation("Test.Refused", "Refused by the route."))),
                 commitFailed: null, CancellationToken.None);

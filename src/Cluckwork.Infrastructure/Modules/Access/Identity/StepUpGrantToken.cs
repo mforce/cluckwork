@@ -11,7 +11,7 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // #308 — the step-up grant's JWT: signing a grant and reading one back. The
 // threat model and every rule a grant is checked against are on
 // StepUpGrantService, which issues and validates grants through this.
-public sealed class StepUpGrantToken(IOptions<JwtOptions> jwtOptions, TimeProvider timeProvider)
+internal sealed class StepUpGrantToken(IOptions<JwtOptions> jwtOptions, TimeProvider timeProvider)
 {
     // Never sourced from config — see the threat-model note on StepUpGrantService.
     internal const string Audience = "cluckwork-step-up";
