@@ -79,7 +79,11 @@ test.describe("#311 report range", () => {
     const maxRangeResponse = page.waitForResponse((res) => isMaxRangeReport(res.url()));
     await page.getByLabel(tEn("reports:toLabel"), { exact: true }).fill(to);
     await page.getByLabel(tEn("reports:fromLabel"), { exact: true }).fill(from);
-    await maxRangeResponse;
+    const response = await maxRangeResponse;
+    expect(
+      response.status(),
+      `a ${LARGEST_ACCEPTED_SPAN}-day range was refused, but MaxRangeDays=${MAX_RANGE_DAYS} should accept it`,
+    ).toBe(200);
 
     // THE GUARANTEE: the screen renders the report, rather than the bound
     // refusing it. `role="alert"` is ReportsPage's error region.

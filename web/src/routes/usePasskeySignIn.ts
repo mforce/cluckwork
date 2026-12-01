@@ -18,17 +18,49 @@ export const RETRY_MS = 30_000;
 // out past it.
 const MAX_WAIT_SECONDS = 900;
 
+type Due = { at: number };
+
 // unsupported: this browser or host cannot; off: the options route answered
 // 404 Passkeys.Off. Neither shows any passkey UI. loading: no ceremony yet,
 // nothing shown. waiting: the ceremony was spent, or a renewal failed; the
 // button shows, disabled, until the next one. limited: a 429.
+// due: null means an options request is in flight.
 type State =
   | { kind: "unsupported" }
   | { kind: "off" }
-  | { kind: "loading"; dueAt: number | null }
-  | { kind: "waiting"; dueAt: number | null }
-  | { kind: "ready"; current: PasskeyCeremony; dueAt: number | null; expiresAt: number }
-  | { kind: "limited"; dueAt: number; minutes: number };
+  | { kind: "loading"; due: Due | null }
+  | { kind: "waiting"; due: Due | null }
+  | { kind: "ready"; current: PasskeyCeremony; due: Due | null; expiresAt: number }
+  | { kind: "limited"; due: Due; minutes: number };
+
+// Keep an in-flight options request (due: null); otherwise schedule one now.
+const nextDue = (state: State): Due | null => ("due" in state && state.due === null ? null : { at: 0 });
+
+// Run onDue at most once for each deadline, only while the page is visible.
+function useVisibleDeadline(deadline: Due | number | null, onDue: () => void) {
+  const run = useEffectEvent(onDue);
+  useEffect(() => {
+    if (deadline === null) return;
+    const at = typeof deadline === "number" ? deadline : deadline.at;
+    let timer: number | undefined;
+    let fired = false;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (fired || document.visibilityState === "hidden") return;
+      timer = window.setTimeout(() => {
+        fired = true;
+        document.removeEventListener("visibilitychange", schedule);
+        run();
+      }, Math.max(0, at - Date.now()));
+    };
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [deadline]);
+}
 
 function afterFailure(state: State, err: unknown): State {
   // Off stays off for the page's life, whatever a request still in flight says.
@@ -36,10 +68,10 @@ function afterFailure(state: State, err: unknown): State {
   if (err instanceof ApiError && err.title === PASSKEYS_OFF) return { kind: "off" };
   if (err instanceof ApiError && err.status === 429) {
     const seconds = Math.min(err.retryAfterSeconds ?? 60, MAX_WAIT_SECONDS);
-    return { kind: "limited", dueAt: Date.now() + seconds * 1000, minutes: Math.ceil(seconds / 60) };
+    return { kind: "limited", due: { at: Date.now() + seconds * 1000 }, minutes: Math.ceil(seconds / 60) };
   }
-  const dueAt = Date.now() + RETRY_MS;
-  return state.kind === "loading" ? { kind: "loading", dueAt } : { kind: "waiting", dueAt };
+  const due: Due = { at: Date.now() + RETRY_MS };
+  return state.kind === "loading" ? { kind: "loading", due } : { kind: "waiting", due };
 }
 
 interface Options {
@@ -55,7 +87,7 @@ interface Options {
 export function usePasskeySignIn({ active, farmCode, onError }: Options) {
   const { passkeyLogin } = useAuth();
   const [state, setState] = useState<State>(() =>
-    passkeysSupported() && webAuthnHost(window.location.hostname) ? { kind: "loading", dueAt: 0 } : { kind: "unsupported" });
+    passkeysSupported() && webAuthnHost(window.location.hostname) ? { kind: "loading", due: { at: 0 } } : { kind: "unsupported" });
   const [busy, setBusy] = useState(false);
   // One passkey sign-in at a time, from the button or from autofill. The ref
   // answers within the same tick, before any re-render; the state renders.
@@ -68,7 +100,6 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
   // Set after a refused autofill answer, until the user acts, so an
   // authenticator that answers by itself cannot sign in again and again.
   const [autofillPaused, setAutofillPaused] = useState(false);
-  const renewing = useRef(false);
   const autofill = useRef<AbortController | null>(null);
   // An answer arrives after an await, so the farm code is read when it is
   // sent, not when the request started (record 1282 decision 11).
@@ -80,27 +111,24 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
   // A ceremony the server has already expired is not offered while its
   // replacement is on the way: after a hidden page, a long second step, or a
   // renewal that hangs.
-  const expire = useCallback(() => setState((s) =>
-    (s.kind === "ready" && Date.now() >= s.expiresAt ? { kind: "waiting", dueAt: s.dueAt } : s)), []);
+  function expire() {
+    setState((s) => (s.kind === "ready" && Date.now() >= s.expiresAt ? { kind: "waiting", due: nextDue(s) } : s));
+  }
 
-  const renew = useCallback(async () => {
-    if (renewing.current) return;
-    renewing.current = true;
-    // Clear dueAt while the request is out so neither expiry nor visibility
-    // changes re-arm it; a 429 note clears too so a repeat 429 re-announces.
-    setState((s) => (s.kind === "limited" ? { kind: "waiting", dueAt: null }
-      : "dueAt" in s ? { ...s, dueAt: null } : s));
+  async function renew() {
+    // Clear due while the request is in flight; clear limited so a repeat 429
+    // re-announces.
+    setState((s) => (s.kind === "limited" ? { kind: "waiting", due: null }
+      : "due" in s ? { ...s, due: null } : s));
     try {
       const current = await startPasskeySignIn();
       // Off stays off, even when the step learned it during this request.
       const madeAt = Date.now();
-      setState((s) => (s.kind === "off" ? s : { kind: "ready", current, dueAt: madeAt + RENEW_MS, expiresAt: madeAt + CEREMONY_MS }));
+      setState((s) => (s.kind === "off" ? s : { kind: "ready", current, due: { at: madeAt + RENEW_MS }, expiresAt: madeAt + CEREMONY_MS }));
     } catch (err) {
       setState((s) => afterFailure(s, err));
-    } finally {
-      renewing.current = false;
     }
-  }, []);
+  }
 
   // The second step's options route answered 404 Passkeys.Off: the page
   // offers no passkey for the rest of its life.
@@ -117,45 +145,17 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
       // The server may have spent the ceremony: nothing uses it again. Off
       // and a 429's wait, learned meanwhile, stand.
       setState((s) => (s.kind === "off" || (err instanceof ApiError && err.title === PASSKEYS_OFF) ? { kind: "off" }
-        : s.kind === "limited" ? s : { kind: "waiting", dueAt: 0 }));
+        : s.kind === "limited" ? s : { kind: "waiting", due: nextDue(s) }));
       hold(false);
     }
   }
 
   // No options request while a sign-in is in flight.
-  const dueAt = active && !busy && "dueAt" in state ? state.dueAt : null;
-  useEffect(() => {
-    if (dueAt === null) return;
-    let timer: number | undefined;
-    const schedule = () => {
-      clearTimeout(timer);
-      if (document.visibilityState === "hidden") return;
-      timer = window.setTimeout(() => void renew(), Math.max(0, dueAt - Date.now()));
-    };
-    schedule();
-    document.addEventListener("visibilitychange", schedule);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", schedule);
-    };
-  }, [dueAt, renew]);
+  const due = active && !busy && "due" in state ? state.due : null;
+  useVisibleDeadline(due, () => void renew());
 
   const expiresAt = active && !busy && state.kind === "ready" ? state.expiresAt : null;
-  useEffect(() => {
-    if (expiresAt === null) return;
-    let expiry: number | undefined;
-    const schedule = () => {
-      clearTimeout(expiry);
-      if (document.visibilityState === "hidden") return;
-      expiry = window.setTimeout(expire, Math.max(0, expiresAt - Date.now()));
-    };
-    schedule();
-    document.addEventListener("visibilitychange", schedule);
-    return () => {
-      clearTimeout(expiry);
-      document.removeEventListener("visibilitychange", schedule);
-    };
-  }, [expiresAt, expire]);
+  useVisibleDeadline(expiresAt, expire);
 
   const listen = useEffectEvent(async (current: PasskeyCeremony, signal: AbortSignal) => {
     if (!(await window.PublicKeyCredential?.isConditionalMediationAvailable?.()) || signal.aborted) return;
