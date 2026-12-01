@@ -71,7 +71,7 @@ public sealed class PasskeyOwnershipTests
         new(InInfrastructure + Identity + "IdentityProvider.ListUsersAsync(System.Guid, System.Threading.CancellationToken)",
             Count, "the Users page shows the count and offers Remove passkeys when it is above 0 (decision 18)"),
         new(InInfrastructure + Identity + "TwoFactorCredentials.SecondFactorsOf(" + Identity + "ApplicationUser)",
-            Count, "the proofs a user can give at the second step: login, step-up, change-password, refresh's session cap and the last-factor checks read it, also while passkeys are off (decisions 7, 16 and 18, #1285, #1443)"),
+            Count, "the proofs a user can give at the second step: login, step-up, change-password, refresh's session cap and the last-factor checks read it, also while passkeys are off (decisions 7, 10 and 18, #1285, #1443)"),
         new(InInfrastructure + Identity + "TwoFactorCredentials.Admits(" + Identity + "ApplicationUser, " + Identity + "ProofBinding, " + Identity + "FactorKind)",
             Count, "a passkey answers only for a user who has one, as a code needs the app (Checking a passkey, step 1, #1285)"),
         new(InInfrastructure + Identity + "JwtTokenService.CreateTokenPair(" + Identity + "ApplicationUser, System.Collections.Generic.IReadOnlyCollection<string>, string)",

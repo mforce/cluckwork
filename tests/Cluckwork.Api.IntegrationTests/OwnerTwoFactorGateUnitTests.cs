@@ -20,8 +20,8 @@ using Microsoft.Extensions.Options;
 
 namespace Cluckwork.Api.IntegrationTests;
 
-// #1281 G6.3: the gate's only inputs are the role claim, the epoch check's
-// TwoFactorEnabled and SecondFactorRequiredSince, OwnerGraceDays,
+// #1281 G6.3, #1443 G9.4: the gate's only inputs are the role claim, the epoch
+// check's HasSecondFactor and SecondFactorRequiredSince, OwnerGraceDays,
 // RequireForOwners and the clock.
 // No host: RequestServices resolves only what WriteAsJsonAsync needs and throws
 // on anything else, so the gate cannot reach configuration or a per-user flag.

@@ -8,18 +8,20 @@ using Microsoft.Extensions.Options;
 
 namespace Cluckwork.Api.Middleware;
 
-// #1281 (#1274 decision 18) — every Owner must use two-factor. An Owner's grace
+// #1281 (#1274 decision 18), #1443 (record 1282 decision 18) — every Owner
+// must use two-factor (an authenticator app or a passkey). An Owner's grace
 // starts at their first authenticated request and lasts OwnerGraceDays. From
 // the deadline an unenrolled Owner reaches only change-password, step-up,
-// enrolment, its status read and logout; everything else, connected-app tokens
-// and the consent route included, is 403. Never a 401 challenge, which would
-// loop an MCP client through re-authorisation.
+// authenticator enrolment, its status read, the passkey list, passkey
+// registration options and finish, and logout; everything else, connected-app
+// tokens and the consent route included, is 403. Never a 401 challenge, which
+// would loop an MCP client through re-authorisation.
 //
-// The inputs are the role claim, the row's two columns from the credential
-// check, the days, the RequireForOwners switch and the clock, so nothing can
-// exempt one user. Switched off, the gate refuses nothing and records no
-// start. It sits after MustChangePasswordMiddleware, which lets
-// change-password through, so the password step is never gated.
+// The inputs are the role claim, the projected HasSecondFactor bool and grace
+// start from the credential check, the days, the RequireForOwners switch and
+// the clock, so nothing can exempt one user. Switched off, the gate refuses
+// nothing and records no start. It sits after MustChangePasswordMiddleware,
+// which lets change-password through, so the password step is never gated.
 public sealed class OwnerTwoFactorGateMiddleware(
     RequestDelegate next,
     IOptions<OwnerGraceOptions> options,

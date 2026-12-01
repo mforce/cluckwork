@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Api.IntegrationTests;
 
-// #1443 (record 1282 decision 16 and 18): an Owner keeps at least one second
+// #1443 (record 1282 decisions 10 and 18): an Owner keeps at least one second
 // factor (the app or a passkey) while TwoFactor:RequireForOwners is on (G9.5).
 public sealed partial class SecondFactorLoginTests
 {
