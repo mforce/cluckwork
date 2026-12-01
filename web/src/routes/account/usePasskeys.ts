@@ -112,7 +112,6 @@ export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
       await removePasskey(target.passkey.id, grant);
       if (!current()) return;
       list.retry();
-      setSettled((n) => n + 1);
       setMessage(i18n.t("account:passkeyRemovedMessage"));
       stepUp.close();
     }, { dialog: target.kind });

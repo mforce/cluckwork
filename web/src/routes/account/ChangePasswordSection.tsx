@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
@@ -6,67 +6,46 @@ import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Button, Stack, TextField, Typography,
 } from "@mui/material";
 import { changePassword, isProblem } from "../../api/client";
-import { assertStepUpPasskey, passkeyBlockReason } from "../../auth/passkey";
 import { useAuth } from "../../auth/useAuth";
 import { BusyButton } from "../../components/BusyButton";
 import { SecondFactorCodeField } from "../../components/SecondFactorCodeField";
 import { STEP_UP_UNAVAILABLE_KEY } from "../../components/StepUpProofFields";
 import { usePendingAction } from "../../components/usePendingAction";
+import { useStepUpProof } from "../../components/useStepUpProof";
 import { errText } from "../../lib/errText";
 
 const MIN_LENGTH = 12;
 
 // #165/#1279/#1443 — self-service password change. Keeps the three password
-// fields for everyone; a passkey user confirms with their passkey on submit
-// after client-side validation, or switches to an authenticator code if they
-// also have the app.
+// fields for everyone and delegates passkey/code mode, unavailability, abort
+// and 404 Passkeys.Off handling to useStepUpProof (using assertPasskey rather
+// than prove, because /auth/change-password verifies the factor directly).
 export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
   passkeysOff: boolean;
   onPasskeysOff: () => void;
 }) {
   const { t } = useTranslation("account");
   const { t: ta } = useTranslation("auth");
-  const { isAuthenticated, twoFactor, hasPasskey } = useAuth();
+  const { isAuthenticated } = useAuth();
   const [current, setCurrent] = useState("");
-  const [code, setCode] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [choice, setChoice] = useState<"passkey" | "code">("passkey");
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const { busy, run } = usePendingAction();
-  const abortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => () => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-  }, []);
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => setError(null) });
 
   useEffect(() => {
     if (!isAuthenticated) {
-      abortRef.current?.abort();
-      abortRef.current = null;
       setCurrent("");
-      setCode("");
       setNext("");
       setConfirm("");
-      setChoice("passkey");
     }
   }, [isAuthenticated]);
 
-  const blocked = hasPasskey ? passkeyBlockReason(passkeysOff) : null;
-  const mode: "passkey" | "code" | "password" | "unavailable" = !hasPasskey
-    ? (twoFactor ? "code" : "password")
-    : blocked !== null
-      ? (twoFactor ? "code" : "unavailable")
-      : (choice === "passkey" || !twoFactor)
-        ? "passkey"
-        : "code";
-  const canSwitch = hasPasskey && twoFactor && blocked === null;
-
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    if (busy || mode === "unavailable") return;
+    if (busy || !proof.canSubmit) return;
     setError(null);
     setMessage(null);
 
@@ -81,40 +60,32 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
     }
 
     await run("change-password", async () => {
-      const isPasskey = mode === "passkey";
-      let controller: AbortController | null = null;
+      const isPasskey = proof.state.kind === "passkey";
       try {
         let body: Parameters<typeof changePassword>[0];
         if (isPasskey) {
-          abortRef.current?.abort();
-          controller = new AbortController();
-          abortRef.current = controller;
-          const answer = await assertStepUpPasskey(controller.signal);
-          if (controller.signal.aborted) return;
-          if (answer === null) {
-            setError(ta("passkeyStepUpCancelled"));
-            return;
-          }
+          const answer = await proof.assertPasskey();
+          if (!answer) return;
           body = { currentPassword: current, newPassword: next, passkey: answer };
+        } else if (proof.state.kind === "password") {
+          const entered = proof.state.code;
+          proof.setCode("");
+          body = { currentPassword: current, newPassword: next, ...(proof.state.needsCode && { code: entered }) };
         } else {
-          const entered = code;
-          setCode("");
-          body = { currentPassword: current, newPassword: next, ...(twoFactor && { code: entered }) };
+          return;
         }
         await changePassword(body);
         setMessage(t("passwordChangedMessage"));
         setCurrent("");
         setNext("");
         setConfirm("");
-        setChoice("passkey");
+        proof.reset();
       } catch (err) {
         if (isPasskey && isProblem(err, 404, "Passkeys.Off")) {
           onPasskeysOff();
           return;
         }
         setError(errText(err));
-      } finally {
-        if (controller && abortRef.current === controller) abortRef.current = null;
       }
     });
   }
@@ -156,35 +127,35 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
             onChange={(e) => setConfirm(e.target.value)}
             slotProps={{ htmlInput: { maxLength: 256 } }}
           />
-          {mode === "passkey" && (
+          {proof.state.kind === "passkey" && (
             <>
               <Typography variant="body2" color="text.secondary">{t("changePasswordPasskeyHint")}</Typography>
-              {canSwitch && (
+              {proof.otherMethod === "password" && (
                 <Button variant="text" type="button" disabled={busy} sx={{ alignSelf: "flex-start" }}
-                  onClick={() => { setError(null); setCode(""); setChoice("code"); }}>
+                  onClick={proof.switchMethod}>
                   {ta("passkeySecondUseCode")}
                 </Button>
               )}
             </>
           )}
-          {mode === "code" && (
+          {proof.state.kind === "password" && proof.state.needsCode && (
             <>
-              <SecondFactorCodeField value={code} onChange={setCode} disabled={busy} />
-              {canSwitch && (
+              <SecondFactorCodeField value={proof.state.code} onChange={proof.setCode} disabled={busy} />
+              {proof.otherMethod === "passkey" && (
                 <Button variant="text" type="button" disabled={busy} sx={{ alignSelf: "flex-start" }}
-                  onClick={() => { setError(null); setCode(""); setChoice("passkey"); }}>
+                  onClick={proof.switchMethod}>
                   {ta("passkeySecondSubmit")}
                 </Button>
               )}
             </>
           )}
-          {mode === "unavailable" && blocked !== null && (
-            <Alert severity="warning">{ta(STEP_UP_UNAVAILABLE_KEY[blocked])}</Alert>
+          {proof.state.kind === "unavailable" && (
+            <Alert severity="warning">{ta(STEP_UP_UNAVAILABLE_KEY[proof.state.reason])}</Alert>
           )}
           {error && <Alert severity="error">{error}</Alert>}
           {message && <Alert severity="success">{message}</Alert>}
           <Stack direction="row">
-            <BusyButton variant="contained" type="submit" busy={busy} disabled={busy || mode === "unavailable"}>
+            <BusyButton variant="contained" type="submit" busy={busy} disabled={busy || !proof.canSubmit}>
               {t("changePasswordButton")}
             </BusyButton>
           </Stack>

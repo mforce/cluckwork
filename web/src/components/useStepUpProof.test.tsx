@@ -42,10 +42,10 @@ afterEach(() => {
 });
 
 describe("useStepUpProof", () => {
-  it("exposes the exact 8-member handle", () => {
+  it("exposes the exact 9-member handle", () => {
     const { result } = renderHook(() => useStepUpProof());
     expect(Object.keys(result.current).sort()).toEqual([
-      "canSubmit", "otherMethod", "prove", "reset", "setCode", "setPassword", "state", "switchMethod",
+      "assertPasskey", "canSubmit", "otherMethod", "prove", "reset", "setCode", "setPassword", "state", "switchMethod",
     ]);
   });
 

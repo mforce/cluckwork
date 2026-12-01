@@ -67,7 +67,6 @@ export function useCreateUser({
   function openCreate() {
     setMessage(null);
     openDialog("create");
-    proof.reset();
     setCreating(true);
   }
 

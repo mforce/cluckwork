@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { isProblem, stepUp } from "../api/client";
-import type { StepUpInput } from "../api/client";
+import type { PasskeyAnswer, StepUpInput } from "../api/client";
 import { assertStepUpPasskey, passkeyBlockReason, PasskeyCancelledError } from "../auth/passkey";
 import type { PasskeyBlockReason } from "../auth/passkey";
 import { useAuth } from "../auth/useAuth";
+import { usePasskeysOffLatch } from "./usePasskeysEnabled";
 
-// #1443 — the one step-up proof state machine shared by every step-up dialog
-// and /connect. A passkey user confirms in one step with their passkey; a user
-// with both passkey and authenticator app can switch to password + code; when
-// a passkey cannot run here (ipHost, browser, off), an app user sees password
-// + code alone and a passkey-only user sees an unavailable warning with submit
-// disabled.
-export type StepUpProofState =
+// #1443 — the one step-up proof state machine shared by every step-up dialog,
+// /connect, and change-password. A passkey user confirms in one step with
+// their passkey; a user with both passkey and authenticator app can switch to
+// password + code (or code on change-password); when a passkey cannot run here
+// (ipHost, browser, off), an app user sees password + code alone and a
+// passkey-only user sees an unavailable warning with submit disabled.
+type StepUpProofState =
   | { kind: "passkey" }
   | { kind: "password"; password: string; code: string; needsCode: boolean }
   | { kind: "unavailable"; reason: PasskeyBlockReason };
@@ -24,6 +25,7 @@ export interface StepUpProofHandle {
   setCode: (value: string) => void;
   switchMethod: () => void;
   reset: () => void;
+  assertPasskey: () => Promise<PasskeyAnswer | null>;
   prove: () => Promise<string | null>;
 }
 
@@ -36,13 +38,18 @@ export function useStepUpProof({
   onPasskeysOff?: () => void;
   onSwitch?: () => void;
 } = {}): StepUpProofHandle {
-  const { isAuthenticated, twoFactor, hasPasskey, credentialKey } = useAuth();
+  const { isAuthenticated, twoFactor, hasPasskey } = useAuth();
+  const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
   const [choice, setChoice] = useState<"passkey" | "password">("passkey");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const [runtimeOffKey, setRuntimeOffKey] = useState<string | null | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
   const proveGenRef = useRef(0);
+
+  const latchOff = () => {
+    markPasskeysOff();
+    onPasskeysOff?.();
+  };
 
   const reset = useCallback(() => {
     proveGenRef.current += 1;
@@ -73,7 +80,7 @@ export function useStepUpProof({
     if (!isAuthenticated) reset();
   }, [isAuthenticated, reset]);
 
-  const blocked = hasPasskey ? passkeyBlockReason(passkeysOff || runtimeOffKey === credentialKey) : null;
+  const blocked = hasPasskey ? passkeyBlockReason(passkeysOff || runtimeOff) : null;
 
   let state: StepUpProofState;
   let otherMethod: "passkey" | "password" | null = null;
@@ -93,40 +100,55 @@ export function useStepUpProof({
 
   const canSubmit = state.kind !== "unavailable";
 
+  async function assertPasskey(): Promise<PasskeyAnswer | null> {
+    if (state.kind !== "passkey") return null;
+    const startedGen = proveGenRef.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const answer = await assertStepUpPasskey(controller.signal);
+      if (controller.signal.aborted || proveGenRef.current !== startedGen) return null;
+      if (answer === null) throw new PasskeyCancelledError();
+      return answer;
+    } catch (err) {
+      if (controller.signal.aborted || proveGenRef.current !== startedGen) return null;
+      if (isProblem(err, 404, "Passkeys.Off")) {
+        latchOff();
+        return null;
+      }
+      throw err;
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+    }
+  }
+
   async function prove(): Promise<string | null> {
     if (state.kind === "unavailable") return null;
     const startedGen = proveGenRef.current;
-    let controller: AbortController | null = null;
+    let input: StepUpInput;
+    if (state.kind === "passkey") {
+      const answer = await assertPasskey();
+      if (!answer || proveGenRef.current !== startedGen) return null;
+      input = { passkey: answer };
+    } else {
+      input = state.code ? { password: state.password, code: state.code } : { password: state.password };
+      setPassword("");
+      setCode("");
+    }
     try {
-      let input: StepUpInput;
-      if (state.kind === "passkey") {
-        abortRef.current?.abort();
-        controller = new AbortController();
-        abortRef.current = controller;
-        const answer = await assertStepUpPasskey(controller.signal);
-        if (controller.signal.aborted || proveGenRef.current !== startedGen) return null;
-        if (answer === null) throw new PasskeyCancelledError();
-        input = { passkey: answer };
-      } else {
-        input = state.code ? { password: state.password, code: state.code } : { password: state.password };
-        setPassword("");
-        setCode("");
-      }
       const grant = await stepUp(input);
       if (proveGenRef.current !== startedGen) return null;
       return grant.token;
     } catch (err) {
       if (proveGenRef.current !== startedGen) return null;
-      if (state.kind === "passkey" && isProblem(err, 404, "Passkeys.Off")) {
-        setRuntimeOffKey(credentialKey);
-        onPasskeysOff?.();
+      if ("passkey" in input && isProblem(err, 404, "Passkeys.Off")) {
+        latchOff();
         return null;
       }
       throw err;
-    } finally {
-      if (controller && abortRef.current === controller) abortRef.current = null;
     }
   }
 
-  return { state, otherMethod, canSubmit, setPassword, setCode, switchMethod, reset, prove };
+  return { state, otherMethod, canSubmit, setPassword, setCode, switchMethod, reset, assertPasskey, prove };
 }

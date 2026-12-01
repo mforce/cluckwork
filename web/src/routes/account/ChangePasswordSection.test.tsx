@@ -150,7 +150,7 @@ describe("ChangePasswordSection (#1443)", () => {
     expect(onPasskeysOff).toHaveBeenCalledTimes(1);
   });
 
-  it("aborts in-flight passkey assertion on unmount", async () => {
+  it("aborts in-flight passkey assertion on unmount and at sign-out", async () => {
     auth.hasPasskey = true;
     let signal: AbortSignal | undefined;
     mockAssertPasskey.mockImplementationOnce((s) => {
@@ -165,6 +165,24 @@ describe("ChangePasswordSection (#1443)", () => {
 
     view.unmount();
     expect(signal?.aborted).toBe(true);
+    expect(mockChangePassword).not.toHaveBeenCalled();
+
+    let signOutSignal: AbortSignal | undefined;
+    let resolveAnswer!: (v: ReturnType<typeof passkeyAnswer>) => void;
+    mockAssertPasskey.mockImplementationOnce((s) => {
+      signOutSignal = s;
+      return new Promise((r) => { resolveAnswer = r; });
+    });
+
+    const view2 = render(<ChangePasswordSection passkeysOff={false} onPasskeysOff={vi.fn()} />);
+    fillPasswords();
+    fireEvent.click(submitButton());
+    expect(signOutSignal?.aborted).toBe(false);
+
+    auth.isAuthenticated = false;
+    view2.rerender(<ChangePasswordSection passkeysOff={false} onPasskeysOff={vi.fn()} />);
+    expect(signOutSignal?.aborted).toBe(true);
+    await act(async () => { resolveAnswer(passkeyAnswer()); });
     expect(mockChangePassword).not.toHaveBeenCalled();
   });
 });

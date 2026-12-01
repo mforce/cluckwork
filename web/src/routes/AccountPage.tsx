@@ -10,6 +10,7 @@ import type { AppConnection } from "../api/cluckwork";
 import { useConnectionFacts, useDisconnect } from "../components/ConnectedApps";
 import { EmptyState } from "../components/EmptyState";
 import { PhoneDetailsField } from "../components/PhoneLedger";
+import { usePasskeysOffLatch } from "../components/usePasskeysEnabled";
 import { useAuth } from "../auth/useAuth";
 import { LanguageSelector } from "../session/LanguageSelector";
 import { StepperUnitSelector } from "../session/StepperUnitSelector";
@@ -29,10 +30,8 @@ import { TwoFactorDeadlineBanner } from "./TwoFactorDeadlineBanner";
 // and manage their security settings and connected apps.
 export function AccountPage() {
   const { t } = useTranslation("account");
-  const { role, credentialKey } = useAuth();
-  const [runtimeOffKey, setRuntimeOffKey] = useState<string | null | undefined>(undefined);
-  const markPasskeysOff = useCallback(() => setRuntimeOffKey(credentialKey), [credentialKey]);
-  const runtimeOff = runtimeOffKey === credentialKey;
+  const { role } = useAuth();
+  const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
   const passkeys = usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff: markPasskeysOff });
   const passkeysOff = runtimeOff || passkeys.list.data?.enabled === false;
   const twoFactorSection = useTwoFactor({ passkeysOff, onPasskeysOff: markPasskeysOff, passkeysSettled: passkeys.settled });
