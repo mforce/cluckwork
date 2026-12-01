@@ -1,6 +1,21 @@
 {
+  "src/api/client.test.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/components/NamedEntityPicker.test.tsx": {
+    "max-lines": {
+      "count": 1
+    }
+  },
   "src/components/NamedEntityPicker.tsx": {
     "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/routes/AuditPage.test.tsx": {
+    "max-lines": {
       "count": 1
     }
   },
@@ -9,14 +24,29 @@
       "count": 1
     }
   },
+  "src/routes/DailyEntryPage.test.tsx": {
+    "max-lines": {
+      "count": 1
+    }
+  },
   "src/routes/DailyEntryPage.tsx": {
     "no-restricted-syntax": {
       "count": 5
     }
   },
+  "src/routes/Dashboard.test.tsx": {
+    "max-lines": {
+      "count": 1
+    }
+  },
   "src/routes/Dashboard.tsx": {
     "no-restricted-syntax": {
       "count": 7
+    }
+  },
+  "src/routes/ExpensesPage.test.tsx": {
+    "max-lines": {
+      "count": 1
     }
   },
   "src/routes/ExpensesPage.tsx": {
@@ -39,8 +69,18 @@
       "count": 1
     }
   },
+  "src/routes/HistoryPage.test.tsx": {
+    "max-lines": {
+      "count": 1
+    }
+  },
   "src/routes/HistoryPage.tsx": {
     "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/routes/InventoryPage.test.tsx": {
+    "max-lines": {
       "count": 1
     }
   },
@@ -59,8 +99,23 @@
       "count": 1
     }
   },
+  "src/routes/SettingsPage.test.tsx": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/routes/StockPage.test.tsx": {
+    "max-lines": {
+      "count": 1
+    }
+  },
   "src/routes/StockPage.tsx": {
     "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/routes/UsersPage.test.tsx": {
+    "max-lines": {
       "count": 1
     }
   },
@@ -72,6 +127,11 @@
   "src/routes/WaterPage.tsx": {
     "no-restricted-syntax": {
       "count": 2
+    }
+  },
+  "src/routes/sales/SalesPage.test.tsx": {
+    "max-lines": {
+      "count": 1
     }
   },
   "src/routes/sales/SalesPage.tsx": {

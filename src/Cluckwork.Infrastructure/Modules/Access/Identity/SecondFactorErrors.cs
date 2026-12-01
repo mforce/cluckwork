@@ -18,6 +18,30 @@ internal static class SecondFactorErrors
     internal static readonly Error KeyUnavailable = Error.Validation(
         SecondFactorErrorCodes.KeyUnavailable, "Your authenticator key cannot be read. Use a recovery code.");
 
+    internal static readonly Error ChallengeExpired = Error.Validation(
+        SecondFactorErrorCodes.ChallengeExpired, "Your sign-in expired. Sign in again.");
+
+    internal static readonly Error FarmSuspended = Error.Validation(
+        SecondFactorErrorCodes.FarmSuspended, "This farm is suspended. Contact your administrator.");
+
+    // #1282 decision 5: the routes that run a ceremony answer Passkeys.Off
+    // while Passkeys:Origins does not name this host, the finish before its
+    // step-up grant is read, so the grant stays unspent.
+    internal static readonly Error PasskeysOff =
+        new(PasskeyErrorCodes.Off, "Passkeys are not available at this address.");
+
+    // #1282 decision 12: one body for every refused passkey.
+    internal static readonly Error PasskeyRefused = new(PasskeyErrorCodes.Refused, "That passkey did not work. Try again.");
+
+    // #1281, #1443: an Owner keeps at least one second factor while RequireForOwners is on.
+    internal static readonly Error OwnerCannotTurnOff = new(
+        EnrolmentErrorCodes.OwnerCannotTurnOff,
+        "An Owner cannot turn off two-factor authentication. Replace your authenticator instead.");
+
+    internal static readonly Error LastFactor = new(
+        PasskeyErrorCodes.LastFactor,
+        "An Owner must keep at least one passkey or an authenticator app.");
+
     // Step-up and change-password (decision 12): every refusal is 400 or 429,
     // never 401, and a superseded proof reads as a wrong current password.
     internal static Error ForPrivilegedAction(FactorOutcome refused) => refused switch

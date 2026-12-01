@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiGetBlob, changePassword, completeSecondFactor, confirmTwoFactor, currentSessionGeneration, isSignedOut, login, logout, restoreSession, setOnTokensChanged, setOnUnauthenticated, STEP_UP_HEADER, turnOffTwoFactor } from "./client";
+import { apiGetBlob, changePassword, completeSecondFactor, currentSessionGeneration, isSignedOut, login, logout, restoreSession, setOnTokensChanged, setOnUnauthenticated, STEP_UP_HEADER } from "./client";
 import { refreshTokens } from "./refresh";
 import { REFRESH_TIMEOUT_MS } from "./authCookieLock";
-import { getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor } from "./cluckwork";
+import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "./cluckwork";
 import { clearAccessToken, clearBoundAccount, getAccessToken, getBoundAccountId, setAccessToken } from "../auth/tokenStore";
 import { freshCode } from "../test/codes";
 import { StaleSessionError } from "./sessionState";
@@ -105,6 +105,15 @@ describe("turnOffTwoFactor", () => {
 
     expect(getAccessToken()).toBe("at1");
     expect(onTokens).not.toHaveBeenCalled();
+  });
+
+  // #1466 review — only the 204 may come without a pair. A 200 without one is
+  // a broken answer, as it is from every other adopting write.
+  it("treats a 200 with no access token as broken", async () => {
+    fetchMock.mockResolvedValueOnce(json({}));
+
+    await expect(turnOffTwoFactor(crypto.randomUUID())).rejects.toThrow(/no access token/);
+    expect(getAccessToken()).toBe("at1");
   });
 
   // A 204 rotates nothing, but a session that ended while it was in flight
@@ -411,7 +420,7 @@ describe("after sign-out starts", () => {
 // #1277 — only a sign-in whose answer commits its tokens ends a sign-out; a
 // refused, challenged or superseded one leaves the tab refused.
 describe("the sign-out intent at each sign-in outcome", () => {
-  const challenge = () => json({ title: "Auth.SecondFactorRequired", challenge: crypto.randomUUID(), challengeExpiresAt: "2099-01-01T00:00:00Z" }, 401);
+  const challenge = () => json({ title: "Auth.SecondFactorRequired", challenge: crypto.randomUUID(), challengeExpiresAt: "2099-01-01T00:00:00Z", secondFactors: ["authenticator"] }, 401);
   // Every other route, the code step's commit included, gets a fresh pair.
   const answering = (signInAnswer: () => Response | Promise<Response>, path = "/auth/login") =>
     fetchMock.mockImplementation(async (url: string) => (url.endsWith(path) ? signInAnswer()

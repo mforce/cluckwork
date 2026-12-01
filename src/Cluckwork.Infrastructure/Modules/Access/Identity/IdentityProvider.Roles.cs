@@ -35,7 +35,7 @@ public sealed partial class IdentityProvider
             if (user is null)
                 return Result.Failure(Error.NotFound("Users", userId));
 
-            var actor = await RequireActiveOwnerAsync(accountId, actingUserId, token);
+            var actor = await sessions.RequireActiveOwnerAsync(accountId, actingUserId, token);
             if (actor.IsFailure)
                 return actor;
 
@@ -131,7 +131,7 @@ public sealed partial class IdentityProvider
                     : Error.Validation("Users.RoleChangeFailed", Describe(stampRotated)));
 
             user.CredentialEpoch++;
-            await RevokeAllActiveForUserAsync(user.Id, timeProvider.GetUtcNow(), token);
+            await sessions.RevokeAllActiveForUserAsync(user.Id, timeProvider.GetUtcNow(), token);
 
             // "Worker" sentinel for an empty set, matching CreateUserAsync's
             // own audit convention (role ?? "Worker") — an array so the

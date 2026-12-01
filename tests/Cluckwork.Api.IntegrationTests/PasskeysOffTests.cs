@@ -4,7 +4,9 @@ using Cluckwork.Api.Hosting;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Domain.Modules.Farm.Contracts;
+using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -54,9 +56,14 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
             : null;
     }
 
-    private static async Task<(HttpStatusCode, string?)> TitleOf(HttpResponseMessage response) =>
-        (response.StatusCode, response.Content.Headers.ContentLength == 0 ? null
-            : (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+    private static async Task<(HttpStatusCode, string?)> TitleOf(HttpResponseMessage response)
+    {
+        if (response.Content.Headers.ContentLength == 0)
+            return (response.StatusCode, null);
+
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return (response.StatusCode, body.TryGetProperty("title", out var title) ? title.GetString() : null);
+    }
 
     // G7.8: the routes that run a ceremony answer 404.
     [Fact]
@@ -72,6 +79,119 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
 
         Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(await client.PostAsync(PasskeysPath + "/options", null)));
         Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(await client.SendAsync(finish)));
+    }
+
+    // G8.5: a passkey is a factor while passkeys are off, so the password alone
+    // gets the pending state, listing the passkey only; every passkey route
+    // under /auth/login runs no ceremony and answers 404 (#1285).
+    [Fact]
+    public async Task APasskeyUsersPassword_GetsThePendingState_WhilePasskeysAreOff()
+    {
+        var email = $"off-signin-{Guid.NewGuid():N}@test.local";
+        var (accountId, userId, _) = await SignedInAsync(email);
+        await factory.SeedPasskeysAsync(accountId, userId, 1);
+        var anonymous = factory.CreateClient(TestHarness.Cookieless(factory));
+        var credential = new { id = "AQID" };
+
+        var response = await factory.TryLoginAsync(email, TestHarness.Password);
+        var challenge = (await TestHarness.ReadPendingLoginAsync(response)).Challenge;
+        var factors = (await TestHarness.ReadProblemAsync(response)).GetProperty("secondFactors");
+
+        Assert.Equal(["passkey"], factors.EnumerateArray().Select(f => f.GetString()));
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(await anonymous.PostAsync("/api/v1/auth/login/passkey/options", null)));
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(await anonymous.PostAsJsonAsync(
+            "/api/v1/auth/login/passkey", new { ceremony = Guid.NewGuid(), credential })));
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(await anonymous.PostAsJsonAsync(
+            TestHarness.SecondFactorPath + "/passkey-options", new { challenge })));
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(await anonymous.PostAsJsonAsync(
+            TestHarness.SecondFactorPath, new { challenge, passkey = new { ceremony = Guid.NewGuid(), credential } })));
+    }
+
+    // #1443 (record 1282 decision 5): while passkeys are off, the step-up
+    // options route and passkey answers at step-up and change-password answer
+    // 404 Passkeys.Off without spending a ceremony, charging a counter or
+    // logging an event; a seeded passkey user's password alone still answers
+    // 400 Auth.SecondFactorRequired on both routes.
+    [Fact]
+    public async Task APasskeyUsersStepUpAndChangePassword_Answer404Off_AndPasswordAloneIsSecondFactorRequired_WhilePasskeysAreOff()
+    {
+        var email = $"off-stepup-{Guid.NewGuid():N}@test.local";
+        var (accountId, userId, client) = await SignedInAsync(email);
+        await factory.SeedPasskeysAsync(accountId, userId, 1);
+        var ceremonyId = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Cluckwork.Infrastructure.Persistence.AppDbContext>();
+            db.PasskeyCeremonies.Add(new PasskeyCeremony
+            {
+                Id = ceremonyId, Purpose = CeremonyPurpose.StepUp, UserId = userId,
+                State = "state", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
+            });
+            await db.SaveChangesAsync();
+        }
+        var passkey = new { ceremony = ceremonyId, credential = new { id = "AQID" } };
+        var newPassword = TemporaryPassword.Generate();
+        var eventsBefore = factory.Sink.Events.Count;
+
+        var options = await client.PostAsync("/api/v1/auth/step-up/passkey-options", null);
+        var stepUpPasskey = await client.PostWithKeyAsync("/api/v1/auth/step-up", Guid.NewGuid().ToString(), new { passkey });
+        var changePasskey = await client.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword, passkey });
+        var stepUpPassword = await client.PostWithKeyAsync("/api/v1/auth/step-up", Guid.NewGuid().ToString(),
+            new { password = TestHarness.Password });
+        var changePassword = await client.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword });
+
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(options));
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(stepUpPasskey));
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(changePasskey));
+        Assert.Equal((HttpStatusCode.BadRequest, "Auth.SecondFactorRequired"), await TitleOf(stepUpPassword));
+        Assert.Equal((HttpStatusCode.BadRequest, "Auth.SecondFactorRequired"), await TitleOf(changePassword));
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Cluckwork.Infrastructure.Persistence.AppDbContext>();
+            Assert.True(await db.PasskeyCeremonies.AnyAsync(c => c.Id == ceremonyId), "Passkeys.Off spent an existing ceremony");
+        }
+        var counters = await factory.WithTenantScopeAsync(accountId, db => db.Users.AsNoTracking()
+            .Where(u => u.Id == userId).Select(u => new { u.AccessFailedCount, u.SecondFactorFailures }).SingleAsync());
+        Assert.Equal(new { AccessFailedCount = 0, SecondFactorFailures = 0 }, counters);
+        var loggedEvents = factory.Sink.Events.Skip(eventsBefore)
+            .Where(e => e.Properties.TryGetValue("SecurityEvent", out var v)
+                && v is ScalarValue { Value: Cluckwork.Application.Common.SecurityEvents.PasskeyFailed
+                    or Cluckwork.Application.Common.SecurityEvents.LoginFailed })
+            .ToList();
+        Assert.Empty(loggedEvents);
+    }
+
+    // #1443 (record 1282 decision 5): while passkeys are off, change-password
+    // without a passkey still works for an unenrolled user (password only) and
+    // for an app-only user (password and a code).
+    [Fact]
+    public async Task NonPasskeyChangePassword_StillWorks_WhilePasskeysAreOff()
+    {
+        var plainEmail = $"off-cp-plain-{Guid.NewGuid():N}@test.local";
+        var (_, _, plainClient) = await SignedInAsync(plainEmail);
+        var plainNewPassword = TemporaryPassword.Generate();
+
+        var plainResponse = await plainClient.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword = plainNewPassword });
+
+        Assert.Equal(HttpStatusCode.OK, plainResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await factory.TryLoginAsync(plainEmail, plainNewPassword)).StatusCode);
+
+        var appEmail = $"off-cp-app-{Guid.NewGuid():N}@test.local";
+        await SignedInAsync(appEmail);
+        var factor = await factory.EnrolTwoFactorAsync(appEmail);
+        var appClient = factory.CreateAuthedClient((await factory.LoginAsync(appEmail)).AccessToken);
+        var appNewPassword = TemporaryPassword.Generate();
+
+        var appResponse = await appClient.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword = appNewPassword, code = factor.RecoveryCodes[0] });
+
+        Assert.Equal(HttpStatusCode.OK, appResponse.StatusCode);
+        var loginCheck = await factory.TryLoginAsync(appEmail, appNewPassword);
+        Assert.Equal(HttpStatusCode.Unauthorized, loginCheck.StatusCode);
+        Assert.Equal("Auth.SecondFactorRequired", (await TestHarness.ReadProblemAsync(loginCheck)).GetProperty("title").GetString());
     }
 
     // Decision 5: a finish while off answers 404 before the grant is read, so a
@@ -195,6 +315,84 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
         Assert.True(fresh.Sink.Events.Count > 0, "the fresh host logged nothing at all, so the sink saw nothing");
     }
 
+    // A database with no passkey table yet (a pending migration) is the one
+    // failure the start passes over without an error; /health/ready reports it.
+    [Fact]
+    public async Task AServingStart_SaysNothing_BeforeThePasskeyTableExists()
+    {
+        var empty = await EmptyDatabaseAsync();
+        var before = WarningErrors();
+        using (var host = Unmigrated(empty))
+            host.CreateClient().Dispose();
+
+        Assert.Equal(before, WarningErrors());
+    }
+
+    // Any other failure to read the count is logged as an error, not dropped.
+    [Fact]
+    public async Task AServingStart_LogsAnError_WhenThePasskeyCountCannotBeRead()
+    {
+        var missing = new Npgsql.NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = $"missing_{Guid.NewGuid():N}" };
+        var before = WarningErrors();
+        using (var host = Unmigrated(missing.ConnectionString))
+            host.CreateClient().Dispose();
+
+        Assert.Equal(before + 1, WarningErrors());
+    }
+
+    // A cancellation the start did not ask for (a driver timeout) is a failure
+    // to read like any other: logged, and the start goes on.
+    [Fact]
+    public void AServingStart_LogsAnError_WhenTheCountIsCancelledByAnythingButTheStart()
+    {
+        var hook = new BeforeCommandHook();
+        var cancelled = false;
+        hook.Arm("FROM \"AspNetUserPasskeys\"", () =>
+        {
+            cancelled = true;
+            throw new OperationCanceledException();
+        });
+        var before = WarningErrors();
+        using (var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+                   services.AddDbContext<Cluckwork.Infrastructure.Persistence.AppDbContext>((_, options) => options.AddInterceptors(hook)))))
+            Assert.Null(Record.Exception(() => host.CreateClient().Dispose()));
+
+        Assert.True(cancelled, "the count never ran");
+        Assert.Equal(before + 1, WarningErrors());
+    }
+
+    // A start that is itself cancelled stops with the cancellation, as every
+    // other hosted service's does.
+    [Fact]
+    public async Task AStartThatIsItselfCancelled_StopsWithTheCancellation()
+    {
+        var warning = new PasskeysOffWarning(factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            Microsoft.Extensions.Options.Options.Create(new Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyOptions()),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<PasskeysOffWarning>.Instance);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => warning.StartAsync(new CancellationToken(canceled: true)));
+    }
+
+    private WebApplicationFactory<Program> Unmigrated(string connectionString) => factory.WithWebHostBuilder(builder => builder
+        .UseSetting("ConnectionStrings:Default", connectionString).UseSetting("Database:MigrateOnStartup", "false"));
+
+    // The class's tests share one sink, so each test compares counts.
+    private int WarningErrors() => factory.Sink.Events.Count(e => e.Level == LogEventLevel.Error
+        && e.Properties.TryGetValue("SourceContext", out var source)
+        && source is ScalarValue { Value: "Cluckwork.Api.Hosting.PasskeysOffWarning" });
+
+    private async Task<string> EmptyDatabaseAsync()
+    {
+        var name = $"empty_{Guid.NewGuid():N}";
+        await using (var connection = new Npgsql.NpgsqlConnection(factory.ConnectionString))
+        {
+            await connection.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
+            await create.ExecuteNonQueryAsync();
+        }
+        return new Npgsql.NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = name }.ConnectionString;
+    }
+
     // G7.12: a one-shot verb never starts the host, so it never registers the warning.
     [Theory]
     [InlineData(true)]
@@ -240,6 +438,64 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
             Assert.Null(thrown);
         else
             Assert.Contains(refusal, Assert.IsType<InvalidOperationException>(thrown).Message, StringComparison.Ordinal);
+    }
+
+    // WebAuthn refuses an IP address as the relying party ID, so an origin at
+    // one is refused even where AllowedHosts admits every host.
+    [Theory]
+    [InlineData("https://127.0.0.1", "Production")]
+    [InlineData("https://192.0.2.10", "Production")]
+    [InlineData("https://[2001:db8::1]", "Production")]
+    [InlineData("https://192.0.2.10.", "Production")]
+    [InlineData("https://127.0.0.1.", "Production")]
+    public void AnOriginAtAnIpAddress_FailsTheBootCheck(string origin, string environment)
+    {
+        var thrown = Record.Exception(() => EnsurePasskeyOrigins(environment, new()
+        {
+            ["Passkeys:Origins:0"] = origin,
+            ["AllowedHosts"] = "*",
+        }));
+
+        Assert.IsType<InvalidOperationException>(thrown);
+    }
+
+    // A loopback address over http in Development is refused twice over:
+    // http is for localhost alone, and the host is an IP address. Either rule
+    // alone refuses it, so these rows hold the pair, not one rule.
+    [Theory]
+    [InlineData("http://127.0.0.1:5173")]
+    [InlineData("http://[::1]:5173")]
+    public void AnHttpOriginAtALoopbackAddress_FailsTheBootCheck_InDevelopment(string origin)
+    {
+        var thrown = Record.Exception(() => EnsurePasskeyOrigins("Development", new()
+        {
+            ["Passkeys:Origins:0"] = origin,
+            ["AllowedHosts"] = "*",
+        }));
+
+        Assert.IsType<InvalidOperationException>(thrown);
+    }
+
+    // Host filtering always admits localhost (AddCluckworkEdgeSecurity), so
+    // in Development the check reads AllowedHosts the same way. Elsewhere an
+    // origin's host must be listed, localhost included.
+    [Theory]
+    [InlineData("http://localhost:5173", "Development", true)]
+    [InlineData("https://localhost", "Development", true)]
+    [InlineData("https://localhost", "Production", false)]
+    [InlineData("https://localhost:8495", "Testing", false)]
+    public void AnOriginAtLocalhost_NeedsAllowedHostsToListIt_OutsideDevelopment(string origin, string environment, bool passes)
+    {
+        var thrown = Record.Exception(() => EnsurePasskeyOrigins(environment, new()
+        {
+            ["Passkeys:Origins:0"] = origin,
+            ["AllowedHosts"] = "farm.example",
+        }));
+
+        if (passes)
+            Assert.Null(thrown);
+        else
+            Assert.Contains("which AllowedHosts does not list", Assert.IsType<InvalidOperationException>(thrown).Message, StringComparison.Ordinal);
     }
 
     // G7.8: passkeys are on at a host only when exactly one origin names it
@@ -309,7 +565,7 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
     }
 
     private static void EnsurePasskeyOrigins(string environment, Dictionary<string, string?> settings) =>
-        CluckworkIdentityServiceCollectionExtensions.EnsurePasskeyOrigins(
+        CluckworkPasskeyServiceCollectionExtensions.EnsurePasskeyOrigins(
             new ConfigurationBuilder().AddInMemoryCollection(settings).Build(), new FakeEnvironment(environment));
 
     private sealed class FakeEnvironment(string name) : IWebHostEnvironment

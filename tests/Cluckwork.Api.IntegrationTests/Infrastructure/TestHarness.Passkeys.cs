@@ -1,4 +1,8 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Api.IntegrationTests.Infrastructure;
@@ -26,9 +30,48 @@ internal static partial class TestHarness
             await db.SaveChangesAsync();
         });
 
+    // #1285: a passkey the authenticator can sign with, written straight to
+    // the table for a factory with no registration helpers.
+    public static Task SeedPasskeyAsync(this CluckworkWebApplicationFactory factory, Guid accountId, Guid userId, SoftwareAuthenticator key)
+    {
+        key.UserHandle = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(userId.ToString()));
+        return factory.WithTenantScopeAsync(accountId, async db =>
+        {
+            db.UserPasskeys.Add(new IdentityUserPasskey<Guid>
+            {
+                CredentialId = key.CredentialId,
+                UserId = userId,
+                Data = new IdentityPasskeyData
+                {
+                    PublicKey = key.PublicKey, Name = "Seeded", CreatedAt = DateTimeOffset.UtcNow,
+                    IsUserVerified = true, IsBackupEligible = true, IsBackedUp = true,
+                    AttestationObject = [1], ClientDataJson = "{}"u8.ToArray(),
+                },
+            });
+            (await db.Users.SingleAsync(u => u.Id == userId)).PasskeyCount++;
+            await db.SaveChangesAsync();
+        });
+    }
+
     // The user's PasskeyCount and the rows that back it.
     public static Task<(int Count, int Rows)> PasskeyStateAsync(this CluckworkWebApplicationFactory factory, Guid accountId, Guid userId) =>
         factory.WithTenantScopeAsync(accountId, async db => (
             await db.Users.Where(u => u.Id == userId).Select(u => u.PasskeyCount).SingleAsync(),
             await db.UserPasskeys.CountAsync(p => p.UserId == userId)));
+
+    // Signs in with a passkey through the two anonymous routes and reads the
+    // returned token pair.
+    public static async Task<TokenPairDto> PasskeySignInAsync(
+        this CluckworkWebApplicationFactory factory, SoftwareAuthenticator key)
+    {
+        var anonymous = factory.CreateClient(Cookieless(factory));
+        using var optionsResponse = await anonymous.PostAsync("/api/v1/auth/login/passkey/options", null);
+        Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
+        var options = await optionsResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var credential = JsonDocument.Parse(key.Assert(options.GetProperty("options"))).RootElement;
+        using var signedIn = await anonymous.PostAsJsonAsync("/api/v1/auth/login/passkey",
+            new { ceremony = options.GetProperty("ceremony").GetGuid(), credential });
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        return await ReadTokensAsync(signedIn);
+    }
 }

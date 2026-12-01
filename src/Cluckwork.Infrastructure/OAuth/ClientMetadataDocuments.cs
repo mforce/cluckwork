@@ -2,11 +2,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Cluckwork.Domain.Common;
+using Cluckwork.Infrastructure.Persistence;
 using Cluckwork.Infrastructure.SharedState;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Npgsql;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -125,10 +125,10 @@ internal sealed class ClientMetadataDocuments(
         }
         catch (Exception exception) when (exception is OpenIddictExceptions.ValidationException
             or OpenIddictExceptions.ConcurrencyException
-            || exception is DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } })
+            || IsClientIdConflict(exception))
         {
             // A concurrent request stored its copy first (a duplicate client id to OpenIddict,
-            // a unique or concurrency conflict to the database), and that copy passed the same
+            // the client id's unique index or a concurrency conflict to the database), and that copy passed the same
             // checks. Any other refusal is OpenIddict's own, which DCR meets too: an iss
             // parameter in a redirect URI, for one (issuer fixation).
             if (exception is OpenIddictExceptions.ValidationException validation
@@ -138,6 +138,10 @@ internal sealed class ClientMetadataDocuments(
 
         return Result.Success();
     }
+
+    // The database's answer to a second copy of a client id. Any other unique violation is not a concurrent copy.
+    internal static bool IsClientIdConflict(Exception exception) =>
+        exception is DbUpdateException update && UniqueViolation.IsOn(update, "IX_OpenIddictApplications_ClientId");
 
     // OpenIddict's ID2111, reported through ValidationResult text only. A duplicate beside
     // any other result is still a refused document: the other copy being valid says nothing

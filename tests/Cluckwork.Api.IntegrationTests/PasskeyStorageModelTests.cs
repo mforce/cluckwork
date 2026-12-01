@@ -50,8 +50,9 @@ public sealed class PasskeyStorageModelTests : IDisposable
         var accountId = passkey.FindProperty("AccountId");
         Assert.True(accountId is { IsNullable: false, IsConcurrencyToken: true }
             && accountId.IsShadowProperty() && accountId.ClrType == typeof(Guid), "AspNetUserPasskeys needs the #1276 shadow AccountId concurrency token");
-        var composite = passkey.GetForeignKeys()
-            .Single(fk => fk.Properties.Select(p => p.Name).SequenceEqual(["UserId", "AccountId"]));
+        // The one foreign key: the composite implies UserId -> AspNetUsers(Id).
+        var composite = Assert.Single(passkey.GetForeignKeys());
+        Assert.Equal(["UserId", "AccountId"], composite.Properties.Select(p => p.Name));
         Assert.Equal(typeof(ApplicationUser), composite.PrincipalEntityType.ClrType);
         Assert.Equal(["Id", "AccountId"], composite.PrincipalKey.Properties.Select(p => p.Name));
         Assert.Equal(DeleteBehavior.Cascade, composite.DeleteBehavior);

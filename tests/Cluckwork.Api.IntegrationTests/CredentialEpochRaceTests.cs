@@ -291,7 +291,7 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
         var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
 
         factory.CredentialResetBarrier.Arm();
-        var issueTask = stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null);
+        var issueTask = stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null, passkey: null);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await factory.CredentialResetBarrier.WaitUntilReachedAsync(timeout.Token);
 
@@ -325,7 +325,7 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
         var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
         factory.BeforeCommand.Arm("FOR NO KEY UPDATE", () => RotatePasswordAsync(accountId, email, rotatedPassword));
 
-        var issued = await stepUp.IssueAsync(accountId, factor.UserId, TestHarness.Password, await factory.NextTotpCodeAsync(email));
+        var issued = await stepUp.IssueAsync(accountId, factor.UserId, TestHarness.Password, await factory.NextTotpCodeAsync(email), passkey: null);
 
         Assert.True(factory.BeforeCommand.Fired, "the password reset never landed before the user-row lock");
         factory.BeforeCommand.Disarm();
@@ -366,7 +366,7 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
         var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
         factory.Hasher.Reset();
 
-        var result = await stepUp.IssueAsync(accountId, userId, password, code: null);
+        var result = await stepUp.IssueAsync(accountId, userId, password, code: null, passkey: null);
 
         Assert.True(result.IsFailure);
         Assert.Equal("Users.CurrentPasswordIncorrect", result.Error.Code);

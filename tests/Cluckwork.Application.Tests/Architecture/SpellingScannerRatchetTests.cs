@@ -8,38 +8,45 @@ namespace Cluckwork.Application.Tests.Architecture;
 // A test type that parses C# but never queries a SemanticModel resolves names by spelling, and reviewers then
 // find one bypass per round: aliases, generic arity, nested types, `global using`, `#if !DEBUG` (#1010, #1013,
 // #1033, #1056; 30 PRs in all, #1184). New C# invariants go in Cluckwork.Analyzers, where the compiler binds every
-// name. The types already written this way are listed by fully qualified name and may change freely; the list only
-// shrinks. Detection binds symbols itself, so an alias or `using static` of CSharpSyntaxTree is still a parse call.
+// name. A type that takes a SyntaxTree or SyntaxNode and binds nothing scans syntax for its caller, so it counts too.
+// The types already written this way are listed by project and fully qualified name with their count of helper
+// methods (see Methods). A new rule never goes into a legacy scanner: it is written as a semantic check. A legacy
+// scanner gains a helper only for a real fix, with its row raised and the reason given in the PR; a row whose type
+// shrank is lowered to match, and no type joins the list. Not seen by the helper count: anything inside an xUnit test
+// method (a new [Fact] or [Theory] may hold a rule inline or in a local function and pass), and a rule written as a
+// lambda or a data row. Not seen by the new-scanner detection: a type that takes syntax only through a primary
+// constructor or an IEnumerable<SyntaxNode> parameter. Detection binds symbols itself, so an alias or `using static`
+// of CSharpSyntaxTree is still a parse call.
 public sealed class SpellingScannerRatchetTests
 {
     // Fails an enumeration that silently finds nothing; 387 tracked test files on 2026-10-10.
     private const int ScannedFileFloor = 300;
 
-    // Type → what it guards.
-    private static readonly Dictionary<string, string> Legacy = new(StringComparer.Ordinal)
+    // Type → its declared methods, and what it guards.
+    private static readonly Dictionary<string, (int Methods, string Guards)> Legacy = new(StringComparer.Ordinal)
     {
-        ["Cluckwork.Api.IntegrationTests.TrackedMutationReadTests"] =
-            "#546/#1057 tracked-read guard; matches repository members and DbSet entity names by spelling.",
-        ["Cluckwork.Application.Tests.Architecture.AdapterReachScanner"] =
-            "#846 adapter reach ratchet; resolves parameter types by name.",
-        ["Cluckwork.Application.Tests.Architecture.AdapterTierScanner"] =
-            "#843 adapter tiers; matches [McpServerToolType] and MapMcp by name.",
-        ["Cluckwork.Application.Tests.Architecture.ExportSnapshotSourceTests"] =
-            "#1025 export snapshot pin; matches the activeDb identifier by name.",
-        ["Cluckwork.Application.Tests.Architecture.NamespaceFolderAgreementTests"] =
-            "Namespace declarations against folders; the declaration's text is the subject, so syntax is enough.",
-        ["Cluckwork.Application.Tests.Architecture.SourcePreprocessorTests"] =
-            "#1056 tests ModuleLedgerScanner.ParseOptions itself; which #if branches parse is the subject.",
-        ["Cluckwork.Application.Tests.Eggs.EggLotLockSqlTests"] =
-            "#1028 pins lock SQL string literals; literal text is the subject.",
-        ["Cluckwork.Application.Tests.Sales.TransactionDelegateShapeTests"] =
-            "#751 add-item transaction shape; matches call names inside the delegate.",
-        ["Cluckwork.Application.Tests.TenantBypass.FarmDirectoryCallerTests"] =
-            "#1043 IFarmDirectory caller allow-list; matches callers by name.",
-        ["Cluckwork.Application.Tests.TenantBypass.FindBySlugCallerTests"] =
-            "#1061 FindBySlugAsync caller allow-list; matches callers by name.",
-        ["Cluckwork.Application.Tests.TenantBypass.GuardScanner"] =
-            "#584 tenant-bypass scanner; matches banned methods by name, keyed by #632 token hash.",
+        ["Cluckwork.Api.IntegrationTests: Cluckwork.Api.IntegrationTests.TrackedMutationReadTests"] = (2,
+            "#546/#1057 tracked-read guard; matches repository members and DbSet entity names by spelling."),
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.Architecture.AdapterReachScanner"] = (27,
+            "#846 adapter reach ratchet; resolves parameter types by name."),
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.Architecture.AdapterTierScanner"] = (14,
+            "#843 adapter tiers; matches [McpServerToolType] and MapMcp by name."),
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.Architecture.ExportSnapshotSourceTests"] = (1,
+            "#1025 export snapshot pin; matches the activeDb identifier by name."),
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.Architecture.NamespaceFolderAgreementTests"] = (1,
+            "Namespace declarations against folders; the declaration's text is the subject, so syntax is enough."),
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.Architecture.SourcePreprocessorTests"] = (1,
+            "#1056 tests ModuleLedgerScanner.ParseOptions itself; which #if branches parse is the subject."),
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.Eggs.EggLotLockSqlTests"] = (3,
+            "#1028 pins lock SQL string literals; literal text is the subject."),
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.Sales.TransactionDelegateShapeTests"] = (6,
+            "#751 add-item transaction shape; matches call names inside the delegate."),
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.TenantBypass.FarmDirectoryCallerTests"] = (1,
+            "#1043 IFarmDirectory caller allow-list; matches callers by name."),
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.TenantBypass.FindBySlugCallerTests"] = (1,
+            "#1061 FindBySlugAsync caller allow-list; matches callers by name."),
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.TenantBypass.GuardScanner"] = (45,
+            "#584 tenant-bypass scanner; matches banned methods by name, keyed by #632 token hash."),
     };
 
     [Fact]
@@ -56,14 +63,24 @@ public sealed class SpellingScannerRatchetTests
         var found = SpellingOnlyParsers(files, project => ProjectUsings(root, project));
 
         var failures = new List<string>();
-        foreach (var (type, path) in found.Where(f => !Legacy.ContainsKey(f.Key)).OrderBy(f => f.Key, StringComparer.Ordinal))
+        foreach (var (type, (path, _)) in found.Where(f => !Legacy.ContainsKey(f.Key)).OrderBy(f => f.Key, StringComparer.Ordinal))
         {
-            failures.Add($"{type} ({path}) parses C# without querying a SemanticModel, so it matches names by spelling. " +
+            failures.Add($"{type} ({path}) scans C# syntax without querying a SemanticModel, so it matches names by spelling. " +
                 "Write the invariant as a Cluckwork.Analyzers diagnostic (see src/Cluckwork.Analyzers/ModuleEdgeAnalyzer.cs, " +
                 "CW1004), or bind symbols through CSharpCompilation and its SemanticModel.");
         }
         foreach (var type in Legacy.Keys.Where(k => !found.ContainsKey(k)).Order(StringComparer.Ordinal))
             failures.Add($"{type}: listed, but no longer parses C# by spelling (moved, deleted or now binds symbols). Delete its row.");
+        foreach (var (type, (frozen, _)) in Legacy.Where(l => found.ContainsKey(l.Key)).OrderBy(l => l.Key, StringComparer.Ordinal))
+        {
+            var methods = found[type].Methods;
+            if (methods > frozen)
+                failures.Add($"{type}: {methods} helper methods and local functions outside its tests, frozen at {frozen}. " +
+                    "A new rule never goes into a legacy scanner: write it as a Cluckwork.Analyzers diagnostic or a symbol walk. " +
+                    $"Raise the row to {methods} only for a real fix, with the reason in the PR; a helper that only serves a test belongs in that test.");
+            else if (methods < frozen)
+                failures.Add($"{type}: {methods} helper methods and local functions outside its tests, frozen at {frozen}. Lower its row to {methods}.");
+        }
 
         Assert.True(failures.Count == 0, "Spelling-based C# scanners:\n  " + string.Join("\n  ", failures));
     }
@@ -107,10 +124,17 @@ public sealed class SpellingScannerRatchetTests
             ("P", "ReuseNode.cs", "class ReuseNode { object M() => HelperOwner.Root(\"\"); }"),
             ("P", "Group.cs", "class Group { object M(string[] s) => s.Select(HelperOwner.Tree).ToList(); }"),
             ("P", "Unresolved.cs", "class Unresolved { object M() => CSharpSyntaxTree.ParseText(\"\"); }"),
+            ("P", "Counted.cs", header + "partial class Counted { Counted() { } int P => 0; object A() => CSharpSyntaxTree.ParseText(\"\"); " +
+                "void B() { void Local() { } Local(); } class Inner { void C() { } } [Xunit.Fact] public void T() { } [Xunit.Theory] public void U() { } [Xunit.Fact] public void V() { int Helper() => 1; _ = Helper(); } }\n" +
+                "partial class Counted { void D() { } }"),
+            ("P", "Companion.cs", "class Companion { bool Rule(Microsoft.CodeAnalysis.SyntaxNode n) => n.ToString().Contains(\"x\"); }"),
+            ("Q", "SameName.cs", header + "class Direct { object M() => CSharpSyntaxTree.ParseText(\"\"); }"),
             ("Q", "ProjectUsing.cs", "class ProjectUsing { object M() => SyntaxFactory.ParseExpression(\"x\"); }"),
         ], project => project == "Q" ? "global using Microsoft.CodeAnalysis.CSharp;" : "");
 
-        Assert.Equal(["Alias", "CompilationParameter", "Direct", "Discarded", "Group", "Helper", "N.Outer", "ProjectUsing", "Reuse", "ReuseBase", "ReuseNode", "Static", "Unresolved"], found.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["P: Alias", "P: Companion", "P: CompilationParameter", "P: Counted", "P: Direct", "P: Discarded", "P: Group", "P: Helper",
+            "P: N.Outer", "P: Reuse", "P: ReuseBase", "P: ReuseNode", "P: Static", "P: Unresolved", "Q: Direct", "Q: ProjectUsing"], found.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(5, found["P: Counted"].Methods);
     }
 
     [Fact]
@@ -130,10 +154,10 @@ public sealed class SpellingScannerRatchetTests
     // Keyed by the outermost type, merged across partial declarations. Every invocation and method-group argument is
     // bound; a parse call is one whose symbol IsParser, or an unbound call spelled like a Roslyn parse method. The type
     // is exempt when any of its code makes a BindsSymbols call, wherever its model came from.
-    internal static Dictionary<string, string> SpellingOnlyParsers(
+    internal static Dictionary<string, (string Path, int Methods)> SpellingOnlyParsers(
         IEnumerable<(string Project, string Path, string Source)> files, Func<string, string> projectUsings)
     {
-        var found = new Dictionary<string, string>(StringComparer.Ordinal);
+        var found = new Dictionary<string, (string Path, int Methods)>(StringComparer.Ordinal);
         foreach (var project in files.GroupBy(f => f.Project))
         {
             var trees = project.Select(f => CSharpSyntaxTree.ParseText(f.Source, ModuleLedgerScanner.ParseOptions, f.Path)).ToList();
@@ -144,12 +168,29 @@ public sealed class SpellingScannerRatchetTests
             // Binding dominates the run time; models of different trees bind independently.
             var calls = trees.AsParallel().SelectMany(tree => Calls(compilation, tree)).ToList();
             var bound = calls.Where(c => c.Binds).Select(c => c.Owner).ToHashSet(SymbolEqualityComparer.Default);
-            foreach (var call in calls.Where(c => c.Parses && !bound.Contains(c.Owner)).OrderBy(c => c.Path, StringComparer.Ordinal))
-                found.TryAdd(call.Owner.ToDisplayString(), call.Path);
+            foreach (var call in calls.Where(c => (c.Parses || c.Receives) && !bound.Contains(c.Owner)).OrderBy(c => c.Path, StringComparer.Ordinal))
+                found.TryAdd($"{project.Key}: {call.Owner.ToDisplayString()}", (call.Path, Methods(call.Owner)));
         }
 
         return found;
     }
+
+    // What a scanner's shared machinery grows by: its ordinary methods that are not xUnit tests, its nested types' too,
+    // and every local function outside a test method. Code inside a [Fact] or [Theory] is a test, not counted;
+    // constructors, accessors and lambdas are not counted either.
+    private static int Methods(INamedTypeSymbol type)
+    {
+        var methods = Types(type).SelectMany(t => t.GetMembers().OfType<IMethodSymbol>())
+            .Where(m => m.MethodKind == MethodKind.Ordinary && !m.IsImplicitlyDeclared).ToList();
+        var tests = methods.Where(IsTest).SelectMany(m => m.DeclaringSyntaxReferences).ToList();
+        var locals = type.DeclaringSyntaxReferences.SelectMany(r => r.GetSyntax().DescendantNodes().OfType<LocalFunctionStatementSyntax>())
+            .Count(f => !tests.Any(t => t.SyntaxTree == f.SyntaxTree && t.Span.Contains(f.Span)));
+        return methods.Count(m => !IsTest(m)) + locals;
+    }
+
+    private static IEnumerable<INamedTypeSymbol> Types(INamedTypeSymbol type) => type.GetTypeMembers().SelectMany(Types).Prepend(type);
+
+    private static bool IsTest(IMethodSymbol method) => method.GetAttributes().Any(a => DerivesFrom(a.AttributeClass, "Xunit.FactAttribute"));
 
     // The SDK turns <Using> items into generated global usings, which tracked source does not contain.
     internal static IEnumerable<string> MsBuildGlobalUsings(System.Xml.Linq.XDocument project) =>
@@ -164,11 +205,20 @@ public sealed class SpellingScannerRatchetTests
             .SelectMany(p => MsBuildGlobalUsings(System.Xml.Linq.XDocument.Load(p))));
 
 
-    private static IEnumerable<(INamedTypeSymbol Owner, bool Parses, bool Binds, string Path)> Calls(Compilation compilation, SyntaxTree tree)
+    private static IEnumerable<(INamedTypeSymbol Owner, bool Parses, bool Binds, bool Receives, string Path)> Calls(Compilation compilation, SyntaxTree tree)
     {
         var model = compilation.GetSemanticModel(tree);
         foreach (var node in tree.GetRoot().DescendantNodes())
         {
+            // A method that takes a tree or syntax node scans syntax for its caller, unless it only hands back a model
+            // or compilation for that syntax.
+            if (node is BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax
+                && model.GetDeclaredSymbol(node) is IMethodSymbol declared
+                && declared.Parameters.Any(p => DerivesFrom(p.Type, "Microsoft.CodeAnalysis.SyntaxTree", "Microsoft.CodeAnalysis.SyntaxNode"))
+                && !DerivesFrom(declared.ReturnType, "Microsoft.CodeAnalysis.SemanticModel", "Microsoft.CodeAnalysis.Compilation")
+                && OutermostType(model, node) is { } receiver)
+                yield return (receiver, false, false, true, tree.FilePath);
+
             var call = node switch
             {
                 InvocationExpressionSyntax invocation => invocation.Expression,
@@ -184,7 +234,7 @@ public sealed class SpellingScannerRatchetTests
             // One call can do both, such as a SemanticModel extension that returns the node it found.
             var binds = symbol is IMethodSymbol binding && BindsSymbols(binding);
             if ((parses || binds) && OutermostType(model, node) is { } owner)
-                yield return (owner, parses, binds, tree.FilePath);
+                yield return (owner, parses, binds, false, tree.FilePath);
         }
     }
 

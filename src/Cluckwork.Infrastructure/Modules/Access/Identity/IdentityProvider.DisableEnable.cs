@@ -55,7 +55,7 @@ public sealed partial class IdentityProvider
             if (user is null)
                 return Result.Failure(Error.NotFound("Users", userId));
 
-            var actor = await RequireActiveOwnerAsync(accountId, actingUserId, token);
+            var actor = await sessions.RequireActiveOwnerAsync(accountId, actingUserId, token);
             if (actor.IsFailure)
                 return actor;
 
@@ -102,7 +102,7 @@ public sealed partial class IdentityProvider
                     : Error.Validation("Users.DisableFailed", Describe(stampRotated)));
 
             user.CredentialEpoch++;
-            await RevokeAllActiveForUserAsync(user.Id, now, token);
+            await sessions.RevokeAllActiveForUserAsync(user.Id, now, token);
 
             await audit.WriteAsync(AuditActions.UserDisabled, "User", user.Id,
                 reason: reason, details: null, ct: token);
@@ -146,7 +146,7 @@ public sealed partial class IdentityProvider
             if (user is null)
                 return Result.Failure(Error.NotFound("Users", userId));
 
-            var actor = await RequireActiveOwnerAsync(accountId, actingUserId, token);
+            var actor = await sessions.RequireActiveOwnerAsync(accountId, actingUserId, token);
             if (actor.IsFailure)
                 return actor;
 

@@ -20,11 +20,11 @@ vi.mock("../../api/cluckwork", async (importOriginal) => ({
   startTwoFactor: vi.fn(),
   regenerateRecoveryCodes: vi.fn(),
   listMyConnectedApps: vi.fn(),
+  confirmTwoFactor: vi.fn(),
 }));
 vi.mock("../../api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/client")>(),
   stepUp: vi.fn(),
-  confirmTwoFactor: vi.fn(),
   logout: vi.fn(),
   setOnTokensChanged: vi.fn(),
   setOnUnauthenticated: vi.fn(),

@@ -39,6 +39,9 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
         "GET /api/v1/auth/two-factor",
         "POST /api/v1/auth/two-factor/start",
         "POST /api/v1/auth/two-factor/confirm",
+        "GET /api/v1/auth/passkeys",
+        "POST /api/v1/auth/passkeys/options",
+        "POST /api/v1/auth/passkeys",
     ];
 
     private sealed record Seeded(string Email, Guid AccountId, Guid UserId);
@@ -250,6 +253,88 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
         using var response = await GetAsync(token);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // #1443 G9.4: past the deadline, an Owner with a passkey and no app
+    // reaches the API and /mcp through a connected-app token.
+    [Fact]
+    public async Task PastTheDeadline_AnOwnerWithAPasskeyAndNoApp_ReachesTheApiAndMcp()
+    {
+        var owner = await SeedAsync();
+        var key = new SoftwareAuthenticator();
+        await factory.SeedPasskeyAsync(owner.AccountId, owner.UserId, key);
+        var jwt = (await factory.PasskeySignInAsync(key)).AccessToken;
+        var stepUpOptions = await JsonAsync(await PostAsync(jwt, "/api/v1/auth/step-up/passkey-options", null));
+        var credential = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(key.Assert(stepUpOptions.GetProperty("options")));
+        var grant = (await JsonAsync(await PostAsync(jwt, "/api/v1/auth/step-up",
+            new { passkey = new { ceremony = stepUpOptions.GetProperty("ceremony").GetGuid(), credential } })))
+            .GetProperty("token").GetString()!;
+        var app = await ConnectedAppToken.IssueAsync(factory, jwt, grant: grant);
+        await SetStartAsync(owner, factory.Clock.GetUtcNow() - PastTheDeadline);
+
+        using var api = await GetAsync(jwt);
+        using var mcp = await McpConnection.PostAsync(factory, app, McpConnection.Initialize);
+
+        Assert.Equal(HttpStatusCode.OK, api.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, mcp.StatusCode);
+    }
+
+    // #1443: another Owner removing an Owner's only passkey works while the
+    // requirement is on, keeps the start, and gates that Owner past the deadline.
+    [Fact]
+    public async Task ARemovalOfAnOwnersOnlyPasskey_ByAnotherOwner_KeepsTheStart_AndGatesPastTheDeadline()
+    {
+        var owner = await SeedAsync();
+        var other = new Seeded($"gate-pk-second-{Guid.NewGuid():N}@test.local", owner.AccountId, Guid.Empty);
+        await factory.SeedUserAsync(owner.AccountId, other.Email, Roles.Owner);
+        other = other with { UserId = await factory.WithTenantScopeAsync(owner.AccountId, db =>
+            db.Users.Where(u => u.Email == other.Email).Select(u => u.Id).SingleAsync()) };
+        var key = new SoftwareAuthenticator();
+        await factory.SeedPasskeyAsync(owner.AccountId, other.UserId, key);
+        var start = DateTimeOffset.FromUnixTimeSeconds((factory.Clock.GetUtcNow() - PastTheDeadline).ToUnixTimeSeconds());
+        await SetStartAsync(other, start);
+
+        using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(owner.AccountId, owner.UserId))
+        {
+            var removed = await scope.ServiceProvider.GetRequiredService<IPasskeyService>()
+                .RemoveUserPasskeysAsync(owner.AccountId, other.UserId, owner.UserId);
+            Assert.True(removed.IsSuccess);
+        }
+        using var refused = await GetAsync(await factory.LoginForAccessTokenAsync(other.Email));
+
+        Assert.Equal(start, await StartAsync(other));
+        AssertGated(refused);
+        Assert.Equal(EnrolmentErrorCodes.EnrolmentRequired, await TitleAsync(refused));
+    }
+
+    // #1443: with RequireForOwners off, an Owner with a passkey records no
+    // start; switched back on, their first request stamps the start and they
+    // remain ungated past the deadline.
+    [Fact]
+    public async Task WithTheRequirementOffAndBackOn_AnOwnerWithAPasskey_StartsGraceOnReturn_AndIsNotGated()
+    {
+        var owner = await SeedAsync();
+        var key = new SoftwareAuthenticator();
+        await factory.SeedPasskeyAsync(owner.AccountId, owner.UserId, key);
+        var jwt = (await factory.PasskeySignInAsync(key)).AccessToken;
+        await NullStartAsync(owner);
+
+        using var off = factory.WithWebHostBuilder(builder => builder.UseSetting("TwoFactor:RequireForOwners", "false"));
+        var offClient = off.CreateClient(TestHarness.Cookieless(factory));
+        offClient.DefaultRequestHeaders.Authorization = new("Bearer", jwt);
+        using var whileOff = await offClient.GetAsync("/api/v1/users");
+
+        Assert.Equal(HttpStatusCode.OK, whileOff.StatusCode);
+        Assert.Null(await StartAsync(owner));
+
+        factory.Clock.Freeze();
+        using var onReturn = await GetAsync(jwt);
+        Assert.Equal(HttpStatusCode.OK, onReturn.StatusCode);
+        Assert.Equal(factory.Clock.GetUtcNow(), await StartAsync(owner));
+
+        await SetStartAsync(owner, factory.Clock.GetUtcNow() - PastTheDeadline);
+        using var pastDeadline = await GetAsync(jwt);
+        Assert.Equal(HttpStatusCode.OK, pastDeadline.StatusCode);
     }
 
     // G6.1: past the deadline an unenrolled Owner reaches exactly the open
@@ -504,23 +589,49 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
     }
 
-    // The status route tells an Owner the deadline, and nobody else.
+    // The status route tells an Owner the deadline (including an Owner with a
+    // passkey and no app, G9.7), omits it for a Manager, and sends passkeys to every caller.
     [Fact]
-    public async Task TheStatusRoute_ReturnsRequiredByToAnOwner_AndOmitsItForAManager()
+    public async Task TheStatusRoute_ReturnsPasskeysToEveryCaller_AndRequiredByToOwnersOnly()
     {
         var owner = await SeedAsync();
+        var passkeyOwner = await SeedAsync();
         var manager = await SeedAsync(Roles.Manager);
+        var passkeyManager = await SeedAsync(Roles.Manager);
         var start = new DateTimeOffset(2026, 11, 1, 8, 30, 0, TimeSpan.Zero);
         await SetStartAsync(owner, start);
+        await SetStartAsync(passkeyOwner, start);
         await SetStartAsync(manager, start);
+        await SetStartAsync(passkeyManager, start);
+        var ownerKey = new SoftwareAuthenticator();
+        var managerKey = new SoftwareAuthenticator();
+        await factory.SeedPasskeyAsync(passkeyOwner.AccountId, passkeyOwner.UserId, ownerKey);
+        await factory.SeedPasskeyAsync(passkeyManager.AccountId, passkeyManager.UserId, managerKey);
 
         using var ownerStatus = await GetAsync(await factory.LoginForAccessTokenAsync(owner.Email), "/api/v1/auth/two-factor");
+        using var passkeyOwnerStatus = await GetAsync((await factory.PasskeySignInAsync(ownerKey)).AccessToken, "/api/v1/auth/two-factor");
         using var managerStatus = await GetAsync(await factory.LoginForAccessTokenAsync(manager.Email), "/api/v1/auth/two-factor");
+        using var passkeyManagerStatus = await GetAsync((await factory.PasskeySignInAsync(managerKey)).AccessToken, "/api/v1/auth/two-factor");
 
         var ownerBody = await ownerStatus.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        var passkeyOwnerBody = await passkeyOwnerStatus.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         var managerBody = await managerStatus.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
-        Assert.Equal(start.AddDays(OwnerGraceOptions.DefaultDays), ownerBody.GetProperty("requiredBy").GetDateTimeOffset());
+        var passkeyManagerBody = await passkeyManagerStatus.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(ownerBody.TryGetProperty("requiredBy", out var ownerRequiredBy));
+        Assert.Equal(start.AddDays(OwnerGraceOptions.DefaultDays), ownerRequiredBy.GetDateTimeOffset());
+        Assert.True(ownerBody.TryGetProperty("passkeys", out var ownerPasskeys));
+        Assert.Equal(0, ownerPasskeys.GetInt32());
+        Assert.False(passkeyOwnerBody.GetProperty("enabled").GetBoolean());
+        Assert.True(passkeyOwnerBody.TryGetProperty("passkeys", out var passkeyOwnerCount));
+        Assert.Equal(1, passkeyOwnerCount.GetInt32());
+        Assert.True(passkeyOwnerBody.TryGetProperty("requiredBy", out var passkeyOwnerRequiredBy));
+        Assert.Equal(start.AddDays(OwnerGraceOptions.DefaultDays), passkeyOwnerRequiredBy.GetDateTimeOffset());
         Assert.False(managerBody.TryGetProperty("requiredBy", out _));
+        Assert.True(managerBody.TryGetProperty("passkeys", out var managerPasskeys));
+        Assert.Equal(0, managerPasskeys.GetInt32());
+        Assert.False(passkeyManagerBody.TryGetProperty("requiredBy", out _));
+        Assert.True(passkeyManagerBody.TryGetProperty("passkeys", out var passkeyManagerCount));
+        Assert.Equal(1, passkeyManagerCount.GetInt32());
     }
 
     // TwoFactor:RequireForOwners off: the gate refuses nothing and records no

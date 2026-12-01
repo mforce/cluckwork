@@ -9,7 +9,6 @@ using Cluckwork.Domain.Modules.Farm.Accounts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
@@ -134,12 +133,7 @@ public sealed class AccountProvisioner(
         }
     }
 
-    internal static bool IsSlugConflict(DbUpdateException exception) =>
-        exception.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "IX_Accounts_Slug",
-        };
+    internal static bool IsSlugConflict(DbUpdateException exception) => UniqueViolation.IsOn(exception, "IX_Accounts_Slug");
 
     private static Result<ProvisionInput> Validate(
         string? name,

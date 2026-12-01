@@ -18,4 +18,4 @@ public interface IFarmDirectory
 
 public sealed record FarmTimeZone(Guid AccountId, string TimeZoneId);
 
-public sealed record FarmListing(string Slug, string Name, bool IsActive);
+public sealed record FarmListing(Guid AccountId, string Slug, string Name, bool IsActive);

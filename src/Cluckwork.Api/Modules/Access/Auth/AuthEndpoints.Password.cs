@@ -1,6 +1,7 @@
 using Cluckwork.Api.Validation;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using FluentValidation;
 
@@ -9,14 +10,16 @@ namespace Cluckwork.Api.Modules.Access.Auth;
 public static partial class AuthEndpoints
 {
     private static async Task<IResult> ChangePassword(
-        ChangeOwnPasswordRequest request, IAccessModule access,
+        ChangeOwnPasswordRequest request, HttpRequest http, IAccessModule access,
         IValidator<ChangeOwnPasswordCommand> validator, ICurrentUser currentUser,
         TenantContext tenant, HttpResponse response, IWebHostEnvironment env,
         CancellationToken ct)
     {
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
 
-        var command = new ChangeOwnPasswordCommand(request.CurrentPassword, request.NewPassword, request.Code);
+        if (!TryReadPasskey(request.Passkey, http, out var passkey, out var invalid)) return invalid;
+
+        var command = new ChangeOwnPasswordCommand(request.CurrentPassword, request.NewPassword, request.Code, passkey);
         var validation = await validator.ValidateAsync(command, ct);
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
@@ -26,11 +29,9 @@ public static partial class AuthEndpoints
         var result = await access.ChangeOwnPasswordAsync(command, tenant.AccountId, currentUser.UserId, ct);
         if (!result.IsSuccess)
             // #1274 decision 12: 400, never 401, which would make the SPA
-            // refresh and send the code again; a spent daily budget is 429.
-            // Users.Conflict stays 400 here.
-            return result.Error is RetryLaterError retry
-                ? RetryLater(response, retry)
-                : Results.Problem(result.Error.Description, statusCode: 400, title: result.Error.Code);
+            // refresh and send the code again; a spent daily budget is 429;
+            // Passkeys.Off is 404. Users.Conflict stays 400 here.
+            return PasswordProofProblem(result.Error, response);
 
         // Every prior session was revoked; hand this device a fresh cookie + access
         // token so the one that made the change stays signed in.
@@ -51,26 +52,30 @@ public static partial class AuthEndpoints
     // specific authenticated user re-confirming their OWN credential — see
     // the class-level threat model on StepUpGrantService).
     private static async Task<IResult> StepUp(
-        StepUpRequest request, IAccessModule access, IValidator<StepUpRequest> validator,
+        StepUpRequest request, HttpRequest http, IAccessModule access, IValidator<StepUpRequest> validator,
         ICurrentUser currentUser, TenantContext tenant, HttpResponse response, CancellationToken ct)
     {
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
+
+        if (!TryReadPasskey(request.Passkey, http, out var passkey, out var invalid)) return invalid;
 
         var validation = await validator.ValidateAsync(request, ct);
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
         var result = await access.IssueStepUpGrantAsync(
-            tenant.AccountId, currentUser.UserId, request.Password, request.Code, ct);
-        if (result.Error is RetryLaterError retry)
-            return RetryLater(response, retry);
-        if (result.Error is { Code: StepUpErrorCodes.Retry })
-        {
-            // #1274 decision 11: the step could not be saved, so no grant.
-            response.Headers.RetryAfter = StepUpRetryAfterSeconds;
-            return Results.Problem(result.Error.Description, statusCode: 503, title: result.Error.Code);
-        }
+            tenant.AccountId, currentUser.UserId,
+            passkey is null ? request.Password : null,
+            passkey is null ? request.Code : null,
+            passkey, ct);
         if (!result.IsSuccess)
+        {
+            if (result.Error is { Code: StepUpErrorCodes.Retry })
+            {
+                // #1274 decision 11: the step could not be saved, so no grant.
+                response.Headers.RetryAfter = StepUpRetryAfterSeconds;
+                return Results.Problem(result.Error.Description, statusCode: 503, title: result.Error.Code);
+            }
             // #336 review — 400, exactly as ChangePassword above returns the SAME
             // Users.CurrentPasswordIncorrect error. A rejected step-up password is a
             // credential rejection, NOT an expired session, and it must not be
@@ -81,11 +86,18 @@ public static partial class AuthEndpoints
             // burning a refresh-token rotation per attempt, and signing the user out
             // mid-flow whenever the refresh itself is unavailable. Only the genuinely
             // unauthenticated branch above stays 401.
-            return Results.Problem(
-                result.Error.Description,
-                statusCode: StatusCodes.Status400BadRequest,
-                title: result.Error.Code);
+            return PasswordProofProblem(result.Error, response);
+        }
 
         return Results.Ok(new StepUpResponse(result.Value.Token, result.Value.ExpiresAt));
+    }
+
+    private static IResult PasswordProofProblem(Error error, HttpResponse response)
+    {
+        if (error is RetryLaterError retry)
+            return RetryLater(response, retry);
+        if (error is { Code: PasskeyErrorCodes.Off })
+            return Results.Problem(error.Description, statusCode: StatusCodes.Status404NotFound, title: error.Code);
+        return Results.Problem(error.Description, statusCode: StatusCodes.Status400BadRequest, title: error.Code);
     }
 }

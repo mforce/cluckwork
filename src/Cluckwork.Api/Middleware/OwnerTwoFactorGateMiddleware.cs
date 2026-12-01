@@ -8,18 +8,20 @@ using Microsoft.Extensions.Options;
 
 namespace Cluckwork.Api.Middleware;
 
-// #1281 (#1274 decision 18) — every Owner must use two-factor. An Owner's grace
+// #1281 (#1274 decision 18), #1443 (record 1282 decision 18) — every Owner
+// must use two-factor (an authenticator app or a passkey). An Owner's grace
 // starts at their first authenticated request and lasts OwnerGraceDays. From
 // the deadline an unenrolled Owner reaches only change-password, step-up,
-// enrolment, its status read and logout; everything else, connected-app tokens
-// and the consent route included, is 403. Never a 401 challenge, which would
-// loop an MCP client through re-authorisation.
+// authenticator enrolment, its status read, the passkey list, passkey
+// registration options and finish, and logout; everything else, connected-app
+// tokens and the consent route included, is 403. Never a 401 challenge, which
+// would loop an MCP client through re-authorisation.
 //
-// The inputs are the role claim, the row's two columns from the credential
-// check, the days, the RequireForOwners switch and the clock, so nothing can
-// exempt one user. Switched off, the gate refuses nothing and records no
-// start. It sits after MustChangePasswordMiddleware, which lets
-// change-password through, so the password step is never gated.
+// The inputs are the role claim, the projected HasSecondFactor bool and grace
+// start from the credential check, the days, the RequireForOwners switch and
+// the clock, so nothing can exempt one user. Switched off, the gate refuses
+// nothing and records no start. It sits after MustChangePasswordMiddleware,
+// which lets change-password through, so the password step is never gated.
 public sealed class OwnerTwoFactorGateMiddleware(
     RequestDelegate next,
     IOptions<OwnerGraceOptions> options,
@@ -37,6 +39,9 @@ public sealed class OwnerTwoFactorGateMiddleware(
         (HttpMethods.Get, "/api/v1/auth/two-factor"),
         (HttpMethods.Post, "/api/v1/auth/two-factor/start"),
         (HttpMethods.Post, "/api/v1/auth/two-factor/confirm"),
+        (HttpMethods.Get, "/api/v1/auth/passkeys"),
+        (HttpMethods.Post, "/api/v1/auth/passkeys/options"),
+        (HttpMethods.Post, "/api/v1/auth/passkeys"),
     ];
 
     public async Task InvokeAsync(HttpContext context)
@@ -56,7 +61,7 @@ public sealed class OwnerTwoFactorGateMiddleware(
         var now = clock.GetUtcNow();
         var start = check.SecondFactorRequiredSince ?? await StartGraceAsync(context, now);
 
-        if (check.TwoFactorEnabled
+        if (check.HasSecondFactor
             || (start <= now + ClockSkew && now < start.AddDays(options.Value.OwnerGraceDays))
             || IsAllowed(context.Request))
         {

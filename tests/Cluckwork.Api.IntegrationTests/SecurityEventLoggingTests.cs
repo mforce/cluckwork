@@ -310,31 +310,9 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
         // StepUpAuthTests' proven pattern; every other dependency comes off the
         // real host so login/token plumbing stays production code.
         var interceptor = new ThrowingRefreshTokenUpdateInterceptor();
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(factory.ConnectionString)
-            .AddInterceptors(interceptor)
-            .Options;
-        await using var db = new AppDbContext(options, new TenantContext(), new FlockScope());
+        await using var db = InterceptedDbContext(interceptor);
 
-        var provider = new IdentityProvider(
-            userManager,
-            services.GetRequiredService<RoleManager<ApplicationRole>>(),
-            services.GetRequiredService<IJwtTokenService>(),
-            db,
-            services.GetRequiredService<IOptions<JwtOptions>>(),
-            services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<IAuditWriter>(),
-            services.GetRequiredService<IStepUpGrantRegistry>(),
-            services.GetRequiredService<IHttpContextAccessor>(),
-            services.GetRequiredService<AuthSecurityEventLogger>(),
-            services.GetRequiredService<ILogger<IdentityProvider>>(),
-            services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
-            new AccountUserDirectory(db, services.GetRequiredService<ILookupNormalizer>()),
-            services.GetRequiredService<ITwoFactorCredentials>(),
-            services.GetRequiredService<IPasskeyCredentials>(),
-            services.GetRequiredService<TenantContext>(),
-            services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>());
+        var provider = IdentityProviderOn(db, services);
 
         var rawRefreshToken = tokens.RefreshTokenForDirectCall;
 
@@ -374,31 +352,9 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
         var tokens = await factory.LoginAsync(email);
 
         var interceptor = new ThrowingRefreshTokenUpdateInterceptor();
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql(factory.ConnectionString)
-            .AddInterceptors(interceptor)
-            .Options;
-        await using var db = new AppDbContext(options, new TenantContext(), new FlockScope());
+        await using var db = InterceptedDbContext(interceptor);
 
-        var provider = new IdentityProvider(
-            userManager,
-            services.GetRequiredService<RoleManager<ApplicationRole>>(),
-            services.GetRequiredService<IJwtTokenService>(),
-            db,
-            services.GetRequiredService<IOptions<JwtOptions>>(),
-            services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<IAuditWriter>(),
-            services.GetRequiredService<IStepUpGrantRegistry>(),
-            services.GetRequiredService<IHttpContextAccessor>(),
-            services.GetRequiredService<AuthSecurityEventLogger>(),
-            services.GetRequiredService<ILogger<IdentityProvider>>(),
-            services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
-            new AccountUserDirectory(db, services.GetRequiredService<ILookupNormalizer>()),
-            services.GetRequiredService<ITwoFactorCredentials>(),
-            services.GetRequiredService<IPasskeyCredentials>(),
-            services.GetRequiredService<TenantContext>(),
-            services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>());
+        var provider = IdentityProviderOn(db, services);
 
         var rawRefreshToken = tokens.RefreshTokenForDirectCall;
 
@@ -491,6 +447,17 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
                 .Options,
             new TenantContext(), new FlockScope());
 
+    // The session control shares the provider's intercepted context, so a failing
+    // revocation it runs reaches the interceptor too.
+    private static UserSessionControl SessionsOn(AppDbContext db, IServiceProvider services) =>
+        new(db,
+            services.GetRequiredService<UserManager<ApplicationUser>>(),
+            services.GetRequiredService<IJwtTokenService>(),
+            services.GetRequiredService<IOptions<JwtOptions>>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
+            services.GetRequiredService<ILogger<IdentityProvider>>());
+
     private static IdentityProvider IdentityProviderOn(AppDbContext db, IServiceProvider services) =>
         new(services.GetRequiredService<UserManager<ApplicationUser>>(),
             services.GetRequiredService<RoleManager<ApplicationRole>>(),
@@ -509,7 +476,8 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
             services.GetRequiredService<IPasskeyCredentials>(),
             services.GetRequiredService<TenantContext>(),
             services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>());
+            services.GetRequiredService<IOptions<EnrolledSessionOptions>>(),
+            SessionsOn(db, services));
 }
 
 [CollectionDefinition(Name)]

@@ -11,15 +11,23 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 public sealed partial class IdentityProvider
 {
     public Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-        Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
+        Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            if (!await ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
-                return Result.Failure<TokenPair?>(CredentialsSuperseded);
+            // CurrentActingUserAsync takes the user-row lock and compares
+            // credentialEpoch first, so the token's role claim behind
+            // keepLastFactor is current here: ChangeUserRoleAsync bumps
+            // CredentialEpoch on every real role change
+            // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
+            if (await sessions.CurrentActingUserAsync(accountId, userId, credentialEpoch, token) is not { } user)
+                return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
+            if (keepLastFactor && TwoFactorCredentials.TurnOffLeavesNoFactor(
+                hasPasskey: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Passkey)))
+                return Result.Failure<TokenPair?>(SecondFactorErrors.OwnerCannotTurnOff);
 
             var outcome = await twoFactor.ClearAsync(accountId, userId, token);
             if (outcome == ClearOutcome.NotFound)
-                return Result.Failure<TokenPair?>(CredentialsSuperseded);
+                return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
             if (outcome != ClearOutcome.Cleared)
             {
                 await transaction.CommitAsync(token);
@@ -29,7 +37,7 @@ public sealed partial class IdentityProvider
             // Every other session and connected app ends; this one gets a fresh
             // pair from the new epoch, as a password change does. Step-up proved
             // both factors, so the lineage starts now (decision 8).
-            var pair = await ReissueActingSessionAsync(accountId, userId, token);
+            var pair = await sessions.ReissueActingSessionAsync(accountId, userId, token);
             await audit.WriteAsync(AuditActions.UserTwoFactorDisabled, "User", userId,
                 reason: null, details: null, ct: token);
             await db.SaveChangesAsync(token);
@@ -43,11 +51,7 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            var lockedAccount = await accounts.GetCurrentLockedAsync(token);
-            if (lockedAccount is null || lockedAccount.Id != accountId)
-                return Result.Failure(Error.NotFound("Accounts", accountId));
-
-            var actor = await RequireActiveOwnerAsync(accountId, actingUserId, token);
+            var actor = await sessions.LockAccountAsActiveOwnerAsync(accountId, actingUserId, token);
             if (actor.IsFailure)
                 return actor;
 
@@ -63,7 +67,7 @@ public sealed partial class IdentityProvider
                         reason: null, details: new { pending = true }, ct: token);
                     break;
                 case ClearOutcome.Cleared:
-                    await RevokeAllActiveForUserAsync(userId, timeProvider.GetUtcNow(), token);
+                    await sessions.RevokeAllActiveForUserAsync(userId, timeProvider.GetUtcNow(), token);
                     await audit.WriteAsync(AuditActions.UserTwoFactorReset, "User", userId,
                         reason: null, details: null, ct: token);
                     break;
