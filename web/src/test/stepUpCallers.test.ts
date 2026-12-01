@@ -1,6 +1,16 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isProductionSource, productionStepUpProofCallers, productionStepUpUses, stepUpProofCallers, stepUpUses } from "./stepUpCallers";
+import {
+  isProductionSource,
+  productionStepUpActions,
+  productionStepUpDialogCallers,
+  productionStepUpProofCallers,
+  productionStepUpUses,
+  stepUpActions,
+  stepUpDialogCallers,
+  stepUpProofCallers,
+  stepUpUses,
+} from "./stepUpCallers";
 
 // #1279 — the walk's own behaviour, pinned against synthetic sources, so a
 // caller written in a shape the real tree lacks today is still found, and any
@@ -131,10 +141,60 @@ describe("stepUpProofCallers", () => {
     ).violations).toHaveLength(1);
   });
 
-  it("walks every production useStepUpProof caller with no violations and a floor", () => {
-    const { sites: found, violations } = productionStepUpProofCallers();
-    expect(violations).toEqual([]);
-    expect(found.length).toBeGreaterThanOrEqual(8);
-    expect(new Set(found).size).toBe(found.length);
+  it("catches an intra-module wrapper inside useStepUpProof.ts, useStepUpDialog.ts, or session.ts", () => {
+    expect(stepUpProofCallers(
+      "export function useStepUpProof() { return {}; }\nexport function useBypass() { return useStepUpProof(); }",
+      resolve(process.cwd(), "src/components/useStepUpProof.ts"),
+    )).toEqual({ sites: ["useBypass"], violations: [] });
+    expect(stepUpDialogCallers(
+      "export function useStepUpDialog() { return {}; }\nexport function useBypass() { return useStepUpDialog(); }",
+      resolve(process.cwd(), "src/components/useStepUpDialog.ts"),
+    )).toEqual({ sites: ["useBypass"], violations: [] });
+    expect(stepUpUses(
+      "export function stepUp() {}\nexport function sneak() { return stepUp(); }",
+      resolve(process.cwd(), "src/api/session.ts"),
+    )).toEqual({ sites: ["sneak"], violations: [] });
+  });
+
+  it("walks every production useStepUpProof and useStepUpDialog caller with no violations and a floor", () => {
+    const proof = productionStepUpProofCallers();
+    expect(proof.violations).toEqual([]);
+    expect(proof.sites.length).toBeGreaterThanOrEqual(8);
+    expect(new Set(proof.sites).size).toBe(proof.sites.length);
+
+    const dialogs = productionStepUpDialogCallers();
+    expect(dialogs.violations).toEqual([]);
+    expect(dialogs.sites.sort()).toEqual(["useFactorReset", "usePasskeys", "useTwoFactor"]);
+  });
+
+  it("walks every .prove() action on useStepUpProof and useStepUpDialog results", () => {
+    const direct = stepUpActions(
+      'import { useStepUpProof } from "../../components/useStepUpProof";\nexport function useFake() { const p = useStepUpProof(); async function onA() { await p.prove(); } async function onB() { await p.prove(); } }',
+      CALLER_FILE,
+    );
+    expect(direct).toEqual({ sites: ["useFake.onA", "useFake.onB"], violations: [] });
+
+    const destructured = stepUpActions(
+      'import { useStepUpDialog } from "../../components/useStepUpDialog";\nexport function useFake() { const d = useStepUpDialog(); const { prove } = d; async function onGo() { await prove(); } }',
+      CALLER_FILE,
+    );
+    expect(destructured).toEqual({ sites: ["useFake.onGo"], violations: [] });
+
+    const leaked = stepUpActions(
+      'import { useStepUpProof } from "../../components/useStepUpProof";\nexport function useFake() { return useStepUpProof(); }',
+      CALLER_FILE,
+    );
+    expect(leaked.violations.length).toBeGreaterThan(0);
+
+    const nonCall = stepUpActions(
+      'import { useStepUpProof } from "../../components/useStepUpProof";\nexport function useFake() { const p = useStepUpProof(); return p.prove; }',
+      CALLER_FILE,
+    );
+    expect(nonCall.violations.length).toBeGreaterThan(0);
+
+    const prod = productionStepUpActions();
+    expect(prod.violations).toEqual([]);
+    expect(prod.sites.length).toBeGreaterThanOrEqual(12);
+    expect(new Set(prod.sites).size).toBeGreaterThanOrEqual(11);
   });
 });

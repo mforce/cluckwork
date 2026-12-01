@@ -14,6 +14,7 @@ import { assertStepUpPasskey } from "../auth/passkey";
 import i18n from "../i18n";
 import { freshCode } from "../test/codes";
 import { passkeyAnswer, stubPublicKeyCredential } from "../test/passkeys";
+import { productionStepUpActions } from "../test/stepUpCallers";
 
 vi.mock("../api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../api/client")>(),
@@ -114,6 +115,7 @@ describe("UsersPage passkey step-up (#1443)", () => {
   });
 
   const cases: {
+    site: string;
     name: string;
     open: () => Promise<void> | void;
     fill?: () => void;
@@ -121,6 +123,7 @@ describe("UsersPage passkey step-up (#1443)", () => {
     verifyWrite: () => void;
   }[] = [
     {
+      site: "useCreateUser.onCreate",
       name: "Create user",
       open: () => { fireEvent.click(screen.getByRole("button", { name: "New user" })); },
       fill: () => {
@@ -131,6 +134,7 @@ describe("UsersPage passkey step-up (#1443)", () => {
       verifyWrite: () => expect(createUser).toHaveBeenCalledTimes(1),
     },
     {
+      site: "useSetPassword.onSetPassword",
       name: "Set password",
       open: () => openInspectorAction(/worker@farm.test/, /^password$/i),
       fill: () => {
@@ -142,12 +146,14 @@ describe("UsersPage passkey step-up (#1443)", () => {
       verifyWrite: () => expect(setUserPassword).toHaveBeenCalledTimes(1),
     },
     {
+      site: "useChangeRole.onChangeRole",
       name: "Change role",
       open: () => openInspectorAction(/worker@farm.test/, /^role$/i),
       submit: "Change role",
       verifyWrite: () => expect(changeUserRole).toHaveBeenCalledTimes(1),
     },
     {
+      site: "useChangeEmail.onChangeEmail",
       name: "Change email",
       open: () => openInspectorAction(/worker@farm.test/, /change email/i),
       fill: () => {
@@ -157,30 +163,53 @@ describe("UsersPage passkey step-up (#1443)", () => {
       verifyWrite: () => expect(changeUserEmail).toHaveBeenCalledTimes(1),
     },
     {
+      site: "useDisableEnable.onSubmitStepUp",
       name: "Disable user",
       open: () => openInspectorAction(/worker@farm.test/, /^disable$/i),
       submit: "Disable",
       verifyWrite: () => expect(disableUser).toHaveBeenCalledTimes(1),
     },
     {
+      site: "useDisableEnable.onSubmitStepUp",
       name: "Enable user",
       open: () => openInspectorAction(/disabled@farm.test/, /^enable$/i),
       submit: "Enable",
       verifyWrite: () => expect(enableUser).toHaveBeenCalledTimes(1),
     },
     {
+      site: "useFactorReset.onReset",
       name: "Reset two-factor",
       open: () => openInspectorAction(/worker@farm.test/, /reset two-factor/i),
       submit: "Reset two-factor",
       verifyWrite: () => expect(resetUserTwoFactor).toHaveBeenCalledTimes(1),
     },
     {
+      site: "useFactorReset.onReset",
       name: "Remove passkeys",
       open: () => openInspectorAction(/worker@farm.test/, /remove passkeys/i),
       submit: "Remove passkeys",
       verifyWrite: () => expect(removeUserPasskeys).toHaveBeenCalledTimes(1),
     },
   ];
+
+  // Tied to the same AST walk as UsersPage.test.tsx so every new step-up
+  // action needs both a password+code case and a passkey case.
+  it("covers every Users step-up action found by the AST walk", () => {
+    const covered = new Set([
+      ...cases.map((c) => c.site),
+      "useFlockAccess.onAssign",
+      "useFlockAccess.onUnassign",
+      "ConnectPage.allow",
+      "useTwoFactor.onProof",
+      "usePasskeys.onStepUp",
+    ]);
+    const { sites, violations } = productionStepUpActions();
+    const found = new Set(sites);
+
+    expect(violations).toEqual([]);
+    expect([...found].filter((site) => !covered.has(site))).toEqual([]);
+    expect([...covered].filter((site) => !found.has(site))).toEqual([]);
+  });
 
   it.each(cases)("%s confirms in one step with a passkey and keeps its normal submit label", async ({ open, fill, submit, verifyWrite }) => {
     await renderUsers({ passkey: "true" });

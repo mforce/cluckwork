@@ -24,7 +24,7 @@ import { parseError } from "../api/errors";
 import { getAccessToken } from "../auth/tokenStore";
 import i18n from "../i18n";
 import { freshCode } from "../test/codes";
-import { productionStepUpCallSites, productionStepUpProofCallers } from "../test/stepUpCallers";
+import { productionStepUpActions, productionStepUpCallSites } from "../test/stepUpCallers";
 import { freshPassword } from "../test/passwords";
 import { cssVar } from "../test/cssVar";
 
@@ -4064,9 +4064,10 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
   const codeField = () => within(dialog()).getByLabelText(/Authenticator or recovery code/);
   const newPassword = freshPassword();
 
-  // `site` is the function that calls stepUp(), as test/stepUpCallers.ts names
-  // it. `open` opens the dialog and fills what the action needs besides the
-  // proof. `closesOnLogout` marks the dialog the logout effect closes.
+  // `site` is the action function that calls `.prove()` on a step-up handle,
+  // as test/stepUpCallers.ts names it. `open` opens the dialog and fills what
+  // the action needs besides the proof. `closesOnLogout` marks the dialog the
+  // logout effect closes.
   type Caller = { site: string; open: () => Promise<void> | void; submit: string; closesOnLogout?: true };
   const callers: Caller[] = [
     { site: "useCreateUser.onCreate", submit: "Create user", open: () => {
@@ -4090,8 +4091,8 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
     } },
     { site: "useDisableEnable.onSubmitStepUp", submit: "Disable", open: () => inspector(/worker@farm.test/, "disable") },
     { site: "useDisableEnable.onSubmitStepUp", submit: "Enable", open: () => inspector(/disabled@farm.test/, "enable") },
-    { site: "useStepUpDialog.prove", submit: "Reset two-factor", open: () => inspector(/enrolled@farm.test/, "reset two-factor") },
-    { site: "useStepUpDialog.prove", submit: "Remove passkeys", open: () => inspector(/passkeys@farm.test/, "remove passkeys") },
+    { site: "useFactorReset.onReset", submit: "Reset two-factor", open: () => inspector(/enrolled@farm.test/, "reset two-factor") },
+    { site: "useFactorReset.onReset", submit: "Remove passkeys", open: () => inspector(/passkeys@farm.test/, "remove passkeys") },
     { site: "useFlockAccess.onAssign", submit: "Assign flock", open: async () => {
       setAssignmentsFor("u-w", []);
       await act(async () => { inspector(/worker@farm.test/, "flocks"); });
@@ -4330,13 +4331,18 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
   });
 
   // 407 "walk everything": every step-up flows through the single production
-  // stepUp() call site in useStepUpProof.prove, and every useStepUpProof()
-  // caller in the SPA matches the callers above plus /connect.
-  it("covers exactly the SPA's stepUp() call site and useStepUpProof() callers", () => {
+  // stepUp() call site in useStepUpProof.prove, and every `.prove()` action in
+  // the SPA matches the callers above plus /connect and Account Security.
+  it("covers exactly the SPA's stepUp() call site and step-up actions", () => {
     expect(productionStepUpCallSites()).toEqual(["useStepUpProof.prove"]);
 
-    const covered = new Set([...callers.map((c) => c.site.split(".")[0]!), "ConnectPage"]);
-    const { sites, violations } = productionStepUpProofCallers();
+    const covered = new Set([
+      ...callers.map((c) => c.site),
+      "ConnectPage.allow",
+      "useTwoFactor.onProof",
+      "usePasskeys.onStepUp",
+    ]);
+    const { sites, violations } = productionStepUpActions();
     const found = new Set(sites);
 
     expect(violations).toEqual([]);
