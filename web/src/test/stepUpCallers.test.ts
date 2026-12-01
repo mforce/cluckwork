@@ -80,6 +80,7 @@ describe("stepUpUses: every other use is a violation", () => {
     ["a dynamic import with a cast specifier", 'export async function f() { await import(("../../api/client" as string)); }'],
     ["a dynamic import with a variable specifier", 'const where = "../../api/client";\nexport async function f() { await import(where); }'],
     ["a dynamic import of the API through a plain template", "export async function f() { await import(`../../api/client`); }"],
+    ["a raw /auth/step-up URL bypassing stepUp()", 'import { apiPost } from "../../api/client";\nexport async function f() { await apiPost("/auth/step-up", { password: "" }); }'],
   ])("reports %s", (_, source) => {
     expect(flagged(source)).toBeGreaterThan(0);
   });

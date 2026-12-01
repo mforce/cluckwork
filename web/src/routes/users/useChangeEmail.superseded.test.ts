@@ -108,3 +108,13 @@ it("neither reports success nor closes the dialog when the read after an own cha
   expect(result.current.emailUser).not.toBeNull();
   expect(result.current.dialog.errors.forDialog("change-email")).toBeUndefined();
 });
+
+it("clears the step-up proof immediately when closeEmail runs", () => {
+  const { result } = render();
+  act(() => result.current.h.openEmail(SELF));
+  act(() => result.current.h.proof.setPassword(crypto.randomUUID()));
+  expect(result.current.h.proof.state.kind === "password" && result.current.h.proof.state.password).not.toBe("");
+
+  act(() => result.current.h.closeEmail());
+  expect(result.current.h.proof.state).toEqual({ kind: "password", password: "", code: "", needsCode: false });
+});

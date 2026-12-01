@@ -90,6 +90,7 @@ describe("ChangePasswordSection (#1443)", () => {
 
     render(<ChangePasswordSection passkeysOff={false} onPasskeysOff={vi.fn()} />);
     expect(screen.getByText(i18n.t("account:changePasswordPasskeyHint"))).toBeInTheDocument();
+    expect(submitButton()).not.toHaveAttribute("aria-describedby");
 
     fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySecondUseCode") }));
     const codeField = screen.getByLabelText(/Authenticator code or recovery code/);

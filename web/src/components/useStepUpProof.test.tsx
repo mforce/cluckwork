@@ -235,6 +235,31 @@ describe("useStepUpProof", () => {
     }
   });
 
+  it("discards a stepUp error (including 404 Passkeys.Off) that arrives after reset, method switch, or unmount", async () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = true;
+
+    for (const action of ["reset", "switch", "unmount"] as const) {
+      let rejectStepUp!: (err: unknown) => void;
+      const onPasskeysOff = vi.fn();
+      mockAssertPasskey.mockResolvedValueOnce(passkeyAnswer());
+      mockStepUp.mockImplementationOnce(() => new Promise((_, reject) => { rejectStepUp = reject; }));
+
+      const view = renderHook(() => useStepUpProof({ onPasskeysOff }));
+      let pending!: Promise<string | null>;
+      act(() => { pending = view.result.current.prove(); });
+      await act(async () => { await Promise.resolve(); });
+
+      if (action === "reset") act(() => view.result.current.reset());
+      else if (action === "switch") act(() => view.result.current.switchMethod());
+      else view.unmount();
+
+      rejectStepUp(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+      await expect(pending).resolves.toBeNull();
+      expect(onPasskeysOff).not.toHaveBeenCalled();
+    }
+  });
+
   it("flips to unavailable (passkey-only) or password+code (with app) on live 404 Passkeys.Off", async () => {
     auth.hasPasskey = true;
     const onPasskeysOff = vi.fn();
@@ -294,6 +319,7 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     expect(within(dlg).getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") })).toBeInTheDocument();
     const submit = within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") });
     expect(submit).toBeEnabled();
+    expect(submit).not.toHaveAttribute("aria-describedby");
 
     await act(async () => { fireEvent.click(submit); });
     expect(onSubmitted).toHaveBeenCalledWith(token);
@@ -325,7 +351,9 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     expect(within(dlg).getByLabelText(/Your current password/)).toBeInTheDocument();
     expect(within(dlg).getByLabelText(/Authenticator or recovery code/)).toBeInTheDocument();
     expect(within(dlg).queryByText(/passkey/i)).not.toBeInTheDocument();
-    expect(within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") })).toBeEnabled();
+    const submit = within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") });
+    expect(submit).toBeEnabled();
+    expect(submit).not.toHaveAttribute("aria-describedby");
   });
 
   it("renders passkey-only caption when passkey is active without an authenticator app", () => {

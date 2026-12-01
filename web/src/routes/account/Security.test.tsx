@@ -15,7 +15,8 @@ import { ApiError, stepUp } from "../../api/client";
 import { parseError } from "../../api/errors";
 import i18n from "../../i18n";
 import { freshPassword } from "../../test/passwords";
-import { stubPublicKeyCredential } from "../../test/passkeys";
+import { passkeyAnswer, stubPublicKeyCredential } from "../../test/passkeys";
+import { assertStepUpPasskey } from "../../auth/passkey";
 import { responsiveStyle } from "../../test/renderedStyle";
 
 // #1277 — the Account page's Security section. The network is mocked at the
@@ -37,6 +38,10 @@ vi.mock("../../api/client", async (importOriginal) => ({
   logout: vi.fn(),
   setOnTokensChanged: vi.fn(),
   setOnUnauthenticated: vi.fn(),
+}));
+vi.mock("../../auth/passkey", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../auth/passkey")>(),
+  assertStepUpPasskey: vi.fn(),
 }));
 
 const mockStatus = vi.mocked(getTwoFactorStatus);
@@ -572,6 +577,19 @@ describe("Turn off while two-factor is required", () => {
     await press(t("statusRetry"));
     await waitFor(() => expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled());
     expect(screen.getByText(t("turnOffHintWithPasskeys"))).toBeInTheDocument();
+  });
+
+  it("sends no turnOffTwoFactor write when prove() returns null on live 404 Passkeys.Off", async () => {
+    stubPublicKeyCredential(true);
+    vi.mocked(listPasskeys).mockResolvedValue({ enabled: true, passkeys: [] });
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+    vi.mocked(stepUp).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+
+    await renderAccount({ ...REQUIRED, passkeys: 1 }, { sub: "u1", role: "Admin", two_factor: "true", passkey: "true" });
+    await press(t("turnOffButton"));
+    await press(t("turnOffButton"), dialog());
+
+    expect(turnOffTwoFactor).not.toHaveBeenCalled();
   });
 
   it("keeps Turn off for an Owner under requirement when server passkeys are on even on an IP host or unsupported browser", async () => {

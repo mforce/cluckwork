@@ -731,6 +731,7 @@ describe("ConnectPage passkey step-up (#1443)", () => {
       farm: account(),
     });
     const allowBtn = await screen.findByRole("button", { name: "Allow" });
+    expect(allowBtn).not.toHaveAttribute("aria-describedby");
     fireEvent.click(allowBtn);
     await waitFor(() => expect(stepUp).toHaveBeenCalledTimes(1));
 
@@ -793,6 +794,30 @@ describe("ConnectPage passkey step-up (#1443)", () => {
 
     cleanup();
     await act(async () => { resolveApprove({ redirectUri: "http://127.0.0.1:5000/cb?code=stale" }); });
+    expect(assign).not.toHaveBeenCalled();
+
+    // And a late declineConsent for App A settling after switching to App B never redirects.
+    let resolveDecline!: (v: { redirectUri: string }) => void;
+    vi.mocked(declineConsent).mockImplementationOnce(() => new Promise((r) => { resolveDecline = r; }));
+    renderWithProviders(
+      <>
+        <Link to="/connect?client_id=appB">Switch consent</Link>
+        <Routes><Route path="/connect" element={<ConnectPage />} /></Routes>
+      </>,
+      {
+        route: "/connect?client_id=appA",
+        token: { sub: "u1", role: "Manager", passkey: "true" },
+        me: { id: "u1", email: "m@farm.test", name: null, role: "Manager", language: null, preferredStepperUnit: null },
+        farm: account(),
+      },
+    );
+    expect(await screen.findByRole("heading", { name: /App A/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(declineConsent).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("link", { name: "Switch consent" }));
+    expect(await screen.findByRole("heading", { name: /App B/ })).toBeInTheDocument();
+    await act(async () => { resolveDecline({ redirectUri: "http://127.0.0.1:5000/cb?error=stale_decline" }); });
     expect(assign).not.toHaveBeenCalled();
   });
 });

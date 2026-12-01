@@ -173,12 +173,37 @@ function parseModule(source: string, file: string): ParsedModule {
   return entry;
 }
 
+const STEP_UP_SESSION_FILE = resolve(SRC, "api/session.ts");
+const STEP_UP_URL_RE = /(?:^|\/)auth\/step-up(?:[?#]|$)/;
+
+// Returns any direct `/auth/step-up` URL literals outside `api/session.ts`, so
+// a caller cannot bypass `stepUp()` via raw `apiPost("/auth/step-up", …)`.
+function directStepUpUrlViolations(body: Node[], file: string): string[] {
+  if (file === STEP_UP_SESSION_FILE) return [];
+  const hits: string[] = [];
+  const walk = (node: Node): void => {
+    const val = node.type === "StringLiteral" ? (node.value as string)
+      : node.type === "TemplateElement" ? ((node.value as { cooked?: string } | undefined)?.cooked ?? "")
+      : null;
+    if (val !== null && STEP_UP_URL_RE.test(val)) {
+      hits.push(`${node.loc?.start.line ?? 0}: direct /auth/step-up URL outside api/session.ts`);
+    }
+    for (const [childKey, child] of Object.entries(node)) {
+      if (childKey === "loc" || childKey === "start" || childKey === "end" || childKey === "extra") continue;
+      if (Array.isArray(child)) { for (const item of child) if (isNode(item)) walk(item); }
+      else if (isNode(child)) walk(child);
+    }
+  };
+  for (const statement of body) walk(statement);
+  return hits;
+}
+
 function symbolUses(source: string, file: string, target: WalkTarget): StepUpUses {
   const { body, dynamicImports } = parseModule(source, file);
   const direct = new Set<string>();
   const namespaces = new Set<string>();
   const sites: string[] = [];
-  const violations: string[] = [];
+  const violations: string[] = target === STEP_UP_TARGET ? directStepUpUrlViolations(body, file) : [];
   const at = (node: Node) => node.loc?.start.line ?? 0;
   const isTargetModule = (specifier: unknown) => target.modules.has(moduleOf(file, specifier) ?? "");
   const isDefiningFile = target.modules.has(file.replace(SOURCE_FILE, "")) && file !== target.reexporter;

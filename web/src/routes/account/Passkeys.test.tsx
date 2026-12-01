@@ -1051,6 +1051,27 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
     await waitFor(() => expect(within(section()).queryByRole("button", { name: t("removeButton") })).not.toBeInTheDocument());
   });
 
+  it("keeps Remove disabled on an Owner's last passkey when GET /auth/two-factor fails to load", async () => {
+    vi.mocked(getTwoFactorStatus).mockRejectedValueOnce(new Error("network"));
+    mockList.mockResolvedValue({ enabled: true, passkeys: [passkey({ name: "Phone" })] });
+    renderWithProviders(<AccountPage />, { token: OWNER_PASSKEY, farm: FARM });
+
+    await screen.findByText("Phone");
+    expect(await screen.findByText(t("statusLoadFailed"))).toBeInTheDocument();
+    expect(within(section()).getByRole("button", { name: t("removeButton") })).toBeDisabled();
+  });
+
+  it("sends no removePasskey write when prove() returns null on live 404 Passkeys.Off", async () => {
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 5, passkeys: 1 });
+    vi.mocked(assertStepUpPasskey).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, { ...OWNER_PASSKEY, two_factor: "true" });
+    await press(t("removeButton"), section());
+    await press(t("removePasskeyButton"), dialog());
+
+    expect(mockRemove).not.toHaveBeenCalled();
+  });
+
   it("hides Add passkey and Rename and switches to off wording after a live 404 Passkeys.Off on Account", async () => {
     vi.mocked(getTwoFactorStatus).mockResolvedValue({
       enabled: true, recoveryCodesLeft: 5, passkeys: 1, requiredBy: "2099-01-01T00:00:00Z",
