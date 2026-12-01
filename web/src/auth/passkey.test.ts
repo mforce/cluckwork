@@ -50,6 +50,12 @@ describe("passkeyBlockReason", () => {
     stubSupport(true);
     expect(passkeyBlockReason(false, "farm.example.test")).toBeNull();
   });
+
+  it("does not throw when window.location has no hostname", () => {
+    stubSupport(true);
+    vi.stubGlobal("location", { reload: vi.fn() });
+    expect(passkeyBlockReason(false)).toBeNull();
+  });
 });
 
 describe("assertStepUpPasskey", () => {

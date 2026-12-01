@@ -69,7 +69,7 @@ export function useStepUpProof({
     if (!isAuthenticated) reset();
   }, [isAuthenticated, reset]);
 
-  const blocked = passkeyBlockReason(passkeysOff || runtimeOffKey === credentialKey);
+  const blocked = hasPasskey ? passkeyBlockReason(passkeysOff || runtimeOffKey === credentialKey) : null;
 
   let state: StepUpProofState;
   let otherMethod: "passkey" | "password" | null = null;

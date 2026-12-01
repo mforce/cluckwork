@@ -60,7 +60,7 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
     }
   }, [isAuthenticated]);
 
-  const blocked = passkeyBlockReason(passkeysOff);
+  const blocked = hasPasskey ? passkeyBlockReason(passkeysOff) : null;
   const mode: "passkey" | "code" | "password" | "unavailable" = !hasPasskey
     ? (twoFactor ? "code" : "password")
     : blocked !== null

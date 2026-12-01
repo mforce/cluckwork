@@ -18,7 +18,7 @@ export const webAuthnHost = (host: string) => !/^\d{1,3}(\.\d{1,3}){3}$/.test(ho
 // plain http one is not a secure context, so it has no WebAuthn at all.
 export type PasskeyBlockReason = "ipHost" | "browser" | "off";
 
-export function passkeyBlockReason(passkeysOff: boolean, host = window.location.hostname): PasskeyBlockReason | null {
+export function passkeyBlockReason(passkeysOff: boolean, host = window.location.hostname ?? ""): PasskeyBlockReason | null {
   if (!webAuthnHost(host)) return "ipHost";
   if (!passkeysSupported()) return "browser";
   return passkeysOff ? "off" : null;
