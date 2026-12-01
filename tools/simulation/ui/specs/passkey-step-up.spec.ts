@@ -5,7 +5,9 @@
 // Kept in its own spec file separate from passkey.spec.ts, and never mutates
 // twoFactorOwner() or owner() — creates a fresh disposable Owner and Worker so
 // twoFactorOwner()'s password, authenticator step and passkey signCount remain
-// untouched for every other spec.
+// untouched for every other spec. Both disposable users are disabled in
+// afterAll (disabled rows stay in the Users history table; specs that open
+// /users select cast members by email).
 
 import { randomBytes, randomUUID } from "node:crypto";
 import type { CDPSession, Page } from "@playwright/test";
@@ -167,7 +169,7 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     await expect(page.getByRole("button", { name: tEn("account:removeButton"), exact: true })).toHaveCount(0);
   });
 
-  test("passkey Owner confirms a Users step-up dialog with their passkey and recovers from a refused/cancelled prompt", async ({ page }) => {
+  test("passkey Owner confirms a Users step-up dialog with their passkey and recovers from a cancelled prompt", async ({ page }) => {
     expect(savedCredential).not.toBeNull();
     const auth = await attachAuthenticator(page, savedCredential);
     await signInWithPasskey(page, auth);
@@ -286,5 +288,30 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     await turnOffDlg.getByRole("button", { name: tEn("account:turnOffButton") }).click();
     await expect(turnOffDlg).toBeHidden();
     await expect(page.getByText(tEn("account:turnedOffMessage"))).toBeVisible();
+  });
+
+  test.afterAll(async ({ browser }) => {
+    if (!PASSKEY_BASE_URL) return;
+    const context = await browser.newContext({ baseURL: PASSKEY_BASE_URL, ignoreHTTPSErrors: true });
+    const page = await context.newPage();
+    try {
+      await page.goto("/users");
+      await submitSignIn(page, owner());
+      await expect(page).toHaveURL(/\/users$/);
+      for (const email of [workerEmail, ownerEmail]) {
+        const row = page.getByRole("row", { name: new RegExp(escape(email)) });
+        if ((await row.count()) === 0) continue;
+        await row.click();
+        const disableBtn = page.getByRole("button", { name: tEn("users:disableButton"), exact: true });
+        if (!(await disableBtn.isVisible())) continue;
+        await disableBtn.click();
+        const dlg = page.getByRole("dialog", { name: tEn("users:disableStepUpTitle", { email }) });
+        await dlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(owner().password);
+        await dlg.getByRole("button", { name: tEn("users:disableSubmitButton") }).click();
+        await expect(dlg).toBeHidden();
+      }
+    } finally {
+      await context.close();
+    }
   });
 });
