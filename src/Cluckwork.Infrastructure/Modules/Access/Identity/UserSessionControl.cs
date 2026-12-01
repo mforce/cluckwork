@@ -12,10 +12,10 @@ using OpenIddict.Abstractions;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// The session and Owner checks that IdentityProvider and the passkey service
-// share: the acting-session check, ending a user's sessions and connected apps,
-// the acting device's fresh pair, and the Owner re-check under the account lock.
-// The caller owns the transaction, saves and commits.
+// The session and Owner checks that IdentityProvider, the passkey service and
+// PasswordChangeService share: the acting-session check, ending a user's sessions
+// and connected apps, the acting device's fresh pair, and the Owner re-check under
+// the account lock. The caller owns the transaction, saves and commits.
 public sealed class UserSessionControl(
     AppDbContext db,
     UserManager<ApplicationUser> userManager,

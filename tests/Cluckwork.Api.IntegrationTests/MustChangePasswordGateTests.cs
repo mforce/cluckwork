@@ -72,8 +72,8 @@ public sealed class MustChangePasswordGateTests(CluckworkWebApplicationFactory f
         });
         await factory.SeedUserPendingPasswordChangeAsync(accountId, email);
 
-        // Login through the SAME throwing factory (its decorator only
-        // overrides ChangeOwnPasswordAsync, so login still behaves normally)
+        // Login through the SAME throwing factory (it swaps only
+        // IPasswordChangeService for ThrowingPasswordChangeService, so login still behaves normally)
         // — it must share the app's JWT signing key and DB, which it does
         // since WithWebHostBuilder only layers ConfigureTestServices on top
         // of the existing host configuration.

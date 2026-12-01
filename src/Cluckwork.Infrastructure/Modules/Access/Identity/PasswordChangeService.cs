@@ -84,7 +84,7 @@ internal sealed class PasswordChangeService(
             {
                 // ChangePasswordAsync verifies the current password again. Keep
                 // it: this second check runs under the user-row lock, against
-                // the row the code was checked on, so the hash write cannot
+                // the row the proof was checked on, so the hash write cannot
                 // lose its concurrency check.
                 var changed = await userManager.ChangePasswordAsync(user, currentPassword, newPassword);
                 if (!changed.Succeeded)
@@ -114,7 +114,7 @@ internal sealed class PasswordChangeService(
     }
 
     // The writes every accepted change shares, and the fresh pair; the caller
-    // commits. accepted is the code an enrolled user proved, null otherwise.
+    // commits. accepted is the code or passkey an enrolled user proved, null otherwise.
     private async Task<TokenPair> CompletePasswordChangeAsync(
         ApplicationUser user, FactorOutcome.Accepted? accepted, CancellationToken token)
     {
