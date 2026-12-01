@@ -250,6 +250,23 @@ describe("UsersPage passkey step-up (#1443)", () => {
     expect(mockStepUp).toHaveBeenCalledTimes(2);
   });
 
+  it("places Confirm it's you before remove and Assign flock in Flock access for both passkey and password Owners", async () => {
+    for (const claims of [{ passkey: "true" }, {}]) {
+      const view = await renderUsers(claims);
+      openInspectorAction(/worker@farm.test/, /flocks/i);
+      const dlg = await screen.findByRole("dialog");
+      await within(dlg).findByText("Coop A");
+
+      const heading = within(dlg).getByRole("heading", { name: i18n.t("users:confirmItsYouHeading") });
+      const removeBtn = within(dlg).getByRole("button", { name: "remove" });
+      const assignBtn = within(dlg).getByRole("button", { name: "Assign flock" });
+
+      expect(heading.compareDocumentPosition(removeBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(heading.compareDocumentPosition(assignBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      view.unmount();
+    }
+  });
+
   it("passkey + app Owner can switch to password and authenticator code, and reopen resets to passkey", async () => {
     await renderUsers({ passkey: "true", two_factor: "true" });
     openInspectorAction(/worker@farm.test/, /^role$/i);

@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
-import { DialogActions, Stack } from "@mui/material";
+import { DialogActions, Divider, Stack } from "@mui/material";
 import type { Flock, FlockAssignment, User } from "../../api/cluckwork";
 import { BusyButton } from "../../components/BusyButton";
 import { CONSOLE_LINK_SX } from "../../components/FieldConsole";
@@ -97,6 +97,15 @@ export function FlockAccessDialog({
       )}
     >
       <Stack spacing={2}>
+        {/* #1443 — "Confirm it's you" comes first so the proof prompt or
+            unavailable warning always precedes the Assign and remove buttons.
+            Nothing to assign or remove means nothing to confirm. */}
+        {(openUserIsWorker || assignments.length > 0) && (
+          <>
+            <ConfirmItsYou proof={proof} disabled={busy} ruled={false} />
+            <Divider />
+          </>
+        )}
         <p className="muted">
           {t("flockAccessHint")}
         </p>
@@ -176,10 +185,6 @@ export function FlockAccessDialog({
           </Stack>
         ) : (
           <p className="hint">{t("assignmentsWorkerOnlyHint")}</p>
-        )}
-        {/* Nothing to assign or remove means nothing to confirm. */}
-        {(openUserIsWorker || assignments.length > 0) && (
-          <ConfirmItsYou proof={proof} disabled={busy} />
         )}
         <DialogError errors={errors} scope="flock-access" />
       </Stack>
