@@ -163,6 +163,37 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
         Assert.Empty(loggedEvents);
     }
 
+    // #1443 (record 1282 decision 5): while passkeys are off, change-password
+    // without a passkey still works for an unenrolled user (password only) and
+    // for an app-only user (password and a code).
+    [Fact]
+    public async Task NonPasskeyChangePassword_StillWorks_WhilePasskeysAreOff()
+    {
+        var plainEmail = $"off-cp-plain-{Guid.NewGuid():N}@test.local";
+        var (_, _, plainClient) = await SignedInAsync(plainEmail);
+        var plainNewPassword = TemporaryPassword.Generate();
+
+        var plainResponse = await plainClient.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword = plainNewPassword });
+
+        Assert.Equal(HttpStatusCode.OK, plainResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await factory.TryLoginAsync(plainEmail, plainNewPassword)).StatusCode);
+
+        var appEmail = $"off-cp-app-{Guid.NewGuid():N}@test.local";
+        await SignedInAsync(appEmail);
+        var factor = await factory.EnrolTwoFactorAsync(appEmail);
+        var appClient = factory.CreateAuthedClient((await factory.LoginAsync(appEmail)).AccessToken);
+        var appNewPassword = TemporaryPassword.Generate();
+
+        var appResponse = await appClient.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword = appNewPassword, code = factor.RecoveryCodes[0] });
+
+        Assert.Equal(HttpStatusCode.OK, appResponse.StatusCode);
+        var loginCheck = await factory.TryLoginAsync(appEmail, appNewPassword);
+        Assert.Equal(HttpStatusCode.Unauthorized, loginCheck.StatusCode);
+        Assert.Equal("Auth.SecondFactorRequired", (await TestHarness.ReadProblemAsync(loginCheck)).GetProperty("title").GetString());
+    }
+
     // Decision 5: a finish while off answers 404 before the grant is read, so a
     // caller with no grant gets 404 too, and a grant sent with it stays unspent.
     [Fact]

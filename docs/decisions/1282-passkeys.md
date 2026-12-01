@@ -221,7 +221,7 @@ public interface IPasskeyCredentials
 {
 	Task<PasskeyCeremonyStart> StartRegistrationAsync(Guid accountId, Guid userId, string requestHost, CancellationToken ct);   // #1284
 	Task<PasskeyCeremonyStart> StartSignInAsync(string requestHost, CancellationToken ct);                                  // #1285; no user
-	Task<PasskeyCeremonyStart> StartSecondStepAsync(ApplicationUser user, string requestHost, CancellationToken ct);       // #1285; bound
+	Task<PasskeyCeremonyStart> StartBoundAsync(ApplicationUser user, CeremonyPurpose purpose, string requestHost, CancellationToken ct); // #1285, #1443; bound
 	Task<PasskeyOwner?> FindOwnerAsync(string credentialJson, CancellationToken ct);      // reads the JSON's id; the one cross-farm lookup (decision 11)
 	Task<ConsumedCeremony?> ConsumeAsync(Guid ceremony, CeremonyPurpose purpose, Guid? userId, CancellationToken ct);
 		// DELETE … RETURNING by Id alone; the first statement of the caller's owned transaction; null when missing,
@@ -254,7 +254,7 @@ public abstract record RegisterOutcome
 }
 ```
 
-#1284 shipped the registration, list, rename and removal members above in this shape; #1443 adds the Owner's last-factor refusal to the removal path (409 `Auth.LastFactor`).
+#1284 shipped the registration, list, rename and removal members above in this shape; #1443 adds the Owner's last-factor refusal to the removal path (409 `Auth.LastFactor`). *Amended 2026-11-30:* #1443 widened `StartSecondStepAsync` to `StartBoundAsync(ApplicationUser user, CeremonyPurpose purpose, string requestHost, CancellationToken ct)` so the second sign-in step and step-up share one bound-ceremony starter.
 
 `FactorOutcome.Accepted` gains `UserPasskeyInfo? Passkey`, set when a passkey matched, so the caller saves the new sign count and backup state with `RecordUseAsync` after it resolves the tenant (decision 7). `VerifyAsync` takes one proof, `FactorProof`: `Code(SecondFactorCode Value)`, or `Passkey(ConsumedCeremony? Ceremony, string CredentialJson, byte[]? ExpectedCredentialId, string RequestHost)`, with the ceremony `ConsumeAsync` returned (null when it refused it) and the credential ID the server looked up at sign-in (null at the second step). `VerifyAsync` logs no event; each sign-in finish logs `Auth.PasskeyFailed` once at its exit when it refuses a passkey.
 

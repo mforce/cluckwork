@@ -228,9 +228,7 @@ public sealed partial class SecondFactorLoginTests
         var (appEmail, appFactor, appClient) = await SignedInEnrolledAsync();
         factory.Clock.Advance(TimeSpan.FromSeconds(30));
         var appOtherTokens = await factory.LoginAsync(appEmail);
-        var key = new SoftwareAuthenticator();
-        var unbound = await StartPasskeySignInAsync();
-        var assertion = key.Assert(unbound.Options);
+        var assertion = await UnboundPasskeyAssertionAsync();
 
         foreach (var (email, accountId, userId, client, otherRefresh) in new[]
                  {
@@ -265,9 +263,7 @@ public sealed partial class SecondFactorLoginTests
     {
         var (email, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: false);
         var ceremonyId = await SeedStepUpCeremonyAsync(userId);
-        var key = new SoftwareAuthenticator();
-        var unbound = await StartPasskeySignInAsync();
-        var assertion = key.Assert(unbound.Options);
+        var assertion = await UnboundPasskeyAssertionAsync();
         var before = await CountersAsync(accountId, userId);
         factory.Sink.Events.Clear();
 

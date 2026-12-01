@@ -119,9 +119,7 @@ public sealed partial class SecondFactorLoginTests
     {
         var (plainEmail, plainAccountId, plainUserId, plainClient, _) = await SignedInPlainAsync(asOwner: false);
         var (appEmail, appFactor, appClient) = await SignedInEnrolledAsync();
-        var key = new SoftwareAuthenticator();
-        var unbound = await StartPasskeySignInAsync();
-        var assertion = key.Assert(unbound.Options);
+        var assertion = await UnboundPasskeyAssertionAsync();
 
         foreach (var (email, accountId, userId, client) in new[]
                  {
@@ -141,6 +139,13 @@ public sealed partial class SecondFactorLoginTests
             Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
             Assert.False(await CeremonyExistsAsync(ceremonyId), "a refused finish kept the ceremony");
         }
+    }
+
+    private async Task<string> UnboundPasskeyAssertionAsync()
+    {
+        var key = new SoftwareAuthenticator();
+        var unbound = await StartPasskeySignInAsync();
+        return key.Assert(unbound.Options);
     }
 
     private async Task<Guid> SeedStepUpCeremonyAsync(Guid userId)
@@ -443,6 +448,32 @@ public sealed partial class SecondFactorLoginTests
         AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, foreignRowId, assertion,
             other.Email, other.UserId.ToString(), other.UserId.ToString("N"), other.Key.Id);
         Assert.False(await CeremonyExistsAsync(foreignRowId), "a refused finish kept the ceremony");
+    }
+
+    // A lost commit acknowledgement on an accepted passkey step-up hands out no
+    // grant (503 Auth.StepUpRetry), keeps the committed spend, and logs no
+    // Auth.PasskeyFailed.
+    [Fact]
+    public async Task ACommitFailure_AtPasskeyStepUp_Is503StepUpRetry_WithNoGrant_AndNoPasskeyFailedEvent()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync(counts: true);
+        var countBefore = await SignCountOfAsync(user.AccountId, user.UserId);
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var assertion = user.Key.Assert(ceremony.Options);
+        factory.Sink.Events.Clear();
+        factory.CommitFault.ArmOnce();
+
+        var response = await StepUpWithPasskeyAsync(client, ceremony.Id, assertion);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var body = await TestHarness.ReadProblemAsync(response);
+        Assert.Equal(StepUpErrorCodes.Retry, body.GetProperty("title").GetString());
+        Assert.False(body.TryGetProperty("token", out _), "a failed commit handed out a step-up grant");
+        Assert.Equal("30", response.Headers.GetValues("Retry-After").Single());
+        Assert.Equal(1, factory.CommitFault.Commits);
+        Assert.False(await CeremonyExistsAsync(ceremony.Id), "the commit that landed did not spend the ceremony");
+        Assert.True(await SignCountOfAsync(user.AccountId, user.UserId) > countBefore, "the commit that landed did not save the new sign count");
+        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // G9.3: consent approves with a passkey grant, spends it, and refuses a
