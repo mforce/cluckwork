@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions, Divider, Stack } from "@mui/material";
@@ -55,6 +56,7 @@ export function FlockAccessDialog({
   proof: StepUpProofHandle;
 }) {
   const { t } = useTranslation("users");
+  const assignBtnRef = useRef<HTMLButtonElement | null>(null);
   // These buttons are not the form's submit, so `required` does not hold them.
   const proofMissing = !proof.canSubmit
     || (proof.state.kind === "password" && (!proof.state.password || (proof.state.needsCode && !proof.state.code.trim())));
@@ -102,7 +104,7 @@ export function FlockAccessDialog({
             Nothing to assign or remove means nothing to confirm. */}
         {(openUserIsWorker || assignments.length > 0) && (
           <>
-            <ConfirmItsYou proof={proof} disabled={busy} ruled={false} />
+            <ConfirmItsYou proof={proof} disabled={busy} ruled={false} primaryActionRef={assignBtnRef} />
             <Divider />
           </>
         )}
@@ -177,7 +179,7 @@ export function FlockAccessDialog({
                 </button>
               }
             />
-            <BusyButton variant="contained" disabled={busy || !assignFlock || !assignFlockSnapshot.canSubmit || proofMissing} aria-describedby={proof.describedBy}
+            <BusyButton ref={assignBtnRef} variant="contained" disabled={busy || !assignFlock || !assignFlockSnapshot.canSubmit || proofMissing} aria-describedby={proof.describedBy}
               busy={openUser !== null && isPending(`assign:${openUser}:${assignFlock?.id ?? ""}`)}
               onClick={() => void onAssign()}>
               {t("assignFlockButton")}

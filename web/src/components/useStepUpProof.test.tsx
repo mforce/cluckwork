@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, stepUp } from "../api/client";
@@ -387,5 +388,36 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     toPasskey.focus();
     fireEvent.click(toPasskey);
     expect(within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") })).toHaveFocus();
+  });
+
+  it("moves focus to primaryActionRef on switch back to passkey when there is no form submit button", () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = true;
+
+    function NonFormDialog({ actionDisabled = false }: { actionDisabled?: boolean }) {
+      const proof = useStepUpProof();
+      const actionRef = useRef<HTMLButtonElement | null>(null);
+      return (
+        <MeContext.Provider value={{ id: "u1", email: "ana@example.test", name: null, role: "Admin", language: null, preferredStepperUnit: null }}>
+          <div role="dialog">
+            <ConfirmItsYou proof={proof} primaryActionRef={actionRef} />
+            <button ref={actionRef} type="button" disabled={actionDisabled}>Apply</button>
+          </div>
+        </MeContext.Provider>
+      );
+    }
+
+    const { rerender } = render(<NonFormDialog />);
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
+    expect(screen.getByLabelText(/Your current password/)).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") }));
+    expect(screen.getByRole("button", { name: "Apply" })).toHaveFocus();
+
+    // When the primary action is disabled, focus stays on the switch button inside the dialog.
+    rerender(<NonFormDialog actionDisabled />);
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") }));
+    expect(screen.getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") })).toHaveFocus();
   });
 });

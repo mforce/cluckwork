@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import type { MouseEvent } from "react";
+import type { MouseEvent, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Button, Divider, TextField, Typography } from "@mui/material";
 import type { TextFieldProps } from "@mui/material";
@@ -17,12 +17,13 @@ export const STEP_UP_UNAVAILABLE_KEY: Record<PasskeyBlockReason, "passkeySecondI
 // #1398/#1443 — the lab's proof() in every step-up dialog: "Confirm it's you",
 // who is signed in, and either the passkey prompt line, the unavailable
 // warning, or the password (+ code) fields.
-export function ConfirmItsYou({ proof, disabled = false, ruled = true }: {
+export function ConfirmItsYou({ proof, disabled = false, ruled = true, primaryActionRef }: {
   proof: StepUpProofHandle;
   disabled?: boolean;
   // The rule sets the block apart from what sits above it; with nothing
   // above, it would only underline the dialog's title.
   ruled?: boolean;
+  primaryActionRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useTranslation("users");
   const { t: ta } = useTranslation("account");
@@ -44,6 +45,7 @@ export function ConfirmItsYou({ proof, disabled = false, ruled = true }: {
         label={t("stepUpFieldLabel")}
         codeLabel={t("stepUpCodeFieldLabel")}
         disabled={disabled}
+        primaryActionRef={primaryActionRef}
       />
     </>
   );
@@ -54,11 +56,14 @@ export function ConfirmItsYou({ proof, disabled = false, ruled = true }: {
 // passkey-only and blocked, or current password (+ authenticator/recovery code
 // and switch back to passkey when available).
 export function StepUpProofFields({
-  proof, disabled, codeLabel, inputRef, ...field
+  proof, disabled, codeLabel, inputRef, primaryActionRef, ...field
 }: Omit<TextFieldProps, "type" | "value" | "onChange" | "slotProps"> & {
   proof: StepUpProofHandle;
   // A shorter code label, for a dialog too narrow for the full one at 390px.
   codeLabel?: string;
+  // Focus target after switching back to passkey when the dialog has no form
+  // submit button (e.g. FlockAccessDialog's Assign button).
+  primaryActionRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const { t: ta } = useTranslation("auth");
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
@@ -67,7 +72,7 @@ export function StepUpProofFields({
   const switchedRef = useRef(false);
 
   // Move focus after a user-initiated method switch so keyboard and screen-reader
-  // users land on the new method's first input (or the main submit button when
+  // users land on the new method's first input (or the main action button when
   // switching back to passkey) rather than falling to <body> or the dialog shell.
   useEffect(() => {
     if (!switchedRef.current) return;
@@ -75,12 +80,14 @@ export function StepUpProofFields({
     if (proof.state.kind === "password") {
       passwordInputRef.current?.focus();
     } else if (proof.state.kind === "passkey") {
-      const mainBtn = focusRootRef.current?.querySelector<HTMLButtonElement>(
-        'button[type="submit"]:not(:disabled), button.MuiButton-contained:not(:disabled)',
-      );
+      const refTarget = primaryActionRef?.current && !primaryActionRef.current.disabled
+        ? primaryActionRef.current
+        : null;
+      const mainBtn = refTarget
+        ?? focusRootRef.current?.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)');
       (mainBtn ?? switchButtonRef.current)?.focus();
     }
-  }, [proof.state.kind]);
+  }, [proof.state.kind, primaryActionRef]);
 
   const onSwitchClick = (e: MouseEvent<HTMLButtonElement>) => {
     focusRootRef.current = e.currentTarget.closest("form, [role='dialog']");
