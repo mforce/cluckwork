@@ -194,7 +194,7 @@ public interface IIdentityProvider
     // credentialEpoch is the acting token's: a session superseded or disabled
     // since it authenticated gets Auth.CredentialsSuperseded and changes nothing.
     Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-        Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default);
+        Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default);
 
     // #1277 — the caller's own enrolment (#1274 "Enrolling and replacing a
     // key"). Start and regenerate run after step-up: credentialEpoch is the

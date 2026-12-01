@@ -20,7 +20,7 @@ public sealed class CredentialEpochMiddlewareVerdictTests
 
         public Task<CredentialCheck> VerifyAsync(
             Guid userId, Guid accountId, int tokenEpoch, bool connectedApp, CancellationToken ct = default) =>
-            Task.FromResult(new CredentialCheck(verdict, TwoFactorEnabled: true, RequiredSince));
+            Task.FromResult(new CredentialCheck(verdict, HasSecondFactor: true, RequiredSince));
     }
 
     private static DefaultHttpContext AuthenticatedRequest()

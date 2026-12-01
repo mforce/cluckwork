@@ -28,7 +28,7 @@ public interface IPasskeyService
         Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct = default);
 
     Task<Result<TokenPair>> RemovePasskeyAsync(
-        Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, CancellationToken ct = default);
+        Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, bool keepLastFactor, CancellationToken ct = default);
 
     // An Owner removes every passkey of another user of the farm (foreign id ->
     // NotFound), with the actor re-checked inside the account lock. A target

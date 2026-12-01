@@ -54,6 +54,10 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider t
         // flag above. The SPA shows step-up's code field from it.
         if (user.TwoFactorEnabled)
             claims.Add(new Claim("two_factor", "true"));
+        // #1443 (record 1282 decision 17): carried only when the user has a passkey,
+        // minted from the row like two_factor. The SPA offers passkey step-up from it.
+        if (user.PasskeyCount > 0)
+            claims.Add(new Claim("passkey", "true"));
 
         var token = new JwtSecurityToken(
             jwtOptions.Issuer,

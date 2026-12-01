@@ -18,9 +18,10 @@ public sealed partial class SecondFactorLoginTests
 
     // A user with no app and one passkey, signed in with the passkey, and that
     // session's client.
-    private async Task<(PasskeyUser User, HttpClient Client, string Jwt)> SignedInPasskeyUserAsync(bool counts = false)
+    private async Task<(PasskeyUser User, HttpClient Client, string Jwt)> SignedInPasskeyUserAsync(
+        bool counts = false, bool asOwner = false)
     {
-        var user = await PasskeyUserAsync(counts: counts);
+        var user = await PasskeyUserAsync(counts: counts, asOwner: asOwner);
         var jwt = (await TestHarness.ReadTokensAsync(await SignInWithPasskeyAsync(user.Key))).AccessToken;
         return (user, factory.CreateAuthedClient(jwt), jwt);
     }

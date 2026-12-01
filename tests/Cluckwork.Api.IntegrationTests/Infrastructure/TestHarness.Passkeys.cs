@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -56,4 +58,20 @@ internal static partial class TestHarness
         factory.WithTenantScopeAsync(accountId, async db => (
             await db.Users.Where(u => u.Id == userId).Select(u => u.PasskeyCount).SingleAsync(),
             await db.UserPasskeys.CountAsync(p => p.UserId == userId)));
+
+    // Signs in with a passkey through the two anonymous routes and reads the
+    // returned token pair.
+    public static async Task<TokenPairDto> PasskeySignInAsync(
+        this CluckworkWebApplicationFactory factory, SoftwareAuthenticator key)
+    {
+        var anonymous = factory.CreateClient(Cookieless(factory));
+        using var optionsResponse = await anonymous.PostAsync("/api/v1/auth/login/passkey/options", null);
+        Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
+        var options = await optionsResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var credential = JsonDocument.Parse(key.Assert(options.GetProperty("options"))).RootElement;
+        using var signedIn = await anonymous.PostAsJsonAsync("/api/v1/auth/login/passkey",
+            new { ceremony = options.GetProperty("ceremony").GetGuid(), credential });
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        return await ReadTokensAsync(signedIn);
+    }
 }

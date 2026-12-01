@@ -1,11 +1,13 @@
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Cluckwork.Api.Configuration;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
 
 namespace Cluckwork.Api.Modules.Access.Auth;
 
@@ -82,13 +84,14 @@ public static partial class AuthEndpoints
         string id,
         [FromHeader(Name = StepUpHeaderName)] string? stepUpToken,
         IAccessModule access, ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user,
-        HttpResponse response, IWebHostEnvironment env, CancellationToken ct)
+        HttpResponse response, IWebHostEnvironment env, IOptions<OwnerGraceOptions> ownerGrace, CancellationToken ct)
     {
         if (!currentUser.IsResolved || !tenant.IsResolved || ActingEpoch(user) is not { } epoch)
             return Results.Unauthorized();
         if (CredentialId(id) is not { } credentialId) return Results.NotFound();
 
-        var result = await access.RemovePasskeyAsync(tenant.AccountId, currentUser.UserId, epoch, stepUpToken, credentialId, ct);
+        var result = await access.RemovePasskeyAsync(
+            tenant.AccountId, currentUser.UserId, epoch, stepUpToken, credentialId, keepLastFactor: KeepLastFactor(user, ownerGrace), ct);
         if (!result.IsSuccess) return StepUpRouteProblem(result.Error);
 
         var pair = result.Value;

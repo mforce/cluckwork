@@ -25,9 +25,9 @@ public sealed partial class SecondFactorLoginTests
 
     // A user with no app and one passkey, registered through the routes, in a
     // farm of their own.
-    private async Task<PasskeyUser> PasskeyUserAsync(bool counts = false)
+    private async Task<PasskeyUser> PasskeyUserAsync(bool counts = false, bool asOwner = false)
     {
-        var (email, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: false);
+        var (email, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: asOwner);
         var key = new SoftwareAuthenticator(counts: counts);
         Assert.Equal(HttpStatusCode.OK, (await RegisterPasskeyAsync(client, key)).StatusCode);
         return new PasskeyUser(email, accountId, userId, key);

@@ -75,8 +75,8 @@ internal abstract class ForwardingIdentityProvider(IIdentityProvider inner) : II
         inner.BreakGlassResetAsync(accountId, userId, newPassword, reason, twoFactorCleared, passkeysRemoved, mustChangePassword, ct);
 
     public virtual Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-        Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
-        inner.TurnOffTwoFactorAsync(accountId, userId, credentialEpoch, ct);
+        Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default) =>
+        inner.TurnOffTwoFactorAsync(accountId, userId, credentialEpoch, keepLastFactor: keepLastFactor, ct);
 
     public virtual Task<TwoFactorStatus> GetTwoFactorStatusAsync(Guid accountId, Guid userId, CancellationToken ct = default) =>
         inner.GetTwoFactorStatusAsync(accountId, userId, ct);
