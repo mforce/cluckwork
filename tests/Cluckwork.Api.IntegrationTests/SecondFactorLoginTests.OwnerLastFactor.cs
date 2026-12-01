@@ -289,11 +289,14 @@ public sealed partial class SecondFactorLoginTests
         Assert.Empty(await AuditRowsAsync(other.AccountId, other.UserId, AuditActions.UserPasskeyRemoved));
     }
 
-    // Neighbours of the last-passkey rule: an Owner with the app too, a
-    // non-Owner, or an Owner while TwoFactor:RequireForOwners is off still gets
-    // 404 Passkeys.NotFound for a credential ID that is not theirs.
+    // Neighbours of the last-passkey rule: an Owner with the app too, an Owner
+    // with zero or two passkeys and no app, a non-Owner, or an Owner while
+    // TwoFactor:RequireForOwners is off still gets 404 Passkeys.NotFound for a
+    // credential ID that is not theirs.
     [Theory]
     [InlineData("owner-with-app-and-passkey")]
+    [InlineData("owner-with-zero-passkeys-and-no-app")]
+    [InlineData("owner-with-two-passkeys-and-no-app")]
     [InlineData("non-owner-with-passkey")]
     [InlineData("owner-requirement-off")]
     public async Task SendingAnotherCredentialId_Gets404NotFound_ForNeighboursOfAnOwnersLastPasskey(string callerKind)
@@ -301,6 +304,7 @@ public sealed partial class SecondFactorLoginTests
         var other = await PasskeyUserAsync();
         Guid callerAccountId;
         Guid callerUserId;
+        var expectedCallerPasskeys = 1;
         HttpResponseMessage response;
 
         switch (callerKind)
@@ -314,6 +318,27 @@ public sealed partial class SecondFactorLoginTests
                 var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
                 callerAccountId = factor.AccountId;
                 callerUserId = factor.UserId;
+                response = await RemovePasskeyAsync(client, other.Key.Id, grant);
+                break;
+            }
+            case "owner-with-zero-passkeys-and-no-app":
+            {
+                var email = $"pk-owner-zero-{Guid.NewGuid():N}@test.local";
+                callerAccountId = await factory.SeedAccountWithUserAsync(email);
+                callerUserId = await UserIdAsync(callerAccountId, email);
+                var client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+                var grant = (await GrantOf(await StepUpAsync(client, TestHarness.Password)))!;
+                expectedCallerPasskeys = 0;
+                response = await RemovePasskeyAsync(client, other.Key.Id, grant);
+                break;
+            }
+            case "owner-with-two-passkeys-and-no-app":
+            {
+                var (accountId, userId, key, client, _) = await OwnerWithPasskeysAsync(2);
+                var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
+                callerAccountId = accountId;
+                callerUserId = userId;
+                expectedCallerPasskeys = 2;
                 response = await RemovePasskeyAsync(client, other.Key.Id, grant);
                 break;
             }
@@ -343,7 +368,7 @@ public sealed partial class SecondFactorLoginTests
         }
 
         Assert.Equal((HttpStatusCode.NotFound, PasskeyErrorCodes.NotFound), await TitleOf(response));
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(callerAccountId, callerUserId));
+        Assert.Equal((expectedCallerPasskeys, expectedCallerPasskeys), await factory.PasskeyStateAsync(callerAccountId, callerUserId));
         Assert.Equal((1, 1), await factory.PasskeyStateAsync(other.AccountId, other.UserId));
         Assert.Empty(await AuditRowsAsync(callerAccountId, callerUserId, AuditActions.UserPasskeyRemoved));
         Assert.Empty(await AuditRowsAsync(other.AccountId, other.UserId, AuditActions.UserPasskeyRemoved));
