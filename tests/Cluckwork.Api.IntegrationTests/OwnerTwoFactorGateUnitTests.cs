@@ -46,19 +46,20 @@ public sealed class OwnerTwoFactorGateUnitTests
     [Fact]
     public async Task AnUnenrolledOwner_PassesBeforeTheDeadline()
     {
-        var (passed, _) = await RunAsync(Owner(), Check(enrolled: false, Deadline(TimeSpan.FromSeconds(1))));
+        var (passed, _) = await RunAsync(Owner(), Check(hasSecondFactor: false, Deadline(TimeSpan.FromSeconds(1))));
         Assert.True(passed);
     }
 
     [Fact]
     public async Task AnUnenrolledOwner_IsRefusedFromTheDeadline_WithNoChallenge()
     {
-        var (passed, context) = await RunAsync(Owner(), Check(enrolled: false, Deadline(TimeSpan.Zero)));
+        var (passed, context) = await RunAsync(Owner(), Check(hasSecondFactor: false, Deadline(TimeSpan.Zero)));
 
         Assert.False(passed);
         Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
         var problem = await ProblemAsync(context);
         Assert.Equal(EnrolmentErrorCodes.EnrolmentRequired, problem.Title);
+        Assert.Equal("Set up two-factor authentication to continue.", problem.Detail);
         Assert.Equal(StatusCodes.Status403Forbidden, problem.Status);
         Assert.False(context.Response.Headers.ContainsKey("WWW-Authenticate"));
     }
@@ -66,7 +67,7 @@ public sealed class OwnerTwoFactorGateUnitTests
     [Fact]
     public async Task AnEnrolledOwner_PassesPastTheDeadline()
     {
-        var (passed, _) = await RunAsync(Owner(), Check(enrolled: true, Deadline(-TimeSpan.FromDays(30))));
+        var (passed, _) = await RunAsync(Owner(), Check(hasSecondFactor: true, Deadline(-TimeSpan.FromDays(30))));
         Assert.True(passed);
     }
 
@@ -77,7 +78,7 @@ public sealed class OwnerTwoFactorGateUnitTests
     [InlineData(301, false)]
     public async Task AStartAheadOfNow_IsInGraceOnlyWithinFiveMinutes(int secondsAhead, bool expectPassed)
     {
-        var (passed, _) = await RunAsync(Owner(), Check(enrolled: false, Now + TimeSpan.FromSeconds(secondsAhead)));
+        var (passed, _) = await RunAsync(Owner(), Check(hasSecondFactor: false, Now + TimeSpan.FromSeconds(secondsAhead)));
         Assert.Equal(expectPassed, passed);
     }
 
@@ -93,7 +94,7 @@ public sealed class OwnerTwoFactorGateUnitTests
     [InlineData(Roles.ReadOnly)]
     public async Task ANonOwner_IsNeverGated_AndStartsNoGrace(string? role)
     {
-        var (passed, _) = await RunAsync(Principal(role), Check(enrolled: false, start: null));
+        var (passed, _) = await RunAsync(Principal(role), Check(hasSecondFactor: false, start: null));
 
         Assert.True(passed);
         Assert.Empty(graceStart.Calls);
@@ -105,24 +106,31 @@ public sealed class OwnerTwoFactorGateUnitTests
     [InlineData("GET", "/api/v1/auth/two-factor")]
     [InlineData("POST", "/api/v1/auth/two-factor/start")]
     [InlineData("POST", "/api/v1/auth/two-factor/confirm/")]
+    [InlineData("POST", "/api/v1/auth/passkeys/options")]
+    [InlineData("POST", "/api/v1/auth/passkeys")]
+    [InlineData("POST", "/api/v1/auth/passkeys/")]
     [InlineData("POST", "/api/v1/auth/logout")]
     // Routing matches the method and the path in any case.
     [InlineData("get", "/api/v1/auth/two-factor")]
     [InlineData("POST", "/API/V1/AUTH/STEP-UP")]
+    [InlineData("post", "/API/V1/AUTH/PASSKEYS/OPTIONS")]
     public async Task PastTheDeadline_TheEnrolmentPathsStayOpen(string method, string path)
     {
-        var (passed, _) = await RunAsync(Owner(), Check(enrolled: false, Deadline(-TimeSpan.FromDays(1))), method, path);
+        var (passed, _) = await RunAsync(Owner(), Check(hasSecondFactor: false, Deadline(-TimeSpan.FromDays(1))), method, path);
         Assert.True(passed);
     }
 
     [Theory]
     [InlineData("DELETE", "/api/v1/auth/two-factor")]
     [InlineData("POST", "/api/v1/auth/two-factor/recovery-codes")]
+    [InlineData("PATCH", "/api/v1/auth/passkeys/abc")]
+    [InlineData("DELETE", "/api/v1/auth/passkeys/abc")]
+    [InlineData("POST", "/api/v1/auth/step-up/passkey-options")]
     [InlineData("GET", "/api/v1/auth/change-password")]
     [InlineData("POST", "/api/v1/auth/logout/anything")]
     public async Task PastTheDeadline_ANeighbourOfAnOpenPath_IsRefused(string method, string path)
     {
-        var (passed, _) = await RunAsync(Owner(), Check(enrolled: false, Deadline(-TimeSpan.FromDays(1))), method, path);
+        var (passed, _) = await RunAsync(Owner(), Check(hasSecondFactor: false, Deadline(-TimeSpan.FromDays(1))), method, path);
         Assert.False(passed);
     }
 
@@ -152,7 +160,7 @@ public sealed class OwnerTwoFactorGateUnitTests
     [Fact]
     public async Task ASetStart_IsNotWrittenAgain_AndBuildsNoGraceStart()
     {
-        await RunAsync(Owner(), Check(enrolled: false, Deadline(TimeSpan.FromDays(1))));
+        await RunAsync(Owner(), Check(hasSecondFactor: false, Deadline(TimeSpan.FromDays(1))));
         Assert.Empty(graceStart.Calls);
         Assert.DoesNotContain(typeof(IOwnerGraceStart), resolved);
     }
@@ -162,7 +170,7 @@ public sealed class OwnerTwoFactorGateUnitTests
     {
         graceStart.Throw = new InvalidOperationException("the database is down");
 
-        var (passed, _) = await RunAsync(Owner(), Check(enrolled: false, start: null));
+        var (passed, _) = await RunAsync(Owner(), Check(hasSecondFactor: false, start: null));
 
         Assert.True(passed);
         var (level, message) = Assert.Single(logger.Entries);
@@ -176,7 +184,7 @@ public sealed class OwnerTwoFactorGateUnitTests
     public async Task AMissingGraceStartRegistration_Throws()
     {
         graceStartRegistered = false;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(Owner(), Check(enrolled: false, start: null)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync(Owner(), Check(hasSecondFactor: false, start: null)));
         Assert.Empty(logger.Entries);
     }
 
@@ -184,7 +192,7 @@ public sealed class OwnerTwoFactorGateUnitTests
     public async Task ACancelledStart_IsRethrown()
     {
         graceStart.Throw = new OperationCanceledException();
-        await Assert.ThrowsAsync<OperationCanceledException>(() => RunAsync(Owner(), Check(enrolled: false, start: null)));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => RunAsync(Owner(), Check(hasSecondFactor: false, start: null)));
     }
 
     // Switched off, the gate refuses nothing and records no start, so turning
@@ -196,7 +204,7 @@ public sealed class OwnerTwoFactorGateUnitTests
     {
         requireForOwners = false;
 
-        var (passed, _) = await RunAsync(Owner(), Check(enrolled: false, started ? Deadline(-TimeSpan.FromDays(30)) : null));
+        var (passed, _) = await RunAsync(Owner(), Check(hasSecondFactor: false, started ? Deadline(-TimeSpan.FromDays(30)) : null));
 
         Assert.True(passed);
         Assert.Empty(graceStart.Calls);
@@ -252,8 +260,8 @@ public sealed class OwnerTwoFactorGateUnitTests
         return context;
     }
 
-    private static CredentialCheck Check(bool enrolled, DateTimeOffset? start) =>
-        new(CredentialVerdict.Current, enrolled, start);
+    private static CredentialCheck Check(bool hasSecondFactor, DateTimeOffset? start) =>
+        new(CredentialVerdict.Current, hasSecondFactor, start);
 
     private static ClaimsPrincipal Owner() => Principal(Roles.Owner);
 

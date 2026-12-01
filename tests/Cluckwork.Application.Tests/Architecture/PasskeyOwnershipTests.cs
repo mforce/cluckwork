@@ -76,6 +76,10 @@ public sealed class PasskeyOwnershipTests
             Count, "a passkey answers only for a user who has one, as a code needs the app (Checking a passkey, step 1, #1285)"),
         new(InInfrastructure + Identity + "JwtTokenService.CreateTokenPair(" + Identity + "ApplicationUser, System.Collections.Generic.IReadOnlyCollection<string>, string)",
             Count, "the passkey claim minted from the row beside two_factor (decision 17, #1443)"),
+        new(InInfrastructure + Identity + "CredentialEpochVerifier.VerifyAsync(System.Guid, System.Guid, int, bool, System.Threading.CancellationToken)",
+            Count, "the Owner gate's HasSecondFactor projects TwoFactorEnabled || PasskeyCount > 0 in the same per-request statement (decision 18, #1443)"),
+        new(InInfrastructure + Identity + "TwoFactorCredentials.GetStatusAsync(System.Guid, System.Guid, System.Threading.CancellationToken)",
+            Count, "the status route returns the user's passkey count beside enabled from its untracked projection (decisions 17 and 18, #1443)"),
     ];
 
     // PasskeyCredentials held 15 owned references on 2026-11-23, and three

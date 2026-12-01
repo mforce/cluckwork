@@ -37,6 +37,8 @@ public sealed class OwnerTwoFactorGateMiddleware(
         (HttpMethods.Get, "/api/v1/auth/two-factor"),
         (HttpMethods.Post, "/api/v1/auth/two-factor/start"),
         (HttpMethods.Post, "/api/v1/auth/two-factor/confirm"),
+        (HttpMethods.Post, "/api/v1/auth/passkeys/options"),
+        (HttpMethods.Post, "/api/v1/auth/passkeys"),
     ];
 
     public async Task InvokeAsync(HttpContext context)
@@ -56,7 +58,7 @@ public sealed class OwnerTwoFactorGateMiddleware(
         var now = clock.GetUtcNow();
         var start = check.SecondFactorRequiredSince ?? await StartGraceAsync(context, now);
 
-        if (check.TwoFactorEnabled
+        if (check.HasSecondFactor
             || (start <= now + ClockSkew && now < start.AddDays(options.Value.OwnerGraceDays))
             || IsAllowed(context.Request))
         {

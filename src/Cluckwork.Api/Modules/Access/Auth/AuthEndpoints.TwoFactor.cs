@@ -52,7 +52,7 @@ public static partial class AuthEndpoints
         var requiredBy = ownerGrace.Value.RequireForOwners && user.IsInRole(Roles.Owner)
             ? status.RequiredSince?.AddDays(ownerGrace.Value.OwnerGraceDays)
             : null;
-        return Results.Ok(new TwoFactorStatusResponse(status.Enabled, status.RecoveryCodesLeft, requiredBy));
+        return Results.Ok(new TwoFactorStatusResponse(status.Enabled, status.RecoveryCodesLeft, requiredBy, status.Passkeys));
     }
 
     // #1277 — a new key for a first enrolment or a replacement. The live key
@@ -131,7 +131,8 @@ public static partial class AuthEndpoints
 
 public sealed record TwoFactorStatusResponse(
     bool Enabled, int RecoveryCodesLeft,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? RequiredBy);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? RequiredBy,
+    int Passkeys);
 
 // The key and the URI are credentials, so the record never prints them.
 public sealed record EnrolmentStartResponse(string Key, string OtpauthUri)

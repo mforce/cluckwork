@@ -59,11 +59,12 @@ internal sealed partial class TwoFactorCredentials(
     {
         var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == userId && u.AccountId == accountId)
-            .Select(u => new { u.TwoFactorEnabled, u.SecondFactorRequiredSince })
+            .Select(u => new { u.TwoFactorEnabled, u.SecondFactorRequiredSince, u.PasskeyCount })
             .SingleOrDefaultAsync(ct);
         var enabled = user?.TwoFactorEnabled == true;
         return new TwoFactorStatus(
-            enabled, enabled ? await RecoveryCodesLeftAsync(accountId, userId, ct) : 0, user?.SecondFactorRequiredSince);
+            enabled, enabled ? await RecoveryCodesLeftAsync(accountId, userId, ct) : 0,
+            user?.SecondFactorRequiredSince, user?.PasskeyCount ?? 0);
     }
 
     // #1281 (#1274 decision 18) — an Owner's grace start, set once. One guarded
