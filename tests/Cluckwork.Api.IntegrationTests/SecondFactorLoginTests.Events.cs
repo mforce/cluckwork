@@ -101,14 +101,9 @@ public sealed partial class SecondFactorLoginTests
     // credential id. Every caller passes a credential JSON with a string id;
     // CredentialIdOf fails the test if it cannot read one.
     private void AssertPasskeyFailedIdentityFree(
-        int before, string email, Guid userId, Guid ceremony, string credential, params string[] extraSecrets)
-    {
-        var credentialId = CredentialIdOf(credential);
-        Assert.NotNull(credentialId);
-        Assert.False(string.IsNullOrEmpty(credentialId), "expected a non-empty string credential id");
+        int before, string email, Guid userId, Guid ceremony, string credential, params string[] extraSecrets) =>
         AssertIdentityFree(SecurityEvents.PasskeyFailed, before, allowAccountId: true,
-            [email, userId.ToString(), userId.ToString("N"), ceremony.ToString(), ceremony.ToString("N"), credential, credentialId, .. extraSecrets]);
-    }
+            [email, userId.ToString(), userId.ToString("N"), ceremony.ToString(), ceremony.ToString("N"), credential, CredentialIdOf(credential), .. extraSecrets]);
 
     private static string CredentialIdOf(string credentialJson)
     {

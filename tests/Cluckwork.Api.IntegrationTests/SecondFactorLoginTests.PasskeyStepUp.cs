@@ -499,13 +499,14 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task AWrongPasswordAtStepUp_LogsLoginFailedOnly_AndNoPasskeyEvent()
     {
-        var (_, client, _) = await SignedInPasskeyUserAsync();
+        var (user, client, _) = await SignedInPasskeyUserAsync();
         factory.Sink.Events.Clear();
 
         var response = await StepUpAsync(client, WrongPassword);
 
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
-        Assert.Single(factory.EventsFor(SecurityEvents.LoginFailed));
+        AssertIdentityFree(SecurityEvents.LoginFailed, before: 0, allowAccountId: true,
+            user.Email, user.UserId.ToString(), user.UserId.ToString("N"));
         Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
