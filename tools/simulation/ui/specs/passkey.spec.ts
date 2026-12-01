@@ -191,8 +191,13 @@ test.describe("Passkey sign-in (#1285 G8.8)", () => {
     await seenEveryRequest(page);
     expect(requests).toHaveLength(1);
 
+    const renewed = page.waitForResponse(
+      (r) => r.request().method() === "POST" && new URL(r.url()).pathname === OPTIONS,
+    );
     await setVisibility(page, "visible");
-    await expect.poll(() => requests.length).toBe(2);
+    const response = await renewed;
+    expect(response.status()).toBe(200);
+    await response.finished();
     await page.clock.runFor("00:30");
     await seenEveryRequest(page);
     expect(requests).toHaveLength(2);

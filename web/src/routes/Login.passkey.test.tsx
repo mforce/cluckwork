@@ -980,6 +980,66 @@ describe("Login passkey renewal that hangs (#1285)", () => {
   });
 });
 
+describe("Login passkey in-flight renewal (#1487)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  });
+
+  it("asks once when the old ceremony expires while its renewal is in flight", async () => {
+    await readyWithFakeTimers();
+    const renewal = Promise.withResolvers<PasskeyCeremony>();
+    mockStart.mockImplementationOnce(() => renewal.promise);
+    setVisibility("hidden");
+    await settle(4.5 * 60_000);
+    act(() => setVisibility("visible"));
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(passkeyButton()).toBeDisabled();
+
+    await act(async () => {
+      renewal.resolve(ceremony(2));
+      await Promise.resolve();
+      await Promise.resolve();
+      vi.advanceTimersByTime(0);
+    });
+
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(passkeyButton()).toBeEnabled();
+    expect(live().map((c) => c.publicKey)).toEqual([{ parsed: ceremony(2).options }]);
+  });
+
+  it("asks once when visibility toggles while a renewal is in flight", async () => {
+    await readyWithFakeTimers();
+    const renewal = Promise.withResolvers<PasskeyCeremony>();
+    mockStart.mockImplementationOnce(() => renewal.promise);
+    setVisibility("hidden");
+    await settle(4.5 * 60_000);
+    act(() => setVisibility("visible"));
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(2);
+
+    act(() => {
+      setVisibility("hidden");
+      setVisibility("visible");
+    });
+
+    await act(async () => {
+      renewal.resolve(ceremony(2));
+      await Promise.resolve();
+      await Promise.resolve();
+      vi.advanceTimersByTime(0);
+    });
+
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(passkeyButton()).toBeEnabled();
+    expect(live().map((c) => c.publicKey)).toEqual([{ parsed: ceremony(2).options }]);
+  });
+});
+
 // Record 1282 decision 11: the farm code is the one in the field when the
 // answer is sent, however long the browser took to give it.
 describe("Login passkey farm code at the time of the answer (#1285)", () => {

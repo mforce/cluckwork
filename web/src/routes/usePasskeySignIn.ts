@@ -25,9 +25,9 @@ const MAX_WAIT_SECONDS = 900;
 type State =
   | { kind: "unsupported" }
   | { kind: "off" }
-  | { kind: "loading"; dueAt: number }
-  | { kind: "waiting"; dueAt: number }
-  | { kind: "ready"; current: PasskeyCeremony; dueAt: number; expiresAt: number }
+  | { kind: "loading"; dueAt: number | null }
+  | { kind: "waiting"; dueAt: number | null }
+  | { kind: "ready"; current: PasskeyCeremony; dueAt: number | null; expiresAt: number }
   | { kind: "limited"; dueAt: number; minutes: number };
 
 function afterFailure(state: State, err: unknown): State {
@@ -86,9 +86,10 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
   const renew = useCallback(async () => {
     if (renewing.current) return;
     renewing.current = true;
-    // A 429 note clears while the next request is out, so a second 429 with
-    // the same wait changes the live region again and is announced.
-    setState((s) => (s.kind === "limited" ? { kind: "waiting", dueAt: s.dueAt } : s));
+    // Clear dueAt while the request is out so neither expiry nor visibility
+    // changes re-arm it; a 429 note clears too so a repeat 429 re-announces.
+    setState((s) => (s.kind === "limited" ? { kind: "waiting", dueAt: null }
+      : "dueAt" in s ? { ...s, dueAt: null } : s));
     try {
       const current = await startPasskeySignIn();
       // Off stays off, even when the step learned it during this request.
@@ -123,26 +124,38 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
 
   // No options request while a sign-in is in flight.
   const dueAt = active && !busy && "dueAt" in state ? state.dueAt : null;
-  const expiresAt = state.kind === "ready" ? state.expiresAt : null;
   useEffect(() => {
     if (dueAt === null) return;
     let timer: number | undefined;
-    let expiry: number | undefined;
     const schedule = () => {
       clearTimeout(timer);
-      clearTimeout(expiry);
       if (document.visibilityState === "hidden") return;
       timer = window.setTimeout(() => void renew(), Math.max(0, dueAt - Date.now()));
-      if (expiresAt !== null) expiry = window.setTimeout(expire, Math.max(0, expiresAt - Date.now()));
     };
     schedule();
     document.addEventListener("visibilitychange", schedule);
     return () => {
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [dueAt, renew]);
+
+  const expiresAt = active && !busy && state.kind === "ready" ? state.expiresAt : null;
+  useEffect(() => {
+    if (expiresAt === null) return;
+    let expiry: number | undefined;
+    const schedule = () => {
+      clearTimeout(expiry);
+      if (document.visibilityState === "hidden") return;
+      expiry = window.setTimeout(expire, Math.max(0, expiresAt - Date.now()));
+    };
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
+    return () => {
       clearTimeout(expiry);
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [dueAt, expiresAt, renew, expire]);
+  }, [expiresAt, expire]);
 
   const listen = useEffectEvent(async (current: PasskeyCeremony, signal: AbortSignal) => {
     if (!(await window.PublicKeyCredential?.isConditionalMediationAvailable?.()) || signal.aborted) return;

@@ -45,12 +45,17 @@ test.describe("#311 report range", () => {
     const to = farmToday(farm.timeZoneId);
     const from = daysBefore(to, LARGEST_ACCEPTED_SPAN);
 
+    const isMaxRangeReport = (urlString: string) => {
+      if (!REPORT_PATH.test(urlString)) return false;
+      const url = new URL(urlString);
+      return url.searchParams.get("from") === from && url.searchParams.get("to") === to;
+    };
+
     // Collect the Production tab's report response for the selected range.
     const timings: Array<{ path: string; status: number; ms: number }> = [];
     page.on("response", (res) => {
-      if (!REPORT_PATH.test(res.url())) return;
+      if (!isMaxRangeReport(res.url())) return;
       const url = new URL(res.url());
-      if (url.searchParams.get("from") !== from || url.searchParams.get("to") !== to) return;
       const t = res.request().timing();
       timings.push({
         path: url.pathname,
@@ -71,8 +76,10 @@ test.describe("#311 report range", () => {
     // resolves the theme toggle ("Switch to night mode"). Two elements, strict
     // mode violation, and the failure names the toggle rather than the ambiguity.
     const startedAt = Date.now();
+    const maxRangeResponse = page.waitForResponse((res) => isMaxRangeReport(res.url()));
     await page.getByLabel(tEn("reports:toLabel"), { exact: true }).fill(to);
     await page.getByLabel(tEn("reports:fromLabel"), { exact: true }).fill(from);
+    await maxRangeResponse;
 
     // THE GUARANTEE: the screen renders the report, rather than the bound
     // refusing it. `role="alert"` is ReportsPage's error region.
@@ -80,6 +87,7 @@ test.describe("#311 report range", () => {
       .getByRole("table")
       .filter({ has: page.getByRole("columnheader", { name: tEn("reports:dateHeader") }) });
     await expect(production).toBeVisible();
+    await expect(production.locator(`time[datetime="${from}"]`)).toBeVisible();
     await expect(
       page.getByRole("alert"),
       `a ${LARGEST_ACCEPTED_SPAN}-day range was refused, but MaxRangeDays=${MAX_RANGE_DAYS} should accept it`,
