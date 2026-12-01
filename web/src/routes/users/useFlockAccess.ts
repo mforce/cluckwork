@@ -40,9 +40,25 @@ export function useFlockAccess({
 
   const [openUser, setOpenUser] = useState<string | null>(null);
   const [assignments, setAssignments] = useState<FlockAssignment[]>([]);
+  // #609 review — narrower than `busy`: true only while the actual
+  // assign/unassign request and its post-write refresh are in flight, NOT
+  // during the earlier step-up issuance wait (closing/reopening THEN is
+  // already safe — see the stale-continuation tests below, which close mid
+  // step-up on purpose). Gates the dialog's own closability so a write in
+  // this window cannot be orphaned by a close+reopen of the SAME worker.
   const [flockWriteInFlight, setFlockWriteInFlight] = useState(false);
 
+  // F133: flock scoping is a per-worker action, so it opens in the shared dialog
+  // like the other per-row surfaces (#131) — the row button opens it, the dialog
+  // closes it. Load the assignments before opening so the panel is never empty
+  // mid-flight; a load failure surfaces on the page and the dialog stays shut.
   async function openAssignments(userId: string) {
+    // The latest click wins (#703): a new session for this dialog now, so a
+    // load still out — or an attempt from the dialog on screen, a reopen of
+    // the SAME worker included (#606) — is superseded. The slot is left alone
+    // until the load lands: a load is not an attempt, and a load that fails
+    // reports to the page and changes nothing else. The try covers the load
+    // alone: once the dialog rebinds below, this load's `current()` is over.
     const current = startLoad("flock-access");
     let list: FlockAssignment[];
     try {
@@ -54,8 +70,21 @@ export function useFlockAccess({
     }
     if (!current()) return; // superseded by another open/close
     setAssignments(list);
+    // #646 — start every worker's dialog on a FRESH controlled generation,
+    // seeded blank: a role grant should not carry a flock the admin never
+    // picked, and a reopen must never retain a prior open's selection.
     setAssignFlock(null);
     setAssignFlockGen((g) => g + 1);
+    // The SLOT's edge (the mute and the clear that `openDialog` carries)
+    // only once the load actually succeeds and the dialog is about to
+    // rebind: a failed load opens nothing, so nothing is cleared for it — the
+    // session itself began at `startLoad` above. (Another worker's row is
+    // inert behind an open dialog since #480, so a displacement reaches here
+    // only after a dismissal; the test `keeps worker A's dialog and its
+    // message when worker B's load fails` drives the row directly.)
+    // Rebind: this ends the displaced dialog's session and drops its verdict
+    // — a same-worker re-entry included, exactly as every other dialog on
+    // this screen (#703).
     openDialog("flock-access");
     setOpenUser(userId);
     proof.reset(); // fresh re-entry per open, including same-worker reopen
@@ -64,6 +93,10 @@ export function useFlockAccess({
   function closeAssignments() {
     setOpenUser(null);
     proof.reset(); // #308 — never leave a typed proof behind
+    // A closed dialog must not keep a picker armed for a write that no dialog
+    // can present: the next open issues its own fresh generation (above), but
+    // until then the engine would still report canSubmit for whatever the
+    // last open committed.
     setAssignPickerOpen(false);
     setAssignFlock(null);
     setAssignFlockGen((g) => g + 1);
@@ -73,9 +106,17 @@ export function useFlockAccess({
   async function onAssign() {
     const target = openUser;
     const selectedFlock = assignFlock;
+    // US2 (T028) — canSubmit is the write-safety boundary, not the button:
+    // a disabled button alone is bypassable (a stale click, a suppressed
+    // render), so the handler refuses an uncommitted/exploring/unavailable
+    // selection itself.
     if (!target || !selectedFlock || !assignFlockSnapshot.canSubmit || busy) return;
+    // One string serves as both the pending scope and the idempotency-key
+    // scope here — payload-bound either way; the dialog is named for the
+    // slot and the session (#703).
     const scope = `assign:${target}:${selectedFlock.id}`;
     await run(scope, async (current) => {
+      // #606/#308 — each write mints its own grant; never cached across assign/remove.
       const stepUpToken = await proof.prove();
       if (!stepUpToken || !current()) return;
 
@@ -94,6 +135,9 @@ export function useFlockAccess({
   async function onUnassign(a: FlockAssignment) {
     const target = openUser;
     if (!target || busy) return;
+    // The KEY scope stays bound to the assignment id (the exact write being
+    // retried); the PENDING scope is user:flock so the row's spinner matches
+    // what the admin sees themselves removing.
     const keyScope = `unassign:${a.id}`;
     await run(`unassign:${target}:${a.flockId}`, async (current) => {
       const stepUpToken = await proof.prove();

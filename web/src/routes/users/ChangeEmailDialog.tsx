@@ -10,7 +10,10 @@ import { ConfirmItsYou } from "../../components/StepUpProofFields";
 import type { StepUpProofHandle } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
-// The change-email dialog (#357), moved out of UsersPage (#1215).
+// The change-email dialog (#357), moved out of UsersPage (#1215). It renders
+// at the page's old position, unconditionally; the described-by ids are this
+// component's own (their values are invisible to the user; the linkage is
+// unchanged).
 export function ChangeEmailDialog({
   emailUser,
   closeEmail,
@@ -68,6 +71,10 @@ export function ChangeEmailDialog({
           error={emailFieldError !== null}
           helperText={emailFieldError ?? undefined}
           slotProps={{
+            // Same field carries both ids the raw markup did: the hint
+            // stays the description at rest, and the error paragraph takes
+            // over once one exists — `role="alert"` on it is what #479's
+            // pattern requires (`DialogError` carries the same contract).
             htmlInput: {
               required: true, maxLength: 256, autoComplete: "off",
               "aria-describedby": emailFieldError ? emailErrorId : emailHintId,

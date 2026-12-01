@@ -34,7 +34,18 @@ export function useDisableEnable({
 
   const [disableReason, setDisableReason] = useState("");
 
+  // #356 — open/close the shared disable/enable dialog. The Disable and Enable
+  // row buttons call this identically; "mode" is the only difference. The
+  // reason is not a parameter: the dialog collects it itself, seeded blank,
+  // through a controlled textarea.
   function openStepUp(u: User, mode: "disable" | "enable") {
+    // Every open ends the session on screen (#703) — a MODE change included:
+    // both modes share one error scope (one dialog, one title swap), and the
+    // row's Disable/Enable button flips with u.disabledAt, so a stale
+    // "Cannot disable the sole remaining owner" from a failed disable attempt
+    // must not still be showing when this reopens in enable mode for the
+    // same user (local review of #492's merge-driven conversion to
+    // useDialogErrors) — a message about the wrong operation entirely.
     openDialog("disable-enable");
     setMessage(null);
     proof.reset();
@@ -62,6 +73,10 @@ export function useDisableEnable({
       // Reason is optional: empty or whitespace sends null, never "".
       const enteredReason = disableReason.trim() || null;
       const token = await proof.prove();
+      // Dismissed while the grant was being issued: like every other step-up
+      // write on this screen, the write is refused rather than made — the
+      // grant is dropped unspent (#703 PR 4 review; pinned by `does not let a
+      // dismissed disable continuation write`).
       if (!token || !current()) return;
 
       if (mode === "disable") {
@@ -71,6 +86,16 @@ export function useDisableEnable({
       }
       clearKey(scope); // write confirmed before any refresh (#163 review)
       setUsers(await listUsers());
+      // Dismissed, or reopened for another user, the same user, or the other
+      // MODE, while this was in flight. The old guard compared user ids, so a
+      // same-user reopen — a disable followed by an enable of the same person
+      // included — passed and this stale success closed the dialog the user
+      // had just reopened (#703); the session generation tells them apart.
+      // A mid-flight REOPEN is not reachable through the UI (both row
+      // triggers are disabled for the whole flight — pinned by `keeps both
+      // row triggers disabled…`); a mid-flight DISMISSAL is, pinned by
+      // `supersedes the disable on dismissal alone…`; the close itself by
+      // `a successful disable closes its dialog…`.
       if (!current()) return;
       setMessage(i18n.t(mode === "disable" ? "users:userDisabledMessage" : "users:userEnabledMessage",
         { email: target.email }));

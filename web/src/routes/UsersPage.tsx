@@ -78,12 +78,28 @@ export function UsersPage() {
   const [message, setMessage] = useState<string | null>(null);
   const { passkeysOff, markPasskeysOff } = usePasskeysEnabled();
 
+  // #356 — this screen's own identity, so the disable/enable actions can be
+  // withheld from the caller's own row (the server 400s a self-target, but the
+  // UI should not present a button that can only fail). Read from the TOKEN
+  // (useAuth's userId), not the separate /me fetch (useMe): SessionProvider
+  // deliberately keeps the shell up with me === null when /me fails, which
+  // made `me?.id !== u.id` read true for every row — including the caller's
+  // own — exposing a self-target action that consumes a step-up confirmation
+  // only to 400 (codex review of #492 round 10).
   const { isAuthenticated, userId: myId } = useAuth();
 
   const [emailUser, setEmailUser] = useState<User | null>(null);
   const [emailValue, setEmailValue] = useState("");
   const [emailFieldError, setEmailFieldError] = useState<string | null>(null);
 
+  // #512 (T028/T037) — the assignment flock is committed through FlockPicker.
+  // `assignFlock` is the page-controlled committed entity (a full typed flock,
+  // so a retained archived identity is preserved EXACTLY); bumping
+  // `assignFlockGen` is the FRESH transition every open issues (the mount-time
+  // active default, or null for the account-wide blank) — a reopen must never
+  // retain the previous open's exploration/selection. `assignFlockSnapshot.canSubmit`
+  // gates BOTH the Assign button and onAssign itself (US2 write guard); the
+  // picker is optional, so the blank (no assignments) is submittable.
   const [assignFlock, setAssignFlock] = useState<Flock | null>(null);
   const [assignFlockGen, setAssignFlockGen] = useState(0);
   const [assignFlockSnapshot, setAssignFlockSnapshot] = useState<PickerSnapshot<Flock>>({

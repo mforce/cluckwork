@@ -11,6 +11,8 @@ import type { StepUpProofHandle } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
 // The shared disable/enable dialog (#356), moved out of UsersPage (#1215).
+// It renders at the page's old position, unconditionally; the destructive
+// warning's described-by id is this component's own (the linkage is unchanged).
 export function DisableEnableDialog({
   stepUpUser,
   stepUpMode,
