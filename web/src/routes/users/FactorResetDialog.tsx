@@ -7,7 +7,7 @@ import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
-import type { StepUpProofHandle } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 import { FACTOR_RESETS, wordsFor } from "./useFactorReset";
 import type { FactorReset } from "./useFactorReset";
@@ -33,7 +33,7 @@ export function FactorResetDialog({
   busy: boolean;
   isPending: (scope: string) => boolean;
   errors: DialogErrors;
-  proof: StepUpProofHandle;
+  proof: StepUpProofView;
 }) {
   const identityId = useId();
   const warningId = useId();

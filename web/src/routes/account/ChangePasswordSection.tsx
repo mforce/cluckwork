@@ -11,14 +11,14 @@ import { BusyButton } from "../../components/BusyButton";
 import { SecondFactorCodeField } from "../../components/SecondFactorCodeField";
 import { STEP_UP_UNAVAILABLE_KEY } from "../../components/StepUpProofFields";
 import { usePendingAction } from "../../components/usePendingAction";
-import { useStepUpProof } from "../../components/useStepUpProof";
+import { useStepUpPasskey } from "../../components/useStepUpProof";
 import { errText } from "../../lib/errText";
 
 const MIN_LENGTH = 12;
 
 // #165/#1279/#1443 — self-service password change. Keeps the three password
 // fields for everyone and delegates passkey/code mode, unavailability, abort
-// and 404 Passkeys.Off handling to useStepUpProof (using assertPasskey rather
+// and 404 Passkeys.Off handling to useStepUpPasskey (using assertPasskey rather
 // than prove, because /auth/change-password verifies the factor directly).
 export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
   passkeysOff: boolean;
@@ -33,7 +33,7 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const { busy, run } = usePendingAction();
-  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => setError(null) });
+  const proof = useStepUpPasskey({ passkeysOff, onPasskeysOff, onSwitch: () => setError(null) });
   const codeInputRef = useRef<HTMLInputElement | null>(null);
   const submitButtonRef = useRef<HTMLButtonElement | null>(null);
   const switchedRef = useRef(false);

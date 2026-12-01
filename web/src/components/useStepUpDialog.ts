@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../auth/useAuth";
 import type { DialogErrors } from "./useDialogErrors";
 import { useStepUpProof } from "./useStepUpProof";
+import type { StepUpProofView } from "./useStepUpProof";
 
 // #1277/#1284/#1443 — a screen's confirmation-only step-up dialogs (Account →
 // Security, and the Users page's factor resets): which one is open, what it
@@ -47,7 +48,9 @@ export function useStepUpDialog<T extends { kind: string }>({ openDialog, dismis
     if (active) dismissDialog(active.kind);
   }
 
-  return { active, shown: shown?.value ?? null, proof, open, close, prove: proof.prove };
+  const proofView: StepUpProofView = proof;
+  return { active, shown: shown?.value ?? null, proof: proofView, open, close, prove: proof.prove };
 }
 
 export type StepUpDialogState<T extends { kind: string }> = ReturnType<typeof useStepUpDialog<T>>;
+export type StepUpDialogView<T extends { kind: string }> = Omit<StepUpDialogState<T>, "prove">;

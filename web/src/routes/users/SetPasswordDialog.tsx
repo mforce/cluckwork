@@ -6,7 +6,7 @@ import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
-import type { StepUpProofHandle } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
 // The password-reset dialog (#165), moved out of UsersPage (#1215).
@@ -33,7 +33,7 @@ export function SetPasswordDialog({
   setPwValue: Dispatch<SetStateAction<string>>;
   pwConfirm: string;
   setPwConfirm: Dispatch<SetStateAction<string>>;
-  proof: StepUpProofHandle;
+  proof: StepUpProofView;
 }) {
   const { t } = useTranslation("users");
   const { t: tc } = useTranslation("common");

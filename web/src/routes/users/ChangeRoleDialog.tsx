@@ -6,7 +6,7 @@ import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
-import type { StepUpProofHandle } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 import { ROLE_VALUES, roleLabel } from "../../i18n/enums";
 
@@ -30,7 +30,7 @@ export function ChangeRoleDialog({
   errors: DialogErrors;
   roleValue: string;
   setRoleValue: Dispatch<SetStateAction<string>>;
-  proof: StepUpProofHandle;
+  proof: StepUpProofView;
 }) {
   const { t } = useTranslation("users");
   const { t: tc } = useTranslation("common");

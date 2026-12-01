@@ -5,6 +5,7 @@ import type { Flock, FlockAssignment } from "../../api/cluckwork";
 import type { PickerSnapshot } from "../../components/NamedEntityPicker";
 import type { DialogAction } from "../../components/useDialogAction";
 import { useStepUpProof } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import { errText } from "../../lib/errText";
 
 // The flock-access dialog's state and handlers, moved out of UsersPage
@@ -155,8 +156,9 @@ export function useFlockAccess({
     }, { dialog: "flock-access" });
   }
 
+  const proofView: StepUpProofView = proof;
   return {
-    openUser, assignments, flockWriteInFlight, proof,
+    openUser, assignments, flockWriteInFlight, proof: proofView,
     openAssignments, closeAssignments, onAssign, onUnassign,
   };
 }

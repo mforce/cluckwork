@@ -9,7 +9,7 @@ import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { FlockPicker } from "../../components/FlockPicker";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
-import type { StepUpProofHandle } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import type { PickerSnapshot } from "../../components/NamedEntityPicker";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
@@ -53,7 +53,7 @@ export function FlockAccessDialog({
   setAssignFlockSnapshot: Dispatch<SetStateAction<PickerSnapshot<Flock>>>;
   assignPickerOpen: boolean;
   setAssignPickerOpen: Dispatch<SetStateAction<boolean>>;
-  proof: StepUpProofHandle;
+  proof: StepUpProofView;
 }) {
   const { t } = useTranslation("users");
   const assignBtnRef = useRef<HTMLButtonElement | null>(null);

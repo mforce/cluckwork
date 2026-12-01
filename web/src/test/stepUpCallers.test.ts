@@ -4,10 +4,12 @@ import {
   isProductionSource,
   productionStepUpActions,
   productionStepUpDialogCallers,
+  productionStepUpPasskeyCallers,
   productionStepUpProofCallers,
   productionStepUpUses,
   stepUpActions,
   stepUpDialogCallers,
+  stepUpPasskeyCallers,
   stepUpProofCallers,
   stepUpUses,
 } from "./stepUpCallers";
@@ -156,45 +158,82 @@ describe("stepUpProofCallers", () => {
     )).toEqual({ sites: ["sneak"], violations: [] });
   });
 
-  it("walks every production useStepUpProof and useStepUpDialog caller with no violations and a floor", () => {
+  it("pins every production useStepUpProof, useStepUpPasskey, and useStepUpDialog caller with no violations", () => {
     const proof = productionStepUpProofCallers();
     expect(proof.violations).toEqual([]);
-    expect(proof.sites.length).toBeGreaterThanOrEqual(8);
-    expect(new Set(proof.sites).size).toBe(proof.sites.length);
+    expect(proof.sites.sort()).toEqual([
+      "ConnectPage",
+      "useChangeEmail",
+      "useChangeRole",
+      "useCreateUser",
+      "useDisableEnable",
+      "useFlockAccess",
+      "useSetPassword",
+      "useStepUpDialog",
+    ]);
+
+    const passkey = productionStepUpPasskeyCallers();
+    expect(passkey.violations).toEqual([]);
+    expect(passkey.sites).toEqual(["ChangePasswordSection"]);
 
     const dialogs = productionStepUpDialogCallers();
     expect(dialogs.violations).toEqual([]);
     expect(dialogs.sites.sort()).toEqual(["useFactorReset", "usePasskeys", "useTwoFactor"]);
+
+    expect(stepUpPasskeyCallers(
+      "export function useStepUpPasskey() { return {}; }\nexport function useBypass() { return useStepUpPasskey(); }",
+      resolve(process.cwd(), "src/components/useStepUpProof.ts"),
+    )).toEqual({ sites: ["useBypass"], violations: [] });
   });
 
-  it("walks every .prove() action on useStepUpProof and useStepUpDialog results", () => {
-    const direct = stepUpActions(
-      'import { useStepUpProof } from "../../components/useStepUpProof";\nexport function useFake() { const p = useStepUpProof(); async function onA() { await p.prove(); } async function onB() { await p.prove(); } }',
+  it("walks every .prove( and .assertPasskey( action by name regardless of receiver, and fails closed on aliases or computed accesses", () => {
+    const propPassed = stepUpActions(
+      "export function CreateUserDialog({ proof }: { proof: any }) { async function onSneak() { await proof.prove(); } }",
       CALLER_FILE,
     );
-    expect(direct).toEqual({ sites: ["useFake.onA", "useFake.onB"], violations: [] });
+    expect(propPassed).toEqual({ sites: ["CreateUserDialog.onSneak"], assertPasskeySites: [], violations: [] });
+
+    const returnedHandle = stepUpActions(
+      "export function UsersPage() { return () => void create.proof.prove(); }",
+      CALLER_FILE,
+    );
+    expect(returnedHandle).toEqual({ sites: ["UsersPage"], assertPasskeySites: [], violations: [] });
+
+    const assertCall = stepUpActions(
+      "export function useChangeRole() { async function onSneak() { await proof.assertPasskey(); } }",
+      CALLER_FILE,
+    );
+    expect(assertCall).toEqual({
+      sites: ["useChangeRole.onSneak"],
+      assertPasskeySites: ["useChangeRole.onSneak"],
+      violations: [],
+    });
 
     const destructured = stepUpActions(
-      'import { useStepUpDialog } from "../../components/useStepUpDialog";\nexport function useFake() { const d = useStepUpDialog(); const { prove } = d; async function onGo() { await prove(); } }',
+      "export function useFake() { const { prove: runProof } = d; async function onGo() { await runProof(); } }",
       CALLER_FILE,
     );
-    expect(destructured).toEqual({ sites: ["useFake.onGo"], violations: [] });
+    expect(destructured).toEqual({ sites: ["useFake.onGo"], assertPasskeySites: [], violations: [] });
 
-    const leaked = stepUpActions(
-      'import { useStepUpProof } from "../../components/useStepUpProof";\nexport function useFake() { return useStepUpProof(); }',
+    const staticComputed = stepUpActions(
+      'export function useFake() { async function onGo() { await p["prove"](); await p[`assertPasskey`](); } }',
       CALLER_FILE,
     );
-    expect(leaked.violations.length).toBeGreaterThan(0);
+    expect(staticComputed).toEqual({
+      sites: ["useFake.onGo", "useFake.onGo"],
+      assertPasskeySites: ["useFake.onGo"],
+      violations: [],
+    });
 
-    const nonCall = stepUpActions(
-      'import { useStepUpProof } from "../../components/useStepUpProof";\nexport function useFake() { const p = useStepUpProof(); return p.prove; }',
-      CALLER_FILE,
-    );
-    expect(nonCall.violations.length).toBeGreaterThan(0);
+    // Aliased read, dynamic computed call, and computed destructuring all fail closed.
+    expect(stepUpActions("export function f(p: any) { const fn = p.prove; return fn(); }", CALLER_FILE).violations.length).toBeGreaterThan(0);
+    expect(stepUpActions('export function f(p: any) { const m = "prove"; return p[m](); }', CALLER_FILE).violations.length).toBeGreaterThan(0);
+    expect(stepUpActions('export function f(p: any) { const k = "prove"; const { [k]: fn } = p; return fn(); }', CALLER_FILE).violations.length).toBeGreaterThan(0);
 
     const prod = productionStepUpActions();
     expect(prod.violations).toEqual([]);
-    expect(prod.sites.length).toBeGreaterThanOrEqual(12);
-    expect(new Set(prod.sites).size).toBeGreaterThanOrEqual(11);
+    expect(prod.sites.length).toBeGreaterThanOrEqual(13);
+    expect(new Set(prod.sites).size).toBeGreaterThanOrEqual(12);
+    expect(prod.assertPasskeySites).toEqual(["ChangePasswordSection.onSubmit"]);
   });
 });

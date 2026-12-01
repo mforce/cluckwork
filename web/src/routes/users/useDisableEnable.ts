@@ -4,6 +4,7 @@ import { disableUser, enableUser, listUsers } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
 import type { DialogAction } from "../../components/useDialogAction";
 import { useStepUpProof } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import i18n from "../../i18n";
 
 // The shared disable/enable dialog's state and handlers, moved out of
@@ -103,5 +104,6 @@ export function useDisableEnable({
     }, { dialog: "disable-enable" });
   }
 
-  return { stepUpUser, stepUpMode, disableReason, setDisableReason, proof, openStepUp, closeStepUp, onSubmitStepUp };
+  const proofView: StepUpProofView = proof;
+  return { stepUpUser, stepUpMode, disableReason, setDisableReason, proof: proofView, openStepUp, closeStepUp, onSubmitStepUp };
 }

@@ -7,7 +7,7 @@ import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
-import type { StepUpProofHandle } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
 // The shared disable/enable dialog (#356), moved out of UsersPage (#1215).
@@ -34,7 +34,7 @@ export function DisableEnableDialog({
   errors: DialogErrors;
   disableReason: string;
   setDisableReason: Dispatch<SetStateAction<string>>;
-  proof: StepUpProofHandle;
+  proof: StepUpProofView;
 }) {
   const disableWarningId = useId();
   const { t } = useTranslation("users");

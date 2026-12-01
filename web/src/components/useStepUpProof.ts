@@ -17,7 +17,9 @@ type StepUpProofState =
   | { kind: "password"; password: string; code: string; needsCode: boolean }
   | { kind: "unavailable"; reason: PasskeyBlockReason };
 
-export interface StepUpProofHandle {
+// Display-only slice for components that render the proof (ConfirmItsYou,
+// StepUpProofFields, step-up dialogs) so they cannot call prove() or assertPasskey().
+export interface StepUpProofView {
   state: StepUpProofState;
   otherMethod: "passkey" | "password" | null;
   canSubmit: boolean;
@@ -25,20 +27,29 @@ export interface StepUpProofHandle {
   setPassword: (value: string) => void;
   setCode: (value: string) => void;
   switchMethod: () => void;
+}
+
+export interface StepUpProofHandle extends StepUpProofView {
   reset: () => void;
-  assertPasskey: () => Promise<PasskeyAnswer | null>;
   prove: () => Promise<string | null>;
 }
 
-export function useStepUpProof({
-  passkeysOff = false,
-  onPasskeysOff,
-  onSwitch,
-}: {
+export interface StepUpPasskeyHandle extends StepUpProofView {
+  reset: () => void;
+  assertPasskey: () => Promise<PasskeyAnswer | null>;
+}
+
+interface StepUpProofOptions {
   passkeysOff?: boolean;
   onPasskeysOff?: () => void;
   onSwitch?: () => void;
-} = {}): StepUpProofHandle {
+}
+
+function useStepUpProofCore({
+  passkeysOff = false,
+  onPasskeysOff,
+  onSwitch,
+}: StepUpProofOptions = {}) {
   const unavailableId = useId();
   const { isAuthenticated, twoFactor, hasPasskey } = useAuth();
   const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
@@ -126,6 +137,18 @@ export function useStepUpProof({
     }
   }
 
+  return {
+    state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset,
+    assertPasskey, latchOff, proveGenRef,
+  };
+}
+
+export function useStepUpProof(options: StepUpProofOptions = {}): StepUpProofHandle {
+  const {
+    state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset,
+    assertPasskey, latchOff, proveGenRef,
+  } = useStepUpProofCore(options);
+
   async function prove(): Promise<string | null> {
     if (state.kind === "unavailable") return null;
     const startedGen = proveGenRef.current;
@@ -153,5 +176,14 @@ export function useStepUpProof({
     }
   }
 
-  return { state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset, assertPasskey, prove };
+  return { state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset, prove };
+}
+
+// Direct passkey assertion handle for change-password only, which submits the
+// assertion straight to /auth/change-password instead of minting a step-up grant.
+export function useStepUpPasskey(options: StepUpProofOptions = {}): StepUpPasskeyHandle {
+  const {
+    state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset, assertPasskey,
+  } = useStepUpProofCore(options);
+  return { state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset, assertPasskey };
 }

@@ -4339,6 +4339,7 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
     const covered = new Set([
       ...callers.map((c) => c.site),
       "ConnectPage.allow",
+      "ChangePasswordSection.onSubmit",
       "useTwoFactor.onProof",
       "usePasskeys.onStepUp",
     ]);

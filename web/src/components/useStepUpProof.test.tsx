@@ -11,7 +11,7 @@ import { StepUpDialog } from "../routes/account/StepUpDialog";
 import { ConfirmItsYou, StepUpProofFields } from "./StepUpProofFields";
 import { useDialogAction } from "./useDialogAction";
 import { useStepUpDialog } from "./useStepUpDialog";
-import { useStepUpProof } from "./useStepUpProof";
+import { useStepUpPasskey, useStepUpProof } from "./useStepUpProof";
 
 const auth = vi.hoisted(() => ({
   isAuthenticated: true,
@@ -43,10 +43,15 @@ afterEach(() => {
 });
 
 describe("useStepUpProof", () => {
-  it("exposes the exact 10-member handle", () => {
+  it("exposes the exact 9-member handle without assertPasskey, and useStepUpPasskey exposes assertPasskey without prove", () => {
     const { result } = renderHook(() => useStepUpProof());
     expect(Object.keys(result.current).sort()).toEqual([
-      "assertPasskey", "canSubmit", "describedBy", "otherMethod", "prove", "reset", "setCode", "setPassword", "state", "switchMethod",
+      "canSubmit", "describedBy", "otherMethod", "prove", "reset", "setCode", "setPassword", "state", "switchMethod",
+    ]);
+
+    const { result: passkeyResult } = renderHook(() => useStepUpPasskey());
+    expect(Object.keys(passkeyResult.current).sort()).toEqual([
+      "assertPasskey", "canSubmit", "describedBy", "otherMethod", "reset", "setCode", "setPassword", "state", "switchMethod",
     ]);
   });
 

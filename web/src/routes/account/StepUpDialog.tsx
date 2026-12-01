@@ -8,14 +8,14 @@ import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
 import type { DialogAction } from "../../components/useDialogAction";
 import type { en } from "../../i18n/en";
-import type { StepUpDialogState } from "../../components/useStepUpDialog";
+import type { StepUpDialogView } from "../../components/useStepUpDialog";
 
 type AccountKey = keyof typeof en.account;
 
 // The lab's proof() block in a dialog (#1275): what the action is about
 // (target), what it does, anything it adds (children), then the step-up proof.
 export function StepUpDialog<T extends { kind: string }>({ stepUp, dialog, copy, danger = false, onSubmit, target, children }: {
-  stepUp: StepUpDialogState<T>;
+  stepUp: StepUpDialogView<T>;
   dialog: Pick<DialogAction<T["kind"]>, "busy" | "isPending" | "errors">;
   // The account catalog's keys for the open action's words.
   copy: (kind: T["kind"]) => { title: AccountKey; body: AccountKey; submit: AccountKey };

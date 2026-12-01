@@ -6,7 +6,7 @@ import type { TextFieldProps } from "@mui/material";
 import type { PasskeyBlockReason } from "../auth/passkey";
 import { useMe } from "../session/SessionContext";
 import { SecondFactorCodeField } from "./SecondFactorCodeField";
-import type { StepUpProofHandle } from "./useStepUpProof";
+import type { StepUpProofView } from "./useStepUpProof";
 
 export const STEP_UP_UNAVAILABLE_KEY: Record<PasskeyBlockReason, "passkeySecondIpHost" | "passkeySecondUnsupported" | "passkeyStepUpOff"> = {
   ipHost: "passkeySecondIpHost",
@@ -18,7 +18,7 @@ export const STEP_UP_UNAVAILABLE_KEY: Record<PasskeyBlockReason, "passkeySecondI
 // who is signed in, and either the passkey prompt line, the unavailable
 // warning, or the password (+ code) fields.
 export function ConfirmItsYou({ proof, disabled = false, ruled = true, primaryActionRef }: {
-  proof: StepUpProofHandle;
+  proof: StepUpProofView;
   disabled?: boolean;
   // The rule sets the block apart from what sits above it; with nothing
   // above, it would only underline the dialog's title.
@@ -58,7 +58,7 @@ export function ConfirmItsYou({ proof, disabled = false, ruled = true, primaryAc
 export function StepUpProofFields({
   proof, disabled, codeLabel, inputRef, primaryActionRef, ...field
 }: Omit<TextFieldProps, "type" | "value" | "onChange" | "slotProps"> & {
-  proof: StepUpProofHandle;
+  proof: StepUpProofView;
   // A shorter code label, for a dialog too narrow for the full one at 390px.
   codeLabel?: string;
   // Focus target after switching back to passkey when the dialog has no form

@@ -200,6 +200,7 @@ describe("UsersPage passkey step-up (#1443)", () => {
       "useFlockAccess.onAssign",
       "useFlockAccess.onUnassign",
       "ConnectPage.allow",
+      "ChangePasswordSection.onSubmit",
       "useTwoFactor.onProof",
       "usePasskeys.onStepUp",
     ]);

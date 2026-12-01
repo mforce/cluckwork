@@ -4,6 +4,7 @@ import type { User } from "../../api/cluckwork";
 import { ApiError, isCredentialsSuperseded } from "../../api/client";
 import type { DialogAction } from "../../components/useDialogAction";
 import { useStepUpProof } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import { errText } from "../../lib/errText";
 import i18n from "../../i18n";
 
@@ -108,5 +109,6 @@ export function useChangeEmail({
     }, { dialog: "change-email" });
   }
 
-  return { openEmail, closeEmail, onChangeEmail, proof };
+  const proofView: StepUpProofView = proof;
+  return { openEmail, closeEmail, onChangeEmail, proof: proofView };
 }

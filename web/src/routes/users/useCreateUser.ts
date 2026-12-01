@@ -4,6 +4,7 @@ import { createUser, listUsers } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
 import type { DialogAction } from "../../components/useDialogAction";
 import { useStepUpProof } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import i18n from "../../i18n";
 import { roleLabel } from "../../i18n/enums";
 
@@ -86,13 +87,14 @@ export function useCreateUser({
     dismissDialog("create");
   }
 
+  const proofView: StepUpProofView = proof;
   return {
     creating,
     email, setEmail,
     password, setPassword,
     role, setRole,
     name, setName,
-    proof,
+    proof: proofView,
     onCreate,
     openCreate,
     closeCreate,

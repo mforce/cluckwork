@@ -7,7 +7,7 @@ import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
-import type { StepUpProofHandle } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
 // The change-email dialog (#357), moved out of UsersPage (#1215). It renders
@@ -39,7 +39,7 @@ export function ChangeEmailDialog({
   setEmailValue: Dispatch<SetStateAction<string>>;
   emailFieldError: string | null;
   setEmailFieldError: Dispatch<SetStateAction<string | null>>;
-  proof: StepUpProofHandle;
+  proof: StepUpProofView;
 }) {
   const emailHintId = useId();
   const emailErrorId = useId();

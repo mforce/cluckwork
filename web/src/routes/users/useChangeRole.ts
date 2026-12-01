@@ -4,6 +4,7 @@ import { changeUserRole, listUsers } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
 import type { DialogAction } from "../../components/useDialogAction";
 import { useStepUpProof } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import i18n from "../../i18n";
 import { roleLabel } from "../../i18n/enums";
 
@@ -70,5 +71,6 @@ export function useChangeRole({
     }, { dialog: "change-role" });
   }
 
-  return { roleUser, roleValue, setRoleValue, proof, openRole, closeRole, onChangeRole };
+  const proofView: StepUpProofView = proof;
+  return { roleUser, roleValue, setRoleValue, proof: proofView, openRole, closeRole, onChangeRole };
 }

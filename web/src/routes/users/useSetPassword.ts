@@ -4,6 +4,7 @@ import { setUserPassword } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
 import type { DialogAction } from "../../components/useDialogAction";
 import { useStepUpProof } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import i18n from "../../i18n";
 
 // The password-reset dialog's state and handlers, moved out of UsersPage
@@ -85,5 +86,6 @@ export function useSetPassword({
     }, { dialog: "set-password" });
   }
 
-  return { pwUser, pwValue, setPwValue, pwConfirm, setPwConfirm, proof, openPassword, closePassword, onSetPassword };
+  const proofView: StepUpProofView = proof;
+  return { pwUser, pwValue, setPwValue, pwConfirm, setPwConfirm, proof: proofView, openPassword, closePassword, onSetPassword };
 }
