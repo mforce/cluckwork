@@ -2,7 +2,8 @@ namespace Cluckwork.Application.Modules.Access.Contracts;
 
 // #1277: what the /api/v1/auth/two-factor routes hand back (#1274 "Types").
 // RequiredSince is the Owner grace start (#1281), null until the first request sets it.
-public readonly record struct TwoFactorStatus(bool Enabled, int RecoveryCodesLeft, DateTimeOffset? RequiredSince);
+// Passkeys is the user's passkey count (#1443, record 1282 decision 17).
+public readonly record struct TwoFactorStatus(bool Enabled, int RecoveryCodesLeft, DateTimeOffset? RequiredSince, int Passkeys);
 
 public sealed record EnrolmentStart(string Key, string OtpauthUri)
 {

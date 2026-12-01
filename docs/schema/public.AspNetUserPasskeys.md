@@ -17,7 +17,6 @@
 | AspNetUserPasskeys_CredentialId_not_null | n | NOT NULL "CredentialId" |
 | AspNetUserPasskeys_Data_not_null | n | NOT NULL "Data" |
 | AspNetUserPasskeys_UserId_not_null | n | NOT NULL "UserId" |
-| FK_AspNetUserPasskeys_AspNetUsers_UserId | FOREIGN KEY | FOREIGN KEY ("UserId") REFERENCES "AspNetUsers"("Id") ON DELETE CASCADE |
 | FK_AspNetUserPasskeys_AspNetUsers_UserId_AccountId | FOREIGN KEY | FOREIGN KEY ("UserId", "AccountId") REFERENCES "AspNetUsers"("Id", "AccountId") ON DELETE CASCADE |
 | PK_AspNetUserPasskeys | PRIMARY KEY | PRIMARY KEY ("CredentialId") |
 
@@ -33,7 +32,6 @@
 ```mermaid
 erDiagram
 
-"public.AspNetUserPasskeys" }o--|| "public.AspNetUsers" : "FOREIGN KEY (#quot;UserId#quot;) REFERENCES #quot;AspNetUsers#quot;(#quot;Id#quot;) ON DELETE CASCADE"
 "public.AspNetUserPasskeys" }o--|| "public.AspNetUsers" : "FOREIGN KEY (#quot;UserId#quot;, #quot;AccountId#quot;) REFERENCES #quot;AspNetUsers#quot;(#quot;Id#quot;, #quot;AccountId#quot;) ON DELETE CASCADE"
 
 "public.AspNetUserPasskeys" {

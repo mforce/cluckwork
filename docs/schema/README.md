@@ -128,7 +128,6 @@ erDiagram
 "public.OpenIddictAuthorizations" }o--o| "public.OpenIddictApplications" : "FOREIGN KEY (#quot;ApplicationId#quot;) REFERENCES #quot;OpenIddictApplications#quot;(#quot;Id#quot;)"
 "public.OpenIddictTokens" }o--o| "public.OpenIddictApplications" : "FOREIGN KEY (#quot;ApplicationId#quot;) REFERENCES #quot;OpenIddictApplications#quot;(#quot;Id#quot;)"
 "public.OpenIddictTokens" }o--o| "public.OpenIddictAuthorizations" : "FOREIGN KEY (#quot;AuthorizationId#quot;) REFERENCES #quot;OpenIddictAuthorizations#quot;(#quot;Id#quot;)"
-"public.AspNetUserPasskeys" }o--|| "public.AspNetUsers" : "FOREIGN KEY (#quot;UserId#quot;) REFERENCES #quot;AspNetUsers#quot;(#quot;Id#quot;) ON DELETE CASCADE"
 "public.AspNetUserPasskeys" }o--|| "public.AspNetUsers" : "FOREIGN KEY (#quot;UserId#quot;, #quot;AccountId#quot;) REFERENCES #quot;AspNetUsers#quot;(#quot;Id#quot;, #quot;AccountId#quot;) ON DELETE CASCADE"
 
 "public.__EFMigrationsHistory" {

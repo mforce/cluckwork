@@ -136,22 +136,42 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(accountId, session.RefreshToken)).StatusCode);
     }
 
-    // #1281 G6.4: an Owner cannot turn their own two-factor off. The refusal
-    // comes before the grant is spent and changes nothing; the Owner replaces
-    // a lost authenticator instead (decision 11).
-    [Fact]
-    public async Task AnOwner_CannotTurnTheirOwnTwoFactorOff()
+    // #1281 G6.4, #1443: an Owner with no passkey cannot turn two-factor off
+    // (whether the app is enrolled or not). The refusal comes before the grant
+    // is spent and changes nothing; the Owner replaces a lost authenticator
+    // instead (decision 11).
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnOwner_CannotTurnTheirOwnTwoFactorOff(bool appEnrolled)
     {
-        var (email, factor) = await SeedEnrolledAsync();
-        var client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
-        var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password, factor.RecoveryCodes[0]));
+        Guid accountId;
+        Guid userId;
+        HttpClient client;
+        string grant;
+        if (appEnrolled)
+        {
+            var (email, factor) = await SeedEnrolledAsync();
+            accountId = factor.AccountId;
+            userId = factor.UserId;
+            client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+            grant = (await GrantOf(await StepUpAsync(client, TestHarness.Password, factor.RecoveryCodes[0])))!;
+        }
+        else
+        {
+            var email = $"tf-owner-plain-{Guid.NewGuid():N}@test.local";
+            accountId = await factory.SeedAccountWithUserAsync(email);
+            userId = await UserIdAsync(accountId, email);
+            client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+            grant = (await GrantOf(await StepUpAsync(client, TestHarness.Password)))!;
+        }
 
-        var response = await DeleteWithGrantAsync(client, TwoFactorPath, grant!);
+        var response = await DeleteWithGrantAsync(client, TwoFactorPath, grant);
 
         Assert.Equal((HttpStatusCode.Forbidden, EnrolmentErrorCodes.OwnerCannotTurnOff), (response.StatusCode, (await ProblemOf(response)).Title));
-        Assert.True((await FactorStateAsync(factor.AccountId, factor.UserId)).Enabled, "the factor was cleared");
-        Assert.Empty(await AuditRowsAsync(factor.AccountId, factor.UserId, AuditActions.UserTwoFactorDisabled));
-        Assert.True((await ValidateGrantAsync(factor.AccountId, factor.UserId, grant!)).IsSuccess, "the refusal spent the grant");
+        Assert.Equal(appEnrolled, (await FactorStateAsync(accountId, userId)).Enabled);
+        Assert.Empty(await AuditRowsAsync(accountId, userId, AuditActions.UserTwoFactorDisabled));
+        Assert.True((await ValidateGrantAsync(accountId, userId, grant)).IsSuccess, "the refusal spent the grant");
     }
 
     // With TwoFactor:RequireForOwners off, an Owner turns two-factor off like

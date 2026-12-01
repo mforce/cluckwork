@@ -100,7 +100,7 @@ export function ProofDialog({ twoFactor }: { twoFactor: TwoFactor }) {
   const { twoFactor: enrolled } = useAuth();
   const { stepUp, onProof, dialog } = twoFactor;
   return (
-    <StepUpDialog stepUp={stepUp} dialog={dialog} danger={stepUp.action === "turn-off"} onSubmit={onProof}
-      copy={(action) => copyFor(action, enrolled)} />
+    <StepUpDialog stepUp={stepUp} dialog={dialog} danger={stepUp.shown?.kind === "turn-off"} onSubmit={onProof}
+      copy={(kind) => copyFor(kind, enrolled)} />
   );
 }

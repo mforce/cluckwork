@@ -399,7 +399,7 @@ public sealed partial class SecondFactorLoginTests
         var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => TestHarness.InTransactionAsync(db,
-            _ => identity.CompleteSecondFactorLoginAsync(pending.Challenge, WrongCode(factor))));
+            _ => identity.CompleteSecondFactorLoginAsync(pending.Challenge, new SecondFactorInput.Code(WrongCode(factor)))));
     }
 
     [Fact]
@@ -411,7 +411,7 @@ public sealed partial class SecondFactorLoginTests
         var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => TestHarness.InTransactionAsync(db,
-            _ => stepUp.IssueAsync(factor.AccountId, factor.UserId, TestHarness.Password, WrongCode(factor))));
+            _ => stepUp.IssueAsync(factor.AccountId, factor.UserId, TestHarness.Password, WrongCode(factor), passkey: null)));
     }
 
     [Fact]
@@ -420,10 +420,10 @@ public sealed partial class SecondFactorLoginTests
         var (_, factor) = await SeedEnrolledAsync();
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var passwords = scope.ServiceProvider.GetRequiredService<IPasswordChangeService>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => TestHarness.InTransactionAsync(db,
-            _ => identity.ChangeOwnPasswordAsync(factor.AccountId, factor.UserId, TestHarness.Password, NewPassword, WrongCode(factor))));
+            _ => passwords.ChangeOwnPasswordAsync(factor.AccountId, factor.UserId, TestHarness.Password, NewPassword, WrongCode(factor), passkey: null)));
     }
 
     [Fact]

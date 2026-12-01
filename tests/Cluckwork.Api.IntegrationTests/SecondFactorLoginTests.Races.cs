@@ -101,7 +101,7 @@ public sealed partial class SecondFactorLoginTests
             var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
             var done = change switch
             {
-                "password change" => (await identity.ChangeOwnPasswordAsync(accountId, factor.UserId, TestHarness.Password, NewPassword, factor.RecoveryCodes[0])).IsSuccess,
+                "password change" => (await scope.ServiceProvider.GetRequiredService<IPasswordChangeService>().ChangeOwnPasswordAsync(accountId, factor.UserId, TestHarness.Password, NewPassword, factor.RecoveryCodes[0], passkey: null)).IsSuccess,
                 "Owner password reset" => (await identity.SetUserPasswordAsync(accountId, factor.UserId, NewPassword)).IsSuccess,
                 "disable" => (await identity.DisableUserAsync(accountId, factor.UserId, ownerId, "test")).IsSuccess,
                 "disable then enable" => (await identity.DisableUserAsync(accountId, factor.UserId, ownerId, "test")).IsSuccess
@@ -109,7 +109,7 @@ public sealed partial class SecondFactorLoginTests
                 "suspension" => (await scope.ServiceProvider.GetRequiredService<AccountSuspensionService>().SuspendAsync(accountId, "test")).IsSuccess,
                 "authenticator replacement" => await ReplaceAuthenticatorAsync(scope, factor),
                 "turn-off" => (await identity.TurnOffTwoFactorAsync(accountId, factor.UserId,
-                    (await FactorStateAsync(accountId, factor.UserId)).Epoch)).IsSuccess,
+                    (await FactorStateAsync(accountId, factor.UserId)).Epoch, keepLastFactor: false)).IsSuccess,
                 "Owner two-factor reset" => (await identity.ResetUserTwoFactorAsync(accountId, factor.UserId, ownerId)).IsSuccess,
                 _ => throw new ArgumentOutOfRangeException(nameof(change)),
             };

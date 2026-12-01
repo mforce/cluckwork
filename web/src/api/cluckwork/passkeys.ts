@@ -1,10 +1,9 @@
-import { apiFetch, apiGet, apiPost, STEP_UP_HEADER } from "../client";
-import { adoptingWrite } from "../session";
-import type { AccessTokenResponse } from "../types";
+import { adoptingWrite, apiFetch, apiGet, apiPost, STEP_UP_HEADER } from "../client";
+import type { AccessTokenResponse } from "../client";
 
 // #1284 — the signed-in user's own passkeys (record 1282 "What a caller
 // sees"). Registration and removal can rotate the session, so they write
-// through session.ts's adoptingWrite. Every /auth/passkeys route is on the
+// through adoptingWrite. Every /auth/passkeys route is on the
 // server's ResponseNotCacheable list, so no Idempotency-Key matters here.
 
 // id is the credential id, base64url. address is set only when two or more
@@ -52,8 +51,8 @@ export async function registerPasskey(
     method: "POST",
     headers: { [STEP_UP_HEADER]: stepUpToken },
     body: JSON.stringify(body),
-  }, { pairOptional: true });
-  if (!res?.passkey) throw new Error("/auth/passkeys answered without the passkey.");
+  }, { allow: "no-pair" });
+  if (!res.passkey) throw new Error("/auth/passkeys answered without the passkey.");
   return res.passkey;
 }
 

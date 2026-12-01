@@ -1,5 +1,6 @@
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 
@@ -9,11 +10,16 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // Owner's removal of another user's. Every write runs outside IdempotentUnit,
 // under /api/v1/auth/passkeys on ResponseNotCacheable, except the Owner's
 // removal, which runs inside it as the two-factor reset does.
-public sealed partial class IdentityProvider
+internal sealed class PasskeyService(
+    AppDbContext db,
+    IPasskeyCredentials passkeys,
+    UserSessionControl sessions,
+    IAuditWriter audit,
+    AuthSecurityEventLogger securityEvents,
+    TimeProvider timeProvider,
+    TenantContext tenant,
+    CurrentUserContext currentUser) : IPasskeyService
 {
-    private static readonly Error PasskeyRefused =
-        new(PasskeyErrorCodes.Refused, "That passkey did not work. Try again.");
-
     private static readonly Error PasskeyLimitReached =
         new(PasskeyErrorCodes.LimitReached, $"You already have {PasskeyCredentials.MaxPasskeys} passkeys. Remove one to add another.");
 
@@ -41,12 +47,12 @@ public sealed partial class IdentityProvider
             }
 
             var consumed = await passkeys.ConsumeAsync(ceremony, CeremonyPurpose.Registration, userId, token);
-            if (!await ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
-                return await RefuseAsync(CredentialsSuperseded);
+            if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
+                return await RefuseAsync(UserSessionControl.CredentialsSuperseded);
             if (consumed is null)
             {
                 securityEvents.PasskeyFailed();
-                return await RefuseAsync(PasskeyRefused);
+                return await RefuseAsync(SecondFactorErrors.PasskeyRefused);
             }
 
             switch (await passkeys.RegisterAsync(consumed, accountId, userId, credentialJson, name, requestHost, token))
@@ -54,7 +60,7 @@ public sealed partial class IdentityProvider
                 case RegisterOutcome.LimitReached:
                     return await RefuseAsync(PasskeyLimitReached);
                 case RegisterOutcome.Registered registered:
-                    var tokens = registered.FirstFactor ? await ReissueActingSessionAsync(accountId, userId, token) : null;
+                    var tokens = registered.FirstFactor ? await sessions.ReissueActingSessionAsync(accountId, userId, token) : null;
                     await audit.WriteAsync(AuditActions.UserPasskeyRegistered, "User", userId,
                         reason: null, details: new { firstFactor = registered.FirstFactor }, ct: token);
                     await db.SaveChangesAsync(token);
@@ -62,7 +68,7 @@ public sealed partial class IdentityProvider
                     securityEvents.PasskeyRegistered(userId);
                     return Result.Success(new PasskeyRegistration(registered.Passkey, tokens));
                 default:
-                    return await RefuseAsync(PasskeyRefused);
+                    return await RefuseAsync(SecondFactorErrors.PasskeyRefused);
             }
         }, ct);
 
@@ -86,15 +92,24 @@ public sealed partial class IdentityProvider
     // compared under the lock; a removal ends every other session and
     // connected app, and this one gets a fresh pair.
     public Task<Result<TokenPair>> RemovePasskeyAsync(
-        Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, CancellationToken ct = default) =>
+        Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, bool keepLastFactor, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            if (!await ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
-                return Result.Failure<TokenPair>(CredentialsSuperseded);
+            // CurrentActingUserAsync takes the user-row lock and compares
+            // credentialEpoch first, so the token's role claim behind
+            // keepLastFactor is current here: ChangeUserRoleAsync bumps
+            // CredentialEpoch on every real role change
+            // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
+            if (await sessions.CurrentActingUserAsync(accountId, userId, credentialEpoch, token) is not { } user)
+                return Result.Failure<TokenPair>(UserSessionControl.CredentialsSuperseded);
+            if (keepLastFactor && TwoFactorCredentials.PasskeyRemovalLeavesNoFactor(
+                hasAuthenticator: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Authenticator),
+                passkeyCount: user.PasskeyCount))
+                return Result.Failure<TokenPair>(SecondFactorErrors.LastFactor);
             if (!await passkeys.RemoveAsync(accountId, userId, credentialId, token))
                 return Result.Failure<TokenPair>(PasskeyNotFound);
 
-            var pair = await ReissueActingSessionAsync(accountId, userId, token);
+            var pair = await sessions.ReissueActingSessionAsync(accountId, userId, token);
             await audit.WriteAsync(AuditActions.UserPasskeyRemoved, "User", userId, reason: null, details: null, ct: token);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
@@ -108,11 +123,7 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            var lockedAccount = await accounts.GetCurrentLockedAsync(token);
-            if (lockedAccount is null || lockedAccount.Id != accountId)
-                return Result.Failure(Error.NotFound("Accounts", accountId));
-
-            var actor = await RequireActiveOwnerAsync(accountId, actingUserId, token);
+            var actor = await sessions.LockAccountAsActiveOwnerAsync(accountId, actingUserId, token);
             if (actor.IsFailure)
                 return actor;
 
@@ -120,7 +131,7 @@ public sealed partial class IdentityProvider
                 return Result.Failure(Error.NotFound("Users", userId));
             if (count > 0)
             {
-                await RevokeAllActiveForUserAsync(userId, timeProvider.GetUtcNow(), token);
+                await sessions.RevokeAllActiveForUserAsync(userId, timeProvider.GetUtcNow(), token);
                 await audit.WriteAsync(AuditActions.UserPasskeysRemovedByOwner, "User", userId,
                     reason: null, details: new { count }, ct: token);
             }
@@ -144,7 +155,7 @@ public sealed partial class IdentityProvider
             {
                 var count = await passkeys.RemoveAllAsync(accountId, userId, token) ?? 0;
                 if (count == 0) continue;
-                await RevokeAllActiveForUserAsync(userId, now, token);
+                await sessions.RevokeAllActiveForUserAsync(userId, now, token);
                 await audit.WriteAsync(AuditActions.UserPasskeysCleared, "User", userId,
                     reason, details: new { count }, ct: token);
                 cleared++;

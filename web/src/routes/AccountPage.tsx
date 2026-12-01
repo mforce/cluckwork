@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useLocation } from "react-router";
 import { Trans, useTranslation } from "react-i18next";
@@ -51,14 +51,18 @@ export function AccountPage() {
   const passkeys = usePasskeys();
   const setUpRequest = useLocation().state as unknown;
   const { openProof, backToSummary } = twoFactorSection;
+  const { backToList } = passkeys;
   useEffect(() => {
     if (takeSetUpRequest(setUpRequest)) openProof("start");
   }, [setUpRequest, openProof]);
   // #1281 — back from the scan step (a Cancel, or a Replace), the control
-  // that opened it was unmounted, so the Security section's heading takes focus.
-  useEffect(() => {
-    if (backToSummary > 0) document.getElementById(SECURITY_SUMMARY_ID)?.focus();
-  }, [backToSummary]);
+  // that opened it was unmounted, so the Security section's heading takes
+  // focus. #1466 review — the same after the passkey flow. A layout effect,
+  // so the heading holds focus before a dialog opened in the same click
+  // (unsupported → Set up) records where to return it.
+  useLayoutEffect(() => {
+    if (backToSummary > 0 || backToList > 0) document.getElementById(SECURITY_SUMMARY_ID)?.focus();
+  }, [backToSummary, backToList]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();

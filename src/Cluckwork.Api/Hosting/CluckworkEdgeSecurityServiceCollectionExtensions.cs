@@ -33,19 +33,24 @@ internal static class CluckworkEdgeSecurityServiceCollectionExtensions
             options.IncludeSubDomains = true;
         });
 
-        services.PostConfigure<HostFilteringOptions>(options =>
-        {
-            if (options.AllowedHosts.Contains("*"))
-                return;
-
-            var hosts = new List<string>(options.AllowedHosts);
-            foreach (var loopback in new[] { "localhost", "127.0.0.1", "[::1]" })
-                if (!hosts.Contains(loopback))
-                    hosts.Add(loopback);
-            options.AllowedHosts = hosts;
-        });
+        services.PostConfigure<HostFilteringOptions>(options => options.AllowedHosts = AdmittedHosts(options.AllowedHosts));
 
         return services;
+    }
+
+    // The hosts host filtering admits: AllowedHosts, plus loopback for the
+    // container health probes unless AllowedHosts is "*". The passkey origin
+    // check reads the same list in Development.
+    internal static List<string> AdmittedHosts(IEnumerable<string> allowedHosts)
+    {
+        var hosts = new List<string>(allowedHosts);
+        if (hosts.Contains("*"))
+            return hosts;
+
+        foreach (var loopback in new[] { "localhost", "127.0.0.1", "[::1]" })
+            if (!hosts.Contains(loopback))
+                hosts.Add(loopback);
+        return hosts;
     }
 }
 

@@ -23,8 +23,23 @@ public interface IIdentityProvider
         Guid accountId, string email, string password, CancellationToken ct = default);
 
     // #1274 — the login code step: reads the challenge, then parses the code.
+    // #1285 — or checks a passkey, under the same lock and binding.
     Task<Result<TokenPair>> CompleteSecondFactorLoginAsync(
-        string challenge, string code, CancellationToken ct = default);
+        string challenge, SecondFactorInput input, CancellationToken ct = default);
+
+    // #1285 (record 1282 decision 3): a ceremony bound to the challenge's
+    // user, read without spending the challenge.
+    Task<Result<PasskeyCeremonyStart>> StartSecondFactorPasskeyAsync(
+        string? challenge, string requestHost, CancellationToken ct = default);
+
+    // #1285: a sign-in ceremony with no farm and no user (decision 11).
+    Task<PasskeyCeremonyStart> StartPasskeySignInAsync(string requestHost, CancellationToken ct = default);
+
+    // #1285: a passkey alone signs in; the passkey names the farm. farmCode is
+    // the typed or prefilled code, or null; an unknown one, or another farm's,
+    // is refused, the unknown one before the ceremony is consumed.
+    Task<Result<PasskeySignIn>> PasskeyLoginAsync(
+        Guid ceremony, string credentialJson, string? farmCode, string requestHost, CancellationToken ct = default);
 
     // #547 — expectedAccountId is the farm the tab told the endpoint it is
     // refreshing, sent as the X-Cluckwork-Account header. The server compares
@@ -179,7 +194,7 @@ public interface IIdentityProvider
     // credentialEpoch is the acting token's: a session superseded or disabled
     // since it authenticated gets Auth.CredentialsSuperseded and changes nothing.
     Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-        Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default);
+        Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default);
 
     // #1277 — the caller's own enrolment (#1274 "Enrolling and replacing a
     // key"). Start and regenerate run after step-up: credentialEpoch is the
@@ -205,48 +220,6 @@ public interface IIdentityProvider
     // connected apps end; an ended enrolment alone is audited with pending.
     Task<Result> ResetUserTwoFactorAsync(
         Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default);
-
-    // #1284 (record 1282) — the caller's own passkeys. requestHost is the
-    // request's host without its port, which passkeys are bound to. The access module
-    // answers Passkeys.Off for start and register while Passkeys:Origins does
-    // not name this host, so neither runs then. Register runs after step-up:
-    // credentialEpoch is the acting token's, compared under the user-row
-    // lock, and a first factor ends every other session and connected app
-    // and returns the acting session's fresh pair.
-    // List, rename and remove work while passkeys are off. Remove runs after
-    // step-up, ends every other session and returns a fresh pair.
-    Task<PasskeyCeremonyStart> StartPasskeyRegistrationAsync(
-        Guid accountId, Guid userId, string requestHost, CancellationToken ct = default);
-
-    Task<Result<PasskeyRegistration>> RegisterPasskeyAsync(
-        Guid accountId, Guid userId, int credentialEpoch, Guid ceremony, string credentialJson, string name,
-        string requestHost, CancellationToken ct = default);
-
-    Task<IReadOnlyList<PasskeySummary>> ListPasskeysAsync(Guid accountId, Guid userId, CancellationToken ct = default);
-
-    Task<Result> RenamePasskeyAsync(
-        Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct = default);
-
-    Task<Result<TokenPair>> RemovePasskeyAsync(
-        Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, CancellationToken ct = default);
-
-    // An Owner removes every passkey of another user of the farm (foreign id ->
-    // NotFound), with the actor re-checked inside the account lock. A target
-    // who had any loses every session and connected app.
-    Task<Result> RemoveUserPasskeysAsync(
-        Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default);
-
-    // #1284 — the clear-passkeys verb's work for one farm, under that farm's
-    // tenant and the (clear-passkeys) system actor, which this resolves.
-    Task<int> ClearPasskeysAsync(Guid accountId, string? reason, CancellationToken ct = default);
-
-    // #165 — self-service change, proving the current password. Revokes every
-    // refresh token for the user and returns a FRESH pair, so other devices are
-    // signed out while the caller stays signed in on this one. An enrolled user
-    // also proves code (#1274 decision 11); anyone else's code is ignored.
-    Task<Result<TokenPair>> ChangeOwnPasswordAsync(
-        Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
-        CancellationToken ct = default);
 
     Task<IReadOnlyList<UserSummary>> ListUsersAsync(Guid accountId, CancellationToken ct = default);
 

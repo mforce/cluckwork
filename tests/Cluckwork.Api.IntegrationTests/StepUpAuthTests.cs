@@ -1,13 +1,11 @@
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using System.Net;
 using System.Net.Http.Headers;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
-using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Cluckwork.Infrastructure.SharedState;
 using Microsoft.AspNetCore.Identity;
@@ -666,132 +664,12 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
     // A decorator over a test double for one method, rather than mocking the
     // whole interface, so login/step-up/etc keep exercising production code
     // and only the ONE call this finding is about is faulted.
-    private sealed class RevokeRefreshTokenThrowsDecorator(IdentityProvider inner) : IIdentityProvider
+    private sealed class RevokeRefreshTokenThrowsDecorator(IdentityProvider inner) : ForwardingIdentityProvider(inner)
     {
-        public Task<FarmSignIn?> ResolveFarmCodeAsync(string farmCode, CancellationToken ct = default) => inner.ResolveFarmCodeAsync(farmCode, ct);
-
-        public Task<Result<LoginStep>> LoginAsync(
-            Guid accountId, string email, string password, CancellationToken ct = default) =>
-            inner.LoginAsync(accountId, email, password, ct);
-
-        public Task<Result<TokenPair>> CompleteSecondFactorLoginAsync(
-            string challenge, string code, CancellationToken ct = default) =>
-            inner.CompleteSecondFactorLoginAsync(challenge, code, ct);
-
-        public Task<Result<TokenPair>> RefreshAsync(string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null) =>
-            inner.RefreshAsync(refreshToken, ct, expectedAccountId);
-
-        public Task<RefreshTokenRevocationOutcome> RevokeRefreshTokenAsync(
+        public override Task<RefreshTokenRevocationOutcome> RevokeRefreshTokenAsync(
             string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null) =>
             throw new InvalidOperationException(
                 "Simulated transient DB outage (#336 review regression test).");
-
-        public Task RecordLogoutAsync(Guid userId, CancellationToken ct = default) =>
-            inner.RecordLogoutAsync(userId, ct);
-
-        public Task<Result<Guid>> CreateUserAsync(
-            Guid accountId, string email, string password, string? role,
-            string? name = null, bool mustChangePassword = false, CancellationToken ct = default) =>
-            inner.CreateUserAsync(accountId, email, password, role, name, mustChangePassword, ct);
-
-        public Task<Result> UpdateUserAsync(
-            Guid accountId, Guid userId, string? name, CancellationToken ct = default) =>
-            inner.UpdateUserAsync(accountId, userId, name, ct);
-
-        public Task<Result> SetUserPasswordAsync(
-            Guid accountId, Guid userId, string newPassword, CancellationToken ct = default) =>
-            inner.SetUserPasswordAsync(accountId, userId, newPassword, ct);
-
-        public Task<Result> ChangeUserRoleAsync(
-            Guid accountId, Guid userId, string? role, Guid actingUserId, CancellationToken ct = default) =>
-            inner.ChangeUserRoleAsync(accountId, userId, role, actingUserId, ct);
-
-        public Task<Result> ChangeUserEmailAsync(
-            Guid accountId, Guid userId, string email, Guid actingUserId, CancellationToken ct = default) =>
-            inner.ChangeUserEmailAsync(accountId, userId, email, actingUserId, ct);
-
-        public Task<Result> DisableUserAsync(
-            Guid accountId, Guid userId, Guid actingUserId, string? reason, CancellationToken ct = default) =>
-            inner.DisableUserAsync(accountId, userId, actingUserId, reason, ct);
-
-        public Task<Result> EnableUserAsync(
-            Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default) =>
-            inner.EnableUserAsync(accountId, userId, actingUserId, ct);
-
-        public Task<Result> BreakGlassResetAsync(
-            Guid accountId, Guid userId, string newPassword, string? reason,
-            bool twoFactorCleared, int passkeysRemoved, bool mustChangePassword, CancellationToken ct = default) =>
-            inner.BreakGlassResetAsync(accountId, userId, newPassword, reason, twoFactorCleared, passkeysRemoved, mustChangePassword, ct);
-
-        public Task<PasskeyCeremonyStart> StartPasskeyRegistrationAsync(
-            Guid accountId, Guid userId, string requestHost, CancellationToken ct = default) =>
-            inner.StartPasskeyRegistrationAsync(accountId, userId, requestHost, ct);
-
-        public Task<Result<PasskeyRegistration>> RegisterPasskeyAsync(
-            Guid accountId, Guid userId, int credentialEpoch, Guid ceremony, string credentialJson, string name,
-            string requestHost, CancellationToken ct = default) =>
-            inner.RegisterPasskeyAsync(accountId, userId, credentialEpoch, ceremony, credentialJson, name, requestHost, ct);
-
-        public Task<IReadOnlyList<PasskeySummary>> ListPasskeysAsync(Guid accountId, Guid userId, CancellationToken ct = default) =>
-            inner.ListPasskeysAsync(accountId, userId, ct);
-
-        public Task<Result> RenamePasskeyAsync(
-            Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct = default) =>
-            inner.RenamePasskeyAsync(accountId, userId, credentialId, name, ct);
-
-        public Task<Result<TokenPair>> RemovePasskeyAsync(
-            Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, CancellationToken ct = default) =>
-            inner.RemovePasskeyAsync(accountId, userId, credentialEpoch, credentialId, ct);
-
-        public Task<Result> RemoveUserPasskeysAsync(
-            Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default) =>
-            inner.RemoveUserPasskeysAsync(accountId, userId, actingUserId, ct);
-
-        public Task<int> ClearPasskeysAsync(Guid accountId, string? reason, CancellationToken ct = default) =>
-            inner.ClearPasskeysAsync(accountId, reason, ct);
-
-        public Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-            Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
-            inner.TurnOffTwoFactorAsync(accountId, userId, credentialEpoch, ct);
-
-        public Task<TwoFactorStatus> GetTwoFactorStatusAsync(Guid accountId, Guid userId, CancellationToken ct = default) =>
-            inner.GetTwoFactorStatusAsync(accountId, userId, ct);
-
-        public Task<Result<EnrolmentStart>> StartTwoFactorEnrolmentAsync(
-            Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
-            inner.StartTwoFactorEnrolmentAsync(accountId, userId, credentialEpoch, ct);
-
-        public Task<Result<EnrolmentConfirmation>> ConfirmTwoFactorEnrolmentAsync(
-            Guid accountId, Guid userId, string? code, CancellationToken ct = default) =>
-            inner.ConfirmTwoFactorEnrolmentAsync(accountId, userId, code, ct);
-
-        public Task<Result<IReadOnlyList<string>>> RegenerateRecoveryCodesAsync(
-            Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
-            inner.RegenerateRecoveryCodesAsync(accountId, userId, credentialEpoch, ct);
-
-        public Task<Result> ResetUserTwoFactorAsync(
-            Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default) =>
-            inner.ResetUserTwoFactorAsync(accountId, userId, actingUserId, ct);
-
-        public Task<Result<TokenPair>> ChangeOwnPasswordAsync(
-            Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
-            CancellationToken ct = default) =>
-            inner.ChangeOwnPasswordAsync(accountId, userId, currentPassword, newPassword, code, ct);
-
-        public Task<IReadOnlyList<UserSummary>> ListUsersAsync(Guid accountId, CancellationToken ct = default) =>
-            inner.ListUsersAsync(accountId, ct);
-
-        public Task<UserProfile?> GetUserAsync(Guid accountId, Guid userId, CancellationToken ct = default) =>
-            inner.GetUserAsync(accountId, userId, ct);
-
-        public Task<Result> SetLanguageAsync(
-            Guid accountId, Guid userId, string? language, CancellationToken ct = default) =>
-            inner.SetLanguageAsync(accountId, userId, language, ct);
-
-        public Task<Result> SetStepperUnitAsync(
-            Guid accountId, Guid userId, EggUnit? unit, CancellationToken ct = default) =>
-            inner.SetStepperUnitAsync(accountId, userId, unit, ct);
-
     }
 
     [Fact]
@@ -949,7 +827,13 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
             services.GetRequiredService<IPasskeyCredentials>(),
             services.GetRequiredService<TenantContext>(),
             services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>());
+            services.GetRequiredService<IOptions<EnrolledSessionOptions>>(),
+            new UserSessionControl(db, userManager,
+                services.GetRequiredService<IJwtTokenService>(),
+                services.GetRequiredService<IOptions<JwtOptions>>(),
+                timeProvider,
+                services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
+                services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<IdentityProvider>>()));
 
         var beforeRevoke = timeProvider.GetUtcNow();
 
@@ -1065,14 +949,19 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             tenant, new FlockScope());
 
+        var securityEvents = services.GetRequiredService<AuthSecurityEventLogger>();
         var stepUp = new StepUpGrantService(
             userManager,
             db,
-            services.GetRequiredService<IOptions<JwtOptions>>(),
-            services.GetRequiredService<TimeProvider>(),
+            new StepUpGrantToken(services.GetRequiredService<IOptions<JwtOptions>>(), services.GetRequiredService<TimeProvider>()),
             registry,
-            services.GetRequiredService<AuthSecurityEventLogger>(),
-            services.GetRequiredService<ITwoFactorCredentials>(), services.GetRequiredService<IAuditWriter>(),
+            securityEvents,
+            new SecondFactorProof(
+                db,
+                services.GetRequiredService<ITwoFactorCredentials>(),
+                services.GetRequiredService<IPasskeyCredentials>(),
+                securityEvents),
+            services.GetRequiredService<IAuditWriter>(),
             services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StepUpGrantService>>());
 
         return (stepUp, db, accountId, user!.Id);
@@ -1088,15 +977,20 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         var userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
         // Rebuild over the helper's real db now that it exists — the helper's
         // placeholder registry was never invoked by IssueAsync.
+        var securityEvents = services.GetRequiredService<AuthSecurityEventLogger>();
         stepUp = new StepUpGrantService(
             userManager, db,
-            services.GetRequiredService<IOptions<JwtOptions>>(),
-            services.GetRequiredService<TimeProvider>(),
+            new StepUpGrantToken(services.GetRequiredService<IOptions<JwtOptions>>(), services.GetRequiredService<TimeProvider>()),
             new PersistentStepUpGrantRegistry(
                 new InProcessClaimOnceStore(services.GetRequiredService<TimeProvider>()),
                 db),
-            services.GetRequiredService<AuthSecurityEventLogger>(),
-            services.GetRequiredService<ITwoFactorCredentials>(), services.GetRequiredService<IAuditWriter>(),
+            securityEvents,
+            new SecondFactorProof(
+                db,
+                services.GetRequiredService<ITwoFactorCredentials>(),
+                services.GetRequiredService<IPasskeyCredentials>(),
+                securityEvents),
+            services.GetRequiredService<IAuditWriter>(),
             services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StepUpGrantService>>());
         var user = await userManager.FindByIdAsync(userId.ToString());
         Assert.NotNull(user);
@@ -1104,7 +998,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         var disabled = await userManager.UpdateAsync(user);
         Assert.True(disabled.Succeeded);
 
-        var result = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null);
+        var result = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null, passkey: null);
 
         Assert.True(result.IsFailure);
         Assert.Equal("Users.CurrentPasswordIncorrect", result.Error.Code);
@@ -1122,15 +1016,20 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         // Rebuild the service over the same db with the spy in place: the
         // registry is a constructor dependency, and every other collaborator is
         // the same production instance the helper already resolved.
+        var securityEvents = scope.ServiceProvider.GetRequiredService<AuthSecurityEventLogger>();
         stepUp = new StepUpGrantService(
             scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), db,
-            scope.ServiceProvider.GetRequiredService<IOptions<JwtOptions>>(),
-            timeProvider, spy,
-            scope.ServiceProvider.GetRequiredService<AuthSecurityEventLogger>(),
-            scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(), scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
+            new StepUpGrantToken(scope.ServiceProvider.GetRequiredService<IOptions<JwtOptions>>(), timeProvider), spy,
+            securityEvents,
+            new SecondFactorProof(
+                db,
+                scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(),
+                scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>(),
+                securityEvents),
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StepUpGrantService>>());
 
-        var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null);
+        var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null, passkey: null);
         Assert.True(issued.IsSuccess);
 
         // Issuance is registry-free: a grant is only ever recorded when it is
@@ -1182,7 +1081,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         scope.ResolveTenantAndActor(accountId, userId);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
-        var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null);
+        var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null, passkey: null);
         Assert.True(issued.IsSuccess);
         db.ChangeTracker.Clear();
 
@@ -1226,18 +1125,23 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         await using var _ = db;
         var repeatedServices = scope.ServiceProvider;
         var repeatedTp = repeatedServices.GetRequiredService<TimeProvider>();
+        var securityEvents = repeatedServices.GetRequiredService<AuthSecurityEventLogger>();
         stepUp = new StepUpGrantService(
             repeatedServices.GetRequiredService<UserManager<ApplicationUser>>(), db,
-            repeatedServices.GetRequiredService<IOptions<JwtOptions>>(),
-            repeatedTp,
+            new StepUpGrantToken(repeatedServices.GetRequiredService<IOptions<JwtOptions>>(), repeatedTp),
             new PersistentStepUpGrantRegistry(new InProcessClaimOnceStore(repeatedTp), db),
-            repeatedServices.GetRequiredService<AuthSecurityEventLogger>(),
-            repeatedServices.GetRequiredService<ITwoFactorCredentials>(), repeatedServices.GetRequiredService<IAuditWriter>(),
+            securityEvents,
+            new SecondFactorProof(
+                db,
+                repeatedServices.GetRequiredService<ITwoFactorCredentials>(),
+                repeatedServices.GetRequiredService<IPasskeyCredentials>(),
+                securityEvents),
+            repeatedServices.GetRequiredService<IAuditWriter>(),
             repeatedServices.GetRequiredService<Microsoft.Extensions.Logging.ILogger<StepUpGrantService>>());
 
         for (var attempt = 1; attempt <= 3; attempt++)
         {
-            var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null);
+            var issued = await stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null, passkey: null);
             Assert.True(issued.IsSuccess);
 
             var validated = await stepUp.ValidateAsync(accountId, userId, issued.Value.Token);

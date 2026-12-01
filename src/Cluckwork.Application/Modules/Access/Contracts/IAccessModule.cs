@@ -56,7 +56,18 @@ public interface IAccessModule
 
     Task<Result<LoginStep>> LoginAsync(Guid accountId, string email, string password, CancellationToken ct);
 
-    Task<Result<TokenPair>> CompleteSecondFactorLoginAsync(string challenge, string code, CancellationToken ct);
+    Task<Result<TokenPair>> CompleteSecondFactorLoginAsync(string challenge, SecondFactorInput input, CancellationToken ct);
+
+    // #1285: the passkey routes under /auth/login. Each answers Passkeys.Off
+    // while Passkeys:Origins does not name requestHost (record 1282 decision 5).
+    Task<Result<PasskeyCeremonyStart>> StartSecondFactorPasskeyAsync(string? challenge, string requestHost, CancellationToken ct);
+
+    Task<Result<PasskeyCeremonyStart>> StartPasskeySignInAsync(string requestHost, CancellationToken ct);
+
+    // farmCode: the typed or prefilled code, or null; an unknown one is refused
+    // with the one Auth.PasskeyRefused body before the ceremony is consumed.
+    Task<Result<PasskeySignIn>> PasskeyLoginAsync(
+        Guid ceremony, string credentialJson, string? farmCode, string requestHost, CancellationToken ct);
 
     // Whether the DEFAULT account has an Owner (#283, #361).
     Task<bool> IsFirstRunProvisionedAsync(CancellationToken ct);
@@ -77,9 +88,10 @@ public interface IAccessModule
         ChangeOwnPasswordCommand command, Guid accountId, Guid userId, CancellationToken ct);
 
     // Null when the user was not enrolled, so no session changed.
-    // credentialEpoch is the acting token's claim.
+    // credentialEpoch is the acting token's claim; keepLastFactor refuses an
+    // Owner with no passkey before the grant is spent and under the lock.
     Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, CancellationToken ct);
+        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, bool keepLastFactor, CancellationToken ct);
 
     // #1277 — the caller's own enrolment. Start and regenerate spend a
     // step-up grant: a password-only grant can only come from an unenrolled
@@ -97,7 +109,7 @@ public interface IAccessModule
     Task<Result<IReadOnlyList<string>>> RegenerateRecoveryCodesAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, CancellationToken ct);
 
-    // #1284 — the caller's own passkeys (IIdentityProvider says what each
+    // #1284 — the caller's own passkeys (IPasskeyService says what each
     // does). Register and remove spend a step-up grant first; credentialEpoch
     // is the acting token's claim.
     // requestHost is the request's host without its port.
@@ -113,11 +125,13 @@ public interface IAccessModule
     Task<Result> RenamePasskeyAsync(Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct);
 
     Task<Result<TokenPair>> RemovePasskeyAsync(
-        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, byte[] credentialId, CancellationToken ct);
+        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, byte[] credentialId, bool keepLastFactor, CancellationToken ct);
 
-    // An enrolled user also proves code; anyone else's code is ignored.
+    // A passkey alone, or the password (and a code for an enrolled user).
+    // Answers Passkeys.Off while Passkeys:Origins does not name passkey.RequestHost.
     Task<Result<StepUpGrant>> IssueStepUpGrantAsync(
-        Guid accountId, Guid userId, string currentPassword, string? code, CancellationToken ct);
+        Guid accountId, Guid userId, string? currentPassword, string? code,
+        SecondFactorInput.Passkey? passkey, CancellationToken ct);
 
     // #798 — spends a step-up grant on a decision outside user administration: approving
     // a connected app. Validates and consumes it exactly as the gated user operations do.

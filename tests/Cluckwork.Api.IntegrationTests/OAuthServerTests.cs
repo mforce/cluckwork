@@ -280,9 +280,9 @@ public sealed class OAuthServerTests(CluckworkWebApplicationFactory factory)
     // too (#1274 decision 11).
     internal static async Task<Uri> ApproveAsync(
         WebApplicationFactory<Program> host, string jwt, Dictionary<string, string?> query,
-        IReadOnlyList<string>? selectedScopes = null, string? code = null)
+        IReadOnlyList<string>? selectedScopes = null, string? code = null, string? grant = null)
     {
-        using var response = await SendAuthorizeAsync(host, jwt, query, await StepUpAsync(host, jwt, code),
+        using var response = await SendAuthorizeAsync(host, jwt, query, grant ?? await StepUpAsync(host, jwt, code),
             consentScopes: selectedScopes is null ? null : JsonSerializer.Serialize(selectedScopes));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return RedirectOf(await response.Content.ReadFromJsonAsync<JsonElement>());
