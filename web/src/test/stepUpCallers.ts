@@ -108,13 +108,54 @@ const isTypeOnlyAncestor = (parent: Node, grand: Node | null) =>
   TYPE_POSITIONS.has(parent.type)
   || (parent.type === "TSInstantiationExpression" && grand !== null && TYPE_POSITIONS.has(grand.type));
 
-function parseModule(source: string, file: string): Node[] {
+interface DynamicImportSite {
+  line: number;
+  specifier: Node | undefined;
+}
+
+interface ParsedModule {
+  source: string;
+  body: Node[];
+  dynamicImports: DynamicImportSite[];
+}
+
+// Per-worker parse cache keyed by file path and validated by exact source text,
+// so repeated walks (stepUp, useStepUpProof, useStepUpDialog, .prove() actions)
+// parse each production file once while still re-parsing immediately if a test
+// mutates a file on disk.
+const parsedCache = new Map<string, ParsedModule>();
+
+function parseModule(source: string, file: string): ParsedModule {
+  const cached = parsedCache.get(file);
+  if (cached && cached.source === source) return cached;
+
   const tree = parse(source, { sourceType: "module", plugins: ["typescript", ...(/x$/.test(extname(file)) ? ["jsx" as const] : [])] });
-  return tree.program.body as unknown as Node[];
+  const body = tree.program.body as unknown as Node[];
+  const dynamicImports: DynamicImportSite[] = [];
+  const collectImports = (node: Node, parent: Node | null): void => {
+    if (node.type === "ImportExpression") {
+      dynamicImports.push({ line: node.loc?.start.line ?? 0, specifier: node.source as Node | undefined });
+    } else if (node.type === "Import" && parent && CALLS.has(parent.type)) {
+      dynamicImports.push({ line: node.loc?.start.line ?? 0, specifier: (parent.arguments as Node[])[0] });
+    }
+    for (const [childKey, child] of Object.entries(node)) {
+      if (childKey === "loc" || childKey === "start" || childKey === "end" || childKey === "extra") continue;
+      if (Array.isArray(child)) {
+        for (const item of child) if (isNode(item)) collectImports(item, node);
+      } else if (isNode(child)) {
+        collectImports(child, node);
+      }
+    }
+  };
+  for (const statement of body) collectImports(statement, null);
+
+  const entry: ParsedModule = { source, body, dynamicImports };
+  parsedCache.set(file, entry);
+  return entry;
 }
 
 function symbolUses(source: string, file: string, target: WalkTarget): StepUpUses {
-  const body = parseModule(source, file);
+  const { body, dynamicImports } = parseModule(source, file);
   const direct = new Set<string>();
   const namespaces = new Set<string>();
   const sites: string[] = [];
@@ -143,6 +184,20 @@ function symbolUses(source: string, file: string, target: WalkTarget): StepUpUse
     }
   }
 
+  if (target.skipDynamicInDir === null || !file.startsWith(target.skipDynamicInDir)) {
+    for (const { line, specifier } of dynamicImports) {
+      // A specifier the walk cannot read could name a tracked module, so it fails.
+      const quasis = specifier?.type === "TemplateLiteral" && (specifier.expressions as Node[]).length === 0
+        ? (specifier.quasis as Node[]) : null;
+      const resolved = specifier?.type === "StringLiteral" ? specifier.value
+        : quasis ? (quasis[0]?.value as { cooked?: string } | undefined)?.cooked : undefined;
+      if (resolved === undefined) violations.push(`${line}: dynamic import the walk cannot resolve`);
+      else if (isTargetModule(resolved)) violations.push(`${line}: dynamic import of a tracked module`);
+    }
+  }
+
+  if (direct.size === 0 && namespaces.size === 0) return { sites, violations };
+
   const visit = (node: Node, parent: Node | null, key: string, grand: Node | null, names: string[]): void => {
     let inner = names;
     const id = node.id as Node | undefined;
@@ -154,18 +209,6 @@ function symbolUses(source: string, file: string, target: WalkTarget): StepUpUse
       if (identifiersIn(node).some((n) => direct.has(n) || namespaces.has(n)))
         violations.push(`${at(node)}: ${node.type} names a tracked import`);
       return;
-    }
-
-    const specifier = node.type === "ImportExpression" ? node.source as Node | undefined
-      : node.type === "Import" && parent && CALLS.has(parent.type) ? (parent.arguments as Node[])[0] : null;
-    if (specifier !== null && (target.skipDynamicInDir === null || !file.startsWith(target.skipDynamicInDir))) {
-      // A specifier the walk cannot read could name a tracked module, so it fails.
-      const quasis = specifier?.type === "TemplateLiteral" && (specifier.expressions as Node[]).length === 0
-        ? (specifier.quasis as Node[]) : null;
-      const resolved = specifier?.type === "StringLiteral" ? specifier.value
-        : quasis ? (quasis[0]?.value as { cooked?: string } | undefined)?.cooked : undefined;
-      if (resolved === undefined) violations.push(`${at(node)}: dynamic import the walk cannot resolve`);
-      else if (isTargetModule(resolved)) violations.push(`${at(node)}: dynamic import of a tracked module`);
     }
 
     if (node.type === "Identifier" && parent && !isNotAReference(parent, key) && !isTypeOnlyAncestor(parent, grand)) {
@@ -193,7 +236,7 @@ function symbolUses(source: string, file: string, target: WalkTarget): StepUpUse
     }
 
     for (const [childKey, child] of Object.entries(node)) {
-      if (childKey === "loc") continue;
+      if (childKey === "loc" || childKey === "start" || childKey === "end" || childKey === "extra") continue;
       if (Array.isArray(child)) { for (const item of child) if (isNode(item)) visit(item, node, childKey, parent, inner); }
       else if (isNode(child)) visit(child, node, childKey, parent, inner);
     }
@@ -213,7 +256,7 @@ export function stepUpActions(source: string, file: string): StepUpUses {
   const violations = [...proofUses.violations, ...dialogUses.violations];
   if (proofUses.sites.length === 0 && dialogUses.sites.length === 0) return { sites: [], violations };
 
-  const body = parseModule(source, file);
+  const { body } = parseModule(source, file);
   const at = (node: Node) => node.loc?.start.line ?? 0;
   const hookDirect = new Set<string>();
   const hookNamespaces = new Map<string, Set<string>>();
