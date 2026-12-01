@@ -88,4 +88,27 @@ describe("assertStepUpPasskey", () => {
     await expect(assertStepUpPasskey(controller.signal)).resolves.toBeNull();
     expect(get).not.toHaveBeenCalled();
   });
+
+  it("rethrows non-abort errors from startStepUpPasskey without opening the browser prompt", async () => {
+    const failure = new Error("Passkeys.Off");
+    mockStartStepUpPasskey.mockRejectedValueOnce(failure);
+    const get = vi.fn();
+    Object.defineProperty(navigator, "credentials", { value: { get }, configurable: true });
+
+    await expect(assertStepUpPasskey(new AbortController().signal)).rejects.toBe(failure);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("returns null without opening the browser prompt when aborted before options settle", async () => {
+    const controller = new AbortController();
+    mockStartStepUpPasskey.mockImplementationOnce(async () => {
+      controller.abort();
+      return { ceremony: crypto.randomUUID(), options: {} as PublicKeyCredentialRequestOptionsJSON };
+    });
+    const get = vi.fn();
+    Object.defineProperty(navigator, "credentials", { value: { get }, configurable: true });
+
+    await expect(assertStepUpPasskey(controller.signal)).resolves.toBeNull();
+    expect(get).not.toHaveBeenCalled();
+  });
 });
