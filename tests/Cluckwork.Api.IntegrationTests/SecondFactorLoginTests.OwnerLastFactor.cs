@@ -272,4 +272,84 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(RemovePasskeyOutcome.LastFactor, removeOutcome);
         Assert.Equal((1, 1), await factory.PasskeyStateAsync(pkAccount, pkUser));
     }
+
+    // #1443 (maintainer, 2026-12-01): the pre-grant read checks only the user's
+    // row, so an Owner with one passkey and no app gets 409 Auth.LastFactor
+    // (grant unspent) for any valid credential ID, theirs or not.
+    [Fact]
+    public async Task AnOwnerWithOnePasskeyAndNoApp_SendingAnotherCredentialId_Gets409LastFactor_AndGrantStaysUnspent()
+    {
+        var (accountId, userId, key, client, _) = await OwnerWithPasskeysAsync(1);
+        var other = await PasskeyUserAsync();
+        var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
+
+        var response = await RemovePasskeyAsync(client, other.Key.Id, grant);
+
+        Assert.Equal((HttpStatusCode.Conflict, PasskeyErrorCodes.LastFactor), await TitleOf(response));
+        Assert.True((await ValidateGrantAsync(accountId, userId, grant)).IsSuccess, "the refusal spent the grant");
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(other.AccountId, other.UserId));
+        Assert.Empty(await AuditRowsAsync(accountId, userId, AuditActions.UserPasskeyRemoved));
+        Assert.Empty(await AuditRowsAsync(other.AccountId, other.UserId, AuditActions.UserPasskeyRemoved));
+    }
+
+    // Neighbours of the last-passkey rule: an Owner with the app too, a
+    // non-Owner, or an Owner while TwoFactor:RequireForOwners is off still gets
+    // 404 Passkeys.NotFound for a credential ID that is not theirs.
+    [Theory]
+    [InlineData("owner-with-app-and-passkey")]
+    [InlineData("non-owner-with-passkey")]
+    [InlineData("owner-requirement-off")]
+    public async Task SendingAnotherCredentialId_Gets404NotFound_ForNeighboursOfAnOwnersLastPasskey(string callerKind)
+    {
+        var other = await PasskeyUserAsync();
+        Guid callerAccountId;
+        Guid callerUserId;
+        HttpResponseMessage response;
+
+        switch (callerKind)
+        {
+            case "owner-with-app-and-passkey":
+            {
+                var (email, factor) = await SeedEnrolledAsync();
+                var key = new SoftwareAuthenticator();
+                await factory.SeedPasskeyAsync(factor.AccountId, factor.UserId, key);
+                var client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+                var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
+                callerAccountId = factor.AccountId;
+                callerUserId = factor.UserId;
+                response = await RemovePasskeyAsync(client, other.Key.Id, grant);
+                break;
+            }
+            case "non-owner-with-passkey":
+            {
+                var (user, client, _) = await SignedInPasskeyUserAsync();
+                var grant = (await GrantOf(await StepUpWithKeyAsync(client, user.Key)))!;
+                callerAccountId = user.AccountId;
+                callerUserId = user.UserId;
+                response = await RemovePasskeyAsync(client, other.Key.Id, grant);
+                break;
+            }
+            case "owner-requirement-off":
+            {
+                var (accountId, userId, key, _, jwt) = await OwnerWithPasskeysAsync(1);
+                using var host = factory.WithWebHostBuilder(builder => builder.UseSetting("TwoFactor:RequireForOwners", "false"));
+                var client = host.CreateClient(TestHarness.Cookieless(factory));
+                client.DefaultRequestHeaders.Authorization = new("Bearer", jwt);
+                var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
+                callerAccountId = accountId;
+                callerUserId = userId;
+                response = await RemovePasskeyAsync(client, other.Key.Id, grant);
+                break;
+            }
+            default:
+                throw new ArgumentOutOfRangeException(nameof(callerKind), callerKind, null);
+        }
+
+        Assert.Equal((HttpStatusCode.NotFound, PasskeyErrorCodes.NotFound), await TitleOf(response));
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(callerAccountId, callerUserId));
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(other.AccountId, other.UserId));
+        Assert.Empty(await AuditRowsAsync(callerAccountId, callerUserId, AuditActions.UserPasskeyRemoved));
+        Assert.Empty(await AuditRowsAsync(other.AccountId, other.UserId, AuditActions.UserPasskeyRemoved));
+    }
 }
