@@ -9,9 +9,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
 // #1274 decision 11, #1443 (record 1282 decision 9): the second-factor half of
-// step-up and change-password. One sequence for both routes: parse a code or
-// consume a StepUp ceremony as the owned transaction's first statement, bind,
-// verify, record passkey use, commit refused outcomes too, and answer 400/429.
+// step-up and change-password. One sequence for both routes: parse the code if
+// given, capture the user's binding before the owned transaction, consume a
+// StepUp ceremony as that transaction's first statement, verify, record passkey
+// use, commit refused outcomes too, and answer 400/429.
 internal sealed class SecondFactorProof(
     AppDbContext db,
     ITwoFactorCredentials twoFactor,
