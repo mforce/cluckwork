@@ -33,6 +33,10 @@ public sealed partial class SecondFactorLoginTests
         return new PasskeyUser(email, accountId, userId, key);
     }
 
+    private Task<uint> SignCountOfAsync(Guid accountId, Guid userId) =>
+        factory.WithTenantScopeAsync(accountId, db => db.UserPasskeys.AsNoTracking()
+            .Where(p => p.UserId == userId).Select(p => p.Data.SignCount).SingleAsync());
+
     private HttpClient Anonymous() => factory.CreateClient(TestHarness.Cookieless(factory));
 
     private async Task<Ceremony> StartPasskeySignInAsync() =>
@@ -334,8 +338,7 @@ public sealed partial class SecondFactorLoginTests
         var clone = user.Key.Clone();
 
         Assert.Equal(HttpStatusCode.OK, (await SignInWithPasskeyAsync(user.Key)).StatusCode);
-        var stored = await factory.WithTenantScopeAsync(user.AccountId, db => db.UserPasskeys.AsNoTracking()
-            .Where(p => p.UserId == user.UserId).Select(p => p.Data.SignCount).SingleAsync());
+        var stored = await SignCountOfAsync(user.AccountId, user.UserId);
         var replay = await SignInWithPasskeyAsync(clone);
 
         Assert.Equal(1u, stored);

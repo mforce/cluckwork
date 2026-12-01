@@ -1,42 +1,69 @@
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// #1274 decision 11: the code half of an enrolled user's step-up and
-// change-password, after CurrentPasswordCheck accepted the password. One
-// sequence for both routes: parse, bind, the owned transaction, the code, the
-// refused outcome's committed charge and the 400/429 answer (decision 12).
-internal static class SecondFactorProof
+// #1274 decision 11, #1443 (record 1282 decision 9): the second-factor half of
+// step-up and change-password. One sequence for both routes: parse a code or
+// consume a StepUp ceremony as the owned transaction's first statement, bind,
+// verify, record passkey use, commit refused outcomes too, and answer 400/429.
+internal sealed class SecondFactorProof(
+    AppDbContext db,
+    ITwoFactorCredentials twoFactor,
+    IPasskeyCredentials passkeys,
+    AuthSecurityEventLogger securityEvents)
 {
     // onAccepted does the route's writes and returns its value, or a failure
     // that rolls the whole unit back. The unit commits after it, and after a
-    // refused code too, so a client that hangs up cannot roll a charge back.
-    // commitFailed maps a failed commit to an answer; without it the failure
-    // propagates.
-    internal static async Task<Result<T>> ProveAsync<T>(
-        AppDbContext db, ITwoFactorCredentials twoFactor, Guid accountId, ApplicationUser user, string? code,
+    // refused proof too, so a client that hangs up cannot roll a charge or a
+    // consumed ceremony back. commitFailed maps a failed commit to an answer;
+    // without it the failure propagates.
+    internal async Task<Result<T>> ProveAsync<T>(
+        Guid accountId, ApplicationUser user, SecondFactorInput input,
         Func<FactorOutcome.Accepted, CancellationToken, Task<Result<T>>> onAccepted,
         Func<Exception, Error>? commitFailed, CancellationToken ct)
     {
-        // The SPA sends an empty field as no code.
-        if (string.IsNullOrWhiteSpace(code))
-            return Result.Failure<T>(SecondFactorErrors.Required);
-        if (!SecondFactorCode.TryParse(code, out var parsed))
-            return Result.Failure<T>(SecondFactorErrors.Incorrect);
+        FactorProof? parsedCode = null;
+        if (input is SecondFactorInput.Code(var raw))
+        {
+            // A user with no authenticator app cannot prove a code, and the SPA
+            // sends an empty field as no code.
+            if (!TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Authenticator)
+                || string.IsNullOrWhiteSpace(raw))
+                return Result.Failure<T>(SecondFactorErrors.Required);
+            if (!SecondFactorCode.TryParse(raw, out var parsed))
+                return Result.Failure<T>(SecondFactorErrors.Incorrect);
+            parsedCode = new FactorProof.Code(parsed);
+        }
 
-        var binding = await BindAsync(db, user, ct);
+        var binding = await BindAsync(user, ct);
         return await AmbientTransaction.RunOwnedAsync(db.Database, async (transaction, token) =>
         {
-            var outcome = await twoFactor.VerifyAsync(accountId, user.Id, new FactorProof.Code(parsed), binding, token);
+            // Record 1282 decision 3: the ceremony is consumed by the owned
+            // transaction's first statement, so every refusal after it spends it.
+            FactorProof proof = input is SecondFactorInput.Passkey passkey
+                ? new FactorProof.Passkey(
+                    await passkeys.ConsumeAsync(passkey.Ceremony, CeremonyPurpose.StepUp, user.Id, token),
+                    passkey.CredentialJson, ExpectedCredentialId: null, passkey.RequestHost)
+                : parsedCode!;
+
+            var outcome = await twoFactor.VerifyAsync(accountId, user.Id, proof, binding, token);
             Result<T> result;
             if (outcome is FactorOutcome.Accepted accepted)
             {
+                if (accepted.Passkey is { } used)
+                    await passkeys.RecordUseAsync(used, accountId, user.Id, token);
                 result = await onAccepted(accepted, token);
                 if (result.IsFailure) return result;
+            }
+            else if (proof is FactorProof.Passkey)
+            {
+                result = Result.Failure<T>(SecondFactorErrors.PasskeyRefused);
             }
             else
             {
@@ -51,6 +78,14 @@ internal static class SecondFactorProof
             {
                 return Result.Failure<T>(commitFailed(ex));
             }
+
+            // Maintainer, 2026-11-30: Auth.PasskeyFailed is written once here
+            // when the passkey step refused the proof — never for a wrong
+            // current password or a weak new password. This differs from
+            // CompleteSecondFactorLoginAsync on purpose.
+            if (proof is FactorProof.Passkey && outcome is not FactorOutcome.Accepted)
+                securityEvents.PasskeyFailed();
+
             return result;
         }, ct);
     }
@@ -68,7 +103,7 @@ internal static class SecondFactorProof
     // failed one advanced neither and leaves the user Modified, which the
     // user-row lock refuses, so it is reloaded. A writer that moved the row
     // meanwhile then fails the binding, and VerifyAsync answers Superseded.
-    private static async Task<ProofBinding> BindAsync(AppDbContext db, ApplicationUser user, CancellationToken ct)
+    private async Task<ProofBinding> BindAsync(ApplicationUser user, CancellationToken ct)
     {
         var entry = db.Entry(user);
         var binding = new ProofBinding(
@@ -78,5 +113,19 @@ internal static class SecondFactorProof
         if (entry.State == EntityState.Modified)
             await entry.ReloadAsync(ct);
         return binding;
+    }
+}
+
+public static class StepUpAndPasswordChangeRegistration
+{
+    // Plain type mappings, never factory delegates, so the MCP secondary-scope
+    // walk follows every dependency.
+    public static IServiceCollection AddStepUpAndPasswordChange(this IServiceCollection services)
+    {
+        services.AddScoped<StepUpGrantToken>();
+        services.AddScoped<SecondFactorProof>();
+        services.AddScoped<IStepUpGrantService, StepUpGrantService>();
+        services.AddScoped<IPasswordChangeService, PasswordChangeService>();
+        return services;
     }
 }

@@ -12,13 +12,15 @@ namespace Cluckwork.Application.Modules.Access.Users;
 // Cluckwork.Infrastructure.Modules.Access.Identity.StepUpGrantService for the full design.
 public interface IStepUpGrantService
 {
-    // Verifies currentPassword for (accountId, userId) and mints a grant bound
-    // to that account+user. Fails non-enumerating: the same error whether the
-    // user cannot be found, belongs to a different account, or the password
-    // is simply wrong. An enrolled user also proves code, parsed only after
-    // the password is checked (#1274 decision 11); anyone else's is ignored.
+    // Verifies currentPassword (and code when enrolled) or passkey for
+    // (accountId, userId) and mints a grant bound to that account+user.
+    // Exactly one of currentPassword and passkey is set (#1443). Fails
+    // non-enumerating: the same error whether the user cannot be found,
+    // belongs to a different account, or the password is wrong; a refused
+    // passkey answers Auth.PasskeyRefused.
     Task<Result<StepUpGrant>> IssueAsync(
-        Guid accountId, Guid userId, string currentPassword, string? code, CancellationToken ct = default);
+        Guid accountId, Guid userId, string? currentPassword, string? code,
+        SecondFactorInput.Passkey? passkey, CancellationToken ct = default);
 
     // Verifies a grant presented for (accountId, userId): well-formed, signed,
     // unexpired, matching account+user, matching the user's CURRENT security

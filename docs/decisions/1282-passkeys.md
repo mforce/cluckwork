@@ -143,6 +143,8 @@ POST /api/v1/auth/step-up                      {"passkey":{"ceremony":"…","cre
 400 (#1274's step-up answers otherwise)
 ```
 
+*Amended 2026-11-30:* A caller with no passkey gets 400 `Auth.PasskeyRefused` from `POST /api/v1/auth/step-up/passkey-options`, which stores nothing, and a passkey from a user who has none is refused at step-up and at change-password; decided by the maintainer on 2026-11-30: "Refuse in all three (Recommended)".
+
 Registering, listing, renaming and removing (#1284):
 
 ```text
@@ -219,7 +221,7 @@ public interface IPasskeyCredentials
 {
 	Task<PasskeyCeremonyStart> StartRegistrationAsync(Guid accountId, Guid userId, string requestHost, CancellationToken ct);   // #1284
 	Task<PasskeyCeremonyStart> StartSignInAsync(string requestHost, CancellationToken ct);                                  // #1285; no user
-	Task<PasskeyCeremonyStart> StartSecondStepAsync(ApplicationUser user, string requestHost, CancellationToken ct);       // #1285; bound
+	Task<PasskeyCeremonyStart> StartBoundAsync(ApplicationUser user, CeremonyPurpose purpose, string requestHost, CancellationToken ct); // #1285, #1443; bound
 	Task<PasskeyOwner?> FindOwnerAsync(string credentialJson, CancellationToken ct);      // reads the JSON's id; the one cross-farm lookup (decision 11)
 	Task<ConsumedCeremony?> ConsumeAsync(Guid ceremony, CeremonyPurpose purpose, Guid? userId, CancellationToken ct);
 		// DELETE … RETURNING by Id alone; the first statement of the caller's owned transaction; null when missing,
@@ -252,7 +254,7 @@ public abstract record RegisterOutcome
 }
 ```
 
-#1284 shipped the registration, list, rename and removal members above in this shape; #1443 adds the Owner's last-factor refusal to the removal path (409 `Auth.LastFactor`).
+#1284 shipped the registration, list, rename and removal members above in this shape; #1443 adds the Owner's last-factor refusal to the removal path (409 `Auth.LastFactor`). *Amended 2026-11-30:* #1443 widened `StartSecondStepAsync` to `StartBoundAsync(ApplicationUser user, CeremonyPurpose purpose, string requestHost, CancellationToken ct)` so the second sign-in step and step-up share one bound-ceremony starter.
 
 `FactorOutcome.Accepted` gains `UserPasskeyInfo? Passkey`, set when a passkey matched, so the caller saves the new sign count and backup state with `RecordUseAsync` after it resolves the tenant (decision 7). `VerifyAsync` takes one proof, `FactorProof`: `Code(SecondFactorCode Value)`, or `Passkey(ConsumedCeremony? Ceremony, string CredentialJson, byte[]? ExpectedCredentialId, string RequestHost)`, with the ceremony `ConsumeAsync` returned (null when it refused it) and the credential ID the server looked up at sign-in (null at the second step). `VerifyAsync` logs no event; each sign-in finish logs `Auth.PasskeyFailed` once at its exit when it refuses a passkey.
 
@@ -366,7 +368,7 @@ A refused passkey never calls `AccessFailedAsync` or `AccountLockout.RecordFaile
 
 Connected-app consent spends the same grant (`OAuthEndpoints.cs:198`), so it follows the same rule with no change of its own.
 
-Change-password follows step-up. Decided by the maintainer on 2026-11-17: "Password + passkey (Recommended)". A user with a passkey and no app changes the password with the current password and a passkey; a user with the app sends a code or a passkey; a user with neither sends the password, as today. `ChangeOwnPasswordAsync` gains the passkey as `IssueAsync` does, in #1443. It uses the step-up options route and a `StepUp` ceremony bound to the caller, so both consumers check the same purpose and user. The forced-change path never needs a passkey (decision 19), so `MustChangePasswordMiddleware`'s allowed paths do not change.
+Change-password follows step-up. Decided by the maintainer on 2026-11-17: "Password + passkey (Recommended)". A user with a passkey and no app changes the password with the current password and a passkey; a user with the app sends a code or a passkey; a user with neither sends the password, as today. `ChangeOwnPasswordAsync` gains the passkey as `IssueAsync` does, in #1443. It uses the step-up options route and a `StepUp` ceremony bound to the caller, so both consumers check the same purpose and user. The forced-change path never needs a passkey (decision 19), so `MustChangePasswordMiddleware`'s allowed paths do not change. *Amended 2026-11-30:* the same rule holds for change-password (see the step-up block above).
 
 Every user keeps a password; nothing removes it, and recovery uses it (decision 10). There are no passkey-only users.
 
@@ -438,7 +440,7 @@ Found by `grep -rn TwoFactorEnabled src` and `grep -rn Enrolled src` at 204585d5
 | `IdentityProvider.ListUsersAsync` (`IdentityProvider.Users.cs:153,157`), `UserSummary`, `UserResponse` (`UserEndpoints.cs:456,489`) | the Users page | `TwoFactorEnabled` | unchanged; `PasskeyCount` is added, and the page offers **Remove passkeys** when it is above 0 | #1284 |
 | `EnrolledSessionOptions` (`EnrolledSessionOptions.cs:12`), `EnsureEnrolledSessionCap` (`CluckworkIdentityServiceCollectionExtensions.cs:238`) | the setting | name only | unchanged; the setting keeps its name, and its doc text says "the app or a passkey" | #1443 |
 
-Each changed reader that reads `PasskeyCount` is a row in the passkey ownership walk (G7.6); the `TwoFactorEnabled` rows stay in `TwoFactorOwnershipTests`. Those rows are keyed by display signature (`TwoFactorOwnershipTests.cs:41-57`), so #1443 updates the `StepUpGrantService.IssueAsync` and `IdentityProvider.ChangeOwnPasswordAsync` rows when their signatures change, and #1285 adds a row for `IdentityProvider.PasskeyLoginAsync`, which reads `SecondFactorSignIns` for its binding as the password step does.
+Each changed reader that reads `PasskeyCount` is a row in the passkey ownership walk (G7.6); the `TwoFactorEnabled` rows stay in `TwoFactorOwnershipTests`. Those rows are keyed by display signature (`TwoFactorOwnershipTests.cs:41-57`), and #1285 adds a row for `IdentityProvider.PasskeyLoginAsync`, which reads `SecondFactorSignIns` for its binding as the password step does. *Amended 2026-11-30:* #1443 removed the `StepUpGrantService.IssueAsync` and `IdentityProvider.ChangeOwnPasswordAsync` rows instead of updating them, because both readers (`StepUpGrantService.IssueAsync` and `PasswordChangeService.ChangeOwnPasswordAsync`, after #1443 moved change-password out of `IdentityProvider`) now go through `TwoFactorCredentials.SecondFactorsOf` inside the owner (limit of the walks: a reader that goes through `SecondFactorsOf` needs no row in either walk).
 
 #### 19. Forced password change, events and audit
 

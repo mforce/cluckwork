@@ -126,9 +126,11 @@ public interface IAccessModule
     Task<Result<TokenPair>> RemovePasskeyAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, byte[] credentialId, CancellationToken ct);
 
-    // An enrolled user also proves code; anyone else's code is ignored.
+    // A passkey alone, or the password (and a code for an enrolled user).
+    // Answers Passkeys.Off while Passkeys:Origins does not name passkey.RequestHost.
     Task<Result<StepUpGrant>> IssueStepUpGrantAsync(
-        Guid accountId, Guid userId, string currentPassword, string? code, CancellationToken ct);
+        Guid accountId, Guid userId, string? currentPassword, string? code,
+        SecondFactorInput.Passkey? passkey, CancellationToken ct);
 
     // #798 — spends a step-up grant on a decision outside user administration: approving
     // a connected app. Validates and consumes it exactly as the gated user operations do.

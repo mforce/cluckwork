@@ -4,6 +4,7 @@ using Cluckwork.Api.Hosting;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Domain.Modules.Farm.Contracts;
+using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -55,9 +56,14 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
             : null;
     }
 
-    private static async Task<(HttpStatusCode, string?)> TitleOf(HttpResponseMessage response) =>
-        (response.StatusCode, response.Content.Headers.ContentLength == 0 ? null
-            : (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+    private static async Task<(HttpStatusCode, string?)> TitleOf(HttpResponseMessage response)
+    {
+        if (response.Content.Headers.ContentLength == 0)
+            return (response.StatusCode, null);
+
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return (response.StatusCode, body.TryGetProperty("title", out var title) ? title.GetString() : null);
+    }
 
     // G7.8: the routes that run a ceremony answer 404.
     [Fact]
@@ -99,6 +105,93 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
             TestHarness.SecondFactorPath + "/passkey-options", new { challenge })));
         Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(await anonymous.PostAsJsonAsync(
             TestHarness.SecondFactorPath, new { challenge, passkey = new { ceremony = Guid.NewGuid(), credential } })));
+    }
+
+    // #1443 (record 1282 decision 5): while passkeys are off, the step-up
+    // options route and passkey answers at step-up and change-password answer
+    // 404 Passkeys.Off without spending a ceremony, charging a counter or
+    // logging an event; a seeded passkey user's password alone still answers
+    // 400 Auth.SecondFactorRequired on both routes.
+    [Fact]
+    public async Task APasskeyUsersStepUpAndChangePassword_Answer404Off_AndPasswordAloneIsSecondFactorRequired_WhilePasskeysAreOff()
+    {
+        var email = $"off-stepup-{Guid.NewGuid():N}@test.local";
+        var (accountId, userId, client) = await SignedInAsync(email);
+        await factory.SeedPasskeysAsync(accountId, userId, 1);
+        var ceremonyId = Guid.NewGuid();
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Cluckwork.Infrastructure.Persistence.AppDbContext>();
+            db.PasskeyCeremonies.Add(new PasskeyCeremony
+            {
+                Id = ceremonyId, Purpose = CeremonyPurpose.StepUp, UserId = userId,
+                State = "state", ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
+            });
+            await db.SaveChangesAsync();
+        }
+        var passkey = new { ceremony = ceremonyId, credential = new { id = "AQID" } };
+        var newPassword = TemporaryPassword.Generate();
+        var eventsBefore = factory.Sink.Events.Count;
+
+        var options = await client.PostAsync("/api/v1/auth/step-up/passkey-options", null);
+        var stepUpPasskey = await client.PostWithKeyAsync("/api/v1/auth/step-up", Guid.NewGuid().ToString(), new { passkey });
+        var changePasskey = await client.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword, passkey });
+        var stepUpPassword = await client.PostWithKeyAsync("/api/v1/auth/step-up", Guid.NewGuid().ToString(),
+            new { password = TestHarness.Password });
+        var changePassword = await client.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword });
+
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(options));
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(stepUpPasskey));
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(changePasskey));
+        Assert.Equal((HttpStatusCode.BadRequest, "Auth.SecondFactorRequired"), await TitleOf(stepUpPassword));
+        Assert.Equal((HttpStatusCode.BadRequest, "Auth.SecondFactorRequired"), await TitleOf(changePassword));
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Cluckwork.Infrastructure.Persistence.AppDbContext>();
+            Assert.True(await db.PasskeyCeremonies.AnyAsync(c => c.Id == ceremonyId), "Passkeys.Off spent an existing ceremony");
+        }
+        var counters = await factory.WithTenantScopeAsync(accountId, db => db.Users.AsNoTracking()
+            .Where(u => u.Id == userId).Select(u => new { u.AccessFailedCount, u.SecondFactorFailures }).SingleAsync());
+        Assert.Equal(new { AccessFailedCount = 0, SecondFactorFailures = 0 }, counters);
+        var loggedEvents = factory.Sink.Events.Skip(eventsBefore)
+            .Where(e => e.Properties.TryGetValue("SecurityEvent", out var v)
+                && v is ScalarValue { Value: Cluckwork.Application.Common.SecurityEvents.PasskeyFailed
+                    or Cluckwork.Application.Common.SecurityEvents.LoginFailed })
+            .ToList();
+        Assert.Empty(loggedEvents);
+    }
+
+    // #1443 (record 1282 decision 5): while passkeys are off, change-password
+    // without a passkey still works for an unenrolled user (password only) and
+    // for an app-only user (password and a code).
+    [Fact]
+    public async Task NonPasskeyChangePassword_StillWorks_WhilePasskeysAreOff()
+    {
+        var plainEmail = $"off-cp-plain-{Guid.NewGuid():N}@test.local";
+        var (_, _, plainClient) = await SignedInAsync(plainEmail);
+        var plainNewPassword = TemporaryPassword.Generate();
+
+        var plainResponse = await plainClient.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword = plainNewPassword });
+
+        Assert.Equal(HttpStatusCode.OK, plainResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await factory.TryLoginAsync(plainEmail, plainNewPassword)).StatusCode);
+
+        var appEmail = $"off-cp-app-{Guid.NewGuid():N}@test.local";
+        await SignedInAsync(appEmail);
+        var factor = await factory.EnrolTwoFactorAsync(appEmail);
+        var appClient = factory.CreateAuthedClient((await factory.LoginAsync(appEmail)).AccessToken);
+        var appNewPassword = TemporaryPassword.Generate();
+
+        var appResponse = await appClient.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
+            new { currentPassword = TestHarness.Password, newPassword = appNewPassword, code = factor.RecoveryCodes[0] });
+
+        Assert.Equal(HttpStatusCode.OK, appResponse.StatusCode);
+        var loginCheck = await factory.TryLoginAsync(appEmail, appNewPassword);
+        Assert.Equal(HttpStatusCode.Unauthorized, loginCheck.StatusCode);
+        Assert.Equal("Auth.SecondFactorRequired", (await TestHarness.ReadProblemAsync(loginCheck)).GetProperty("title").GetString());
     }
 
     // Decision 5: a finish while off answers 404 before the grant is read, so a

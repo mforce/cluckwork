@@ -590,6 +590,8 @@ public sealed partial class SecondFactorLoginTests
         ["RemovePasskey"] = "no body; the credential id rides in the route and the grant in the step-up header",
         // #1285
         ["StartPasskeySignIn"] = "no body; the route reads only the request's host",
+        // #1443
+        ["StartStepUpPasskey"] = "no body; the route reads only the session and the request's host",
     };
 
     // The only route under the prefixes marked as reading its body by hand.

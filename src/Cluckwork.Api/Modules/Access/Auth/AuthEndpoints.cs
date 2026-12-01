@@ -138,11 +138,8 @@ public static partial class AuthEndpoints
         group.MapPost("/change-password", ChangePassword)
             .RequireAuthorization()
             .RequireRateLimiting(RateLimitingOptions.LoginPolicyName)
-            // #309 — 4 KB, not 2 KB: two maximum-length (256-char) passwords
-            // escaped by System.Text.Json's default \uXXXX encoder (see the
-            // login comment above) measured at ~3.1 KB; 4 KB still caps the body
-            // ahead of binding and the current-password PBKDF2 verify.
-            .WithMaxRequestBodyBytes(4096)
+            // 8 KB: carries a passkey assertion (#1443).
+            .WithMaxRequestBodyBytes(8192)
             .WithName("ChangeOwnPassword")
             .WithSummary("Change your own password; signs out other devices.");
 
@@ -158,11 +155,10 @@ public static partial class AuthEndpoints
         group.MapPost("/step-up", StepUp)
             .RequireAuthorization()
             .RequireRateLimiting(RateLimitingOptions.LoginPolicyName)
-            // A single ≤256-char password; mirrors change-password's 4 KB cap
-            // (System.Text.Json's \uXXXX escaping of non-ASCII, #309).
-            .WithMaxRequestBodyBytes(4096)
+            // 8 KB: carries a passkey assertion, matching the second sign-in step (#1443).
+            .WithMaxRequestBodyBytes(8192)
             .WithName("StepUp")
-            .WithSummary("Re-confirm the current password; returns a short-lived step-up grant.");
+            .WithSummary("Re-confirm the current password (and code) or a passkey; returns a short-lived step-up grant.");
 
         // #1280 — under /api/v1/auth so the fresh pair can rotate the refresh
         // cookie, which is path-scoped there. Not rate-limited: the step-up
@@ -271,8 +267,9 @@ public sealed record SecondFactorLoginRequest(string Challenge, string? Code, Pa
     public override string ToString() => "[redacted]";
 }
 
-// Code is an authenticator or recovery code, which an enrolled user must send.
-public sealed record ChangeOwnPasswordRequest(string CurrentPassword, string NewPassword, string? Code = null)
+// Code or Passkey is the second factor when the user has the app or a passkey (#1443).
+public sealed record ChangeOwnPasswordRequest(
+    string CurrentPassword, string NewPassword, string? Code = null, PasskeyAnswer? Passkey = null)
 {
     public override string ToString() => "[redacted]";
 }
@@ -285,9 +282,9 @@ public sealed record AccessTokenResponse(string AccessToken, DateTimeOffset Acce
     public override string ToString() => "[redacted]";
 }
 
-// Code is an authenticator or recovery code, which an enrolled user must send.
-// Both members are credentials, so the record never prints them.
-public sealed record StepUpRequest(string Password, string? Code = null)
+// Either Password (with an optional Code) or Passkey (#1443).
+// Every member is a credential, so the record never prints them.
+public sealed record StepUpRequest(string? Password = null, string? Code = null, PasskeyAnswer? Passkey = null)
 {
     public override string ToString() => "[redacted]";
 }

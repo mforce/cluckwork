@@ -155,7 +155,9 @@ public sealed class AccessModule(
 
     public Task<Result<TokenPair>> ChangeOwnPasswordAsync(
         ChangeOwnPasswordCommand command, Guid accountId, Guid userId, CancellationToken ct) =>
-        changeOwnPassword.HandleAsync(command, accountId, userId, ct);
+        command.Passkey is { } passkey
+            ? WhenPasskeysOnAsync(passkey.RequestHost, () => changeOwnPassword.HandleAsync(command, accountId, userId, ct))
+            : changeOwnPassword.HandleAsync(command, accountId, userId, ct);
 
     // #1274 decision 8: an enrolled user's step-up proved the password and a
     // code, so the grant is the proof.
@@ -181,12 +183,6 @@ public sealed class AccessModule(
         WithGrantAsync(accountId, userId, stepUpToken,
             () => identity.RegenerateRecoveryCodesAsync(accountId, userId, credentialEpoch, ct), ct);
 
-    // #1282 decision 5: the routes that run a ceremony answer Passkeys.Off
-    // while Passkeys:Origins does not name this host, the finish before its
-    // step-up grant is read, so the grant stays unspent.
-    private static readonly Error PasskeysOff =
-        new(PasskeyErrorCodes.Off, "Passkeys are not available at this address.");
-
     public Task<Result<PasskeyCeremonyStart>> StartPasskeyRegistrationAsync(
         Guid accountId, Guid userId, string requestHost, CancellationToken ct) =>
         WhenPasskeysOnAsync(requestHost,
@@ -200,7 +196,7 @@ public sealed class AccessModule(
             () => passkeys.RegisterPasskeyAsync(accountId, userId, credentialEpoch, ceremony, credentialJson, name, requestHost, ct), ct));
 
     private Task<Result<T>> WhenPasskeysOnAsync<T>(string requestHost, Func<Task<Result<T>>> work) =>
-        passkeyOrigins.Value.IsOnFor(requestHost) ? work() : Task.FromResult(Result.Failure<T>(PasskeysOff));
+        passkeyOrigins.Value.IsOnFor(requestHost) ? work() : Task.FromResult(Result.Failure<T>(SecondFactorErrors.PasskeysOff));
 
     // Enabled: this host runs passkey ceremonies. The list itself works while off.
     public async Task<PasskeyList> ListPasskeysAsync(Guid accountId, Guid userId, string requestHost, CancellationToken ct) =>
@@ -226,8 +222,11 @@ public sealed class AccessModule(
     }
 
     public Task<Result<StepUpGrant>> IssueStepUpGrantAsync(
-        Guid accountId, Guid userId, string currentPassword, string? code, CancellationToken ct) =>
-        stepUp.IssueAsync(accountId, userId, currentPassword, code, ct);
+        Guid accountId, Guid userId, string? currentPassword, string? code,
+        SecondFactorInput.Passkey? passkey, CancellationToken ct) =>
+        passkey is not null
+            ? WhenPasskeysOnAsync(passkey.RequestHost, () => stepUp.IssueAsync(accountId, userId, currentPassword, code, passkey, ct))
+            : stepUp.IssueAsync(accountId, userId, currentPassword, code, passkey: null, ct);
 
     public Task<Result> ConsumeStepUpGrantAsync(
         Guid accountId, Guid userId, string? stepUpToken, CancellationToken ct) =>

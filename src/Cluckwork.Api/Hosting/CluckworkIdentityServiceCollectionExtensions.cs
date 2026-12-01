@@ -175,7 +175,7 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         // just reaches the scoped AppDbContext directly. Registered via an
         // Infrastructure extension because the concrete type is internal.
         services.AddPersistentStepUpGrantRegistry();
-        services.AddScoped<IStepUpGrantService, StepUpGrantService>();
+        services.AddStepUpAndPasswordChange();
         // #1274 — the one owner of two-factor state; internal, so registered
         // through its Infrastructure extension like the registry above.
         services.AddTwoFactorCredentials();
@@ -356,7 +356,7 @@ internal static class CluckworkIdentityServiceCollectionExtensions
 
         // BOTH keys, because both fail the same way and only one of them was ever
         // looked at here. The private key is read per-request by JwtTokenService
-        // and StepUpGrantService, so a corrupt one boots green and then 500s the
+        // and StepUpGrantToken, so a corrupt one boots green and then 500s the
         // login it is needed for — the same defect as the public key, one file
         // over.
         EnsureUsable("Jwt:PublicKeyPem", publicKeyPem);

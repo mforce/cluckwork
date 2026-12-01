@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Common;
@@ -37,7 +38,7 @@ public static partial class AuthEndpoints
             ? Results.Ok(OptionsResponse(result.Value))
             : LoginStepProblem(result.Error, refusedStatus: null);
 
-    private static PasskeyOptionsResponse OptionsResponse(PasskeyCeremonyStart start) =>
+    internal static PasskeyOptionsResponse OptionsResponse(PasskeyCeremonyStart start) =>
         new(start.Ceremony, JsonSerializer.Deserialize<JsonElement>(start.OptionsJson));
 
     // 401 when the user must sign in again, and for a refused passkey sign-in;
@@ -57,6 +58,22 @@ public static partial class AuthEndpoints
     // The browser's PublicKeyCredential JSON, passed to Identity unparsed.
     private static string? CredentialJsonOf(JsonElement? credential) =>
         credential is { ValueKind: JsonValueKind.Object } json ? json.GetRawText() : null;
+
+    private static bool TryReadPasskey(
+        PasskeyAnswer? answer, HttpRequest http,
+        out SecondFactorInput.Passkey? passkey, [NotNullWhen(false)] out IResult? invalid)
+    {
+        passkey = null;
+        invalid = null;
+        if (answer is null) return true;
+        if (CredentialJsonOf(answer.Credential) is not { } credential)
+        {
+            invalid = MissingCredential();
+            return false;
+        }
+        passkey = new SecondFactorInput.Passkey(answer.Ceremony, credential, http.Host.Host);
+        return true;
+    }
 
     private static IResult MissingCredential() =>
         Results.ValidationProblem(new Dictionary<string, string[]> { ["credential"] = ["The passkey response is missing."] });
