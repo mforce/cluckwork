@@ -109,7 +109,7 @@ public sealed partial class SecondFactorLoginTests
                 "suspension" => (await scope.ServiceProvider.GetRequiredService<AccountSuspensionService>().SuspendAsync(accountId, "test")).IsSuccess,
                 "authenticator replacement" => await ReplaceAuthenticatorAsync(scope, factor),
                 "turn-off" => (await identity.TurnOffTwoFactorAsync(accountId, factor.UserId,
-                    (await FactorStateAsync(accountId, factor.UserId)).Epoch)).IsSuccess,
+                    (await FactorStateAsync(accountId, factor.UserId)).Epoch, keepLastFactor: false)).IsSuccess,
                 "Owner two-factor reset" => (await identity.ResetUserTwoFactorAsync(accountId, factor.UserId, ownerId)).IsSuccess,
                 _ => throw new ArgumentOutOfRangeException(nameof(change)),
             };

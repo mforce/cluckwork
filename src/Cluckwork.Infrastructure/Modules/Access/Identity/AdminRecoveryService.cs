@@ -151,7 +151,7 @@ public sealed class AdminRecoveryService(
 
             // #1274 decision 16: before anything else is modified, because
             // ClearAsync reloads the locked row.
-            var cleared = await twoFactor.ClearAsync(target.AccountId, target.Id, token);
+            var cleared = await twoFactor.ClearAsync(target.AccountId, target.Id, keepLastFactor: false, token);
             if (cleared == ClearOutcome.NotFound)
                 return Result.Failure<AdminRecoveryResult>(Error.NotFound("Recovery", normalized));
 

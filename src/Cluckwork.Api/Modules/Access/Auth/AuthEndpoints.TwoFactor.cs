@@ -23,15 +23,9 @@ public static partial class AuthEndpoints
     {
         if (!currentUser.IsResolved || !tenant.IsResolved || ActingEpoch(user) is not { } epoch)
             return Results.Unauthorized();
-        // #1281 — every Owner must use two-factor, so the refusal comes before
-        // the grant is spent. The role claim is current: a role change bumps
-        // the epoch, which turn-off compares under the row lock. With the
-        // requirement off, an Owner turns it off like anyone else.
-        if (ownerGrace.Value.RequireForOwners && user.IsInRole(Roles.Owner))
-            return Results.Problem("An Owner cannot turn off two-factor authentication. Replace your authenticator instead.",
-                statusCode: StatusCodes.Status403Forbidden, title: EnrolmentErrorCodes.OwnerCannotTurnOff);
 
-        var result = await access.TurnOffTwoFactorAsync(tenant.AccountId, currentUser.UserId, epoch, stepUpToken, ct);
+        var result = await access.TurnOffTwoFactorAsync(
+            tenant.AccountId, currentUser.UserId, epoch, stepUpToken, keepLastFactor: KeepLastFactor(user, ownerGrace), ct);
         if (!result.IsSuccess) return StepUpRouteProblem(result.Error);
         if (result.Value is not { } pair) return Results.NoContent();
 
@@ -105,6 +99,11 @@ public static partial class AuthEndpoints
         return result.IsSuccess ? Results.Ok(new RecoveryCodesResponse(result.Value)) : StepUpRouteProblem(result.Error);
     }
 
+    // True when the caller is an Owner and TwoFactor:RequireForOwners is on,
+    // so turn-off and passkey removal refuse to leave the Owner with no factor.
+    private static bool KeepLastFactor(ClaimsPrincipal user, IOptions<OwnerGraceOptions> ownerGrace) =>
+        ownerGrace.Value.RequireForOwners && user.IsInRole(Roles.Owner);
+
     private static int? ActingEpoch(ClaimsPrincipal user) =>
         int.TryParse(user.FindFirst("credential_epoch")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var epoch)
             ? epoch
@@ -119,12 +118,11 @@ public static partial class AuthEndpoints
     internal static IResult StepUpRouteProblem(Error error) =>
         Results.Problem(error.Description, title: error.Code, statusCode: error.Code switch
         {
-            StepUpErrorCodes.Required => StatusCodes.Status403Forbidden,
+            StepUpErrorCodes.Required or EnrolmentErrorCodes.OwnerCannotTurnOff => StatusCodes.Status403Forbidden,
             CredentialErrorCodes.Superseded => StatusCodes.Status401Unauthorized,
-            EnrolmentErrorCodes.NotEnabled => StatusCodes.Status409Conflict,
+            EnrolmentErrorCodes.NotEnabled or PasskeyErrorCodes.LimitReached or PasskeyErrorCodes.LastFactor => StatusCodes.Status409Conflict,
             PasskeyErrorCodes.Off or PasskeyErrorCodes.NotFound => StatusCodes.Status404NotFound,
             PasskeyErrorCodes.Refused => StatusCodes.Status400BadRequest,
-            PasskeyErrorCodes.LimitReached => StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"No answer is mapped for {error.Code}."),
         });
 }

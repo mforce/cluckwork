@@ -238,7 +238,7 @@ public sealed partial class SecondFactorLoginTests
         var credentials = scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TestHarness.InTransactionAsync(db, ct => credentials.ClearAsync(accountId, userId, ct)));
+            TestHarness.InTransactionAsync(db, ct => credentials.ClearAsync(accountId, userId, keepLastFactor: false, ct)));
 
         Assert.Equal(rowsBefore.Order(), (await TwoFactorRowsAsync(accountId, userId)).Order());
     }

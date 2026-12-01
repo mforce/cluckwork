@@ -11,15 +11,22 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 public sealed partial class IdentityProvider
 {
     public Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-        Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
+        Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
+            // ActingSessionIsCurrentAsync takes the user-row lock and compares
+            // credentialEpoch first, so the token's role claim behind
+            // keepLastFactor is current here: ChangeUserRoleAsync bumps
+            // CredentialEpoch on every real role change
+            // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
             if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
                 return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
 
-            var outcome = await twoFactor.ClearAsync(accountId, userId, token);
+            var outcome = await twoFactor.ClearAsync(accountId, userId, keepLastFactor: keepLastFactor, token);
             if (outcome == ClearOutcome.NotFound)
                 return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
+            if (outcome == ClearOutcome.OwnerCannotTurnOff)
+                return Result.Failure<TokenPair?>(SecondFactorErrors.OwnerCannotTurnOff);
             if (outcome != ClearOutcome.Cleared)
             {
                 await transaction.CommitAsync(token);
@@ -47,7 +54,7 @@ public sealed partial class IdentityProvider
             if (actor.IsFailure)
                 return actor;
 
-            switch (await twoFactor.ClearAsync(accountId, userId, token))
+            switch (await twoFactor.ClearAsync(accountId, userId, keepLastFactor: false, token))
             {
                 case ClearOutcome.NotFound:
                     return Result.Failure(Error.NotFound("Users", userId));

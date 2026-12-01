@@ -160,7 +160,7 @@ public sealed partial class SecondFactorLoginTests
         public Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct) =>
             inner.RegenerateRecoveryCodesAsync(accountId, userId, ct);
 
-        public Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct) =>
-            inner.ClearAsync(accountId, userId, ct);
+        public Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, bool keepLastFactor, CancellationToken ct) =>
+            inner.ClearAsync(accountId, userId, keepLastFactor: keepLastFactor, ct);
     }
 }

@@ -33,6 +33,15 @@ internal static class SecondFactorErrors
     // #1282 decision 12: one body for every refused passkey.
     internal static readonly Error PasskeyRefused = new(PasskeyErrorCodes.Refused, "That passkey did not work. Try again.");
 
+    // #1281, #1443: an Owner keeps at least one second factor while RequireForOwners is on.
+    internal static readonly Error OwnerCannotTurnOff = new(
+        EnrolmentErrorCodes.OwnerCannotTurnOff,
+        "An Owner cannot turn off two-factor authentication. Replace your authenticator instead.");
+
+    internal static readonly Error LastFactor = new(
+        PasskeyErrorCodes.LastFactor,
+        "An Owner must keep at least one passkey or an authenticator app.");
+
     // Step-up and change-password (decision 12): every refusal is 400 or 429,
     // never 401, and a superseded proof reads as a wrong current password.
     internal static Error ForPrivilegedAction(FactorOutcome refused) => refused switch

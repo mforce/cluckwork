@@ -88,9 +88,10 @@ public interface IAccessModule
         ChangeOwnPasswordCommand command, Guid accountId, Guid userId, CancellationToken ct);
 
     // Null when the user was not enrolled, so no session changed.
-    // credentialEpoch is the acting token's claim.
+    // credentialEpoch is the acting token's claim; keepLastFactor refuses an
+    // Owner with no passkey before the grant is spent and under the lock.
     Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, CancellationToken ct);
+        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, bool keepLastFactor, CancellationToken ct);
 
     // #1277 — the caller's own enrolment. Start and regenerate spend a
     // step-up grant: a password-only grant can only come from an unenrolled
@@ -124,7 +125,7 @@ public interface IAccessModule
     Task<Result> RenamePasskeyAsync(Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct);
 
     Task<Result<TokenPair>> RemovePasskeyAsync(
-        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, byte[] credentialId, CancellationToken ct);
+        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, byte[] credentialId, bool keepLastFactor, CancellationToken ct);
 
     // A passkey alone, or the password (and a code for an enrolled user).
     // Answers Passkeys.Off while Passkeys:Origins does not name passkey.RequestHost.

@@ -27,10 +27,11 @@ public interface ITwoFactorCredentials
     Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct);
 
     // Never reads a protected value, so recover-admin runs it under any key ring.
-    Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct);
+    // keepLastFactor refuses an Owner who has no passkey, under the user-row lock.
+    Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, bool keepLastFactor, CancellationToken ct);
 }
 
-public enum ClearOutcome { NotFound, NotEnrolled, PendingDeleted, Cleared }
+public enum ClearOutcome { NotFound, NotEnrolled, PendingDeleted, Cleared, OwnerCannotTurnOff }
 
 // #1285 (record 1282 "Checking a passkey"): the one proof VerifyAsync checks,
 // a parsed code or a passkey assertion.

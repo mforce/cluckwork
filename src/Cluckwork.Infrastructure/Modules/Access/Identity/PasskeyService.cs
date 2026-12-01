@@ -92,13 +92,25 @@ internal sealed class PasskeyService(
     // compared under the lock; a removal ends every other session and
     // connected app, and this one gets a fresh pair.
     public Task<Result<TokenPair>> RemovePasskeyAsync(
-        Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, CancellationToken ct = default) =>
+        Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, bool keepLastFactor, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
+            // ActingSessionIsCurrentAsync takes the user-row lock and compares
+            // credentialEpoch first, so the token's role claim behind
+            // keepLastFactor is current here: ChangeUserRoleAsync bumps
+            // CredentialEpoch on every real role change
+            // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
             if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
                 return Result.Failure<TokenPair>(UserSessionControl.CredentialsSuperseded);
-            if (!await passkeys.RemoveAsync(accountId, userId, credentialId, token))
-                return Result.Failure<TokenPair>(PasskeyNotFound);
+            switch (await passkeys.RemoveAsync(accountId, userId, credentialId, keepLastFactor: keepLastFactor, token))
+            {
+                case RemovePasskeyOutcome.LastFactor:
+                    return Result.Failure<TokenPair>(SecondFactorErrors.LastFactor);
+                case RemovePasskeyOutcome.NotFound:
+                    return Result.Failure<TokenPair>(PasskeyNotFound);
+                case RemovePasskeyOutcome.Removed:
+                    break;
+            }
 
             var pair = await sessions.ReissueActingSessionAsync(accountId, userId, token);
             await audit.WriteAsync(AuditActions.UserPasskeyRemoved, "User", userId, reason: null, details: null, ct: token);

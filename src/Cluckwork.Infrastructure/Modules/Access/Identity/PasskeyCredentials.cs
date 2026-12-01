@@ -297,18 +297,23 @@ internal sealed class PasskeyCredentials(
 
     // Decision 10: the row is found by user, farm and credential id under the
     // lock, and the count drops by the rows actually deleted (G7.13).
-    public async Task<bool> RemoveAsync(Guid accountId, Guid userId, byte[] credentialId, CancellationToken ct)
+    public async Task<RemovePasskeyOutcome> RemoveAsync(
+        Guid accountId, Guid userId, byte[] credentialId, bool keepLastFactor, CancellationToken ct)
     {
         RequireTenant(accountId);
         var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
-        if (user is null) return false;
+        if (user is null) return RemovePasskeyOutcome.NotFound;
+        if (keepLastFactor && TwoFactorCredentials.PasskeyRemovalLeavesNoFactor(
+            hasAuthenticator: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Authenticator),
+            passkeyCount: user.PasskeyCount))
+            return RemovePasskeyOutcome.LastFactor;
 
         var deleted = await Rows(accountId, userId).Where(p => p.CredentialId == credentialId).ExecuteDeleteAsync(ct);
-        if (deleted == 0) return false;
+        if (deleted == 0) return RemovePasskeyOutcome.NotFound;
 
         user.PasskeyCount -= deleted;
         await MarkFactorChangedAsync(user);
-        return true;
+        return RemovePasskeyOutcome.Removed;
     }
 
     public async Task<int?> RemoveAllAsync(Guid accountId, Guid userId, CancellationToken ct)
