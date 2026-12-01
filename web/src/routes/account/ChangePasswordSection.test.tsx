@@ -62,7 +62,7 @@ afterEach(() => {
 });
 
 describe("ChangePasswordSection (#1443)", () => {
-  it("passkey-only user keeps 3 password fields, sees passkey line, checks client validation before prompting, then sends passkey (Q3)", async () => {
+  it("passkey-only user keeps 3 password fields, sees passkey line, checks client validation before prompting, then sends passkey", async () => {
     auth.hasPasskey = true;
     const answer = passkeyAnswer();
     mockAssertPasskey.mockResolvedValueOnce(answer);
@@ -95,7 +95,7 @@ describe("ChangePasswordSection (#1443)", () => {
     expect(screen.getByLabelText(/Current password/)).toHaveValue("");
   });
 
-  it("passkey + app user can switch to authenticator code and back (Q3)", async () => {
+  it("passkey + app user can switch to authenticator code and back", async () => {
     auth.hasPasskey = true;
     auth.twoFactor = true;
     mockChangePassword.mockResolvedValueOnce(undefined);
@@ -116,7 +116,7 @@ describe("ChangePasswordSection (#1443)", () => {
     expect(mockChangePassword).toHaveBeenCalledWith({ currentPassword: current, newPassword: next, code });
   });
 
-  it("passkey-only user blocked by passkeys off or unsupported browser sees warning and disabled submit (Q2)", () => {
+  it("passkey-only user blocked by passkeys off or unsupported browser sees warning and disabled submit", () => {
     auth.hasPasskey = true;
 
     const { unmount } = render(<ChangePasswordSection passkeysOff onPasskeysOff={vi.fn()} />);
@@ -130,7 +130,7 @@ describe("ChangePasswordSection (#1443)", () => {
     expect(submitButton()).toBeDisabled();
   });
 
-  it("passkey + app user when passkeys are off sees only code field with no passkey wording (Q2)", () => {
+  it("passkey + app user when passkeys are off sees only code field with no passkey wording", () => {
     auth.hasPasskey = true;
     auth.twoFactor = true;
 

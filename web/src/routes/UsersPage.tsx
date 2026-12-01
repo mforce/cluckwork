@@ -147,10 +147,10 @@ export function UsersPage() {
 
 
 
-  // One hook per dialog feature (#1215): each owns its dialog's state and
-  // handlers. The flight guard, the message slots and the idempotency keys
-  // stay here (#703), as do the step-up proofs and the picker state the
-  // effects above clear and seed (#308).
+  // One hook per dialog feature (#1215): each owns its dialog's state,
+  // step-up proof and handlers. The flight guard, the message slots, the
+  // idempotency keys (#703) and the picker state the effects above clear and
+  // seed stay here (#308).
   const passkeyConfig = { passkeysOff, onPasskeysOff: markPasskeysOff };
   const create = useCreateUser({ dialog, setUsers, keyFor, clearKey, setMessage, ...passkeyConfig });
   const { openCreate } = create;

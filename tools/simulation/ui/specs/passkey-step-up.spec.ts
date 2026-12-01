@@ -2,7 +2,7 @@
 // Owner last-factor rules with Chrome's virtual authenticator over the TLS
 // proxy (PASSKEY_BASE_URL).
 //
-// Isolated from passkey.spec.ts (Amendment D) and never mutates
+// Kept in its own spec file separate from passkey.spec.ts, and never mutates
 // twoFactorOwner() or owner() — creates a fresh disposable Owner and Worker so
 // twoFactorOwner()'s password, authenticator step and passkey signCount remain
 // untouched for every other spec.
@@ -136,7 +136,7 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     await page.getByRole("button", { name: tEn("nav:signOut") }).click();
     await expect(page).toHaveURL(/\/login$/);
 
-    // 2. Fresh Owner signs in, sees deadline banner on Dashboard, clicks Set up -> focuses Security with no dialog (Q7 A).
+    // 2. Fresh Owner signs in, sees deadline banner on Dashboard, clicks Set up -> focuses Security with no dialog.
     const auth = await attachAuthenticator(page, null);
     await page.goto("/");
     await submitSignIn(page, { email: ownerEmail, password: ownerPassword, role: "Owner", spaRole: "Admin", isAdmin: true });
@@ -160,7 +160,7 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     await expect(page.getByRole("heading", { name: tEn("account:passkeyCreatedHeading") })).toBeVisible();
     await page.getByRole("button", { name: tEn("account:doneButton") }).click();
 
-    // 4. Banner is gone (G9.7), backup suggestion shows (Q5), and Remove is hidden on the last passkey (Q4).
+    // 4. Banner is gone, backup suggestion shows, and Remove is hidden on the last passkey.
     await expect(deadlineBanner(page)).toHaveCount(0);
     await expect(page.getByText(tEn("account:passkeyBackupSuggestion"))).toBeVisible();
     await expect(page.getByText(tEn("account:passkeyLastFactor"))).toBeVisible();
@@ -177,7 +177,7 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     await page.getByRole("button", { name: tEn("users:newUserButton") }).click();
     const dlg = page.getByRole("dialog", { name: tEn("users:newUserButton") });
 
-    // Q1: normal button label with passkey intro line and no password field.
+    // Normal button label with passkey intro line and no password field.
     await expect(dlg.getByText(tEn("auth:passkeyStepUpIntro"))).toBeVisible();
     await expect(dlg.getByLabel(tEn("users:stepUpFieldLabel"))).toHaveCount(0);
 
@@ -206,7 +206,7 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     await expect(page.getByRole("cell", { name: workerEmail })).toBeVisible();
   });
 
-  test("passkey Owner changes their own password on submit with their passkey (Q3)", async ({ page }) => {
+  test("passkey Owner changes their own password on submit with their passkey", async ({ page }) => {
     expect(savedCredential).not.toBeNull();
     const auth = await attachAuthenticator(page, savedCredential);
     await signInWithPasskey(page, auth);

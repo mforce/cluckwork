@@ -91,40 +91,32 @@ export function useStepUpProof({
 
   async function prove(): Promise<string | null> {
     if (state.kind === "unavailable") return null;
-    let input: StepUpInput;
-    if (state.kind === "passkey") {
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      try {
+    let controller: AbortController | null = null;
+    try {
+      let input: StepUpInput;
+      if (state.kind === "passkey") {
+        abortRef.current?.abort();
+        controller = new AbortController();
+        abortRef.current = controller;
         const answer = await assertStepUpPasskey(controller.signal);
         if (controller.signal.aborted) return null;
         if (answer === null) throw new PasskeyCancelledError();
         input = { passkey: answer };
-      } catch (err) {
-        if (isProblem(err, 404, "Passkeys.Off")) {
-          setRuntimeOffKey(credentialKey);
-          onPasskeysOff?.();
-          return null;
-        }
-        throw err;
-      } finally {
-        if (abortRef.current === controller) abortRef.current = null;
+      } else {
+        input = state.code ? { password: state.password, code: state.code } : { password: state.password };
+        setPassword("");
+        setCode("");
       }
-    } else {
-      input = state.code ? { password: state.password, code: state.code } : { password: state.password };
-      setPassword("");
-      setCode("");
-    }
-    try {
       return (await stepUp(input)).token;
     } catch (err) {
-      if ("passkey" in input && isProblem(err, 404, "Passkeys.Off")) {
+      if (state.kind === "passkey" && isProblem(err, 404, "Passkeys.Off")) {
         setRuntimeOffKey(credentialKey);
         onPasskeysOff?.();
         return null;
       }
       throw err;
+    } finally {
+      if (controller && abortRef.current === controller) abortRef.current = null;
     }
   }
 

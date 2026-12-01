@@ -218,7 +218,7 @@ describe("the two-factor deadline banner", () => {
     expect(screen.getByTestId("entry")).toHaveTextContent(entry!);
   });
 
-  it("focuses and scrolls the Security section on Account without opening a dialog when passkeys are on (Q7 A)", async () => {
+  it("focuses and scrolls the Security section on Account without opening a dialog when passkeys are on", async () => {
     passkeysEnabled = true;
     render("/account");
     await waitFor(() => expect(banner()).not.toBeNull());
@@ -237,7 +237,7 @@ describe("the two-factor deadline banner", () => {
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
-  it("navigates from Dashboard without a Dashboard passkeys request and focuses Security with no dialog when passkeys are on (Q7 A)", async () => {
+  it("navigates from Dashboard without a Dashboard passkeys request and focuses Security with no dialog when passkeys are on", async () => {
     passkeysEnabled = true;
     const scrollIntoView = vi.fn();
     const originalScroll = Element.prototype.scrollIntoView;
@@ -265,7 +265,7 @@ describe("the two-factor deadline banner", () => {
     }
   });
 
-  it("waits for Account's passkey list before deciding whether to open the app dialog from Dashboard (Q7 A)", async () => {
+  it("waits for Account's passkey list before deciding whether to open the app dialog from Dashboard", async () => {
     holding.add("GET /auth/passkeys");
     passkeysEnabled = false;
     render("/");

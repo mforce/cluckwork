@@ -238,7 +238,7 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     );
   }
 
-  it("keeps the normal submit label and shows the passkey line above it in one step (Q1)", async () => {
+  it("keeps the normal submit label and shows the passkey line above it in one step", async () => {
     auth.hasPasskey = true;
     auth.twoFactor = true;
     const answer = passkeyAnswer();
@@ -260,7 +260,7 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     expect(onSubmitted).toHaveBeenCalledWith(token);
   });
 
-  it("shows warning and disables submit for a passkey-only user when passkeys are off (Q2)", () => {
+  it("shows warning and disables submit for a passkey-only user when passkeys are off", () => {
     auth.hasPasskey = true;
     auth.twoFactor = false;
 
@@ -272,7 +272,7 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     expect(within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") })).toBeDisabled();
   });
 
-  it("shows only password and code with no passkey wording for a passkey+app user when passkeys are off (Q2)", () => {
+  it("shows only password and code with no passkey wording for a passkey+app user when passkeys are off", () => {
     auth.hasPasskey = true;
     auth.twoFactor = true;
 

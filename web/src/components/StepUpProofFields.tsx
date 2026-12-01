@@ -6,7 +6,7 @@ import { useMe } from "../session/SessionContext";
 import { SecondFactorCodeField } from "./SecondFactorCodeField";
 import type { StepUpProofHandle } from "./useStepUpProof";
 
-const UNAVAILABLE_KEY: Record<PasskeyBlockReason, "passkeySecondIpHost" | "passkeySecondUnsupported" | "passkeyStepUpOff"> = {
+export const STEP_UP_UNAVAILABLE_KEY: Record<PasskeyBlockReason, "passkeySecondIpHost" | "passkeySecondUnsupported" | "passkeyStepUpOff"> = {
   ipHost: "passkeySecondIpHost",
   browser: "passkeySecondUnsupported",
   off: "passkeyStepUpOff",
@@ -64,7 +64,7 @@ export function StepUpProofFields({
   const marked = typeof field.label === "string" && field.label.trimEnd().endsWith("*");
 
   if (proof.state.kind === "unavailable") {
-    return <Alert severity="warning">{ta(UNAVAILABLE_KEY[proof.state.reason])}</Alert>;
+    return <Alert severity="warning">{ta(STEP_UP_UNAVAILABLE_KEY[proof.state.reason])}</Alert>;
   }
   if (proof.state.kind === "passkey") {
     return (

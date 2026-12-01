@@ -14,8 +14,8 @@ import { requestSetUp } from "./account/useTwoFactor";
 // (the maintainer, 2026-11-10: "Dashboard and Account only (Recommended)"),
 // each passing the status it already reads. It cannot be dismissed: it states
 // a deadline. Once the deadline has passed, it hands over to the setup screen.
-// Set up hands the intent to Account (the maintainer, 2026-12-01, Q7 "A"):
-// Account focuses Security when passkeys are on, or opens app set-up when off.
+// Set up hands the intent to Account (the maintainer, 2026-12-01): Account
+// focuses Security when passkeys are on, or opens app set-up when off.
 export function TwoFactorDeadlineBanner({ status, onSetUp }: { status: TwoFactorStatus | null; onSetUp?: () => void }) {
   const { t, i18n } = useTranslation("account");
   const { setMustEnrolTwoFactor } = useAuth();

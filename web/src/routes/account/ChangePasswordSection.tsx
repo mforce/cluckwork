@@ -7,20 +7,14 @@ import {
 } from "@mui/material";
 import { changePassword, isProblem } from "../../api/client";
 import { assertStepUpPasskey, passkeyBlockReason } from "../../auth/passkey";
-import type { PasskeyBlockReason } from "../../auth/passkey";
 import { useAuth } from "../../auth/useAuth";
 import { BusyButton } from "../../components/BusyButton";
 import { SecondFactorCodeField } from "../../components/SecondFactorCodeField";
+import { STEP_UP_UNAVAILABLE_KEY } from "../../components/StepUpProofFields";
 import { usePendingAction } from "../../components/usePendingAction";
 import { errText } from "../../lib/errText";
 
 const MIN_LENGTH = 12;
-
-const UNAVAILABLE_KEY: Record<PasskeyBlockReason, "passkeySecondIpHost" | "passkeySecondUnsupported" | "passkeyStepUpOff"> = {
-  ipHost: "passkeySecondIpHost",
-  browser: "passkeySecondUnsupported",
-  off: "passkeyStepUpOff",
-};
 
 // #165/#1279/#1443 — self-service password change. Keeps the three password
 // fields for everyone; a passkey user confirms with their passkey on submit
@@ -87,46 +81,40 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
     }
 
     await run("change-password", async () => {
-      if (mode === "passkey") {
-        abortRef.current?.abort();
-        const controller = new AbortController();
-        abortRef.current = controller;
-        try {
+      const isPasskey = mode === "passkey";
+      let controller: AbortController | null = null;
+      try {
+        let body: Parameters<typeof changePassword>[0];
+        if (isPasskey) {
+          abortRef.current?.abort();
+          controller = new AbortController();
+          abortRef.current = controller;
           const answer = await assertStepUpPasskey(controller.signal);
           if (controller.signal.aborted) return;
           if (answer === null) {
             setError(ta("passkeyStepUpCancelled"));
             return;
           }
-          await changePassword({ currentPassword: current, newPassword: next, passkey: answer });
-          setMessage(t("passwordChangedMessage"));
-          setCurrent("");
-          setNext("");
-          setConfirm("");
-          setChoice("passkey");
-        } catch (err) {
-          if (isProblem(err, 404, "Passkeys.Off")) {
-            onPasskeysOff();
-            return;
-          }
-          setError(errText(err));
-        } finally {
-          if (abortRef.current === controller) abortRef.current = null;
+          body = { currentPassword: current, newPassword: next, passkey: answer };
+        } else {
+          const entered = code;
+          setCode("");
+          body = { currentPassword: current, newPassword: next, ...(twoFactor && { code: entered }) };
         }
-        return;
-      }
-
-      const entered = code;
-      setCode("");
-      try {
-        await changePassword({ currentPassword: current, newPassword: next, ...(twoFactor && { code: entered }) });
+        await changePassword(body);
         setMessage(t("passwordChangedMessage"));
         setCurrent("");
         setNext("");
         setConfirm("");
         setChoice("passkey");
       } catch (err) {
+        if (isPasskey && isProblem(err, 404, "Passkeys.Off")) {
+          onPasskeysOff();
+          return;
+        }
         setError(errText(err));
+      } finally {
+        if (controller && abortRef.current === controller) abortRef.current = null;
       }
     });
   }
@@ -191,7 +179,7 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
             </>
           )}
           {mode === "unavailable" && blocked !== null && (
-            <Alert severity="warning">{ta(UNAVAILABLE_KEY[blocked])}</Alert>
+            <Alert severity="warning">{ta(STEP_UP_UNAVAILABLE_KEY[blocked])}</Alert>
           )}
           {error && <Alert severity="error">{error}</Alert>}
           {message && <Alert severity="success">{message}</Alert>}

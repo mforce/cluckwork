@@ -651,7 +651,7 @@ describe("ConnectPage passkey step-up (#1443)", () => {
     expect(listPasskeys).not.toHaveBeenCalled();
   });
 
-  it("approves with a passkey in one step while keeping the Allow button label (Q1)", async () => {
+  it("approves with a passkey in one step while keeping the Allow button label", async () => {
     const answer = passkeyAnswer();
     vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(answer);
     vi.mocked(stepUp).mockResolvedValueOnce({ token: "grant-pk", expiresAt: "" });
@@ -686,7 +686,7 @@ describe("ConnectPage passkey step-up (#1443)", () => {
     expect(assertStepUpPasskey).not.toHaveBeenCalled();
   });
 
-  it("disables Allow and shows warning for a passkey-only user when passkeys are off (Q2)", async () => {
+  it("disables Allow and shows warning for a passkey-only user when passkeys are off", async () => {
     vi.mocked(listPasskeys).mockResolvedValueOnce({ enabled: false, passkeys: [] });
     await show(REQUEST, "Manager", { passkey: "true" });
 
@@ -694,7 +694,7 @@ describe("ConnectPage passkey step-up (#1443)", () => {
     expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
   });
 
-  it("shows password + code with no passkey wording for a passkey + app user when passkeys are off (Q2)", async () => {
+  it("shows password + code with no passkey wording for a passkey + app user when passkeys are off", async () => {
     vi.mocked(listPasskeys).mockResolvedValueOnce({ enabled: false, passkeys: [] });
     await show(REQUEST, "Manager", { passkey: "true", two_factor: "true" });
 

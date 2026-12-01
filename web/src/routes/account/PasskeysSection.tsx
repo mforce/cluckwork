@@ -36,10 +36,10 @@ export function PasskeysSection({ passkeys, twoFactorStatus = null }: {
   const { enabled, passkeys: keys } = list.data;
   if (!enabled && keys.length === 0) return null;
   const full = keys.length >= MAX_PASSKEYS;
-  // #1443 (Q4) — hide Remove on an Owner's last passkey while the requirement is on.
+  // #1443 — hide Remove on an Owner's last passkey while the requirement is on.
   const lastFactorLocked = Boolean(twoFactorStatus?.requiredBy) && !twoFactorStatus?.enabled && keys.length === 1;
-  // #1443 (Q5, Amendment F) — backup suggestion for an Owner with exactly one
-  // passkey and no authenticator app, with no second-passkey wording while off.
+  // #1443 — backup suggestion for an Owner with exactly one passkey and no
+  // authenticator app, with no second-passkey wording while passkeys are off.
   const showBackupSuggestion = role === "Admin" && twoFactorStatus !== null && !twoFactorStatus.enabled && keys.length === 1;
 
   return (

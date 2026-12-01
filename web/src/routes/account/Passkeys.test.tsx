@@ -908,7 +908,7 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
   const OWNER_PASSKEY = { ...OWNER, passkey: "true" };
   const DEADLINE = new Date(Date.now() + 86_400_000).toISOString();
 
-  it("hides Remove and shows the explanation on an Owner's last passkey while requiredBy is set (Q4)", async () => {
+  it("hides Remove and shows the explanation on an Owner's last passkey while requiredBy is set", async () => {
     vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, requiredBy: DEADLINE, passkeys: 1 });
     await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
 
@@ -917,7 +917,7 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
     expect(within(section()).getByRole("button", { name: t("renameButton") })).toBeEnabled();
   });
 
-  it("uses no second-passkey wording in the last-factor explanation when passkeys are off (Amendment F)", async () => {
+  it("uses no second-passkey wording in the last-factor explanation when passkeys are off", async () => {
     vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, requiredBy: DEADLINE, passkeys: 1 });
     await renderAccount({ enabled: false, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
 
@@ -956,7 +956,7 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
     expect(await within(dialog()).findByText(i18n.t("errors:Auth.LastFactor"))).toBeInTheDocument();
   });
 
-  it("shows the backup suggestion for an Owner with 1 passkey and no app (even without requiredBy), without second-passkey wording when off (Q5 & Amendment F)", async () => {
+  it("shows the backup suggestion for an Owner with 1 passkey and no app (even without requiredBy), without second-passkey wording when off", async () => {
     vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, passkeys: 1 });
     await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
     expect(within(section()).getByText(t("passkeyBackupSuggestion"))).toBeInTheDocument();
@@ -978,7 +978,7 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
     expect(within(section()).queryByText(t("passkeyBackupSuggestion"))).not.toBeInTheDocument();
   });
 
-  it("Add passkey confirms in one step with a passkey keeping Continue label (Q1)", async () => {
+  it("Add passkey confirms in one step with a passkey keeping Continue label", async () => {
     const answer = {
       ceremony: crypto.randomUUID(),
       credential: { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" } as unknown as AuthenticationResponseJSON,
@@ -994,7 +994,7 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
     expect(await screen.findByRole("heading", { name: t("createPasskeyHeading") })).toBeInTheDocument();
   });
 
-  it("refreshes session tokens after registering a first passkey beside an existing authenticator app (Amendment B)", async () => {
+  it("refreshes session tokens after registering a first passkey beside an existing authenticator app", async () => {
     vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 0 });
     vi.mocked(refreshTokens).mockResolvedValue("fresh-at");
     mockStart.mockResolvedValueOnce({ ceremony: crypto.randomUUID(), options: {} as PublicKeyCredentialCreationOptionsJSON });

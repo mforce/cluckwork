@@ -47,32 +47,32 @@ export function AccountPage() {
     summary?.focus();
   }, []);
 
-  // #1281/#1443 (Q7 "A") — Dashboard navigates here with a one-shot set-up
-  // intent without loading passkeys itself. Once Account's passkey list
-  // settles: with passkeys enabled, scroll and focus Security so the Owner
-  // chooses Add passkey or Set up; with passkeys off, open app set-up at once.
-  useEffect(() => {
-    if (takeSetUpRequest(setUpRequest)) pendingSetUpRef.current = true;
-    if (!pendingSetUpRef.current) return;
-    if (passkeys.list.data === null && passkeys.list.error === null) return;
-    pendingSetUpRef.current = false;
+  const runBannerSetUp = useCallback(() => {
     if (passkeys.list.data?.enabled === true && !runtimeOff) {
       focusSecurity();
     } else {
       openProof("start");
     }
-  }, [setUpRequest, passkeys.list.data, passkeys.list.error, runtimeOff, focusSecurity, openProof]);
+  }, [passkeys.list.data?.enabled, runtimeOff, focusSecurity, openProof]);
+
+  // #1281/#1443 — Dashboard navigates here with a one-shot set-up intent
+  // without loading passkeys itself. Once Account's passkey list settles:
+  // with passkeys enabled, scroll and focus Security so the Owner chooses
+  // Add passkey or Set up; with passkeys off, open app set-up at once.
+  useEffect(() => {
+    if (takeSetUpRequest(setUpRequest)) pendingSetUpRef.current = true;
+    if (!pendingSetUpRef.current) return;
+    if (passkeys.list.data === null && passkeys.list.error === null) return;
+    pendingSetUpRef.current = false;
+    runBannerSetUp();
+  }, [setUpRequest, passkeys.list.data, passkeys.list.error, runBannerSetUp]);
 
   function onBannerSetUp() {
     if (passkeys.list.data === null && passkeys.list.error === null) {
       pendingSetUpRef.current = true;
       return;
     }
-    if (passkeys.list.data?.enabled === true && !runtimeOff) {
-      focusSecurity();
-    } else {
-      openProof("start");
-    }
+    runBannerSetUp();
   }
   // #1281 — back from the scan step (a Cancel, or a Replace), the control
   // that opened it was unmounted, so the Security section's heading takes
