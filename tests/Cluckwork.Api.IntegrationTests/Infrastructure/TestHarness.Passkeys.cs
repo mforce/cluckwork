@@ -1,10 +1,7 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using Cluckwork.Api.Modules.Access.Auth;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
@@ -93,28 +90,5 @@ internal static partial class TestHarness
         Assert.Equal(HttpStatusCode.OK, stepUpResponse.StatusCode);
         var stepUp = await stepUpResponse.Content.ReadFromJsonAsync<JsonElement>();
         return stepUp.GetProperty("token").GetString()!;
-    }
-
-    // Registers a passkey through the options and finish routes on any host
-    // (including a per-test WebApplicationFactory with passkey origins set)
-    // and returns the access token from the 200 body.
-    public static async Task<string> RegisterPasskeyAsync(
-        this WebApplicationFactory<Program> host, CluckworkWebApplicationFactory cookieSource,
-        string bearer, string grant, SoftwareAuthenticator key, string name = "Owner phone")
-    {
-        var client = host.CreateClient(Cookieless(cookieSource));
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
-        using var optionsResponse = await client.PostAsync("/api/v1/auth/passkeys/options", null);
-        Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
-        var options = await optionsResponse.Content.ReadFromJsonAsync<JsonElement>();
-        var credential = JsonDocument.Parse(key.Attest(options.GetProperty("options"))).RootElement;
-        using var finishRequest = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/passkeys")
-        {
-            Content = JsonContent.Create(new { ceremony = options.GetProperty("ceremony").GetGuid(), credential, name }),
-        };
-        finishRequest.Headers.Add(AuthEndpoints.StepUpHeaderName, grant);
-        using var finishResponse = await client.SendAsync(finishRequest);
-        Assert.Equal(HttpStatusCode.OK, finishResponse.StatusCode);
-        return (await finishResponse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
     }
 }
