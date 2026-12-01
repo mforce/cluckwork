@@ -36,7 +36,7 @@ export function useFlockAccess({
   onPasskeysOff?: () => void;
 }) {
   const { busy, errors, run, startLoad, openDialog, dismissDialog } = dialog;
-  const proof = useStepUpProof({ passkeysOff, onPasskeysOff });
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("flock-access") });
 
   const [openUser, setOpenUser] = useState<string | null>(null);
   const [assignments, setAssignments] = useState<FlockAssignment[]>([]);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../auth/useAuth";
+import type { DialogErrors } from "./useDialogErrors";
 import { useStepUpProof } from "./useStepUpProof";
 
 // #1277/#1284/#1443 — a screen's confirmation-only step-up dialogs (Account →
@@ -9,17 +10,21 @@ import { useStepUpProof } from "./useStepUpProof";
 // does opening, because a closing dialog's field can still take input while it
 // fades. A closed dialog keeps what it showed, so its words stay through the
 // exit fade; only an open one (active) can act.
-export function useStepUpDialog<T extends { kind: string }>({ openDialog, dismissDialog, passkeysOff = false, onPasskeysOff }: {
+export function useStepUpDialog<T extends { kind: string }>({ openDialog, dismissDialog, errors, passkeysOff = false, onPasskeysOff }: {
   openDialog: (scope: T["kind"]) => void;
   dismissDialog: (scope: T["kind"]) => void;
+  errors: Pick<DialogErrors, "clearDialog">;
   passkeysOff?: boolean;
   onPasskeysOff?: () => void;
 }) {
   const { isAuthenticated } = useAuth();
   const [shown, setShown] = useState<{ value: T; open: boolean } | null>(null);
-  const proof = useStepUpProof({ passkeysOff, onPasskeysOff });
-  const { reset } = proof;
   const active = shown?.open ? shown.value : null;
+  const onSwitch = useCallback(() => {
+    if (active) errors.clearDialog(active.kind);
+  }, [active, errors]);
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch });
+  const { reset } = proof;
 
   // Logout also ends the open dialog's session, so an attempt in flight from
   // it is no longer current().

@@ -104,6 +104,7 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
             label={t("currentPasswordLabel")}
             type="password"
             value={current}
+            disabled={busy}
             required
             autoComplete="current-password"
             onChange={(e) => setCurrent(e.target.value)}
@@ -113,6 +114,7 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
             label={t("newPasswordLabel", { min: MIN_LENGTH })}
             type="password"
             value={next}
+            disabled={busy}
             required
             autoComplete="new-password"
             onChange={(e) => setNext(e.target.value)}
@@ -122,6 +124,7 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
             label={t("confirmPasswordLabel")}
             type="password"
             value={confirm}
+            disabled={busy}
             required
             autoComplete="new-password"
             onChange={(e) => setConfirm(e.target.value)}

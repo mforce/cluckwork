@@ -69,7 +69,7 @@ export function SetPasswordDialog({
           slotProps={{ htmlInput: { required: true, maxLength: 256, autoComplete: "new-password" } }}
           onChange={(e) => setPwConfirm(e.target.value)}
         />
-        <ConfirmItsYou proof={proof} />
+        <ConfirmItsYou proof={proof} disabled={busy} />
         <DialogError errors={errors} scope="set-password" />
       </Stack>
     </Dialog>

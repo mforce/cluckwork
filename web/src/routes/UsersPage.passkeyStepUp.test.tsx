@@ -345,4 +345,33 @@ describe("UsersPage passkey step-up (#1443)", () => {
       view.unmount();
     }
   });
+
+  it("disables the method-switch button while a submit is running across Users dialogs", async () => {
+    await renderUsers({ passkey: "true", two_factor: "true" });
+    mockAssertPasskey.mockImplementationOnce(() => new Promise(() => {}));
+
+    fireEvent.click(screen.getByRole("button", { name: "New user" }));
+    const dlg = dialog();
+    fireEvent.change(within(dlg).getByLabelText(/^Email/), { target: { value: "busy@farm.test" } });
+    fireEvent.change(within(dlg).getByLabelText(/^Password/), { target: { value: crypto.randomUUID() } });
+    fireEvent.click(within(dlg).getByRole("button", { name: "Create user" }));
+    await waitFor(() => expect(mockAssertPasskey).toHaveBeenCalledTimes(1));
+
+    expect(within(dlg).getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") })).toBeDisabled();
+  });
+
+  it("clears the previous method's error when switching proof method in Users dialogs", async () => {
+    await renderUsers({ passkey: "true", two_factor: "true" });
+    mockAssertPasskey.mockResolvedValueOnce(null);
+
+    fireEvent.click(screen.getByRole("button", { name: "New user" }));
+    const dlg = dialog();
+    fireEvent.change(within(dlg).getByLabelText(/^Email/), { target: { value: "sw@farm.test" } });
+    fireEvent.change(within(dlg).getByLabelText(/^Password/), { target: { value: crypto.randomUUID() } });
+    await act(async () => { fireEvent.click(within(dlg).getByRole("button", { name: "Create user" })); });
+
+    expect(within(dlg).getByText(i18n.t("auth:passkeyStepUpCancelled"))).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
+    expect(within(dlg).queryByText(i18n.t("auth:passkeyStepUpCancelled"))).not.toBeInTheDocument();
+  });
 });

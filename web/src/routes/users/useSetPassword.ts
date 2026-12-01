@@ -25,7 +25,7 @@ export function useSetPassword({
   onPasskeysOff?: () => void;
 }) {
   const { busy, errors, run, openDialog, dismissDialog } = dialog;
-  const proof = useStepUpProof({ passkeysOff, onPasskeysOff });
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("set-password") });
 
   // #165 password reset: kept in its own dialog rather than folded into the name
   // edit — setting someone's password is a different, higher-consequence action

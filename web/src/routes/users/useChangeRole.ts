@@ -27,8 +27,8 @@ export function useChangeRole({
   passkeysOff?: boolean;
   onPasskeysOff?: () => void;
 }) {
-  const { busy, run, openDialog, dismissDialog } = dialog;
-  const proof = useStepUpProof({ passkeysOff, onPasskeysOff });
+  const { busy, errors, run, openDialog, dismissDialog } = dialog;
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("change-role") });
 
   // #355 — promote/demote an existing user's role, own dialog for the same
   // reason as password reset above: a higher-consequence action than a name

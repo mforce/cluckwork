@@ -185,4 +185,17 @@ describe("ChangePasswordSection (#1443)", () => {
     await act(async () => { resolveAnswer(passkeyAnswer()); });
     expect(mockChangePassword).not.toHaveBeenCalled();
   });
+
+  it("disables all three password fields while submit is running", async () => {
+    auth.hasPasskey = true;
+    mockAssertPasskey.mockImplementationOnce(() => new Promise(() => {}));
+
+    render(<ChangePasswordSection passkeysOff={false} onPasskeysOff={vi.fn()} />);
+    fillPasswords();
+    fireEvent.click(submitButton());
+
+    expect(screen.getByLabelText(/Current password/)).toBeDisabled();
+    expect(screen.getByLabelText(/New password/)).toBeDisabled();
+    expect(screen.getByLabelText(/Confirm new password/)).toBeDisabled();
+  });
 });

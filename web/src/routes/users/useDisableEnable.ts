@@ -26,8 +26,8 @@ export function useDisableEnable({
   passkeysOff?: boolean;
   onPasskeysOff?: () => void;
 }) {
-  const { busy, run, openDialog, dismissDialog } = dialog;
-  const proof = useStepUpProof({ passkeysOff, onPasskeysOff });
+  const { busy, errors, run, openDialog, dismissDialog } = dialog;
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("disable-enable") });
 
   const [stepUpUser, setStepUpUser] = useState<User | null>(null);
   const [stepUpMode, setStepUpMode] = useState<"disable" | "enable" | null>(null);

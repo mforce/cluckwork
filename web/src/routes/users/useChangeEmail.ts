@@ -41,7 +41,7 @@ export function useChangeEmail({
   onPasskeysOff?: () => void;
 }) {
   const { busy, errors, run, openDialog, dismissDialog } = dialog;
-  const proof = useStepUpProof({ passkeysOff, onPasskeysOff });
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("change-email") });
 
   function openEmail(u: User) {
     // A displaced user's key is spent with their session; the same user's is

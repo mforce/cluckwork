@@ -28,8 +28,8 @@ export function useCreateUser({
   passkeysOff?: boolean;
   onPasskeysOff?: () => void;
 }) {
-  const { run, openDialog, dismissDialog } = dialog;
-  const proof = useStepUpProof({ passkeysOff, onPasskeysOff });
+  const { errors, run, openDialog, dismissDialog } = dialog;
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("create") });
 
   const [creating, setCreating] = useState(false); // F131: create moved into a dialog
   const [email, setEmail] = useState("");

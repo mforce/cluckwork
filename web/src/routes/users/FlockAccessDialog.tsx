@@ -179,7 +179,7 @@ export function FlockAccessDialog({
         )}
         {/* Nothing to assign or remove means nothing to confirm. */}
         {(openUserIsWorker || assignments.length > 0) && (
-          <ConfirmItsYou proof={proof} />
+          <ConfirmItsYou proof={proof} disabled={busy} />
         )}
         <DialogError errors={errors} scope="flock-access" />
       </Stack>

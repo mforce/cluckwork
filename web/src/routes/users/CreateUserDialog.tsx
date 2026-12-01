@@ -90,7 +90,7 @@ export function CreateUserDialog({
             </option>
           ))}
         </TextField>
-        <ConfirmItsYou proof={proof} />
+        <ConfirmItsYou proof={proof} disabled={busy} />
         <DialogError errors={errors} scope="create" />
       </Stack>
     </Dialog>

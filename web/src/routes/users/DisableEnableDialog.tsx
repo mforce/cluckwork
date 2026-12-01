@@ -74,7 +74,7 @@ export function DisableEnableDialog({
             />
           </>
         )}
-        <ConfirmItsYou proof={proof} ruled={stepUpMode === "disable"} />
+        <ConfirmItsYou proof={proof} disabled={busy} ruled={stepUpMode === "disable"} />
         <DialogError errors={errors} scope="disable-enable" />
       </Stack>
     </Dialog>

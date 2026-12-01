@@ -352,4 +352,19 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     expect(screen.getByLabelText("Your current password")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") })).toBeInTheDocument();
   });
+
+  it("clears the dialog error when switching proof method in StepUpDialog", async () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = true;
+    mockAssertPasskey.mockResolvedValueOnce(null);
+
+    render(<DialogHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const dlg = screen.getByRole("dialog");
+    await act(async () => { fireEvent.click(within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") })); });
+
+    expect(within(dlg).getByText(i18n.t("auth:passkeyStepUpCancelled"))).toBeInTheDocument();
+    fireEvent.click(within(dlg).getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
+    expect(within(dlg).queryByText(i18n.t("auth:passkeyStepUpCancelled"))).not.toBeInTheDocument();
+  });
 });

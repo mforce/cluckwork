@@ -65,7 +65,7 @@ export function ChangeRoleDialog({
             </option>
           ))}
         </TextField>
-        <ConfirmItsYou proof={proof} />
+        <ConfirmItsYou proof={proof} disabled={busy} />
         <DialogError errors={errors} scope="change-role" />
       </Stack>
     </Dialog>

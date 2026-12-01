@@ -66,7 +66,7 @@ export function FactorResetDialog({
           {config && words && t(config.warning, words)}
         </Typography>
         {config?.note && <Typography color="text.secondary" sx={{ lineHeight: 1.55 }}>{t(config.note)}</Typography>}
-        <ConfirmItsYou proof={proof} />
+        <ConfirmItsYou proof={proof} disabled={busy} />
         {shown && <DialogError errors={errors} scope={shown.kind} />}
       </Stack>
     </Dialog>
