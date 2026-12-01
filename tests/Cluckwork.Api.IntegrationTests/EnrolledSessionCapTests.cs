@@ -1,7 +1,9 @@
 using System.Net;
+using System.Text.Json;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -42,6 +44,40 @@ public sealed class EnrolledSessionCapTests(SecondFactorFactory factory) : IDisp
         var accountId = await factory.SeedAccountWithUserAsync(email);
         await factory.EnrolTwoFactorAsync(email);
         var tokens = await factory.LoginAsync(email);
+
+        var (answers, latest) = await RefreshDailyAsync(tokens.RefreshToken, accountId, 29);
+        Assert.All(answers, status => Assert.Equal(HttpStatusCode.OK, status));
+
+        factory.Clock.Advance(Day - TimeSpan.FromMinutes(1));
+        var lastInside = await RefreshAsync(latest, accountId);
+        Assert.Equal(HttpStatusCode.OK, lastInside.StatusCode);
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(2));
+        var refused = await RefreshAsync(TestHarness.ExtractRefreshCookie(lastInside, accountId), accountId);
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Equal("Identity.ExpiredRefreshToken", (await TestHarness.ReadProblemAsync(refused)).GetProperty("title").GetString());
+    }
+
+    // #1443 G9.6: the session cap applies to a user with a passkey and no app.
+    [Fact]
+    public async Task APasskeyOnlySession_ThatRefreshesDaily_EndsThirtyDaysAfterThePasskeySignIn()
+    {
+        var email = $"cap-pk-{Guid.NewGuid():N}@test.local";
+        var accountId = await factory.SeedAccountWithUserAsync(email, asAdmin: false);
+        var userId = await factory.WithTenantScopeAsync(accountId, db =>
+            db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync());
+        var key = new SoftwareAuthenticator();
+        await factory.SeedPasskeyAsync(accountId, userId, key);
+
+        var anonymous = factory.CreateClient(TestHarness.Cookieless(factory));
+        var optionsResponse = await anonymous.PostAsync("/api/v1/auth/login/passkey/options", null);
+        Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
+        var optionsBody = await optionsResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var ceremony = optionsBody.GetProperty("ceremony").GetGuid();
+        var assertion = JsonSerializer.Deserialize<JsonElement>(key.Assert(optionsBody.GetProperty("options")));
+        var signedIn = await anonymous.PostAsJsonAsync("/api/v1/auth/login/passkey", new { ceremony, credential = assertion });
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        var tokens = await TestHarness.ReadTokensAsync(signedIn);
 
         var (answers, latest) = await RefreshDailyAsync(tokens.RefreshToken, accountId, 29);
         Assert.All(answers, status => Assert.Equal(HttpStatusCode.OK, status));

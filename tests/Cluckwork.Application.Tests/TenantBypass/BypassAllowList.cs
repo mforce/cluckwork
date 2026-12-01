@@ -63,8 +63,8 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.RefreshAsync(string refreshToken, CancellationToken ct, Guid? expectedAccountId)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.Refresh.cs",
-            Hash = "f5874dee",
-            Justification = "Refresh-token rotation reads the account to verify it is active; scoped to the token's account id, IgnoreQueryFilters because TenantContext may be unresolved during the auth handshake.",
+            Hash = "146f491a",
+            Justification = "Refresh-token rotation reads the account to verify it is active; scoped to the token's account id, IgnoreQueryFilters because TenantContext may be unresolved during the auth handshake. #1443 widens the session-cap check to TwoFactorCredentials.SecondFactorsOf, which does not touch the account bypass.",
         },
         new()
         {

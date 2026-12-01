@@ -139,11 +139,12 @@ public sealed partial class IdentityProvider
         if (stored.ExpiresAt <= now)
             return Result.Failure<TokenPair>(Error.Validation("Identity.ExpiredRefreshToken", "Refresh token has expired."));
 
-        // #1274 decision 8: rotation slides ExpiresAt, so an enrolled user's
-        // lineage also ends a fixed time after its last full sign-in and the
-        // SPA shows login. After the epoch, account and replay checks, so a
+        // #1274 decision 8, #1443 (record 1282 decision 18): rotation slides
+        // ExpiresAt, so a lineage for a user with the app or a passkey also
+        // ends a fixed time after its last full sign-in and the SPA shows
+        // login. After the epoch, account and replay checks, so a
         // hand-inserted row still reaches the check it pins.
-        if (user.TwoFactorEnabled
+        if (TwoFactorCredentials.SecondFactorsOf(user).Count > 0
             && (stored.SignedInAt is not { } signedInAt
                 || signedInAt.AddDays(enrolledSessions.Value.EnrolledSessionMaxDays) < now))
             return Result.Failure<TokenPair>(Error.Validation("Identity.ExpiredRefreshToken", "Refresh token has expired."));

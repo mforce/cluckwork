@@ -43,8 +43,6 @@ public sealed class TwoFactorOwnershipTests
         new(PasswordStepRead, "SecondFactorSignIns", "the challenge carries the count the code step compares (decision 2)"),
         new(InInfrastructure + Identity + "IdentityProvider.PasskeyLoginCoreAsync(System.Guid, string, string?, string, System.Threading.CancellationToken)",
             "SecondFactorSignIns", "a passkey sign-in binds its proof to the count, as the password step does (#1282 decision 7, #1285)"),
-        new(InInfrastructure + Identity + "IdentityProvider.RefreshAsync(string, System.Threading.CancellationToken, System.Guid?)",
-            "TwoFactorEnabled", "an enrolled lineage ends a fixed time after its last sign-in (decision 8)"),
         new(InInfrastructure + Identity + "JwtTokenService.CreateTokenPair(" + Identity + "ApplicationUser, System.Collections.Generic.IReadOnlyCollection<string>, string)",
             "TwoFactorEnabled", "the two_factor claim the SPA shows step-up's code field from"),
         new(InInfrastructure + Identity + "IdentityProvider.ListUsersAsync(System.Guid, System.Threading.CancellationToken)",
