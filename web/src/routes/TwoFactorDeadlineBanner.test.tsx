@@ -12,6 +12,7 @@ import { freshCode } from "../test/codes";
 import { apiGet } from "../api/client";
 import i18n from "../i18n";
 import { freshPassword } from "../test/passwords";
+import { SECURITY_SUMMARY_ID } from "./account/recoveryCodes";
 
 // #1281 — the Owner's grace deadline, from requiredBy on the status route,
 // in the browser's time zone and the user's language. The maintainer chose
@@ -30,6 +31,7 @@ const inZone = (iso: string, language = "en") =>
   new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short", timeZone: ZONE }).format(new Date(iso));
 
 let status: Record<string, unknown>;
+let passkeysEnabled: boolean;
 let requests: string[];
 // Requests whose answers the test hands out itself, by key.
 let held: Map<string, ((res: Response) => void)[]>;
@@ -44,7 +46,7 @@ function answer(key: string): Response {
   }
   if (key === "POST /auth/refresh") return json({ accessToken: makeToken(OWNER), accessTokenExpiry: "2099-01-01T00:00:00Z" });
   if (key === "GET /auth/two-factor") return json(status);
-  if (key === "GET /auth/passkeys") return json({ enabled: true, passkeys: [] });
+  if (key === "GET /auth/passkeys") return json({ enabled: passkeysEnabled, passkeys: [] });
   if (key.startsWith("GET /reports/production")) return json({ days: [], totalEggs: 0, totalSellable: 0, totalFromCounts: 0 });
   if (key === "POST /auth/step-up") return json({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" });
   if (key === "POST /auth/two-factor/start") {
@@ -131,7 +133,8 @@ beforeEach(() => {
   held = new Map();
   holding = new Set();
   tokenExpired = false;
-  status = { enabled: false, recoveryCodesLeft: 0, requiredBy: new Date(Date.now() + 5 * DAY).toISOString() };
+  passkeysEnabled = false;
+  status = { enabled: false, recoveryCodesLeft: 0, passkeys: 0, requiredBy: new Date(Date.now() + 5 * DAY).toISOString() };
   vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit = {}) => {
     const key = `${init.method ?? "GET"} ${url.replace(/^\/api\/v1/, "")}`;
     requests.push(key);
@@ -180,6 +183,20 @@ describe("the two-factor deadline banner", () => {
     expect(banner()).toBeNull();
   });
 
+  it.each([["the Dashboard", "/"], ["Account", "/account"]])("is not shown on %s once a passkey is registered (G9.7)", async (_, route) => {
+    status = { ...status, enabled: false, passkeys: 1 };
+    render(route);
+    await statusRead();
+    expect(banner()).toBeNull();
+  });
+
+  it.each([["the Dashboard", "/"], ["Account", "/account"]])("does not send the user from %s to the setup screen past the deadline when a passkey is registered (G9.7)", async (_, route) => {
+    status = { ...status, enabled: false, passkeys: 1, requiredBy: new Date(Date.now() - DAY).toISOString() };
+    render(route);
+    await statusRead();
+    expect(screen.queryByRole("heading", { level: 1, name: t("ownerProtectHeading") })).not.toBeInTheDocument();
+  });
+
   // #1274 decision 18: routing reads requiredBy, never the role or the
   // two_factor claim.
   it.each([["the Dashboard", "/"], ["Account", "/account"]])("follows the status route on %s whatever the role and the two_factor claim say", async (_, route) => {
@@ -190,15 +207,77 @@ describe("the two-factor deadline banner", () => {
   it.each([["the Dashboard", "/"], ["Account", "/account"]])("sends the user from %s to the setup screen once the deadline has passed", async (_, route) => {
     status.requiredBy = new Date(Date.now() - DAY).toISOString();
     render(route);
-    expect(await screen.findByRole("heading", { level: 1, name: t("enrolHeading") })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: t("ownerProtectHeading") })).toBeInTheDocument();
   });
 
-  it("opens the setup in place on Account, with no navigation", async () => {
+  it("opens the setup in place on Account with no navigation while passkeys are off", async () => {
     render("/account");
     await waitFor(() => expect(banner()).not.toBeNull());
     const entry = screen.getByTestId("entry").textContent;
     await openSetUp();
     expect(screen.getByTestId("entry")).toHaveTextContent(entry!);
+  });
+
+  it("focuses and scrolls the Security section on Account without opening a dialog when passkeys are on (Q7 A)", async () => {
+    passkeysEnabled = true;
+    render("/account");
+    await waitFor(() => expect(banner()).not.toBeNull());
+    await waitFor(() => expect(requests).toContain("GET /auth/passkeys"));
+    const summary = document.getElementById(SECURITY_SUMMARY_ID)!;
+    const scrollIntoView = vi.fn();
+    summary.scrollIntoView = scrollIntoView;
+    const entry = screen.getByTestId("entry").textContent;
+
+    await press(t("setUpButton"), banner()!);
+    await settle();
+
+    expect(screen.getByTestId("entry")).toHaveTextContent(entry!);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(summary).toHaveFocus();
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("navigates from Dashboard without a Dashboard passkeys request and focuses Security with no dialog when passkeys are on (Q7 A)", async () => {
+    passkeysEnabled = true;
+    const scrollIntoView = vi.fn();
+    const originalScroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      render("/");
+      await waitFor(() => expect(banner()).not.toBeNull());
+      await settle();
+      expect(requests).not.toContain("GET /auth/passkeys");
+
+      await press(t("setUpButton"), banner()!);
+      await screen.findByRole("heading", { name: t("twoFactorHeading") });
+      await waitFor(() => expect(document.getElementById(SECURITY_SUMMARY_ID)).toHaveFocus());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(scrollIntoView).toHaveBeenCalled();
+
+      await press("back");
+      await screen.findByRole("heading", { name: i18n.t("dashboard:title") });
+      await press("forward");
+      await screen.findByRole("heading", { name: t("twoFactorHeading") });
+      await settle();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    } finally {
+      Element.prototype.scrollIntoView = originalScroll;
+    }
+  });
+
+  it("waits for Account's passkey list before deciding whether to open the app dialog from Dashboard (Q7 A)", async () => {
+    holding.add("GET /auth/passkeys");
+    passkeysEnabled = false;
+    render("/");
+    await waitFor(() => expect(banner()).not.toBeNull());
+
+    await press(t("setUpButton"), banner()!);
+    await sent("GET /auth/passkeys");
+    await settle();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await answerHeld("GET /auth/passkeys");
+    expect(await screen.findByRole("dialog", { name: t("setUpTitle") })).toBeInTheDocument();
   });
 
   it("does not hold up the Dashboard while the status read is out", async () => {

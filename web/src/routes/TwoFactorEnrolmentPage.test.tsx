@@ -22,7 +22,9 @@ const ENROLMENT_REQUIRED = "Auth.TwoFactorEnrolmentRequired";
 // What the gate lets through (OwnerTwoFactorGateMiddleware), plus logout.
 const ALLOWED = new Set([
   "POST /auth/change-password", "POST /auth/step-up", "GET /auth/two-factor",
-  "POST /auth/two-factor/start", "POST /auth/two-factor/confirm", "POST /auth/logout",
+  "POST /auth/two-factor/start", "POST /auth/two-factor/confirm",
+  "GET /auth/passkeys", "POST /auth/passkeys/options", "POST /auth/passkeys",
+  "POST /auth/logout",
 ]);
 const ACCOUNT = crypto.randomUUID();
 const PAST = new Date(Date.now() - 86_400_000).toISOString();
@@ -37,6 +39,8 @@ const t = (key: string) => i18n.t(`account:${key}` as "account:heading");
 
 let gated: boolean;
 let enrolled: boolean;
+let passkeyCount: number;
+let passkeysEnabled: boolean;
 let requiredBy: string | undefined;
 let statusFails: boolean;
 let requests: string[];
@@ -67,7 +71,22 @@ function answer(key: string): Response {
   if (key === "GET /auth/two-factor") {
     if (statusDead) return json({ title: "Unauthorized" }, 401);
     if (statusFails) return json({ title: "Server error" }, 500);
-    return json({ enabled: enrolled, recoveryCodesLeft: enrolled ? 10 : 0, ...(requiredBy && { requiredBy }) });
+    return json({ enabled: enrolled, recoveryCodesLeft: enrolled ? 10 : 0, passkeys: passkeyCount, ...(requiredBy && { requiredBy }) });
+  }
+  if (key === "GET /auth/passkeys") {
+    if (statusDead) return json({ title: "Unauthorized" }, 401);
+    return json({ enabled: passkeysEnabled, passkeys: [] });
+  }
+  if (key === "POST /auth/passkeys/options") {
+    return json({ ceremony: crypto.randomUUID(), options: { challenge: crypto.randomUUID() } });
+  }
+  if (key === "POST /auth/passkeys") {
+    passkeyCount += 1;
+    gated = false;
+    return pair(
+      { role: "Admin", passkey: "true", credential_epoch: "2" },
+      { passkey: { id: crypto.randomUUID(), name: "My passkey", createdAt: new Date().toISOString(), synced: false, address: null } },
+    );
   }
   if (key === "POST /auth/step-up") return json({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" });
   if (key === "POST /auth/two-factor/start") {
@@ -160,8 +179,8 @@ const shellTree = () => (
 const OWNER = { sub: "u1", role: "Admin", account_id: ACCOUNT, credential_epoch: "1" };
 const render = (route: string, token: Record<string, unknown> = OWNER) => renderWithProviders(tree(), { route, token, me: null });
 
-const setUpScreen = () => screen.findByRole("button", { name: t("setUpButton") });
-const setUpShown = () => screen.queryByRole("heading", { name: t("enrolHeading") }) !== null;
+const setUpScreen = () => screen.findByRole("button", { name: t("ownerSetUpAppButton") });
+const setUpShown = () => screen.queryByRole("heading", { level: 1, name: t("ownerProtectHeading") }) !== null;
 const press = async (name: string, scope: HTMLElement = document.body) => {
   await act(async () => { fireEvent.click(within(scope).getByRole("button", { name })); });
 };
@@ -178,7 +197,7 @@ const count = (key: string) => requests.filter((r) => r === key).length;
 const sent = (key: string) => waitFor(() => expect(held.get(key)).toBeDefined());
 
 async function toScanStep() {
-  await press(t("setUpButton"), (await setUpScreen()).closest("main")!);
+  await press(t("ownerSetUpAppButton"), (await setUpScreen()).closest("main")!);
   const proof = screen.getByRole("dialog");
   fireEvent.change(within(proof).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
   await press(t("continueButton"), proof);
@@ -194,6 +213,8 @@ async function enrol() {
 beforeEach(() => {
   gated = true;
   enrolled = false;
+  passkeyCount = 0;
+  passkeysEnabled = false;
   requiredBy = PAST;
   statusFails = false;
   requests = [];
@@ -218,6 +239,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -227,8 +249,8 @@ describe("the forced two-factor setup screen", () => {
 
     await setUpScreen();
     expect(screen.queryByText(/reports page/)).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: t("enrolHeading") })).toHaveFocus());
-    expect(document.title).toContain(t("enrolHeading"));
+    await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: t("ownerProtectHeading") })).toHaveFocus());
+    expect(document.title).toContain(t("ownerProtectHeading"));
     await waitFor(() => expect(requests).toContain("GET /auth/two-factor"));
     await settle();
     const first = requests.indexOf("GET /reports/summary");
@@ -251,7 +273,7 @@ describe("the forced two-factor setup screen", () => {
     holding.add("GET /auth/two-factor");
     await enrol();
     await screen.findByText(recoveryCodes[0]!);
-    expect(screen.getByRole("heading", { name: t("enrolHeading"), hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: t("ownerProtectHeading"), hidden: true })).toBeInTheDocument();
 
     await otherTabSignals();
 
@@ -287,7 +309,7 @@ describe("the forced two-factor setup screen", () => {
     gated = false;
     render("/reports");
     expect(await screen.findByText(/reports page at \/reports loaded/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: t("setUpButton") })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: t("ownerSetUpAppButton") })).not.toBeInTheDocument();
   });
 
   // #1274 decision 18: the SPA routes on the 403 and on requiredBy, never on
@@ -492,9 +514,9 @@ describe("the forced two-factor setup screen", () => {
     render("/reports");
     await toScanStep();
     await press(i18n.t("common:cancel"));
-    await waitFor(() => expect(screen.getByRole("button", { name: t("setUpButton") })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: t("ownerSetUpAppButton") })).toHaveFocus());
 
-    await press(t("setUpButton"));
+    await press(t("ownerSetUpAppButton"));
     const password = within(await screen.findByRole("dialog")).getByLabelText(/Your current password/);
     act(() => password.focus());
     fireEvent.change(password, { target: { value: "x" } });
@@ -506,7 +528,7 @@ describe("the forced two-factor setup screen", () => {
     render("/reports");
     await toScanStep();
     await press(i18n.t("common:cancel"));
-    await waitFor(() => expect(screen.getByRole("button", { name: t("setUpButton") })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: t("ownerSetUpAppButton") })).toHaveFocus());
   });
 
   it("does not hold the user when a 403 sent before the confirm lands after it", async () => {
@@ -548,7 +570,7 @@ describe("the forced two-factor setup screen", () => {
     await sent("POST /auth/logout");
     expect(signOut).toBeDisabled();
     // jsdom does not model inert, so the attribute is what can be checked.
-    if (holdsSetUp) expect(screen.getByRole("button", { name: t("setUpButton") }).closest("[inert]")).not.toBeNull();
+    if (holdsSetUp) expect(screen.getByRole("button", { name: t("ownerSetUpAppButton") }).closest("[inert]")).not.toBeNull();
     await act(async () => { fireEvent.click(signOut); });
     await settle();
 
@@ -556,5 +578,107 @@ describe("the forced two-factor setup screen", () => {
     holding.clear();
     await act(async () => { held.get("POST /auth/logout")![0]!(new Response(null, { status: 204 })); });
     expect(await screen.findByText("login screen")).toBeInTheDocument();
+  });
+
+  it("releases the Owner when GET /auth/two-factor reports a passkey (G9.7)", async () => {
+    holding.add("GET /auth/two-factor");
+    render("/reports");
+    await setUpScreen();
+    await sent("GET /auth/two-factor");
+
+    gated = false;
+    passkeyCount = 1;
+    holding.clear();
+    await act(async () => { for (const resolve of held.get("GET /auth/two-factor")!) resolve(answer("GET /auth/two-factor")); });
+
+    expect(await screen.findByText(/reports page at \/reports loaded/)).toBeInTheDocument();
+    expect(setUpShown()).toBe(false);
+  });
+
+  it("offers both passkey and authenticator app when passkeys are on and supported, and enrols with a passkey to release the Owner", async () => {
+    passkeysEnabled = true;
+    vi.stubGlobal("PublicKeyCredential", {
+      parseRequestOptionsFromJSON: vi.fn((o: unknown) => o),
+      parseCreationOptionsFromJSON: vi.fn((o: unknown) => o),
+    });
+    const credJson = { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" };
+    Object.defineProperty(navigator, "credentials", {
+      value: { create: vi.fn().mockResolvedValue({ toJSON: () => credJson }) },
+      configurable: true,
+    });
+
+    render("/reports");
+    const passkeyBtn = await screen.findByRole("button", { name: t("ownerSetUpPasskeyButton") });
+    expect(screen.getByText(/Every Owner must set up a passkey or two-factor authentication/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: t("ownerSetUpAppButton") })).toBeInTheDocument();
+    expect(screen.getByText(t("ownerEitherOptionCaption"))).toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(passkeyBtn); });
+    const proof = await screen.findByRole("dialog");
+    fireEvent.change(within(proof).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
+    await press(t("continueButton"), proof);
+    await screen.findByRole("heading", { name: t("createPasskeyHeading") });
+
+    holding.add("POST /auth/passkeys");
+    await press(t("createPasskeyButton"));
+    await sent("POST /auth/passkeys");
+    expect(screen.getByRole("button", { name: t("requiredSignOut") })).toBeDisabled();
+
+    holding.clear();
+    await act(async () => { held.get("POST /auth/passkeys")![0]!(answer("POST /auth/passkeys")); });
+    expect(await screen.findByText(/reports page at \/reports loaded/)).toBeInTheDocument();
+    expect(setUpShown()).toBe(false);
+    expect(requests.filter((r) => !ALLOWED.has(r))).toEqual(["GET /reports/summary", "GET /reports/summary"]);
+  });
+
+  it("hides the passkey option while keeping the notice when passkeys are off, on an IP host, or in an unsupported browser", async () => {
+    passkeysEnabled = false;
+    vi.stubGlobal("PublicKeyCredential", {
+      parseRequestOptionsFromJSON: vi.fn((o: unknown) => o),
+      parseCreationOptionsFromJSON: vi.fn((o: unknown) => o),
+    });
+    const { unmount } = render("/reports");
+    await setUpScreen();
+    await waitFor(() => expect(requests).toContain("GET /auth/passkeys"));
+    await settle();
+    expect(screen.getByText(/Every Owner must set up a passkey or two-factor authentication/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: t("ownerSetUpPasskeyButton") })).not.toBeInTheDocument();
+    expect(screen.queryByText(t("ownerEitherOptionCaption"))).not.toBeInTheDocument();
+    unmount();
+
+    passkeysEnabled = true;
+    vi.stubGlobal("PublicKeyCredential", undefined);
+    const { unmount: unmountBrowser } = render("/reports");
+    await setUpScreen();
+    await settle();
+    expect(screen.queryByRole("button", { name: t("ownerSetUpPasskeyButton") })).not.toBeInTheDocument();
+    unmountBrowser();
+
+    vi.stubGlobal("PublicKeyCredential", {
+      parseRequestOptionsFromJSON: vi.fn((o: unknown) => o),
+      parseCreationOptionsFromJSON: vi.fn((o: unknown) => o),
+    });
+    vi.stubGlobal("location", { hostname: "127.0.0.1" });
+    render("/reports");
+    await setUpScreen();
+    await settle();
+    expect(screen.queryByRole("button", { name: t("ownerSetUpPasskeyButton") })).not.toBeInTheDocument();
+  });
+
+  it("returns focus to Set up a passkey when cancelling passkey creation", async () => {
+    passkeysEnabled = true;
+    vi.stubGlobal("PublicKeyCredential", {
+      parseRequestOptionsFromJSON: vi.fn((o: unknown) => o),
+      parseCreationOptionsFromJSON: vi.fn((o: unknown) => o),
+    });
+    render("/reports");
+    await press(t("ownerSetUpPasskeyButton"), (await screen.findByRole("button", { name: t("ownerSetUpPasskeyButton") })).closest("main")!);
+    const proof = await screen.findByRole("dialog");
+    fireEvent.change(within(proof).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
+    await press(t("continueButton"), proof);
+    await screen.findByRole("heading", { name: t("createPasskeyHeading") });
+
+    await press(i18n.t("common:cancel"));
+    await waitFor(() => expect(screen.getByRole("button", { name: t("ownerSetUpPasskeyButton") })).toHaveFocus());
   });
 });

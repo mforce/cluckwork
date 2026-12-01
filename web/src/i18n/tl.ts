@@ -281,11 +281,18 @@ export const tl = {
     replaceButton: "Palitan ang authenticator app",
     turnOffHint: "Alisin ang dagdag na code sa pag-sign in.",
     turnOffButton: "I-off",
-    // #1281 — every Owner must use two-factor authentication: the setup screen
-    // past the deadline, the deadline banner, and Turn off while it is required.
-    requiredBody: "Kailangang gumamit ng two-factor authentication ang bawat Owner. I-set up ito ngayon para patuloy mong magamit ang Cluckwork. Kailangan mo ang iyong password at isang authenticator app sa iyong phone.",
+    // #1281/#1443 — every Owner must set up a passkey or two-factor authentication:
+    // the setup screen past the deadline, the deadline banner, and Turn off while required.
+    ownerProtectHeading: "Protektahan ang iyong account",
+    requiredBody: "Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner. Mag-set up ng isa ngayon para patuloy mong magamit ang Cluckwork.",
+    ownerPasskeyHeading: "Passkey",
+    ownerPasskeyHint: "Gamitin ang iyong fingerprint, mukha o PIN ng device.",
+    ownerSetUpPasskeyButton: "Mag-set up ng passkey",
+    ownerAppHint: "Gumamit ng mga code mula sa isang authenticator app.",
+    ownerSetUpAppButton: "I-set up ang two-factor authentication",
+    ownerEitherOptionCaption: "Alinman sa dalawang opsyon ay nakakatugon sa kinakailangan. Puwede mong i-set up pareho.",
     requiredSignOut: "Mag-sign out",
-    deadlineBanner: "Kailangang gumamit ng two-factor authentication ang bawat Owner. I-set up ito hanggang {{deadline}}.",
+    deadlineBanner: "Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner. I-set up ito hanggang {{deadline}}.",
     turnOffRequired: "Hindi mo puwedeng i-off ang iyong huling factor. Mag-set up muna ng passkey.",
     turnOffRequiredNoPasskey: "Kailangang naka-on ang two-factor authentication ng bawat Owner, kaya hindi mo ito puwedeng i-off.",
     turnOffHintWithPasskeys: "Magagamit pa rin ang iyong mga passkey pagkatapos mong i-off ang two-factor authentication.",

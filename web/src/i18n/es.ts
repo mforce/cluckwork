@@ -272,11 +272,18 @@ export const es = {
     replaceButton: "Reemplazar aplicación de autenticación",
     turnOffHint: "Quite el código adicional al iniciar sesión.",
     turnOffButton: "Desactivar",
-    // #1281 — every Owner must use two-factor authentication: the setup screen
-    // past the deadline, the deadline banner, and Turn off while it is required.
-    requiredBody: "Todo propietario debe usar la autenticación en dos pasos. Configúrela ahora para seguir usando Cluckwork. Necesita su contraseña y una aplicación de autenticación en su teléfono.",
+    // #1281/#1443 — every Owner must set up a passkey or two-factor authentication:
+    // the setup screen past the deadline, the deadline banner, and Turn off while required.
+    ownerProtectHeading: "Proteger su cuenta",
+    requiredBody: "Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos. Configure una ahora para seguir usando Cluckwork.",
+    ownerPasskeyHeading: "Llave de acceso",
+    ownerPasskeyHint: "Use su huella, su cara o el PIN del dispositivo.",
+    ownerSetUpPasskeyButton: "Configurar una llave de acceso",
+    ownerAppHint: "Use códigos de una aplicación de autenticación.",
+    ownerSetUpAppButton: "Configurar la autenticación en dos pasos",
+    ownerEitherOptionCaption: "Cualquiera de las dos opciones cumple el requisito. Puede configurar ambas.",
     requiredSignOut: "Cerrar sesión",
-    deadlineBanner: "Todo propietario debe usar la autenticación en dos pasos. Configúrela a más tardar el {{deadline}}.",
+    deadlineBanner: "Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos. Configúrela a más tardar el {{deadline}}.",
     turnOffRequired: "No puede desactivar su último factor. Configure primero una llave de acceso.",
     turnOffRequiredNoPasskey: "Todo propietario debe mantener activada la autenticación en dos pasos, así que no puede desactivarla.",
     turnOffHintWithPasskeys: "Sus llaves de acceso seguirán disponibles después de desactivar la autenticación en dos pasos.",

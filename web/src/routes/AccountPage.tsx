@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { Trans, useTranslation } from "react-i18next";
 import { ChevronDown, Plug } from "lucide-react";
@@ -39,9 +39,41 @@ export function AccountPage() {
   const setUpRequest = useLocation().state as unknown;
   const { openProof, backToSummary } = twoFactorSection;
   const { backToList } = passkeys;
+  const pendingSetUpRef = useRef(false);
+
+  const focusSecurity = useCallback(() => {
+    const summary = document.getElementById(SECURITY_SUMMARY_ID);
+    summary?.scrollIntoView?.({ block: "start" });
+    summary?.focus();
+  }, []);
+
+  // #1281/#1443 (Q7 "A") — Dashboard navigates here with a one-shot set-up
+  // intent without loading passkeys itself. Once Account's passkey list
+  // settles: with passkeys enabled, scroll and focus Security so the Owner
+  // chooses Add passkey or Set up; with passkeys off, open app set-up at once.
   useEffect(() => {
-    if (takeSetUpRequest(setUpRequest)) openProof("start");
-  }, [setUpRequest, openProof]);
+    if (takeSetUpRequest(setUpRequest)) pendingSetUpRef.current = true;
+    if (!pendingSetUpRef.current) return;
+    if (passkeys.list.data === null && passkeys.list.error === null) return;
+    pendingSetUpRef.current = false;
+    if (passkeys.list.data?.enabled === true && !runtimeOff) {
+      focusSecurity();
+    } else {
+      openProof("start");
+    }
+  }, [setUpRequest, passkeys.list.data, passkeys.list.error, runtimeOff, focusSecurity, openProof]);
+
+  function onBannerSetUp() {
+    if (passkeys.list.data === null && passkeys.list.error === null) {
+      pendingSetUpRef.current = true;
+      return;
+    }
+    if (passkeys.list.data?.enabled === true && !runtimeOff) {
+      focusSecurity();
+    } else {
+      openProof("start");
+    }
+  }
   // #1281 — back from the scan step (a Cancel, or a Replace), the control
   // that opened it was unmounted, so the Security section's heading takes
   // focus. #1466 review — the same after the passkey flow. A layout effect,
@@ -62,7 +94,7 @@ export function AccountPage() {
 
   return (
     <Box component="section" sx={{ maxWidth: "760px" }}>
-      <TwoFactorDeadlineBanner status={twoFactorSection.status.data} onSetUp={() => openProof("start")} />
+      <TwoFactorDeadlineBanner status={twoFactorSection.status.data} onSetUp={onBannerSetUp} />
       <Typography variant="overline" color="text.secondary" component="p" sx={{ m: 0 }}>
         {t("eyebrow")}
       </Typography>
