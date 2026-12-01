@@ -114,10 +114,20 @@ async function signInWithPasskey(page: Page, auth: VirtualAuth) {
 }
 
 test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
-  const runId = randomUUID().slice(0, 8);
-  const ownerEmail = `e2e-pk-owner-${runId}@sim.local`;
-  const workerEmail = `e2e-pk-worker-${runId}@sim.local`;
-  let ownerPassword = freshSecret();
+  let runId = "";
+  let ownerEmail = "";
+  let workerEmail = "";
+  let ownerPassword = "";
+  let createdEmails: string[] = [];
+
+  test.beforeAll(() => {
+    runId = randomUUID().slice(0, 8);
+    ownerEmail = `e2e-pk-owner-${runId}@sim.local`;
+    workerEmail = `e2e-pk-worker-${runId}@sim.local`;
+    ownerPassword = freshSecret();
+    createdEmails = [];
+    savedCredential = null;
+  });
 
   test("Owner follows deadline banner to Security, registers a passkey, clears the banner and sees last-factor rules", async ({ page }) => {
     // 1. Seeded Owner creates a fresh disposable Owner so twoFactorOwner() stays untouched.
@@ -133,6 +143,7 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     await createDlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(owner().password);
     await createDlg.getByRole("button", { name: tEn("users:createUserButton") }).click();
     await expect(createDlg).toBeHidden();
+    createdEmails.push(ownerEmail);
 
     // Sign out of seeded Owner.
     await page.getByRole("button", { name: tEn("nav:signOut") }).click();
@@ -206,6 +217,7 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     expect((await stepUpRes).status()).toBe(200);
     await expect(dlg).toBeHidden();
     await expect(page.getByRole("cell", { name: workerEmail })).toBeVisible();
+    createdEmails.push(workerEmail);
   });
 
   test("passkey Owner changes their own password on submit with their passkey", async ({ page }) => {
@@ -291,24 +303,32 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
   });
 
   test.afterAll(async ({ browser }) => {
-    if (!PASSKEY_BASE_URL) return;
+    if (!PASSKEY_BASE_URL || createdEmails.length === 0) return;
     const context = await browser.newContext({ baseURL: PASSKEY_BASE_URL, ignoreHTTPSErrors: true });
     const page = await context.newPage();
+    const inspector = page.getByRole("region", {
+      name: tEn("common:inspectorLabel", { entity: tEn("users:entitySingular") }),
+    });
     try {
       await page.goto("/users");
       await submitSignIn(page, owner());
       await expect(page).toHaveURL(/\/users$/);
-      for (const email of [workerEmail, ownerEmail]) {
+      // Wait for GET /api/v1/users to render the table before looking up rows.
+      await expect(page.getByRole("button", { name: tEn("users:newUserButton") })).toBeVisible();
+      await expect(page.getByRole("row", { name: new RegExp(escape(owner().email)) })).toBeVisible();
+      for (const email of [...createdEmails].reverse()) {
         const row = page.getByRole("row", { name: new RegExp(escape(email)) });
-        if ((await row.count()) === 0) continue;
+        await expect(row).toBeVisible();
         await row.click();
-        const disableBtn = page.getByRole("button", { name: tEn("users:disableButton"), exact: true });
-        if (!(await disableBtn.isVisible())) continue;
+        await expect(inspector).toContainText(email);
+        const disableBtn = inspector.getByRole("button", { name: tEn("users:disableButton"), exact: true });
+        await expect(disableBtn).toBeVisible();
         await disableBtn.click();
         const dlg = page.getByRole("dialog", { name: tEn("users:disableStepUpTitle", { email }) });
         await dlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(owner().password);
         await dlg.getByRole("button", { name: tEn("users:disableSubmitButton") }).click();
         await expect(dlg).toBeHidden();
+        await expect(inspector.getByRole("button", { name: tEn("users:enableButton"), exact: true })).toBeVisible();
       }
     } finally {
       await context.close();
