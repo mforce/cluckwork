@@ -80,6 +80,8 @@ public sealed class PasskeyOwnershipTests
             Count, "the Owner gate's HasSecondFactor projects TwoFactorEnabled || PasskeyCount > 0 in the same per-request statement (decision 18, #1443)"),
         new(InInfrastructure + Identity + "TwoFactorCredentials.GetStatusAsync(System.Guid, System.Guid, System.Threading.CancellationToken)",
             Count, "the status route returns the user's passkey count beside enabled from its untracked projection (decisions 17 and 18, #1443)"),
+        new(InInfrastructure + Identity + "PasskeyService.RemovePasskeyAsync(System.Guid, System.Guid, int, byte[], bool, System.Threading.CancellationToken)",
+            Count, "the last-factor check under the user-row lock reads the locked row's count (decision 10, #1443)"),
     ];
 
     // PasskeyCredentials held 15 owned references on 2026-11-23, and three
