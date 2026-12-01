@@ -2,6 +2,7 @@ using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -52,6 +53,67 @@ public sealed class EnrolledSessionCapTests(SecondFactorFactory factory) : IDisp
 
         factory.Clock.Advance(TimeSpan.FromMinutes(2));
         var refused = await RefreshAsync(TestHarness.ExtractRefreshCookie(lastInside, accountId), accountId);
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Equal("Identity.ExpiredRefreshToken", (await TestHarness.ReadProblemAsync(refused)).GetProperty("title").GetString());
+    }
+
+    // #1443 G9.6: the session cap applies to a user with a passkey and no app.
+    [Fact]
+    public async Task APasskeyOnlySession_ThatRefreshesDaily_EndsThirtyDaysAfterThePasskeySignIn()
+    {
+        var email = $"cap-pk-{Guid.NewGuid():N}@test.local";
+        var accountId = await factory.SeedAccountWithUserAsync(email, asAdmin: false);
+        var userId = await factory.WithTenantScopeAsync(accountId, db =>
+            db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync());
+        var key = new SoftwareAuthenticator();
+        await factory.SeedPasskeyAsync(accountId, userId, key);
+
+        var tokens = await factory.PasskeySignInAsync(key);
+
+        var (answers, latest) = await RefreshDailyAsync(tokens.RefreshToken, accountId, 29);
+        Assert.All(answers, status => Assert.Equal(HttpStatusCode.OK, status));
+
+        factory.Clock.Advance(Day - TimeSpan.FromMinutes(1));
+        var lastInside = await RefreshAsync(latest, accountId);
+        Assert.Equal(HttpStatusCode.OK, lastInside.StatusCode);
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(2));
+        var refused = await RefreshAsync(TestHarness.ExtractRefreshCookie(lastInside, accountId), accountId);
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Equal("Identity.ExpiredRefreshToken", (await TestHarness.ReadProblemAsync(refused)).GetProperty("title").GetString());
+    }
+
+    // #1443 G9.6: a passkey-only lineage with no sign-in time (a legacy or
+    // hand-inserted row) is refused rather than allowed to refresh forever.
+    [Fact]
+    public async Task APasskeyOnlyLineage_WithNullSignedInAt_IsRefusedAtRefresh()
+    {
+        var email = $"cap-pk-null-{Guid.NewGuid():N}@test.local";
+        var accountId = await factory.SeedAccountWithUserAsync(email, asAdmin: false);
+        var user = await factory.WithTenantScopeAsync(accountId, db =>
+            db.Users.Where(u => u.Email == email).Select(u => new { u.Id, u.CredentialEpoch }).SingleAsync());
+        await factory.SeedPasskeyAsync(accountId, user.Id, new SoftwareAuthenticator());
+
+        var (rawToken, tokenHash) = UserSessionControl.GenerateRefreshToken();
+        var now = factory.Clock.GetUtcNow();
+        await factory.WithTenantScopeAsync(accountId, async db =>
+        {
+            db.RefreshTokens.Add(new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = user.Id,
+                AccountId = accountId,
+                TokenHash = tokenHash,
+                CreatedAt = now,
+                ExpiresAt = now.AddDays(14),
+                IssuedEpoch = user.CredentialEpoch,
+                SignedInAt = null,
+            });
+            await db.SaveChangesAsync();
+        });
+
+        var refused = await RefreshAsync(rawToken, accountId);
+
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
         Assert.Equal("Identity.ExpiredRefreshToken", (await TestHarness.ReadProblemAsync(refused)).GetProperty("title").GetString());
     }

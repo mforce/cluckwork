@@ -42,8 +42,8 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.CredentialEpochVerifier.VerifyAsync(Guid userId, Guid accountId, int tokenEpoch, bool connectedApp, CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/CredentialEpochVerifier.cs",
-            Hash = "62a28afd",
-            Justification = "DEFENSIVE bypass: reads the user's own account to check IsActive and, for an OAuth token, AllowConnectedApps (#1146). The read is scoped to the JWT's account id; IgnoreQueryFilters makes it work even before TenantContext resolves. #364 fail-closed guarantee. Moved here from CredentialEpochMiddleware.InvokeAsync by #857, query unchanged; #1281 adds the user row's TwoFactorEnabled and SecondFactorRequiredSince, which the account bypass does not touch.",
+            Hash = "83fa8bb4",
+            Justification = "DEFENSIVE bypass: reads the user's own account to check IsActive and, for an OAuth token, AllowConnectedApps (#1146). The read is scoped to the JWT's account id; IgnoreQueryFilters makes it work even before TenantContext resolves. #364 fail-closed guarantee. Moved here from CredentialEpochMiddleware.InvokeAsync by #857, query unchanged; #1281 added TwoFactorEnabled and SecondFactorRequiredSince, and #1443 projects HasSecondFactor = TwoFactorEnabled || PasskeyCount > 0, which the account bypass does not touch.",
         },
         new()
         {
@@ -63,15 +63,22 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.RefreshAsync(string refreshToken, CancellationToken ct, Guid? expectedAccountId)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.Refresh.cs",
-            Hash = "5b4c24e0",
-            Justification = "Refresh-token rotation reads the account to verify it is active; scoped to the token's account id, IgnoreQueryFilters because TenantContext may be unresolved during the auth handshake.",
+            Hash = "146f491a",
+            Justification = "Refresh-token rotation reads the account to verify it is active; scoped to the token's account id, IgnoreQueryFilters because TenantContext may be unresolved during the auth handshake. #1443 widens the session-cap check to TwoFactorCredentials.SecondFactorsOf, which does not touch the account bypass.",
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.CompleteSecondFactorLoginAsync(string challenge, string code, CancellationToken ct)",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.CompleteSecondFactorCoreAsync(string challenge, SecondFactorInput input, CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.SecondFactor.cs",
-            Hash = "b3e52a5d",
-            Justification = "The login code step reads the challenge's account to refuse a suspended farm (#579), the read refresh uses; scoped to the challenge's account id, IgnoreQueryFilters because the code step is anonymous and TenantContext is unresolved (#1278).",
+            Hash = "92961218",
+            Justification = "The login code step reads the challenge's account through AccountStateAsync to refuse a suspended farm (#579); scoped to the challenge's account id (#1278, #1285).",
+        },
+        new()
+        {
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.AccountStateAsync(Guid accountId, CancellationToken ct)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.SecondFactor.cs",
+            Hash = "93c69f15",
+            Justification = "The sign-in finishes' suspended-farm read, the read refresh uses, which also reads the farm's code that passkey sign-in hands back: by the account id the challenge or the passkey's row names, IgnoreQueryFilters because the code step and passkey sign-in are anonymous and TenantContext is unresolved (#1278, #1285).",
         },
         new()
         {
@@ -91,8 +98,8 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyCredentials.ConsumeAsync(Guid ceremony, CeremonyPurpose purpose, Guid? userId, CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/PasskeyCredentials.cs",
-            Hash = "bf981dc5",
-            Justification = "The passkey ceremony's single use (#1282 decision 3): one raw DELETE ... RETURNING by the ceremony's random Id and purpose on passkey_ceremonies, which has no AccountId; a bound ceremony is refused unless its UserId is the caller's, which fixes the farm. This hash covers the whole method, so dropping that user check makes it stale.",
+            Hash = "cb29f7ba",
+            Justification = "The passkey ceremony's single use (#1282 decision 3): one raw DELETE ... RETURNING by the ceremony's random Id on passkey_ceremonies, which has no AccountId, so a ceremony of another purpose is spent too (#1285); a ceremony is refused unless its purpose is the caller's and its UserId is the caller's, which fixes the farm. This hash covers the whole method, so dropping either check makes it stale.",
         },
         new()
         {
@@ -154,8 +161,8 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Farm.Repositories.AccountRepository.ListAsync(CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Farm/Repositories/AccountRepository.cs",
-            Hash = "9ddba700",
-            Justification = "IFarmDirectory (#858): list-accounts prints every farm's code, name and active state for the operator; no tenant is resolved. Only the operator verbs and jobs may call the directory (FarmDirectoryCallerTests).",
+            Hash = "9c1c3443",
+            Justification = "IFarmDirectory (#858): list-accounts prints every farm's code, name and active state for the operator, and clear-passkeys --all reads each farm's id; no tenant is resolved. Only the operator verbs and jobs may call the directory (FarmDirectoryCallerTests).",
         },
         new()
         {

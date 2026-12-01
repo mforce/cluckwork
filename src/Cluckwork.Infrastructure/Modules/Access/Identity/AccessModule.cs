@@ -39,6 +39,7 @@ public sealed class AccessModule(
     SetStepperUnitHandler setStepperUnit,
     ChangeOwnPasswordHandler changeOwnPassword,
     IIdentityProvider identity,
+    IPasskeyService passkeys,
     IStepUpGrantService stepUp,
     IOptions<PasskeyOptions> passkeyOrigins,
     FirstRunStatusService firstRun,
@@ -122,8 +123,22 @@ public sealed class AccessModule(
     public Task<Result<LoginStep>> LoginAsync(Guid accountId, string email, string password, CancellationToken ct) =>
         identity.LoginAsync(accountId, email, password, ct);
 
-    public Task<Result<TokenPair>> CompleteSecondFactorLoginAsync(string challenge, string code, CancellationToken ct) =>
-        identity.CompleteSecondFactorLoginAsync(challenge, code, ct);
+    // A passkey answer runs a ceremony, so it is Passkeys.Off at a host no
+    // origin names; a code is not.
+    public Task<Result<TokenPair>> CompleteSecondFactorLoginAsync(string challenge, SecondFactorInput input, CancellationToken ct) =>
+        input is SecondFactorInput.Passkey passkey
+            ? WhenPasskeysOnAsync(passkey.RequestHost, () => identity.CompleteSecondFactorLoginAsync(challenge, input, ct))
+            : identity.CompleteSecondFactorLoginAsync(challenge, input, ct);
+
+    public Task<Result<PasskeyCeremonyStart>> StartSecondFactorPasskeyAsync(string? challenge, string requestHost, CancellationToken ct) =>
+        WhenPasskeysOnAsync(requestHost, () => identity.StartSecondFactorPasskeyAsync(challenge, requestHost, ct));
+
+    public Task<Result<PasskeyCeremonyStart>> StartPasskeySignInAsync(string requestHost, CancellationToken ct) =>
+        WhenPasskeysOnAsync(requestHost, async () => Result.Success(await identity.StartPasskeySignInAsync(requestHost, ct)));
+
+    public Task<Result<PasskeySignIn>> PasskeyLoginAsync(
+        Guid ceremony, string credentialJson, string? farmCode, string requestHost, CancellationToken ct) =>
+        WhenPasskeysOnAsync(requestHost, () => identity.PasskeyLoginAsync(ceremony, credentialJson, farmCode, requestHost, ct));
 
     public Task<bool> IsFirstRunProvisionedAsync(CancellationToken ct) => firstRun.IsProvisionedAsync(ct);
 
@@ -140,14 +155,20 @@ public sealed class AccessModule(
 
     public Task<Result<TokenPair>> ChangeOwnPasswordAsync(
         ChangeOwnPasswordCommand command, Guid accountId, Guid userId, CancellationToken ct) =>
-        changeOwnPassword.HandleAsync(command, accountId, userId, ct);
+        command.Passkey is { } passkey
+            ? WhenPasskeysOnAsync(passkey.RequestHost, () => changeOwnPassword.HandleAsync(command, accountId, userId, ct))
+            : changeOwnPassword.HandleAsync(command, accountId, userId, ct);
 
-    // #1274 decision 8: an enrolled user's step-up proved the password and a
-    // code, so the grant is the proof.
+    // #1274 decision 8, #1443: an Owner keeps at least one factor while
+    // RequireForOwners is on. The untracked read refuses before the grant is
+    // spent; IdentityProvider.TurnOffTwoFactorAsync and
+    // PasskeyService.RemovePasskeyAsync re-check under the user-row lock.
     public Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, CancellationToken ct) =>
-        WithGrantAsync(accountId, userId, stepUpToken,
-            () => identity.TurnOffTwoFactorAsync(accountId, userId, credentialEpoch, ct), ct);
+        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, bool keepLastFactor, CancellationToken ct) =>
+        WithLastFactorGuardAsync(accountId, userId, stepUpToken, keepLastFactor: keepLastFactor,
+            status => TwoFactorCredentials.TurnOffLeavesNoFactor(hasPasskey: status.Passkeys > 0),
+            SecondFactorErrors.OwnerCannotTurnOff,
+            () => identity.TurnOffTwoFactorAsync(accountId, userId, credentialEpoch, keepLastFactor: keepLastFactor, ct), ct);
 
     public Task<TwoFactorStatus> GetTwoFactorStatusAsync(Guid accountId, Guid userId, CancellationToken ct) =>
         identity.GetTwoFactorStatusAsync(accountId, userId, ct);
@@ -166,39 +187,48 @@ public sealed class AccessModule(
         WithGrantAsync(accountId, userId, stepUpToken,
             () => identity.RegenerateRecoveryCodesAsync(accountId, userId, credentialEpoch, ct), ct);
 
-    // #1282 decision 5: the routes that run a ceremony answer Passkeys.Off
-    // while Passkeys:Origins does not name this host, the finish before its
-    // step-up grant is read, so the grant stays unspent.
-    private static readonly Error PasskeysOff =
-        new(PasskeyErrorCodes.Off, "Passkeys are not available at this address.");
-
     public Task<Result<PasskeyCeremonyStart>> StartPasskeyRegistrationAsync(
         Guid accountId, Guid userId, string requestHost, CancellationToken ct) =>
         WhenPasskeysOnAsync(requestHost,
-            async () => Result.Success(await identity.StartPasskeyRegistrationAsync(accountId, userId, requestHost, ct)));
+            async () => Result.Success(await passkeys.StartPasskeyRegistrationAsync(accountId, userId, requestHost, ct)));
 
     // Decision 15: the grant is spent at the finish, before the transaction.
     public Task<Result<PasskeyRegistration>> RegisterPasskeyAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken,
         Guid ceremony, string credentialJson, string name, string requestHost, CancellationToken ct) =>
         WhenPasskeysOnAsync(requestHost, () => WithGrantAsync(accountId, userId, stepUpToken,
-            () => identity.RegisterPasskeyAsync(accountId, userId, credentialEpoch, ceremony, credentialJson, name, requestHost, ct), ct));
+            () => passkeys.RegisterPasskeyAsync(accountId, userId, credentialEpoch, ceremony, credentialJson, name, requestHost, ct), ct));
 
     private Task<Result<T>> WhenPasskeysOnAsync<T>(string requestHost, Func<Task<Result<T>>> work) =>
-        passkeyOrigins.Value.IsOnFor(requestHost) ? work() : Task.FromResult(Result.Failure<T>(PasskeysOff));
+        passkeyOrigins.Value.IsOnFor(requestHost) ? work() : Task.FromResult(Result.Failure<T>(SecondFactorErrors.PasskeysOff));
 
     // Enabled: this host runs passkey ceremonies. The list itself works while off.
     public async Task<PasskeyList> ListPasskeysAsync(Guid accountId, Guid userId, string requestHost, CancellationToken ct) =>
-        new(passkeyOrigins.Value.IsOnFor(requestHost), await identity.ListPasskeysAsync(accountId, userId, ct));
+        new(passkeyOrigins.Value.IsOnFor(requestHost), await passkeys.ListPasskeysAsync(accountId, userId, ct));
 
     public Task<Result> RenamePasskeyAsync(
         Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct) =>
-        identity.RenamePasskeyAsync(accountId, userId, credentialId, name, ct);
+        passkeys.RenamePasskeyAsync(accountId, userId, credentialId, name, ct);
 
     public Task<Result<TokenPair>> RemovePasskeyAsync(
-        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, byte[] credentialId, CancellationToken ct) =>
-        WithGrantAsync(accountId, userId, stepUpToken,
-            () => identity.RemovePasskeyAsync(accountId, userId, credentialEpoch, credentialId, ct), ct);
+        Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, byte[] credentialId, bool keepLastFactor, CancellationToken ct) =>
+        WithLastFactorGuardAsync(accountId, userId, stepUpToken, keepLastFactor: keepLastFactor,
+            status => TwoFactorCredentials.PasskeyRemovalLeavesNoFactor(hasAuthenticator: status.Enabled, passkeyCount: status.Passkeys),
+            SecondFactorErrors.LastFactor,
+            () => passkeys.RemovePasskeyAsync(accountId, userId, credentialEpoch, credentialId, keepLastFactor: keepLastFactor, ct), ct);
+
+    // Reuses GetTwoFactorStatusAsync (which runs an extra recovery-code count
+    // for an app user) because avoiding it would widen a frozen contract or
+    // AccessModule's constructor.
+    private async Task<Result<T>> WithLastFactorGuardAsync<T>(
+        Guid accountId, Guid userId, string? stepUpToken, bool keepLastFactor,
+        Func<TwoFactorStatus, bool> leavesNoFactor, Error refusal,
+        Func<Task<Result<T>>> work, CancellationToken ct)
+    {
+        if (keepLastFactor && leavesNoFactor(await identity.GetTwoFactorStatusAsync(accountId, userId, ct)))
+            return Result.Failure<T>(refusal);
+        return await WithGrantAsync(accountId, userId, stepUpToken, work, ct);
+    }
 
     // The caller's own two-factor routes check their step-up grant here, not
     // in a handler. The grant is spent before the work starts, so the work
@@ -211,8 +241,11 @@ public sealed class AccessModule(
     }
 
     public Task<Result<StepUpGrant>> IssueStepUpGrantAsync(
-        Guid accountId, Guid userId, string currentPassword, string? code, CancellationToken ct) =>
-        stepUp.IssueAsync(accountId, userId, currentPassword, code, ct);
+        Guid accountId, Guid userId, string? currentPassword, string? code,
+        SecondFactorInput.Passkey? passkey, CancellationToken ct) =>
+        passkey is not null
+            ? WhenPasskeysOnAsync(passkey.RequestHost, () => stepUp.IssueAsync(accountId, userId, currentPassword, code, passkey, ct))
+            : stepUp.IssueAsync(accountId, userId, currentPassword, code, passkey: null, ct);
 
     public Task<Result> ConsumeStepUpGrantAsync(
         Guid accountId, Guid userId, string? stepUpToken, CancellationToken ct) =>

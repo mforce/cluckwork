@@ -11,7 +11,7 @@ public sealed partial class IdentityProvider
 {
     public async Task<Result<TokenPair>> RefreshAsync(string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null)
     {
-        var presentedHash = Hash(refreshToken);
+        var presentedHash = UserSessionControl.Hash(refreshToken);
 
         var stored = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == presentedHash, ct);
         if (stored is null)
@@ -129,7 +129,7 @@ public sealed partial class IdentityProvider
                 // revocation to credentials minted by a LATER epoch: a stale
                 // token could keep killing sessions created by a password reset
                 // that already superseded it.
-                await RevokeAllActiveForUserAsync(stored.UserId, stored.IssuedEpoch, now, RefreshRevocationReason.ReplayDetected, ct);
+                await sessions.RevokeAllActiveForUserAsync(stored.UserId, stored.IssuedEpoch, now, RefreshRevocationReason.ReplayDetected, ct);
                 return Result.Failure<TokenPair>(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
             }
             stored = graced;
@@ -139,11 +139,12 @@ public sealed partial class IdentityProvider
         if (stored.ExpiresAt <= now)
             return Result.Failure<TokenPair>(Error.Validation("Identity.ExpiredRefreshToken", "Refresh token has expired."));
 
-        // #1274 decision 8: rotation slides ExpiresAt, so an enrolled user's
-        // lineage also ends a fixed time after its last full sign-in and the
-        // SPA shows login. After the epoch, account and replay checks, so a
+        // #1274 decision 8, #1443 (record 1282 decision 18): rotation slides
+        // ExpiresAt, so a lineage for a user with the app or a passkey also
+        // ends a fixed time after its last full sign-in and the SPA shows
+        // login. After the epoch, account and replay checks, so a
         // hand-inserted row still reaches the check it pins.
-        if (user.TwoFactorEnabled
+        if (TwoFactorCredentials.SecondFactorsOf(user).Count > 0
             && (stored.SignedInAt is not { } signedInAt
                 || signedInAt.AddDays(enrolledSessions.Value.EnrolledSessionMaxDays) < now))
             return Result.Failure<TokenPair>(Error.Validation("Identity.ExpiredRefreshToken", "Refresh token has expired."));
@@ -153,13 +154,13 @@ public sealed partial class IdentityProvider
         // token minted here can be rotated normally, but this just-revoked link
         // can never itself be grace-advanced, so a stolen token can't be
         // leap-frogged down the chain.
-        var (rawToken, newHash) = GenerateRefreshToken();
+        var (rawToken, newHash) = UserSessionControl.GenerateRefreshToken();
         stored.RevokedAt = now;
         stored.RevocationReason = RefreshRevocationReason.Rotated;
         stored.ReplacedByTokenHash = newHash;
         stored.RevokedByGrace = viaGrace;
         stored.ConcurrencyStamp = Guid.NewGuid().ToString(); // rotate the CAS token (#176)
-        var minted = NewToken(user, newHash, stored.SignedInAt);
+        var minted = sessions.NewToken(user, newHash, stored.SignedInAt);
         db.RefreshTokens.Add(minted);
         try
         {
@@ -221,7 +222,7 @@ public sealed partial class IdentityProvider
             }
             catch (Exception) when (ex is not OperationCanceledException)
             {
-                LogRevocationFailed(ex, user.Id);
+                sessions.LogRevocationFailed(ex, user.Id);
                 ExceptionDispatchInfo.Capture(ex).Throw();
                 throw; // unreachable; satisfies flow analysis
             }
@@ -267,7 +268,7 @@ public sealed partial class IdentityProvider
                 // hangup/cancellation aborting the save is not a security signal
                 // worth alerting on.
                 if (ex is not OperationCanceledException)
-                    LogRevocationFailed(ex, user.Id);
+                    sessions.LogRevocationFailed(ex, user.Id);
                 throw;
             }
         }

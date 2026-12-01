@@ -31,7 +31,8 @@ internal static class CluckworkEndpointGroups
             .WithTags("Auth")
             // Rate-limit policies are applied per endpoint inside MapAuthEndpoints:
             // login and refresh differ, and authenticated /logout is not limited (#143).
-            .MapAuthEndpoints();
+            .MapAuthEndpoints()
+            .MapStepUpPasskeyEndpoints();
 
         app.MapGroup("/api/v1/flocks")
             .WithTags("Flocks")

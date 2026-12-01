@@ -8,7 +8,8 @@ public sealed class AccessOperations(
     FirstRunAdminService firstRunAdmin,
     AdminRecoveryService recovery,
     AccountProvisioner provisioner,
-    IIdentityProvider identity) : IAccessOperations
+    IIdentityProvider identity,
+    IPasskeyService passkeys) : IAccessOperations
 {
     public Task<Result<FirstRunAdminOutcome>> BootstrapAdminAsync(string? email, CancellationToken ct) =>
         firstRunAdmin.ProvisionAsync(email, ct);
@@ -23,7 +24,7 @@ public sealed class AccessOperations(
         => provisioner.ProvisionAsync(name, slug, ownerEmail, locale, currencyCode, timeZoneId, ct);
 
     public Task<int> ClearPasskeysAsync(Guid accountId, string? reason, CancellationToken ct) =>
-        identity.ClearPasskeysAsync(accountId, reason, ct);
+        passkeys.ClearPasskeysAsync(accountId, reason, ct);
 
     public Task<Result<Guid>> CreateUserAsync(
         Guid accountId, string email, string password, string? role, string? name, CancellationToken ct) =>

@@ -33,8 +33,9 @@ public sealed class CredentialEpochVerifier(AppDbContext db) : ICredentialEpochV
             {
                 user.CredentialEpoch,
                 user.DisabledAt,
-                // #1281 — the Owner two-factor gate reads these two from this row.
-                user.TwoFactorEnabled,
+                // #1281, #1443 — the Owner two-factor gate reads second-factor
+                // enrolment (the app or a passkey) and the grace start from this row.
+                HasSecondFactor = user.TwoFactorEnabled || user.PasskeyCount > 0,
                 user.SecondFactorRequiredSince,
                 AccountIsActive = db.Accounts.IgnoreQueryFilters()
                     .Where((Account account) => account.Id == user.AccountId)
@@ -58,7 +59,7 @@ public sealed class CredentialEpochVerifier(AppDbContext db) : ICredentialEpochV
         // epoch: an app refused by the switch cannot be cured by signing in again.
         if (credentialState is null)
             return new CredentialCheck(CredentialVerdict.UnknownUser, false, null);
-        return new CredentialCheck(Verdict(), credentialState.TwoFactorEnabled, credentialState.SecondFactorRequiredSince);
+        return new CredentialCheck(Verdict(), credentialState.HasSecondFactor, credentialState.SecondFactorRequiredSince);
 
         CredentialVerdict Verdict()
         {

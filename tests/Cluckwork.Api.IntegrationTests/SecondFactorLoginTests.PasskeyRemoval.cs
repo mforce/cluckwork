@@ -2,7 +2,9 @@ using System.Net;
 using System.Text.Json;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
+using Cluckwork.Domain.Common;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Infrastructure.Persistence;
@@ -63,6 +65,39 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.Unauthorized, await AppProbeAsync(app));
         Assert.Equal(HttpStatusCode.OK, (await GetMeAsync(fresh.AccessToken)).StatusCode);
         Assert.Single(await AuditRowsAsync(factor.AccountId, factor.UserId, AuditActions.UserPasskeyRemoved));
+    }
+
+    // Passkey removal spends its grant before the user-row lock; a change that
+    // lands in between leaves the asking session stale (401 Auth.CredentialsSuperseded).
+    [Theory]
+    [InlineData("Owner password reset")]
+    [InlineData("disable")]
+    public async Task RemovingYourOwnPasskey_AfterTheSessionWentStaleUnderTheRequest_IsRefused(string change)
+    {
+        var (accountId, ownerId, _) = await FarmWithOwnerAsync();
+        var email = $"pk-stale-{Guid.NewGuid():N}@test.local";
+        await factory.SeedUserAsync(accountId, email, Roles.Manager);
+        var userId = await UserIdAsync(accountId, email);
+        var key = new SoftwareAuthenticator();
+        await factory.SeedPasskeyAsync(accountId, userId, key);
+        var client = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(await SignInWithPasskeyAsync(key))).AccessToken);
+        var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
+        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
+        {
+            using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, ownerId);
+            var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var done = change == "disable"
+                ? await identity.DisableUserAsync(accountId, userId, ownerId, "test")
+                : await identity.SetUserPasswordAsync(accountId, userId, NewPassword);
+            Assert.True(done.IsSuccess, change);
+        });
+
+        var response = await RemovePasskeyAsync(client, key.Id, grant);
+
+        Assert.True(factory.BeforeCommand.Fired, "the concurrent change never ran");
+        Assert.Equal((HttpStatusCode.Unauthorized, CredentialErrorCodes.Superseded), await TitleOf(response));
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Empty(await AuditRowsAsync(accountId, userId, AuditActions.UserPasskeyRemoved));
     }
 
     // Renaming ends nothing and needs no grant.
@@ -151,9 +186,11 @@ public sealed partial class SecondFactorLoginTests
         var email = $"pk-{Guid.NewGuid():N}@test.local";
         await factory.SeedUserAsync(accountId, email, Roles.Manager);
         var userId = await UserIdAsync(accountId, email);
-        await factory.SeedPasskeysAsync(accountId, userId, 2);
+        // Signed in and app connected first: once a passkey is stored, neither
+        // sign-in nor consent's step-up accepts the password alone (#1285, #1443).
         var session = await factory.LoginAsync(email);
         var app = await ConnectedAppToken.IssueAsync(factory, session.AccessToken);
+        await factory.SeedPasskeysAsync(accountId, userId, 2);
 
         var response = await DeleteWithGrantAsync(owner, UserPasskeysPath(userId), await OwnerGrantAsync(owner));
 
@@ -175,8 +212,9 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnOwnersPasskeyRemoval_OfTheirOwnId_Is400_BeforeTheGrantIsSpent()
     {
         var (accountId, ownerId, owner) = await FarmWithOwnerAsync();
-        await factory.SeedPasskeysAsync(accountId, ownerId, 1);
-        var grant = await OwnerGrantAsync(owner);
+        var existing = new SoftwareAuthenticator();
+        await factory.SeedPasskeyAsync(accountId, ownerId, existing);
+        var grant = (await GrantOf(await StepUpWithKeyAsync(owner, existing)))!;
 
         var response = await DeleteWithGrantAsync(owner, UserPasskeysPath(ownerId), grant);
 
@@ -218,6 +256,52 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
     }
 
+    // The two-factor reset and an Owner's passkey removal lock the farm the
+    // tenant resolves to, and refuse with the given farm's 404 when that is
+    // another farm, before the actor check and before any write. The actor is
+    // another farm's Owner, or the named farm's own Owner, whose actor check
+    // would pass.
+    [Theory]
+    [InlineData("ResetTwoFactor", "other farm's Owner")]
+    [InlineData("ResetTwoFactor", "own Owner")]
+    [InlineData("RemovePasskeys", "other farm's Owner")]
+    [InlineData("RemovePasskeys", "own Owner")]
+    public async Task AnOwnersFactorReset_UnderAnotherFarmsTenant_IsNotFound_AndChangesNothing(string operation, string actor)
+    {
+        var (accountId, ownerId, _) = await FarmWithOwnerAsync();
+        var email = $"pk-{Guid.NewGuid():N}@test.local";
+        await factory.SeedUserAsync(accountId, email, Roles.Manager);
+        var userId = await UserIdAsync(accountId, email);
+        await factory.EnrolTwoFactorAsync(email);
+        await StartEnrolmentAsync(accountId, userId);
+        await factory.SeedPasskeysAsync(accountId, userId, 1);
+        var (otherFarm, otherOwnerId, _) = await FarmWithOwnerAsync();
+        var actingUserId = actor == "own Owner" ? ownerId : otherOwnerId;
+        var rowsBefore = await TwoFactorRowsAsync(accountId, userId);
+        var factorBefore = await FactorStateAsync(accountId, userId);
+        Assert.Contains(ProtectedTwoFactorValue.PendingAuthenticator.RowName, rowsBefore);
+
+        using var scope = factory.Services.CreateScope().ResolveTenantAndActor(otherFarm, actingUserId);
+        var result = operation switch
+        {
+            "ResetTwoFactor" => await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+                .ResetUserTwoFactorAsync(accountId, userId, actingUserId),
+            "RemovePasskeys" => await scope.ServiceProvider.GetRequiredService<IPasskeyService>()
+                .RemoveUserPasskeysAsync(accountId, userId, actingUserId),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+
+        Assert.Equal(Error.NotFound("Accounts", accountId).Code, result.Error.Code);
+        Assert.Equal(rowsBefore.Order(), (await TwoFactorRowsAsync(accountId, userId)).Order());
+        Assert.Equal(factorBefore, await FactorStateAsync(accountId, userId));
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+        foreach (var farm in new[] { accountId, otherFarm })
+        {
+            Assert.Empty(await AuditRowsAsync(farm, userId, AuditActions.UserTwoFactorReset));
+            Assert.Empty(await AuditRowsAsync(farm, userId, AuditActions.UserPasskeysRemovedByOwner));
+        }
+    }
+
     // G7.10: an Owner's password reset and the user's own password change
     // leave every passkey.
     [Fact]
@@ -227,7 +311,12 @@ public sealed partial class SecondFactorLoginTests
         var email = $"pk-{Guid.NewGuid():N}@test.local";
         await factory.SeedUserAsync(accountId, email, Roles.Manager);
         var userId = await UserIdAsync(accountId, email);
-        await factory.SeedPasskeysAsync(accountId, userId, 2);
+        // A real passkey, so the user signs in after the reset: the password
+        // alone gets the second step once a passkey is stored (#1285).
+        var key = new SoftwareAuthenticator();
+        Assert.Equal(HttpStatusCode.OK, (await RegisterPasskeyAsync(
+            factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken), key)).StatusCode);
+        await factory.SeedPasskeysAsync(accountId, userId, 1);
         var before = await PasskeysOfAsync(accountId, userId);
 
         var reset = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/users/{userId}/password")
@@ -237,9 +326,10 @@ public sealed partial class SecondFactorLoginTests
         reset.Headers.Add(Modules.Access.Auth.AuthEndpoints.StepUpHeaderName, await OwnerGrantAsync(owner));
         reset.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         Assert.Equal(HttpStatusCode.NoContent, (await owner.SendAsync(reset)).StatusCode);
-        var user = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
-        var change = await user.PostWithKeyAsync("/api/v1/auth/change-password", Guid.NewGuid().ToString(),
-            new { currentPassword = TestHarness.Password, newPassword = NewPassword });
+        var signedIn = await SignInWithPasskeyAsync(key);
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        var user = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(signedIn)).AccessToken);
+        var change = await ChangePasswordWithKeyAsync(user, TestHarness.Password, NewPassword, key);
 
         Assert.Equal(HttpStatusCode.OK, change.StatusCode);
         Assert.Equal(before, await PasskeysOfAsync(accountId, userId));

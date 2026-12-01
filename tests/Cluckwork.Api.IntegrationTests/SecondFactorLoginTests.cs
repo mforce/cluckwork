@@ -44,9 +44,11 @@ public sealed partial class SecondFactorLoginTests(SecondFactorFactory factory) 
         return (email, await factory.EnrolTwoFactorAsync(email));
     }
 
-    private Task<UserCounters> CountersAsync(EnrolledFactor factor) =>
-        factory.WithTenantScopeAsync(factor.AccountId, db => db.Users.AsNoTracking()
-            .Where(u => u.Id == factor.UserId)
+    private Task<UserCounters> CountersAsync(EnrolledFactor factor) => CountersAsync(factor.AccountId, factor.UserId);
+
+    private Task<UserCounters> CountersAsync(Guid accountId, Guid userId) =>
+        factory.WithTenantScopeAsync(accountId, db => db.Users.AsNoTracking()
+            .Where(u => u.Id == userId)
             .Select(u => new UserCounters(u.AccessFailedCount, u.SecondFactorFailures, u.SecondFactorSignIns,
                 u.SecondFactorWatermark, u.LockoutEnd))
             .SingleAsync());
@@ -198,6 +200,66 @@ public sealed partial class SecondFactorLoginTests(SecondFactorFactory factory) 
         var app = await ConnectedAppToken.IssueAsync(factory, session.AccessToken, await factory.NextTotpCodeAsync(enrolledEmail));
         using var probe = await ConnectedAppToken.Client(factory, app).GetAsync(SecondFactorFactory.OAuthProbePath);
         Assert.Equal("true", await probe.Content.ReadAsStringAsync());
+    }
+
+    // #1443 (record 1282 decision 17): access tokens carry passkey: "true" when
+    // the user has a passkey, omit it otherwise, leave two_factor unchanged, and
+    // copy it into connected-app tokens via SessionClaimTypes.
+    [Fact]
+    public async Task APasskeySession_CarriesThePasskeyClaim_AndPropagatesItToConnectedApps()
+    {
+        var (appOnlyEmail, _) = await SeedEnrolledAsync();
+        var appOnlySession = await factory.LoginAsync(appOnlyEmail);
+        var appOnlyClaims = new JwtSecurityTokenHandler().ReadJwtToken(appOnlySession.AccessToken).Claims.ToList();
+        Assert.Contains(appOnlyClaims, c => c.Type == "two_factor" && c.Value == "true");
+        Assert.DoesNotContain(appOnlyClaims, c => c.Type == "passkey");
+        var appOnlyConnected = await ConnectedAppToken.IssueAsync(
+            factory, appOnlySession.AccessToken, await factory.NextTotpCodeAsync(appOnlyEmail));
+        using var appOnlyPasskeyProbe = await ConnectedAppToken.Client(factory, appOnlyConnected)
+            .GetAsync(SecondFactorFactory.OAuthProbePath + "?claim=passkey");
+        Assert.Equal("absent", await appOnlyPasskeyProbe.Content.ReadAsStringAsync());
+
+        var user = await PasskeyUserAsync();
+        var signedIn = await SignInWithPasskeyAsync(user.Key);
+        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+        var session = await TestHarness.ReadTokensAsync(signedIn);
+        var passkeyClaims = new JwtSecurityTokenHandler().ReadJwtToken(session.AccessToken).Claims.ToList();
+        Assert.Equal("true", Assert.Single(passkeyClaims, c => c.Type == "passkey").Value);
+        Assert.DoesNotContain(passkeyClaims, c => c.Type == "two_factor");
+
+        var refreshed = await RefreshAsync(user.AccountId, session.RefreshToken);
+        Assert.Equal(HttpStatusCode.OK, refreshed.StatusCode);
+        var refreshedClaims = new JwtSecurityTokenHandler().ReadJwtToken((await TestHarness.ReadTokensAsync(refreshed)).AccessToken).Claims.ToList();
+        Assert.Equal("true", Assert.Single(refreshedClaims, c => c.Type == "passkey").Value);
+        Assert.DoesNotContain(refreshedClaims, c => c.Type == "two_factor");
+
+        var client = factory.CreateAuthedClient(session.AccessToken);
+        var grant = (await GrantOf(await StepUpWithKeyAsync(client, user.Key)))!;
+        var connected = await ConnectedAppToken.IssueAsync(factory, session.AccessToken, grant: grant);
+        using var passkeyProbe = await ConnectedAppToken.Client(factory, connected)
+            .GetAsync(SecondFactorFactory.OAuthProbePath + "?claim=passkey");
+        using var twoFactorProbe = await ConnectedAppToken.Client(factory, connected)
+            .GetAsync(SecondFactorFactory.OAuthProbePath);
+        Assert.Equal("true", await passkeyProbe.Content.ReadAsStringAsync());
+        Assert.Equal("absent", await twoFactorProbe.Content.ReadAsStringAsync());
+
+        // Enrolling the app beside the passkey carries both claims.
+        var appGrant = (await GrantOf(await StepUpWithKeyAsync(client, user.Key)))!;
+        var start = await ReadStartAsync(await PostWithGrantAsync(client, StartPath, appGrant));
+        var confirmed = await ConfirmAsync(client, CurrentCode(start.Key));
+        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        var bothToken = (await confirmed.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("accessToken").GetString()!;
+        var bothClaims = new JwtSecurityTokenHandler().ReadJwtToken(bothToken).Claims.ToList();
+        Assert.Equal("true", Assert.Single(bothClaims, c => c.Type == "two_factor").Value);
+        Assert.Equal("true", Assert.Single(bothClaims, c => c.Type == "passkey").Value);
+
+        var bothClient = factory.CreateAuthedClient(bothToken);
+        var removedGrant = (await GrantOf(await StepUpWithKeyAsync(bothClient, user.Key)))!;
+        var removed = await RemovePasskeyAsync(bothClient, user.Key.Id, removedGrant);
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        var afterRemovalClaims = new JwtSecurityTokenHandler().ReadJwtToken((await TestHarness.ReadTokensAsync(removed)).AccessToken).Claims.ToList();
+        Assert.Equal("true", Assert.Single(afterRemovalClaims, c => c.Type == "two_factor").Value);
+        Assert.DoesNotContain(afterRemovalClaims, c => c.Type == "passkey");
     }
 
     // G3.9

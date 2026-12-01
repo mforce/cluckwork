@@ -1866,6 +1866,8 @@ namespace Cluckwork.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ExpiresAt");
+
                     b.ToTable("passkey_ceremonies", (string)null);
                 });
 
@@ -2772,12 +2774,6 @@ namespace Cluckwork.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserPasskey<System.Guid>", b =>
                 {
-                    b.HasOne("Cluckwork.Infrastructure.Modules.Access.Identity.ApplicationUser", null)
-                        .WithMany()
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
                     b.HasOne("Cluckwork.Infrastructure.Modules.Access.Identity.ApplicationUser", null)
                         .WithMany()
                         .HasForeignKey("UserId", "AccountId")

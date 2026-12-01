@@ -68,7 +68,7 @@ public static class CompatibilityExceptionScanner
         typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
         genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters);
 
-    private static readonly Lazy<IModel> RealModel = new(() =>
+    internal static readonly Lazy<IModel> RealModel = new(() =>
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql("Host=localhost;Database=unreachable;Username=unreachable;Password=unreachable")

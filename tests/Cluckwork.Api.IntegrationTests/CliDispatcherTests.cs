@@ -7,6 +7,30 @@ namespace Cluckwork.Api.IntegrationTests;
 // RecoverAdminCommandTests); these cover the ROUTING itself. No Docker.
 public sealed class CliDispatcherTests
 {
+    // clear-passkeys' strict read: every flag once, each value after its flag.
+    [Fact]
+    public void StrictFlags_ReadsEachFlagOnce_WithItsValue()
+    {
+        var (flags, refusal) = CliDispatcher.StrictFlags(
+            ["clear-passkeys", "--farm", "home", "--reason", "drill", "--all"], switches: ["--all"], valued: ["--farm", "--reason"]);
+
+        Assert.Null(refusal);
+        Assert.Equal(new Dictionary<string, string?> { ["--farm"] = "home", ["--reason"] = "drill", ["--all"] = null }, flags);
+    }
+
+    // Each way a mistyped argument could widen a destructive run is refused.
+    [Theory]
+    [InlineData("RepeatedFlag", "--all", "--all")]
+    [InlineData("FlagReadAsValue", "--farm", "--all")]
+    [InlineData("UnknownFlag", "--farm=home")]
+    [InlineData("MissingValue", "--all", "--reason")]
+    public void StrictFlags_RefusesAMistypedArgument(string shape, params string[] arguments)
+    {
+        var (_, refusal) = CliDispatcher.StrictFlags(["clear-passkeys", .. arguments], switches: ["--all"], valued: ["--farm", "--reason"]);
+
+        Assert.True(refusal is not null, $"{shape}: no refusal");
+    }
+
     // A dropped/renamed registry entry would make that verb silently start the
     // web host instead of running the command — a regression otherwise caught
     // only by the slow subprocess tests (#288 review). Assert the registry holds

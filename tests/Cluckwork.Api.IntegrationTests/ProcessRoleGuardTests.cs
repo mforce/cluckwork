@@ -413,6 +413,10 @@ public sealed class ProcessRoleGuardTests(ServingGuardDatabaseFixture database)
             Violate: psi => psi.Environment["Passkeys__Origins__0"] = "https://farm.example/path",
             Satisfy: psi => psi.Environment.Remove("Passkeys__Origins__0")),
 
+        new("passkey origin at an IP address", "Passkeys:Origins:0 must name its host by a DNS name",
+            Violate: psi => psi.Environment["Passkeys__Origins__0"] = "https://192.0.2.10",
+            Satisfy: psi => psi.Environment.Remove("Passkeys__Origins__0")),
+
         new("#1284 passkey origin scheme", "Passkeys:Origins:0 must use https",
             Violate: psi => psi.Environment["Passkeys__Origins__0"] = "http://farm.example",
             Satisfy: psi => psi.Environment.Remove("Passkeys__Origins__0")),

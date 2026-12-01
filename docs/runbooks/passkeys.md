@@ -44,8 +44,11 @@ off. A serving start refuses an entry that:
 
 - is not an origin: a scheme, a host and an optional port, with no path, no
   trailing `/`, no query, fragment or user name, and no `*`;
+- names its host by an IP address, such as `https://192.0.2.10`, also with a
+  trailing dot: WebAuthn refuses an IP address as the relying party ID;
 - does not use `https` (`http://localhost` is allowed in Development only);
-- names a host that `AllowedHosts` does not list;
+- names a host that `AllowedHosts` does not list (in Development `localhost`
+  counts as listed, as host filtering admits it);
 - names the same host as another entry, even with another port or case.
 
 It also refuses a single value where the list belongs, such as
@@ -57,9 +60,27 @@ host of a configured origin gets 404 `Passkeys.Off` from every route that runs a
 passkey ceremony. The passkey list, renaming and removing still work while
 passkeys are off.
 
-A passkey still counts as its user's factor while passkeys are off. So, while
-passkeys are off and passkeys are stored, every serving start logs one warning,
-`Passkeys.OffWithPasskeys`, with the count, naming `clear-passkeys`.
+A passkey still counts as its user's factor while passkeys are off: the
+password alone does not sign that user in, and the second sign-in step offers
+only the passkey, which answers 404 `Passkeys.Off`. So, while passkeys are off
+and passkeys are stored, every serving start logs one warning,
+`Passkeys.OffWithPasskeys`, with the count, naming `clear-passkeys`. If the
+start cannot read the count, for example because the database user may not read
+`AspNetUserPasskeys`, it logs an error instead and goes on starting; that start
+cannot tell you whether the warning applies. A pending migration, which leaves
+no table yet, logs nothing.
+
+## Sign-in and its rate limit
+
+A passkey signs in alone, with the farm code field blank: the passkey names its
+farm. `POST /api/v1/auth/login/passkey/options` makes a ceremony at every
+sign-in page load, so it has its own per-address budget, `auth-passkey-options`,
+set by `RateLimiting:PasskeyOptions` (60 requests per 900 seconds by default).
+The sign-in itself spends an `auth-login` permit, as a password sign-in does.
+Behind a reverse proxy, list the proxy in `RateLimiting:TrustedProxies`, or
+every user shares the proxy's budget. When the budget is spent, the options
+route answers 429 and password sign-in still works. An accepted passkey sign-in
+logs `Auth.PasskeySignIn`; a refused passkey logs `Auth.PasskeyFailed`.
 
 ## Procedure
 

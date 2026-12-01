@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor } from "../../api/cluckwork";
+import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { EnrolmentStart } from "../../api/cluckwork";
-import { ApiError, confirmTwoFactor, turnOffTwoFactor } from "../../api/client";
+import { ApiError, isCredentialsSuperseded, isProblem } from "../../api/client";
 import { useAuth } from "../../auth/useAuth";
 import { useDialogAction } from "../../components/useDialogAction";
 import { useLatestLoad } from "../../components/useLatestLoad";
@@ -10,7 +10,7 @@ import i18n from "../../i18n";
 import { newId } from "../../lib/ids";
 import { useMe } from "../../session/SessionContext";
 import { useRecoveryCodesSlot } from "./recoveryCodes";
-import { useStepUpDialog } from "./useStepUpDialog";
+import { useStepUpDialog } from "../../components/useStepUpDialog";
 import type { Delivery } from "./recoveryCodes";
 
 // #1277 — the Security section's two-factor authentication. Start,
@@ -46,9 +46,6 @@ export function takeSetUpRequest(state: unknown): boolean {
   return true;
 }
 
-const isProblem = (err: unknown, status: number, title: string): err is ApiError =>
-  err instanceof ApiError && err.status === status && err.title === title;
-
 export function useTwoFactor() {
   // #1281 — credentialKey: a new user or new credentials (a role change)
   // can mean the gate no longer refuses this user, so the status is read
@@ -57,8 +54,8 @@ export function useTwoFactor() {
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const [flow, setFlow] = useState<Flow>(SUMMARY);
-  const stepUp = useStepUpDialog<ProofAction>(dialog);
-  const { action, prove } = stepUp;
+  const stepUp = useStepUpDialog<{ kind: ProofAction }>(dialog);
+  const { active, prove } = stepUp;
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const slot = useRecoveryCodesSlot();
@@ -84,7 +81,7 @@ export function useTwoFactor() {
 
   const { open } = stepUp;
   const openProof = useCallback((next: ProofAction) => {
-    open(next);
+    open({ kind: next });
     setMessage(null);
   }, [open]);
 
@@ -129,7 +126,7 @@ export function useTwoFactor() {
 
   async function onProof(e: FormEvent) {
     e.preventDefault();
-    const next = action;
+    const next = active?.kind;
     if (!next || busy) return;
     setMessage(null);
     await run(next, async (current) => {
@@ -182,7 +179,7 @@ export function useTwoFactor() {
       // so it can only answer 409 too. Each way the user starts again.
       const attemptsLeft = err instanceof ApiError ? err.extensions.attemptsLeft : undefined;
       const reason = isProblem(err, 409, "Auth.EnrolmentExpired") ? "expired"
-        : isProblem(err, 401, "Auth.CredentialsSuperseded") ? "session"
+        : isCredentialsSuperseded(err) ? "session"
         : isProblem(err, 400, "Auth.EnrolmentCodeIncorrect") && attemptsLeft === 0 ? "attempts" : null;
       if (reason === null) throw incorrect(err, attemptsLeft);
       if (current()) setFlow({ step: "restart", replacing, reason });

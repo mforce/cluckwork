@@ -12,7 +12,7 @@ public sealed partial class IdentityProvider
     public async Task<RefreshTokenRevocationOutcome> RevokeRefreshTokenAsync(
         string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null)
     {
-        var presentedHash = Hash(refreshToken);
+        var presentedHash = UserSessionControl.Hash(refreshToken);
         var now = timeProvider.GetUtcNow();
         Guid? ownerId = null;
         var outcome = RefreshTokenRevocationOutcome.OutOfScope;
@@ -32,7 +32,7 @@ public sealed partial class IdentityProvider
         // in, because who the token belongs to is only known once the lookup
         // this boundary now covers has succeeded — a lookup failure logs the
         // event with no user id, which is honest, rather than not at all.
-        await RunRevocationAsync(() => ownerId, async () =>
+        await sessions.RunRevocationAsync(() => ownerId, async () =>
         {
             // #308 — a real logout must invalidate any outstanding step-up grant
             // for this user (a grant captured before this logout must not work

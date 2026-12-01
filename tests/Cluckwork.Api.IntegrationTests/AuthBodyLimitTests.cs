@@ -260,15 +260,25 @@ public sealed class AuthBodyLimitTests(AuthBodyLimitFactory factory)
             new { role = new string('a', 4096) });
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, changeRole.StatusCode);
 
-        // change-password (authenticated, 4 KB cap)
+        // change-password (authenticated, 8 KB cap)
         var changePassword = await client.PostAsJsonAsync("/api/v1/auth/change-password",
             new { currentPassword = TestHarness.Password, newPassword = new string('a', 8192) });
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, changePassword.StatusCode);
+
+        // step-up (authenticated, 8 KB cap, #1443)
+        var stepUp = await client.PostAsJsonAsync("/api/v1/auth/step-up",
+            new { password = new string('a', 8192) });
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, stepUp.StatusCode);
+
+        // step-up passkey-options (authenticated, 512-byte cap, #1443)
+        var stepUpOptions = await client.PostAsJsonAsync("/api/v1/auth/step-up/passkey-options",
+            new { padding = new string('a', 512) });
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, stepUpOptions.StatusCode);
     }
 
-    // #1279: an enrolled user's code is a third field, and the body still fits
-    // the 4 KB cap with two maximum-length passwords that JSON escapes to six
-    // bytes a character, so it reaches the handler.
+    // #1279, #1443: an enrolled user's code is a third field, and the body still
+    // fits the 8 KB cap with two maximum-length passwords that JSON escapes to
+    // six bytes a character, so it reaches the handler.
     [Fact]
     public async Task ChangePassword_WithTwoEscapedMaxLengthPasswordsAndACode_FitsTheCap()
     {

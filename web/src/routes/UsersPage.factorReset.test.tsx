@@ -1,12 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, within, fireEvent, act, waitFor } from "@testing-library/react";
+import { screen, within, fireEvent, act, render, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { ProtectedRoute } from "./ProtectedRoute";
 import { UsersPage } from "./UsersPage";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { listUsers, removeUserPasskeys, resetUserTwoFactor } from "../api/cluckwork";
 import type { Me, User } from "../api/cluckwork";
-import { ApiError, stepUp } from "../api/client";
+import { ApiError, login, logout, stepUp } from "../api/client";
 import { parseError } from "../api/errors";
 import i18n from "../i18n";
+import { AuthContext } from "../auth/AuthContext";
+import { FarmContext } from "../farm/FarmContext";
+import { MeContext } from "../session/SessionContext";
+import { farmState } from "../test/fixtures";
+import { clearAccessToken, setAccessToken } from "../auth/tokenStore";
+import { makeToken } from "../test/jwt";
 
 // #1280 — an Owner resets another user's two-factor (#1274 decision 17, G5.2's
 // SPA part). #1284 — and removes their passkeys, a separate action (record 1282
@@ -56,7 +64,7 @@ const KINDS = [
     note: false,
     send: () => vi.mocked(resetUserTwoFactor),
     done: "users:twoFactorResetMessage",
-    notFound: "users:resetTwoFactorNotFoundError",
+    notFound: "users:userNotFoundError",
     own: "Users.CannotResetOwnTwoFactor",
     cleared: { ...ENROLLED, twoFactorEnabled: false },
   },
@@ -69,7 +77,7 @@ const KINDS = [
     note: true,
     send: () => vi.mocked(removeUserPasskeys),
     done: "users:passkeysRemovedMessage",
-    notFound: "users:removePasskeysNotFoundError",
+    notFound: "users:userNotFoundError",
     own: "Users.CannotRemoveOwnPasskeys",
     cleared: { ...ENROLLED, passkeyCount: 0 },
   },
@@ -191,8 +199,9 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
     expect(within(confirm).queryByText(t("users:removePasskeysNote")) !== null).toBe(k.note);
   });
 
-  // r3 (Fable H1) — the words stay while the dialog fades out after Cancel.
-  it("keeps its submit label and note while the dialog closes", async () => {
+  // r3 (Fable H1), #1466 review — every word stays while the dialog fades
+  // out after Cancel.
+  it("keeps its words while the dialog closes", async () => {
     renderWithProviders(<UsersPage />, { token: ADMIN });
     await screen.findByText(ENROLLED.email);
     fireEvent.click(action(ENROLLED.email)!);
@@ -202,6 +211,163 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
 
     expect(within(closing).getByRole("button", { name: k.submit, hidden: true })).toBeInTheDocument();
     expect(within(closing).queryByText(t("users:removePasskeysNote")) !== null).toBe(k.note);
+    for (const words of [k.title(), `Ben · ${ENROLLED.email}`, k.warning()]) expect(closing).toHaveTextContent(words);
+  });
+
+  // #1466 r1 (Opus P3-1) — only an open dialog acts: a submit from the
+  // closing one, its form still there through the fade, sends nothing.
+  it("sends nothing from a dialog that is closing", async () => {
+    renderWithProviders(<UsersPage />, { token: ADMIN });
+    await screen.findByText(ENROLLED.email);
+    fireEvent.click(action(ENROLLED.email)!);
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+
+    const closing = screen.getByRole("dialog", { hidden: true });
+    fireEvent.change(closing.querySelector("input[type=password]")!, { target: { value: PASSWORD } });
+    await act(async () => { fireEvent.submit(closing.querySelector("form") ?? closing.closest("form")!); });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(mockStepUp).not.toHaveBeenCalled();
+    expect(k.send()).not.toHaveBeenCalled();
+  });
+
+  // #1466 r5 (Gemini P3-1) — a dialog cancelled while its step-up is out
+  // fades with its proof field still on screen, and input can reach it then.
+  // The next dialog opens with no proof.
+  it("opens with no proof that was typed into the last dialog while it closed", async () => {
+    let grant!: (value: { token: string; expiresAt: string }) => void;
+    mockStepUp.mockReturnValueOnce(new Promise((resolve) => { grant = resolve; }));
+    renderWithProviders(<UsersPage />, { token: ADMIN });
+    await screen.findByText(ENROLLED.email);
+    await openAndSubmit();
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    const closing = screen.getByRole("dialog", { hidden: true });
+    fireEvent.change(closing.querySelector("input[type=password]")!, { target: { value: crypto.randomUUID() } });
+    await act(async () => { grant({ token: "late-grant", expiresAt: "2026-01-01T00:05:00Z" }); });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    fireEvent.click(action(ENROLLED.email)!);
+
+    expect(within(dialog()).getByLabelText(/Your current password/)).toHaveValue("");
+  });
+
+  // #1466 review — the screen ends the dialog with the session, as it does
+  // its other dialogs: it closes, its proof is gone, and a grant that lands
+  // afterwards sends nothing.
+  describe("when the session ends", () => {
+    const auth = (isAuthenticated: boolean) => ({
+      isAuthenticated, isLoading: false, isAdmin: true, role: "Admin" as const, userId: "u1",
+      mustChangePassword: false, twoFactor: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {},
+      credentialKey: null, unauthenticatedReason: null,
+      login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
+    });
+    const tree = (isAuthenticated: boolean) => (
+      <MemoryRouter>
+        <AuthContext.Provider value={auth(isAuthenticated)}>
+          <MeContext.Provider value={OWNER_ME}>
+            <FarmContext.Provider value={farmState({ farm: null })}><UsersPage /></FarmContext.Provider>
+          </MeContext.Provider>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+
+    it("closes the dialog and clears its proof", async () => {
+      const view = render(tree(true));
+      await screen.findByText(ENROLLED.email);
+      fireEvent.click(action(ENROLLED.email)!);
+      fireEvent.change(within(dialog()).getByLabelText(/Your current password/), { target: { value: PASSWORD } });
+
+      view.rerender(tree(false));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      view.rerender(tree(true));
+      fireEvent.click(action(ENROLLED.email)!);
+
+      expect(within(dialog()).getByLabelText(/Your current password/)).toHaveValue("");
+    });
+
+    it("sends nothing for a grant that lands after it", async () => {
+      let grant!: (value: { token: string; expiresAt: string }) => void;
+      mockStepUp.mockReturnValue(new Promise((resolve) => { grant = resolve; }));
+      const view = render(tree(true));
+      await screen.findByText(ENROLLED.email);
+      await openAndSubmit();
+
+      view.rerender(tree(false));
+      await act(async () => { grant({ token: "late-grant", expiresAt: "2026-01-01T00:05:00Z" }); });
+
+      expect(k.send()).not.toHaveBeenCalled();
+    });
+
+    // #1466 r1 (Gemini P3-5), r2 (Gemini P2-3, Opus P3-1), r3 (Opus P3-1) — a
+    // request already sent still finishes, but reads no Users list once the
+    // session is over: after a logout, or after a refused refresh, which
+    // clears the token and leaves the session generation as it was. Either
+    // way ProtectedRoute unmounts the page with no render that sees it, so
+    // the check reads the session at settle time.
+    it.each([
+      ["a logout", () => logout()],
+      ["a refused refresh", async () => { clearAccessToken(); }],
+      // #1466 r4 (Opus P3-1) — the new session has a token, so only the
+      // generation tells the reset it belongs to the old one.
+      ["a logout and a sign-in as another user", async () => {
+        await logout();
+        const pair = { accessToken: makeToken({ sub: "u2", account_id: "acct-1", exp: 9999999999 }), accessTokenExpiry: "2099-01-01T00:00:00Z" };
+        vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(pair), { status: 200, headers: { "Content-Type": "application/json" } })));
+        await login({ farmCode: "farm", email: "other@farm.test", password: crypto.randomUUID() });
+      }],
+    ])("reads no list for a request that answers after %s", async (_, end) => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+      setAccessToken(crypto.randomUUID());
+      let answer!: () => void;
+      k.send().mockReturnValue(new Promise<void>((resolve) => { answer = resolve; }));
+      const routed = (isAuthenticated: boolean) => (
+        <MemoryRouter initialEntries={["/users"]}>
+          <AuthContext.Provider value={auth(isAuthenticated)}>
+            <MeContext.Provider value={OWNER_ME}>
+              <FarmContext.Provider value={farmState({ farm: null })}>
+                <Routes>
+                  <Route element={<ProtectedRoute />}><Route path="users" element={<UsersPage />} /></Route>
+                  <Route path="login" element={<p>login page</p>} />
+                </Routes>
+              </FarmContext.Provider>
+            </MeContext.Provider>
+          </AuthContext.Provider>
+        </MemoryRouter>
+      );
+      const view = render(routed(true));
+      await screen.findByText(ENROLLED.email);
+      await openAndSubmit();
+      await waitFor(() => expect(k.send()).toHaveBeenCalled());
+      const reads = mockListUsers.mock.calls.length;
+
+      await act(async () => { await end(); });
+      view.rerender(routed(false));
+      await screen.findByText("login page");
+      await act(async () => { answer(); });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+      expect(mockListUsers).toHaveBeenCalledTimes(reads);
+    });
+
+    // #1466 r3 (trail flag 5) — a logout while the list read is out: the list
+    // it returns is not written to the page.
+    it("writes no list that a read started before a logout returns", async () => {
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+      setAccessToken(crypto.randomUUID());
+      const view = render(tree(true));
+      await screen.findByText(ENROLLED.email);
+      let list!: (users: User[]) => void;
+      mockListUsers.mockReturnValueOnce(new Promise<User[]>((resolve) => { list = resolve; }));
+      const reads = mockListUsers.mock.calls.length;
+      await openAndSubmit();
+      await waitFor(() => expect(mockListUsers.mock.calls.length).toBeGreaterThan(reads));
+
+      await act(async () => { await logout(); });
+      await act(async () => { list([ENROLLED, UNENROLLED, SELF, user("u-late", "late@farm.test", false)]); });
+      view.rerender(tree(true));
+
+      expect(screen.queryByText("late@farm.test")).not.toBeInTheDocument();
+    });
   });
 
   it("names the target and the signed-in Owner who confirms it", async () => {
