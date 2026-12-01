@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
@@ -34,6 +34,21 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
   const [message, setMessage] = useState<string | null>(null);
   const { busy, run } = usePendingAction();
   const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => setError(null) });
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
+  const submitButtonRef = useRef<HTMLButtonElement | null>(null);
+  const switchedRef = useRef(false);
+
+  useEffect(() => {
+    if (!switchedRef.current) return;
+    switchedRef.current = false;
+    if (proof.state.kind === "password") codeInputRef.current?.focus();
+    else if (proof.state.kind === "passkey") submitButtonRef.current?.focus();
+  }, [proof.state.kind]);
+
+  const onSwitchClick = () => {
+    switchedRef.current = true;
+    proof.switchMethod();
+  };
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -135,7 +150,7 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
               <Typography variant="body2" color="text.secondary">{t("changePasswordPasskeyHint")}</Typography>
               {proof.otherMethod === "password" && (
                 <Button variant="text" type="button" disabled={busy} sx={{ alignSelf: "flex-start" }}
-                  onClick={proof.switchMethod}>
+                  onClick={onSwitchClick}>
                   {ta("passkeySecondUseCode")}
                 </Button>
               )}
@@ -143,22 +158,23 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
           )}
           {proof.state.kind === "password" && proof.state.needsCode && (
             <>
-              <SecondFactorCodeField value={proof.state.code} onChange={proof.setCode} disabled={busy} />
+              <SecondFactorCodeField inputRef={codeInputRef} value={proof.state.code} onChange={proof.setCode} disabled={busy} />
               {proof.otherMethod === "passkey" && (
                 <Button variant="text" type="button" disabled={busy} sx={{ alignSelf: "flex-start" }}
-                  onClick={proof.switchMethod}>
+                  onClick={onSwitchClick}>
                   {ta("passkeySecondSubmit")}
                 </Button>
               )}
             </>
           )}
           {proof.state.kind === "unavailable" && (
-            <Alert severity="warning">{ta(STEP_UP_UNAVAILABLE_KEY[proof.state.reason])}</Alert>
+            <Alert id={proof.describedBy} severity="warning" role="note">{ta(STEP_UP_UNAVAILABLE_KEY[proof.state.reason])}</Alert>
           )}
           {error && <Alert severity="error">{error}</Alert>}
           {message && <Alert severity="success">{message}</Alert>}
           <Stack direction="row">
-            <BusyButton variant="contained" type="submit" busy={busy} disabled={busy || !proof.canSubmit}>
+            <BusyButton ref={submitButtonRef} variant="contained" type="submit" busy={busy} disabled={busy || !proof.canSubmit}
+              aria-describedby={proof.describedBy}>
               {t("changePasswordButton")}
             </BusyButton>
           </Stack>

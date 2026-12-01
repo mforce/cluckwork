@@ -42,10 +42,10 @@ afterEach(() => {
 });
 
 describe("useStepUpProof", () => {
-  it("exposes the exact 9-member handle", () => {
+  it("exposes the exact 10-member handle", () => {
     const { result } = renderHook(() => useStepUpProof());
     expect(Object.keys(result.current).sort()).toEqual([
-      "assertPasskey", "canSubmit", "otherMethod", "prove", "reset", "setCode", "setPassword", "state", "switchMethod",
+      "assertPasskey", "canSubmit", "describedBy", "otherMethod", "prove", "reset", "setCode", "setPassword", "state", "switchMethod",
     ]);
   });
 
@@ -301,8 +301,11 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
 
     const dlg = screen.getByRole("dialog");
-    expect(within(dlg).getByText(i18n.t("auth:passkeyStepUpOff"))).toBeInTheDocument();
-    expect(within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") })).toBeDisabled();
+    const note = within(dlg).getByRole("note");
+    expect(note).toHaveTextContent(i18n.t("auth:passkeyStepUpOff"));
+    const submit = within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") });
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute("aria-describedby", note.id);
   });
 
   it("shows only password and code with no passkey wording for a passkey+app user when passkeys are off", () => {
@@ -366,5 +369,23 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     expect(within(dlg).getByText(i18n.t("auth:passkeyStepUpCancelled"))).toBeInTheDocument();
     fireEvent.click(within(dlg).getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
     expect(within(dlg).queryByText(i18n.t("auth:passkeyStepUpCancelled"))).not.toBeInTheDocument();
+  });
+
+  it("moves focus to the password input on switch to password+code and to the main button on switch back to passkey", () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = true;
+    render(<DialogHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    const dlg = screen.getByRole("dialog");
+
+    const toPassword = within(dlg).getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") });
+    toPassword.focus();
+    fireEvent.click(toPassword);
+    expect(within(dlg).getByLabelText(/Your current password/)).toHaveFocus();
+
+    const toPasskey = within(dlg).getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") });
+    toPasskey.focus();
+    fireEvent.click(toPasskey);
+    expect(within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") })).toHaveFocus();
   });
 });

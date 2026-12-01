@@ -50,7 +50,7 @@ export function CreateUserDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeCreate}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit} busy={isPending("create")}>{t("createUserButton")}</BusyButton>
+          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit} aria-describedby={proof.describedBy} busy={isPending("create")}>{t("createUserButton")}</BusyButton>
         </DialogActions>
       )}
       formProps={{ onSubmit: onCreate }}

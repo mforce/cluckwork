@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { isProblem, stepUp } from "../api/client";
 import type { PasskeyAnswer, StepUpInput } from "../api/client";
 import { assertStepUpPasskey, passkeyBlockReason, PasskeyCancelledError } from "../auth/passkey";
@@ -21,6 +21,7 @@ export interface StepUpProofHandle {
   state: StepUpProofState;
   otherMethod: "passkey" | "password" | null;
   canSubmit: boolean;
+  describedBy: string | undefined;
   setPassword: (value: string) => void;
   setCode: (value: string) => void;
   switchMethod: () => void;
@@ -38,6 +39,7 @@ export function useStepUpProof({
   onPasskeysOff?: () => void;
   onSwitch?: () => void;
 } = {}): StepUpProofHandle {
+  const unavailableId = useId();
   const { isAuthenticated, twoFactor, hasPasskey } = useAuth();
   const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
   const [choice, setChoice] = useState<"passkey" | "password">("passkey");
@@ -99,6 +101,7 @@ export function useStepUpProof({
   }
 
   const canSubmit = state.kind !== "unavailable";
+  const describedBy = state.kind === "unavailable" ? unavailableId : undefined;
 
   async function assertPasskey(): Promise<PasskeyAnswer | null> {
     if (state.kind !== "passkey") return null;
@@ -150,5 +153,5 @@ export function useStepUpProof({
     }
   }
 
-  return { state, otherMethod, canSubmit, setPassword, setCode, switchMethod, reset, assertPasskey, prove };
+  return { state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset, assertPasskey, prove };
 }

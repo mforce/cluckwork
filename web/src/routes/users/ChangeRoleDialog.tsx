@@ -42,7 +42,7 @@ export function ChangeRoleDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeRole}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit}
+          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit} aria-describedby={proof.describedBy}
             busy={roleUser !== null && isPending(`change-role:${roleUser.id}`)}>{t("changeRoleSubmitButton")}</BusyButton>
         </DialogActions>
       )}

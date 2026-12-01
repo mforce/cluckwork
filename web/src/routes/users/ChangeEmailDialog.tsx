@@ -50,7 +50,7 @@ export function ChangeEmailDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeEmail}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit}
+          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit} aria-describedby={proof.describedBy}
             busy={emailUser !== null && isPending(`change-email:${emailUser.id}`)}>
             {t("changeEmailSubmitButton")}
           </BusyButton>

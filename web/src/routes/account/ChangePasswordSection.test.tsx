@@ -92,30 +92,39 @@ describe("ChangePasswordSection (#1443)", () => {
     expect(screen.getByText(i18n.t("account:changePasswordPasskeyHint"))).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySecondUseCode") }));
-    expect(screen.getByLabelText(/Authenticator code or recovery code/)).toBeInTheDocument();
+    const codeField = screen.getByLabelText(/Authenticator code or recovery code/);
+    expect(codeField).toHaveFocus();
     expect(screen.getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") })).toBeInTheDocument();
 
     const { current, next } = fillPasswords();
     const code = freshCode();
-    fireEvent.change(screen.getByLabelText(/Authenticator code or recovery code/), { target: { value: code } });
+    fireEvent.change(codeField, { target: { value: code } });
     await act(async () => { fireEvent.click(submitButton()); });
 
     expect(mockAssertPasskey).not.toHaveBeenCalled();
     expect(mockChangePassword).toHaveBeenCalledWith({ currentPassword: current, newPassword: next, code });
+
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySecondUseCode") }));
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") }));
+    expect(submitButton()).toHaveFocus();
   });
 
   it("passkey-only user blocked by passkeys off or unsupported browser sees warning and disabled submit", () => {
     auth.hasPasskey = true;
 
     const { unmount } = render(<ChangePasswordSection passkeysOff onPasskeysOff={vi.fn()} />);
-    expect(screen.getByText(i18n.t("auth:passkeyStepUpOff"))).toBeInTheDocument();
+    const offNote = screen.getByRole("note");
+    expect(offNote).toHaveTextContent(i18n.t("auth:passkeyStepUpOff"));
     expect(submitButton()).toBeDisabled();
+    expect(submitButton()).toHaveAttribute("aria-describedby", offNote.id);
     unmount();
 
     stubPublicKeyCredential(false);
     render(<ChangePasswordSection passkeysOff={false} onPasskeysOff={vi.fn()} />);
-    expect(screen.getByText(i18n.t("auth:passkeySecondUnsupported"))).toBeInTheDocument();
+    const browserNote = screen.getByRole("note");
+    expect(browserNote).toHaveTextContent(i18n.t("auth:passkeySecondUnsupported"));
     expect(submitButton()).toBeDisabled();
+    expect(submitButton()).toHaveAttribute("aria-describedby", browserNote.id);
   });
 
   it("passkey + app user when passkeys are off sees only code field with no passkey wording", () => {

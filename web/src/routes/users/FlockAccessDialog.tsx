@@ -123,7 +123,7 @@ export function FlockAccessDialog({
               <li key={a.id}>
                 {flockName(a)}
                 {!openUserIsWorker && <span className="muted"> ({t("inactiveAssignmentLabel")})</span>}{" "}
-                <BusyButton variant="text" sx={CONSOLE_LINK_SX} disabled={busy || proofMissing}
+                <BusyButton variant="text" sx={CONSOLE_LINK_SX} disabled={busy || proofMissing} aria-describedby={proof.describedBy}
                   busy={openUser !== null && isPending(`unassign:${openUser}:${a.flockId}`)}
                   onClick={() => void onUnassign(a)}>
                   {t("removeAssignmentButton")}
@@ -177,7 +177,7 @@ export function FlockAccessDialog({
                 </button>
               }
             />
-            <BusyButton variant="contained" disabled={busy || !assignFlock || !assignFlockSnapshot.canSubmit || proofMissing}
+            <BusyButton variant="contained" disabled={busy || !assignFlock || !assignFlockSnapshot.canSubmit || proofMissing} aria-describedby={proof.describedBy}
               busy={openUser !== null && isPending(`assign:${openUser}:${assignFlock?.id ?? ""}`)}
               onClick={() => void onAssign()}>
               {t("assignFlockButton")}

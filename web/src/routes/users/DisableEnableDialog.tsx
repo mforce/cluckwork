@@ -48,7 +48,7 @@ export function DisableEnableDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeStepUp}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit}
+          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit} aria-describedby={proof.describedBy}
             color={stepUpMode === "disable" ? "error" : undefined}
             busy={stepUpUser !== null && stepUpMode !== null
               && isPending(`${stepUpMode}:${stepUpUser.id}`)}>

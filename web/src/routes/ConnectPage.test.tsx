@@ -686,8 +686,11 @@ describe("ConnectPage passkey step-up (#1443)", () => {
     vi.mocked(listPasskeys).mockResolvedValueOnce({ enabled: false, passkeys: [] });
     await show(REQUEST, "Manager", { passkey: "true" });
 
-    expect(await screen.findByText(i18n.t("auth:passkeyStepUpOff"))).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent(i18n.t("auth:passkeyStepUpOff"));
+    const allowBtn = screen.getByRole("button", { name: "Allow" });
+    expect(allowBtn).toBeDisabled();
+    expect(allowBtn).toHaveAttribute("aria-describedby", note.id);
   });
 
   it("shows password + code with no passkey wording for a passkey + app user when passkeys are off", async () => {

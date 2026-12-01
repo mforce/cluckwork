@@ -50,7 +50,7 @@ export function FactorResetDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeReset}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" color="error" disabled={busy || !proof.canSubmit}
+          <BusyButton variant="contained" type="submit" color="error" disabled={busy || !proof.canSubmit} aria-describedby={proof.describedBy}
             busy={active !== null && isPending(`${active.kind}:${active.user.id}`)}>
             {config && t(config.submit)}
           </BusyButton>

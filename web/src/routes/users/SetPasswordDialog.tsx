@@ -45,7 +45,7 @@ export function SetPasswordDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closePassword}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit}
+          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit} aria-describedby={proof.describedBy}
             busy={pwUser !== null && isPending(`set-password:${pwUser.id}`)}>{t("setPasswordButton")}</BusyButton>
         </DialogActions>
       )}

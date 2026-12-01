@@ -206,7 +206,7 @@ export function ConnectPage() {
               <Box aria-live="assertive">{error && <Alert severity="error" role="alert">{error}</Alert>}</Box>
               <Stack direction="row" spacing={1}>
                 {view.selected.length > 0 && (
-                  <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit} busy={busy} sx={{ flex: 1 }}>{t("allow")}</BusyButton>
+                  <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit} aria-describedby={proof.describedBy} busy={busy} sx={{ flex: 1 }}>{t("allow")}</BusyButton>
                 )}
                 <Button variant="outlined" onClick={() => void cancel()} disabled={busy} sx={{ flex: 1 }}>{t("cancel")}</Button>
               </Stack>

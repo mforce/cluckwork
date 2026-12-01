@@ -291,8 +291,11 @@ describe("UsersPage passkey step-up (#1443)", () => {
     await renderUsers({ passkey: "true" });
     openInspectorAction(/worker@farm.test/, /^role$/i);
 
-    expect(within(dialog()).getByText(i18n.t("auth:passkeyStepUpOff"))).toBeInTheDocument();
-    expect(within(dialog()).getByRole("button", { name: "Change role" })).toBeDisabled();
+    const note = within(dialog()).getByRole("note");
+    expect(note).toHaveTextContent(i18n.t("auth:passkeyStepUpOff"));
+    const submit = within(dialog()).getByRole("button", { name: "Change role" });
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute("aria-describedby", note.id);
   });
 
   it("passkey + app Owner sees only password and code with no passkey wording when passkeys are off", async () => {

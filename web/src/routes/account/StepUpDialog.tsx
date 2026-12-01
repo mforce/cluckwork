@@ -41,6 +41,7 @@ export function StepUpDialog<T extends { kind: string }>({ stepUp, dialog, copy,
         <DialogActions>
           <button type="button" className="link" onClick={close} disabled={busy}>{tc("cancel")}</button>
           <BusyButton variant="contained" type="submit" color={danger ? "error" : "primary"} disabled={busy || !proof.canSubmit}
+            aria-describedby={proof.describedBy}
             busy={active !== null && isPending(active.kind)}>
             {words && t(words.submit)}
           </BusyButton>

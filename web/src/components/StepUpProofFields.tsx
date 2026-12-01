@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Button, Divider, TextField, Typography } from "@mui/material";
 import type { TextFieldProps } from "@mui/material";
@@ -52,26 +54,61 @@ export function ConfirmItsYou({ proof, disabled = false, ruled = true }: {
 // passkey-only and blocked, or current password (+ authenticator/recovery code
 // and switch back to passkey when available).
 export function StepUpProofFields({
-  proof, disabled, codeLabel, ...field
+  proof, disabled, codeLabel, inputRef, ...field
 }: Omit<TextFieldProps, "type" | "value" | "onChange" | "slotProps"> & {
   proof: StepUpProofHandle;
   // A shorter code label, for a dialog too narrow for the full one at 390px.
   codeLabel?: string;
 }) {
   const { t: ta } = useTranslation("auth");
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+  const switchButtonRef = useRef<HTMLButtonElement | null>(null);
+  const focusRootRef = useRef<Element | null>(null);
+  const switchedRef = useRef(false);
+
+  // Move focus after a user-initiated method switch so keyboard and screen-reader
+  // users land on the new method's first input (or the main submit button when
+  // switching back to passkey) rather than falling to <body> or the dialog shell.
+  useEffect(() => {
+    if (!switchedRef.current) return;
+    switchedRef.current = false;
+    if (proof.state.kind === "password") {
+      passwordInputRef.current?.focus();
+    } else if (proof.state.kind === "passkey") {
+      const mainBtn = focusRootRef.current?.querySelector<HTMLButtonElement>(
+        'button[type="submit"]:not(:disabled), button.MuiButton-contained:not(:disabled)',
+      );
+      (mainBtn ?? switchButtonRef.current)?.focus();
+    }
+  }, [proof.state.kind]);
+
+  const onSwitchClick = (e: MouseEvent<HTMLButtonElement>) => {
+    focusRootRef.current = e.currentTarget.closest("form, [role='dialog']");
+    switchedRef.current = true;
+    proof.switchMethod();
+  };
+
+  const mergePasswordRef = (el: HTMLInputElement | null) => {
+    passwordInputRef.current = el;
+    if (typeof inputRef === "function") inputRef(el);
+    else if (inputRef && "current" in inputRef) (inputRef as { current: HTMLInputElement | null }).current = el;
+  };
+
   // The code field marks itself required the way the caller's password label
   // does: the Users dialogs write a literal asterisk, /connect writes none.
   const marked = typeof field.label === "string" && field.label.trimEnd().endsWith("*");
 
   if (proof.state.kind === "unavailable") {
-    return <Alert severity="warning">{ta(STEP_UP_UNAVAILABLE_KEY[proof.state.reason])}</Alert>;
+    // role="note": persistent state explanation, not a page error (the E2E suite
+    // reads role="alert" as an error); the disabled submit button points here.
+    return <Alert id={proof.describedBy} severity="warning" role="note">{ta(STEP_UP_UNAVAILABLE_KEY[proof.state.reason])}</Alert>;
   }
   if (proof.state.kind === "passkey") {
     return (
       <>
         <p className="muted">{ta("passkeyStepUpIntro")}</p>
         {proof.otherMethod === "password" ? (
-          <Button variant="text" type="button" disabled={disabled} onClick={proof.switchMethod} sx={{ alignSelf: "flex-start" }}>
+          <Button ref={switchButtonRef} variant="text" type="button" disabled={disabled} onClick={onSwitchClick} sx={{ alignSelf: "flex-start" }}>
             {ta("passkeyStepUpUsePasswordCode")}
           </Button>
         ) : (
@@ -84,6 +121,7 @@ export function StepUpProofFields({
     <>
       <TextField
         {...field}
+        inputRef={mergePasswordRef}
         disabled={disabled}
         type="password"
         value={proof.state.password}
@@ -100,7 +138,7 @@ export function StepUpProofFields({
         />
       )}
       {proof.otherMethod === "passkey" && (
-        <Button variant="text" type="button" disabled={disabled} onClick={proof.switchMethod} sx={{ alignSelf: "flex-start" }}>
+        <Button ref={switchButtonRef} variant="text" type="button" disabled={disabled} onClick={onSwitchClick} sx={{ alignSelf: "flex-start" }}>
           {ta("passkeySecondSubmit")}
         </Button>
       )}
