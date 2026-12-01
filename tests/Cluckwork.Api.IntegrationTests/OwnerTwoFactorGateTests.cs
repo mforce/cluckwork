@@ -39,6 +39,7 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
         "GET /api/v1/auth/two-factor",
         "POST /api/v1/auth/two-factor/start",
         "POST /api/v1/auth/two-factor/confirm",
+        "GET /api/v1/auth/passkeys",
         "POST /api/v1/auth/passkeys/options",
         "POST /api/v1/auth/passkeys",
     ];

@@ -106,6 +106,8 @@ public sealed class OwnerTwoFactorGateUnitTests
     [InlineData("GET", "/api/v1/auth/two-factor")]
     [InlineData("POST", "/api/v1/auth/two-factor/start")]
     [InlineData("POST", "/api/v1/auth/two-factor/confirm/")]
+    [InlineData("GET", "/api/v1/auth/passkeys")]
+    [InlineData("GET", "/api/v1/auth/passkeys/")]
     [InlineData("POST", "/api/v1/auth/passkeys/options")]
     [InlineData("POST", "/api/v1/auth/passkeys")]
     [InlineData("POST", "/api/v1/auth/passkeys/")]
@@ -113,6 +115,7 @@ public sealed class OwnerTwoFactorGateUnitTests
     // Routing matches the method and the path in any case.
     [InlineData("get", "/api/v1/auth/two-factor")]
     [InlineData("POST", "/API/V1/AUTH/STEP-UP")]
+    [InlineData("get", "/API/V1/AUTH/PASSKEYS")]
     [InlineData("post", "/API/V1/AUTH/PASSKEYS/OPTIONS")]
     public async Task PastTheDeadline_TheEnrolmentPathsStayOpen(string method, string path)
     {
@@ -123,6 +126,7 @@ public sealed class OwnerTwoFactorGateUnitTests
     [Theory]
     [InlineData("DELETE", "/api/v1/auth/two-factor")]
     [InlineData("POST", "/api/v1/auth/two-factor/recovery-codes")]
+    [InlineData("GET", "/api/v1/auth/passkeys/abc")]
     [InlineData("PATCH", "/api/v1/auth/passkeys/abc")]
     [InlineData("DELETE", "/api/v1/auth/passkeys/abc")]
     [InlineData("POST", "/api/v1/auth/step-up/passkey-options")]

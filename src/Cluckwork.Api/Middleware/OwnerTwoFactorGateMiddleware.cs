@@ -37,6 +37,7 @@ public sealed class OwnerTwoFactorGateMiddleware(
         (HttpMethods.Get, "/api/v1/auth/two-factor"),
         (HttpMethods.Post, "/api/v1/auth/two-factor/start"),
         (HttpMethods.Post, "/api/v1/auth/two-factor/confirm"),
+        (HttpMethods.Get, "/api/v1/auth/passkeys"),
         (HttpMethods.Post, "/api/v1/auth/passkeys/options"),
         (HttpMethods.Post, "/api/v1/auth/passkeys"),
     ];
