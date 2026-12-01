@@ -1,7 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions, Stack } from "@mui/material";
-import type { StepUpProof } from "../../api/client";
 import type { Flock, FlockAssignment, User } from "../../api/cluckwork";
 import { BusyButton } from "../../components/BusyButton";
 import { CONSOLE_LINK_SX } from "../../components/FieldConsole";
@@ -9,14 +8,11 @@ import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { FlockPicker } from "../../components/FlockPicker";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
-import { useAuth } from "../../auth/useAuth";
+import type { StepUpProofHandle } from "../../components/useStepUpProof";
 import type { PickerSnapshot } from "../../components/NamedEntityPicker";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
 // The flock-access dialog (#103/#606/#612), moved out of UsersPage (#1215).
-// It renders at the page's old position, unconditionally; all state and
-// handlers stay on the page and arrive as props, including the controlled
-// picker state and the shared step-up proof.
 export function FlockAccessDialog({
   openUser,
   users,
@@ -36,8 +32,7 @@ export function FlockAccessDialog({
   setAssignFlockSnapshot,
   assignPickerOpen,
   setAssignPickerOpen,
-  flockStepUpProof,
-  setFlockStepUpProof,
+  proof,
 }: {
   openUser: string | null;
   users: User[];
@@ -57,13 +52,12 @@ export function FlockAccessDialog({
   setAssignFlockSnapshot: Dispatch<SetStateAction<PickerSnapshot<Flock>>>;
   assignPickerOpen: boolean;
   setAssignPickerOpen: Dispatch<SetStateAction<boolean>>;
-  flockStepUpProof: StepUpProof;
-  setFlockStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  proof: StepUpProofHandle;
 }) {
   const { t } = useTranslation("users");
   // These buttons are not the form's submit, so `required` does not hold them.
-  const { twoFactor } = useAuth();
-  const proofMissing = !flockStepUpProof.password || (twoFactor && !flockStepUpProof.code?.trim());
+  const proofMissing = !proof.canSubmit
+    || (proof.state.kind === "password" && (!proof.state.password || (proof.state.needsCode && !proof.state.code.trim())));
 
   // #612 — only a plain Worker is ever narrowed by flock assignments; the
   // flock-access dialog reads this to disable adding a new one and to mark
@@ -185,7 +179,7 @@ export function FlockAccessDialog({
         )}
         {/* Nothing to assign or remove means nothing to confirm. */}
         {(openUserIsWorker || assignments.length > 0) && (
-          <ConfirmItsYou value={flockStepUpProof} onChange={setFlockStepUpProof} />
+          <ConfirmItsYou proof={proof} />
         )}
         <DialogError errors={errors} scope="flock-access" />
       </Stack>

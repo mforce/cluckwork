@@ -2,19 +2,15 @@ import { useId } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions, Stack, TextField, Typography } from "@mui/material";
-import type { StepUpProof } from "../../api/client";
 import type { User } from "../../api/cluckwork";
 import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
+import type { StepUpProofHandle } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
 // The shared disable/enable dialog (#356), moved out of UsersPage (#1215).
-// It renders at the page's old position, unconditionally; all state and
-// handlers stay on the page and arrive as props, and the destructive
-// warning's described-by id is this component's own (the linkage is
-// unchanged).
 export function DisableEnableDialog({
   stepUpUser,
   stepUpMode,
@@ -25,8 +21,7 @@ export function DisableEnableDialog({
   errors,
   disableReason,
   setDisableReason,
-  stepUpProof,
-  setStepUpProof,
+  proof,
 }: {
   stepUpUser: User | null;
   stepUpMode: "disable" | "enable" | null;
@@ -37,18 +32,12 @@ export function DisableEnableDialog({
   errors: DialogErrors;
   disableReason: string;
   setDisableReason: Dispatch<SetStateAction<string>>;
-  stepUpProof: StepUpProof;
-  setStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  proof: StepUpProofHandle;
 }) {
   const disableWarningId = useId();
   const { t } = useTranslation("users");
   const { t: tc } = useTranslation("common");
   return (
-    /* #356 — one dialog is the whole disable/enable flow: it IS the
-        confirmation (no separate askReason step), collects the optional
-        reason (disable only — the API's reason is nullable, never
-        mandatory), and always collects the step-up proof
-        UNCONDITIONALLY (#308) regardless of the target's role. */
     <Dialog
       open={stepUpUser !== null}
       title={stepUpMode === "disable"
@@ -59,7 +48,7 @@ export function DisableEnableDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeStepUp}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" disabled={busy}
+          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit}
             color={stepUpMode === "disable" ? "error" : undefined}
             busy={stepUpUser !== null && stepUpMode !== null
               && isPending(`${stepUpMode}:${stepUpUser.id}`)}>
@@ -72,14 +61,6 @@ export function DisableEnableDialog({
       <Stack spacing={2}>
         {stepUpMode === "disable" && (
           <>
-            {/* #832 — `.dialog .confirm-body` was this app's one CSS rule
-                for confirmation prose; useConfirm.tsx dropped it for MUI's
-                own DialogContentText treatment in #827, but this raw <p>
-                never got swept along because it lives on a screen, not in
-                the shared hook. A Typography with the same reading-leading
-                treatment (`--muted`) replaces it, and the class (and its
-                now-dead CSS rule) go in this PR — confirmed as the class's
-                only consumer left in the whole repo (git grep). */}
             <Typography id={disableWarningId} color="text.secondary" sx={{ lineHeight: 1.55 }}>
               {t("disableWarningBody")}
             </Typography>
@@ -93,7 +74,7 @@ export function DisableEnableDialog({
             />
           </>
         )}
-        <ConfirmItsYou value={stepUpProof} onChange={setStepUpProof} ruled={stepUpMode === "disable"} />
+        <ConfirmItsYou proof={proof} ruled={stepUpMode === "disable"} />
         <DialogError errors={errors} scope="disable-enable" />
       </Stack>
     </Dialog>

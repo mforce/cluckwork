@@ -5,8 +5,10 @@ import { ConnectPage } from "./ConnectPage";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { account } from "../test/fixtures";
 import { ApiError, logout, stepUp } from "../api/client";
+import { listPasskeys } from "../api/cluckwork";
 import { approveConsent, askConsent, declineConsent } from "../api/oauth";
 import type { ConsentRequest } from "../api/oauth";
+import { assertStepUpPasskey } from "../auth/passkey";
 import i18n from "../i18n";
 import { freshCode } from "../test/codes";
 import { cssVar } from "../test/cssVar";
@@ -17,6 +19,14 @@ vi.mock("../api/client", async (importOriginal) => ({
   logout: vi.fn(),
   setOnTokensChanged: vi.fn(),
   setOnUnauthenticated: vi.fn(),
+}));
+vi.mock("../api/cluckwork", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/cluckwork")>()),
+  listPasskeys: vi.fn(),
+}));
+vi.mock("../auth/passkey", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth/passkey")>()),
+  assertStepUpPasskey: vi.fn(),
 }));
 vi.mock("../api/oauth", () => ({
   askConsent: vi.fn(),
@@ -36,10 +46,13 @@ const originalLocation = window.location;
 
 beforeEach(() => {
   Object.defineProperty(window, "location", { configurable: true, value: { ...originalLocation, assign } });
+  vi.stubGlobal("PublicKeyCredential", { parseRequestOptionsFromJSON: vi.fn(), parseCreationOptionsFromJSON: vi.fn() });
+  vi.mocked(listPasskeys).mockResolvedValue({ enabled: true, passkeys: [] });
 });
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
 });
 
@@ -624,5 +637,84 @@ describe("ConnectPage with two-factor authentication (#1279)", () => {
     await allowWith("pw");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("auth:secondFactorThrottledMinutes", { count: 45 }));
+  });
+});
+
+describe("ConnectPage passkey step-up (#1443)", () => {
+  const passkeyAnswer = () => ({
+    ceremony: crypto.randomUUID(),
+    credential: { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" } as unknown as AuthenticationResponseJSON,
+  });
+
+  it("does not call listPasskeys when the user has no passkey claim", async () => {
+    await show(REQUEST, "Manager", {});
+    expect(listPasskeys).not.toHaveBeenCalled();
+  });
+
+  it("approves with a passkey in one step while keeping the Allow button label (Q1)", async () => {
+    const answer = passkeyAnswer();
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(answer);
+    vi.mocked(stepUp).mockResolvedValueOnce({ token: "grant-pk", expiresAt: "" });
+    vi.mocked(approveConsent).mockResolvedValueOnce({ redirectUri: "http://127.0.0.1:5000/cb?code=ok" });
+    await show(REQUEST, "Manager", { passkey: "true" });
+
+    expect(screen.getByText(i18n.t("auth:passkeyStepUpIntro"))).toBeInTheDocument();
+    const allowBtn = screen.getByRole("button", { name: "Allow" });
+    expect(allowBtn).toBeEnabled();
+
+    await act(async () => { fireEvent.click(allowBtn); });
+
+    expect(assertStepUpPasskey).toHaveBeenCalledTimes(1);
+    expect(stepUp).toHaveBeenCalledWith({ passkey: answer });
+    expect(approveConsent).toHaveBeenCalledWith(SEARCH, "grant-pk", ["farm:read", "daily-entries:write"]);
+  });
+
+  it("lets a passkey + app user switch to password + code and back", async () => {
+    vi.mocked(stepUp).mockResolvedValueOnce({ token: "grant-pw", expiresAt: "" });
+    vi.mocked(approveConsent).mockResolvedValueOnce({ redirectUri: "http://127.0.0.1:5000/cb?code=ok" });
+    await show(REQUEST, "Manager", { passkey: "true", two_factor: "true" });
+
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
+    expect(screen.getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") })).toBeInTheDocument();
+
+    const code = freshCode();
+    const pw = crypto.randomUUID();
+    fireEvent.change(screen.getByLabelText(/Authenticator code or recovery code/), { target: { value: code } });
+    await allowWith(pw);
+
+    expect(stepUp).toHaveBeenCalledWith({ password: pw, code });
+    expect(assertStepUpPasskey).not.toHaveBeenCalled();
+  });
+
+  it("disables Allow and shows warning for a passkey-only user when passkeys are off (Q2)", async () => {
+    vi.mocked(listPasskeys).mockResolvedValueOnce({ enabled: false, passkeys: [] });
+    await show(REQUEST, "Manager", { passkey: "true" });
+
+    expect(await screen.findByText(i18n.t("auth:passkeyStepUpOff"))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
+  });
+
+  it("shows password + code with no passkey wording for a passkey + app user when passkeys are off (Q2)", async () => {
+    vi.mocked(listPasskeys).mockResolvedValueOnce({ enabled: false, passkeys: [] });
+    await show(REQUEST, "Manager", { passkey: "true", two_factor: "true" });
+
+    expect(await screen.findByLabelText(/Your current password/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Authenticator code or recovery code/)).toBeInTheDocument();
+    expect(screen.queryByText(/passkey/i)).not.toBeInTheDocument();
+  });
+
+  it("shows passkey cancellation and Auth.PasskeyRefused without calling approveConsent", async () => {
+    await show(REQUEST, "Manager", { passkey: "true" });
+
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(null);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Allow" })); });
+    expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("auth:passkeyStepUpCancelled"));
+    expect(approveConsent).not.toHaveBeenCalled();
+
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+    vi.mocked(stepUp).mockRejectedValueOnce(new ApiError(400, "Auth.PasskeyRefused", "Refused."));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Allow" })); });
+    expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("errors:Auth.PasskeyRefused"));
+    expect(approveConsent).not.toHaveBeenCalled();
   });
 });

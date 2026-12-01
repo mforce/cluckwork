@@ -1,17 +1,15 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions, Stack, TextField } from "@mui/material";
-import type { StepUpProof } from "../../api/client";
 import type { User } from "../../api/cluckwork";
 import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
+import type { StepUpProofHandle } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
-// The password-reset dialog (#165), moved out of UsersPage (#1215). It
-// renders at the page's old position, unconditionally; all state and
-// handlers stay on the page and arrive as props.
+// The password-reset dialog (#165), moved out of UsersPage (#1215).
 export function SetPasswordDialog({
   pwUser,
   closePassword,
@@ -23,8 +21,7 @@ export function SetPasswordDialog({
   setPwValue,
   pwConfirm,
   setPwConfirm,
-  pwStepUpProof,
-  setPwStepUpProof,
+  proof,
 }: {
   pwUser: User | null;
   closePassword: () => void;
@@ -36,8 +33,7 @@ export function SetPasswordDialog({
   setPwValue: Dispatch<SetStateAction<string>>;
   pwConfirm: string;
   setPwConfirm: Dispatch<SetStateAction<string>>;
-  pwStepUpProof: StepUpProof;
-  setPwStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  proof: StepUpProofHandle;
 }) {
   const { t } = useTranslation("users");
   const { t: tc } = useTranslation("common");
@@ -49,7 +45,7 @@ export function SetPasswordDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closePassword}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" disabled={busy}
+          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit}
             busy={pwUser !== null && isPending(`set-password:${pwUser.id}`)}>{t("setPasswordButton")}</BusyButton>
         </DialogActions>
       )}
@@ -73,7 +69,7 @@ export function SetPasswordDialog({
           slotProps={{ htmlInput: { required: true, maxLength: 256, autoComplete: "new-password" } }}
           onChange={(e) => setPwConfirm(e.target.value)}
         />
-        <ConfirmItsYou value={pwStepUpProof} onChange={setPwStepUpProof} />
+        <ConfirmItsYou proof={proof} />
         <DialogError errors={errors} scope="set-password" />
       </Stack>
     </Dialog>

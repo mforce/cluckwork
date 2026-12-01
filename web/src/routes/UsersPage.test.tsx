@@ -24,7 +24,7 @@ import { parseError } from "../api/errors";
 import { getAccessToken } from "../auth/tokenStore";
 import i18n from "../i18n";
 import { freshCode } from "../test/codes";
-import { productionStepUpCallSites } from "../test/stepUpCallers";
+import { productionStepUpCallSites, productionStepUpProofCallers } from "../test/stepUpCallers";
 import { freshPassword } from "../test/passwords";
 import { cssVar } from "../test/cssVar";
 
@@ -4090,8 +4090,8 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
     } },
     { site: "useDisableEnable.onSubmitStepUp", submit: "Disable", open: () => inspector(/worker@farm.test/, "disable") },
     { site: "useDisableEnable.onSubmitStepUp", submit: "Enable", open: () => inspector(/disabled@farm.test/, "enable") },
-    { site: "useStepUpProof.prove", submit: "Reset two-factor", open: () => inspector(/enrolled@farm.test/, "reset two-factor") },
-    { site: "useStepUpProof.prove", submit: "Remove passkeys", open: () => inspector(/passkeys@farm.test/, "remove passkeys") },
+    { site: "useStepUpDialog.prove", submit: "Reset two-factor", open: () => inspector(/enrolled@farm.test/, "reset two-factor") },
+    { site: "useStepUpDialog.prove", submit: "Remove passkeys", open: () => inspector(/passkeys@farm.test/, "remove passkeys") },
     { site: "useFlockAccess.onAssign", submit: "Assign flock", open: async () => {
       setAssignmentsFor("u-w", []);
       await act(async () => { inspector(/worker@farm.test/, "flocks"); });
@@ -4329,15 +4329,17 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
     expect(codeField()).toHaveValue("");
   });
 
-  // 407 "walk everything": the production stepUp() call sites and the callers
-  // above, plus /connect's (ConnectPage.test.tsx) and the Account page
-  // Security section's (routes/account/Security.test.tsx), must be the same
-  // set, so a new caller and a stale row both fail. test/stepUpCallers.test.ts
-  // pins the walk itself, its floor and that no two sites share a name.
-  it("covers exactly the SPA's stepUp() call sites", () => {
-    const covered = new Set([...callers.map((c) => c.site), "ConnectPage.allow", "useStepUpProof.prove"]);
-    const found = new Set(productionStepUpCallSites());
+  // 407 "walk everything": every step-up flows through the single production
+  // stepUp() call site in useStepUpProof.prove, and every useStepUpProof()
+  // caller in the SPA matches the callers above plus /connect.
+  it("covers exactly the SPA's stepUp() call site and useStepUpProof() callers", () => {
+    expect(productionStepUpCallSites()).toEqual(["useStepUpProof.prove"]);
 
+    const covered = new Set([...callers.map((c) => c.site.split(".")[0]!), "ConnectPage"]);
+    const { sites, violations } = productionStepUpProofCallers();
+    const found = new Set(sites);
+
+    expect(violations).toEqual([]);
     expect([...found].filter((site) => !covered.has(site))).toEqual([]);
     expect([...covered].filter((site) => !found.has(site))).toEqual([]);
   });

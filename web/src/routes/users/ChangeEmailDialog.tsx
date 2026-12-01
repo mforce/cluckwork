@@ -2,19 +2,15 @@ import { useId } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions, Stack, TextField } from "@mui/material";
-import type { StepUpProof } from "../../api/client";
 import type { User } from "../../api/cluckwork";
 import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
+import type { StepUpProofHandle } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
-// The change-email dialog (#357), moved out of UsersPage (#1215). It renders
-// at the page's old position, unconditionally; all state and handlers stay
-// on the page and arrive as props, and the described-by ids are this
-// component's own (their values are invisible to the user; the linkage is
-// unchanged).
+// The change-email dialog (#357), moved out of UsersPage (#1215).
 export function ChangeEmailDialog({
   emailUser,
   closeEmail,
@@ -27,8 +23,7 @@ export function ChangeEmailDialog({
   setEmailValue,
   emailFieldError,
   setEmailFieldError,
-  emailStepUpProof,
-  setEmailStepUpProof,
+  proof,
 }: {
   emailUser: User | null;
   closeEmail: () => void;
@@ -41,8 +36,7 @@ export function ChangeEmailDialog({
   setEmailValue: Dispatch<SetStateAction<string>>;
   emailFieldError: string | null;
   setEmailFieldError: Dispatch<SetStateAction<string | null>>;
-  emailStepUpProof: StepUpProof;
-  setEmailStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  proof: StepUpProofHandle;
 }) {
   const emailHintId = useId();
   const emailErrorId = useId();
@@ -56,7 +50,7 @@ export function ChangeEmailDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeEmail}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" disabled={busy}
+          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit}
             busy={emailUser !== null && isPending(`change-email:${emailUser.id}`)}>
             {t("changeEmailSubmitButton")}
           </BusyButton>
@@ -74,10 +68,6 @@ export function ChangeEmailDialog({
           error={emailFieldError !== null}
           helperText={emailFieldError ?? undefined}
           slotProps={{
-            // Same field carries both ids the raw markup did: the hint
-            // stays the description at rest, and the error paragraph takes
-            // over once one exists — `role="alert"` on it is what #479's
-            // pattern requires (`DialogError` carries the same contract).
             htmlInput: {
               required: true, maxLength: 256, autoComplete: "off",
               "aria-describedby": emailFieldError ? emailErrorId : emailHintId,
@@ -90,7 +80,7 @@ export function ChangeEmailDialog({
             if (emailUser !== null) clearKey(`change-email:${emailUser.id}`);
           }}
         />
-        <ConfirmItsYou value={emailStepUpProof} onChange={setEmailStepUpProof} disabled={emailUser !== null && isPending(`change-email:${emailUser.id}`)} />
+        <ConfirmItsYou proof={proof} disabled={emailUser !== null && isPending(`change-email:${emailUser.id}`)} />
         <DialogError errors={errors} scope="change-email" />
       </Stack>
     </Dialog>

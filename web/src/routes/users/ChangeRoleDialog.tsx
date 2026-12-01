@@ -1,18 +1,16 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions, Stack, TextField } from "@mui/material";
-import type { StepUpProof } from "../../api/client";
 import type { User } from "../../api/cluckwork";
 import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
+import type { StepUpProofHandle } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 import { ROLE_VALUES, roleLabel } from "../../i18n/enums";
 
-// The role-change dialog (#355), moved out of UsersPage (#1215). It renders
-// at the page's old position, unconditionally; all state and handlers stay
-// on the page and arrive as props.
+// The role-change dialog (#355), moved out of UsersPage (#1215).
 export function ChangeRoleDialog({
   roleUser,
   closeRole,
@@ -22,8 +20,7 @@ export function ChangeRoleDialog({
   errors,
   roleValue,
   setRoleValue,
-  roleStepUpProof,
-  setRoleStepUpProof,
+  proof,
 }: {
   roleUser: User | null;
   closeRole: () => void;
@@ -33,8 +30,7 @@ export function ChangeRoleDialog({
   errors: DialogErrors;
   roleValue: string;
   setRoleValue: Dispatch<SetStateAction<string>>;
-  roleStepUpProof: StepUpProof;
-  setRoleStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  proof: StepUpProofHandle;
 }) {
   const { t } = useTranslation("users");
   const { t: tc } = useTranslation("common");
@@ -46,7 +42,7 @@ export function ChangeRoleDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeRole}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" disabled={busy}
+          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit}
             busy={roleUser !== null && isPending(`change-role:${roleUser.id}`)}>{t("changeRoleSubmitButton")}</BusyButton>
         </DialogActions>
       )}
@@ -69,7 +65,7 @@ export function ChangeRoleDialog({
             </option>
           ))}
         </TextField>
-        <ConfirmItsYou value={roleStepUpProof} onChange={setRoleStepUpProof} />
+        <ConfirmItsYou proof={proof} />
         <DialogError errors={errors} scope="change-role" />
       </Stack>
     </Dialog>

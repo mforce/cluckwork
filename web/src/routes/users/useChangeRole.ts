@@ -2,34 +2,33 @@ import { useState } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { changeUserRole, listUsers } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
-import { stepUp, NO_PROOF } from "../../api/client";
-import type { StepUpProof } from "../../api/client";
 import type { DialogAction } from "../../components/useDialogAction";
+import { useStepUpProof } from "../../components/useStepUpProof";
 import i18n from "../../i18n";
 import { roleLabel } from "../../i18n/enums";
 
 // The role-change dialog's state and handlers, moved out of UsersPage
 // (#1215). The flight guard, the message slots and the idempotency keys stay
-// on the page (#703) and are passed in, as is the step-up proof the page
-// clears on logout (#308).
+// on the page (#703) and are passed in.
 export function useChangeRole({
   dialog,
   setUsers,
   keyFor,
   clearKey,
   setMessage,
-  roleStepUpProof,
-  setRoleStepUpProof,
+  passkeysOff,
+  onPasskeysOff,
 }: {
   dialog: DialogAction<"change-role">;
   setUsers: Dispatch<SetStateAction<User[] | null>>;
   keyFor: (scope: string) => string;
   clearKey: (scope: string) => void;
   setMessage: Dispatch<SetStateAction<string | null>>;
-  roleStepUpProof: StepUpProof;
-  setRoleStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  passkeysOff?: boolean;
+  onPasskeysOff?: () => void;
 }) {
   const { busy, run, openDialog, dismissDialog } = dialog;
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff });
 
   // #355 — promote/demote an existing user's role, own dialog for the same
   // reason as password reset above: a higher-consequence action than a name
@@ -42,12 +41,12 @@ export function useChangeRole({
     openDialog("change-role");
     setMessage(null);
     setRoleValue(u.role);
-    setRoleStepUpProof(NO_PROOF);
+    proof.reset();
     setRoleUser(u);
   }
 
   function closeRole() {
-    setRoleStepUpProof(NO_PROOF); // #308 — never leave a typed proof behind
+    proof.reset(); // #308 — never leave a typed proof behind
     setRoleUser(null);
     dismissDialog("change-role");
   }
@@ -59,12 +58,8 @@ export function useChangeRole({
     setMessage(null);
     const keyScope = `role:${target.id}`;
     await run(`change-role:${target.id}`, async (current) => {
-      // #355/#360 — every role mutation changes durable authorization. Read
-      // then clear before awaiting issuance; the grant is spent once below.
-      const enteredProof = roleStepUpProof;
-      setRoleStepUpProof(NO_PROOF);
-      const stepUpToken = (await stepUp(enteredProof)).token;
-      if (!current()) return;
+      const stepUpToken = await proof.prove();
+      if (!stepUpToken || !current()) return;
 
       await changeUserRole(target.id, { role: roleValue }, keyFor(keyScope), stepUpToken);
       clearKey(keyScope); // write confirmed before any refresh (#163 review)
@@ -75,6 +70,5 @@ export function useChangeRole({
     }, { dialog: "change-role" });
   }
 
-
-  return { roleUser, roleValue, setRoleValue, openRole, closeRole, onChangeRole };
+  return { roleUser, roleValue, setRoleValue, proof, openRole, closeRole, onChangeRole };
 }

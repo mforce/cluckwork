@@ -105,14 +105,12 @@ describe("isProductionSource", () => {
 });
 
 describe("productionStepUpUses", () => {
-  // Nine in Commit 2 (seven Users hooks + /connect + useStepUpProof); collapses
-  // to the single useStepUpProof.prove site in Commit 3.
-  it("finds every call site in the SPA, each under its own name, and no other use", () => {
+  // #1443 — one production stepUp() call site in the entire SPA.
+  it("has useStepUpProof.prove as the single production stepUp() call site and no violations", () => {
     const { sites: found, violations } = productionStepUpUses();
 
     expect(violations).toEqual([]);
-    expect(found.length).toBeGreaterThanOrEqual(1);
-    expect(new Set(found).size).toBe(found.length);
+    expect(found).toEqual(["useStepUpProof.prove"]);
   });
 });
 
@@ -136,7 +134,7 @@ describe("stepUpProofCallers", () => {
   it("walks every production useStepUpProof caller with no violations and a floor", () => {
     const { sites: found, violations } = productionStepUpProofCallers();
     expect(violations).toEqual([]);
-    expect(found.length).toBeGreaterThanOrEqual(1);
+    expect(found.length).toBeGreaterThanOrEqual(8);
     expect(new Set(found).size).toBe(found.length);
   });
 });

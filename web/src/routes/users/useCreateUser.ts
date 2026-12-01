@@ -2,35 +2,34 @@ import { useState } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { createUser, listUsers } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
-import { stepUp, NO_PROOF } from "../../api/client";
-import type { StepUpProof } from "../../api/client";
 import type { DialogAction } from "../../components/useDialogAction";
+import { useStepUpProof } from "../../components/useStepUpProof";
 import i18n from "../../i18n";
 import { roleLabel } from "../../i18n/enums";
 
 // The create-user dialog's state and handlers, moved out of UsersPage
 // (#1215): the form state, the open/close edges and the step-up-guarded
 // create. The flight guard, the message slots and the idempotency keys stay
-// on the page (#703) and are passed in, as is the step-up proof the page
-// clears on logout (#308).
+// on the page (#703) and are passed in.
 export function useCreateUser({
   dialog,
   setUsers,
   keyFor,
   clearKey,
   setMessage,
-  createStepUpProof,
-  setCreateStepUpProof,
+  passkeysOff,
+  onPasskeysOff,
 }: {
   dialog: DialogAction<"create">;
   setUsers: Dispatch<SetStateAction<User[] | null>>;
   keyFor: (scope: string) => string;
   clearKey: (scope: string) => void;
   setMessage: Dispatch<SetStateAction<string | null>>;
-  createStepUpProof: StepUpProof;
-  setCreateStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  passkeysOff?: boolean;
+  onPasskeysOff?: () => void;
 }) {
   const { run, openDialog, dismissDialog } = dialog;
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff });
 
   const [creating, setCreating] = useState(false); // F131: create moved into a dialog
   const [email, setEmail] = useState("");
@@ -45,13 +44,8 @@ export function useCreateUser({
     // started this attempt is still the one on screen.
     await run("create", async (current) => {
       setMessage(null);
-      // #308/#360 — every interactive creation establishes a durable login,
-      // regardless of role. Read then clear the Owner's current password
-      // before awaiting issuance; the grant is spent on this write only.
-      const enteredProof = createStepUpProof;
-      setCreateStepUpProof(NO_PROOF);
-      const stepUpToken = (await stepUp(enteredProof)).token;
-      if (!current()) return;
+      const stepUpToken = await proof.prove();
+      if (!stepUpToken || !current()) return;
 
       const scope = `create:${email.trim().toLowerCase()}`;
       await createUser(
@@ -66,12 +60,6 @@ export function useCreateUser({
       // and the close belong to the session on screen now (#703).
       if (!current()) return;
       setMessage(i18n.t("users:createSuccessMessage", { role: roleLabel(role), email: email.trim() }));
-      // #336 review — close through closeCreate() rather than repeating the
-      // field resets here. The duplicated list had already drifted: it never
-      // cleared createStepUpProof, so a successful create could leave the
-      // operator's own account password in state, visible on the next reopen.
-      // One reset path means new dialog state can only be forgotten in one
-      // place, not two — the #314 lesson, relearned.
       closeCreate();
     });
   }
@@ -79,6 +67,7 @@ export function useCreateUser({
   function openCreate() {
     setMessage(null);
     openDialog("create");
+    proof.reset();
     setCreating(true);
   }
 
@@ -94,10 +83,9 @@ export function useCreateUser({
     setPassword("");
     setRole("Worker");
     setName("");
-    setCreateStepUpProof(NO_PROOF); // #308 — never leave a typed proof behind
+    proof.reset(); // #308 — never leave a typed proof behind
     dismissDialog("create");
   }
-
 
   return {
     creating,
@@ -105,6 +93,7 @@ export function useCreateUser({
     password, setPassword,
     role, setRole,
     name, setName,
+    proof,
     onCreate,
     openCreate,
     closeCreate,

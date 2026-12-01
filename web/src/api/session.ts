@@ -281,8 +281,6 @@ export interface StepUpProof {
 
 export type StepUpInput = StepUpProof | { passkey: PasskeyAnswer };
 
-export const NO_PROOF: Readonly<StepUpProof> = Object.freeze({ password: "" });
-
 // The clock hint helps only an authenticator code, not a recovery code
 // (maintainer, #1278; at step-up and change-password too, 2026-11-02).
 const isAuthenticatorCode = (typed: string) => /^\d{6}$/.test(typed.replace(/ /g, ""));

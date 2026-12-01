@@ -40,15 +40,19 @@ export function useFactorReset({
   keyFor,
   clearKey,
   setMessage,
+  passkeysOff,
+  onPasskeysOff,
 }: {
   dialog: DialogAction<FactorReset>;
   setUsers: Dispatch<SetStateAction<User[] | null>>;
   keyFor: (scope: string) => string;
   clearKey: (scope: string) => void;
   setMessage: Dispatch<SetStateAction<string | null>>;
+  passkeysOff?: boolean;
+  onPasskeysOff?: () => void;
 }) {
   const { busy, run } = dialog;
-  const resetDialog = useStepUpDialog<Reset>(dialog);
+  const resetDialog = useStepUpDialog<Reset>({ ...dialog, passkeysOff, onPasskeysOff });
   const { active, proof } = resetDialog;
 
   function openReset(user: User, kind: FactorReset) {
