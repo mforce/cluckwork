@@ -32,9 +32,10 @@ public static partial class AuthEndpoints
         return Results.Ok(new AccessTokenResponse(pair.AccessToken, pair.AccessTokenExpiry));
     }
 
-    // #1277 — whether two-factor is on and how many recovery codes are left.
-    // Never a code. #1281 — an Owner also gets the grace deadline while the
-    // requirement is on; nobody else must enrol, so nobody else gets one.
+    // #1277, #1443 — whether two-factor is on, how many recovery codes are
+    // left, and how many passkeys the caller has. Never a code. #1281 — an
+    // Owner also gets the grace deadline while the requirement is on; nobody
+    // else must enrol, so nobody else gets one.
     private static async Task<IResult> TwoFactorStatus(
         IAccessModule access, ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user,
         IOptions<OwnerGraceOptions> ownerGrace, CancellationToken ct)

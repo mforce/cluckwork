@@ -177,7 +177,7 @@ public static partial class AuthEndpoints
         group.MapGet("/two-factor", TwoFactorStatus)
             .RequireAuthorization()
             .WithName("TwoFactorStatus")
-            .WithSummary("Whether your two-factor is on, and how many recovery codes are left.");
+            .WithSummary("Whether your two-factor is on, how many recovery codes are left, and how many passkeys you have.");
 
         group.MapPost("/two-factor/start", StartTwoFactorEnrolment)
             .RequireAuthorization()
