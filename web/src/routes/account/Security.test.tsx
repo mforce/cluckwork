@@ -46,8 +46,8 @@ const mockConfirm = vi.mocked(confirmTwoFactor);
 const mockTurnOff = vi.mocked(turnOffTwoFactor);
 
 const EMAIL = "test@farm.local";
-const OFF: TwoFactorStatus = { enabled: false, recoveryCodesLeft: 0 };
-const ON: TwoFactorStatus = { enabled: true, recoveryCodesLeft: 10 };
+const OFF: TwoFactorStatus = { enabled: false, recoveryCodesLeft: 0, passkeys: 0 };
+const ON: TwoFactorStatus = { enabled: true, recoveryCodesLeft: 10, passkeys: 0 };
 const UNENROLLED = { sub: "u1", role: "Worker" };
 const ENROLLED = { ...UNENROLLED, two_factor: "true" };
 // Every key, URI, grant and code is made at run time; none is a literal.
@@ -119,7 +119,7 @@ describe("the status drives the Security section", () => {
   });
 
   it.each([[3, false], [2, true], [1, true], [0, true]])("with %i codes left, warns: %s", async (left, warns) => {
-    await renderAccount({ enabled: true, recoveryCodesLeft: left });
+    await renderAccount({ enabled: true, recoveryCodesLeft: left, passkeys: 0 });
 
     expect(screen.queryByText(t("recoveryCodesLow", { count: left })) !== null).toBe(warns);
     expect(screen.getByRole("button", { name: t("regenerateButton") })).toBeInTheDocument();
@@ -174,7 +174,7 @@ describe("enrolment", () => {
     await enrol();
     const codes = freshCodes();
     mockConfirm.mockResolvedValueOnce({ recoveryCodes: codes });
-    mockStatus.mockResolvedValue({ enabled: true, recoveryCodesLeft: 10 });
+    mockStatus.mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 0 });
 
     const code = typeCode();
     await press(t("confirmButton"));
@@ -284,7 +284,7 @@ describe("an enrolled user's step-up actions", () => {
   });
 
   it("regenerates the recovery codes and shows the new set as replacing the old", async () => {
-    await renderAccount({ enabled: true, recoveryCodesLeft: 1 });
+    await renderAccount({ enabled: true, recoveryCodesLeft: 1, passkeys: 0 });
     const codes = freshCodes();
     mockRegenerate.mockResolvedValueOnce({ recoveryCodes: codes });
 
@@ -418,7 +418,7 @@ describe("the step-up proof", () => {
       <MemoryRouter>
         <AuthContext.Provider value={{
           isAuthenticated, isLoading: false, isAdmin: false, role: "Worker", userId: "u1",
-          mustChangePassword: false, twoFactor: true, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey: null, unauthenticatedReason: null,
+          mustChangePassword: false, twoFactor: true, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey: null, unauthenticatedReason: null,
           login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
         }}>
           <RecoveryCodesProvider>

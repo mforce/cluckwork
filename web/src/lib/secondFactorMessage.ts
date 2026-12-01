@@ -12,6 +12,8 @@ export function secondFactorMessage(err: ApiError): string | null {
     case "Auth.SecondFactorKeyUnavailable": return i18n.t("auth:secondFactorKeyUnavailable");
     case "Auth.SecondFactorThrottled": return throttled(err.retryAfterSeconds);
     case "Auth.StepUpRetry": return i18n.t("auth:stepUpRetry");
+    case "Auth.PasskeyRefused": return i18n.t("errors:Auth.PasskeyRefused");
+    case "Passkeys.Off": return i18n.t("errors:Passkeys.Off");
     default: return null;
   }
 }

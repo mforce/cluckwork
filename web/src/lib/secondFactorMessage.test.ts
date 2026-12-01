@@ -17,10 +17,19 @@ describe("secondFactorMessage with an authenticator code sent", () => {
   it.each([
     [400, "Auth.SecondFactorRequired", "auth:secondFactorRequired"],
     [400, "Auth.SecondFactorKeyUnavailable", "auth:secondFactorKeyUnavailable"],
+    [400, "Auth.PasskeyRefused", "errors:Auth.PasskeyRefused"],
+    [404, "Passkeys.Off", "errors:Passkeys.Off"],
     [429, "Auth.SecondFactorThrottled", "auth:secondFactorThrottled"],
     [503, "Auth.StepUpRetry", "auth:stepUpRetry"],
   ] as const)("answers %i %s with its own text and no hint", (status, title, key) => {
     expect(marked(status, title)).toBe(i18n.t(key));
+  });
+
+  it.each([
+    [400, "Auth.PasskeyRefused", "errors:Auth.PasskeyRefused"],
+    [404, "Passkeys.Off", "errors:Passkeys.Off"],
+  ] as const)("answers %i %s without an authenticator code too", (status, title, key) => {
+    expect(secondFactorMessage(new ApiError(status, title, "server text"))).toBe(i18n.t(key));
   });
 
   it("leaves a wrong password to its surface", () => {

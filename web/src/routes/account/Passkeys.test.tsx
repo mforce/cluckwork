@@ -69,7 +69,7 @@ const credential = () => {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0 });
+  vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, passkeys: 0 });
   vi.mocked(listMyConnectedApps).mockResolvedValue([]);
   mockStepUp.mockImplementation(async () => grant());
   parse.mockImplementation((options: unknown) => ({ parsed: options }));
@@ -200,7 +200,7 @@ describe("adding a passkey", () => {
     ["a later passkey", { enabled: true, passkeys: [passkey()] }, UNENROLLED, false],
     ["a first passkey beside the app", { enabled: true, passkeys: [] }, ENROLLED, false],
   ] as const)("warns that other sessions end only for %s", async (_, list, token, warns) => {
-    if (token === ENROLLED) vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10 });
+    if (token === ENROLLED) vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 0 });
     await renderAccount({ ...list, passkeys: [...list.passkeys] }, token);
 
     await press(t("addPasskeyButton"), section());
@@ -462,7 +462,7 @@ describe("the grant and the proof", () => {
     <MemoryRouter>
       <AuthContext.Provider value={{
         isAuthenticated, isLoading: false, isAdmin: false, role: "Worker", userId: "u1",
-        mustChangePassword: false, twoFactor, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey, unauthenticatedReason: null,
+        mustChangePassword: false, twoFactor, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey, unauthenticatedReason: null,
         login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
       }}>
         <RecoveryCodesProvider>
@@ -821,7 +821,7 @@ describe("more of what the screens say", () => {
   it.each([[UNENROLLED, true], [ENROLLED, false]] as const)(
     "offers the app's set-up on the unsupported screen only without the app (%o)", async (token, offered) => {
       vi.stubGlobal("PublicKeyCredential", undefined);
-      if (token === ENROLLED) vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10 });
+      if (token === ENROLLED) vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 0 });
       await renderAccount({ enabled: true, passkeys: [] }, token);
 
       await press(t("addPasskeyButton"), section());

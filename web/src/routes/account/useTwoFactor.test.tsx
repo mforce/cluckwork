@@ -25,7 +25,7 @@ let code: string;
 beforeEach(() => {
   code = crypto.randomUUID();
   auth.isAuthenticated = true;
-  vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10 });
+  vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 0 });
   vi.mocked(regenerateRecoveryCodes).mockResolvedValue({ recoveryCodes: [code] });
   vi.mocked(stepUp).mockResolvedValue({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" });
 });

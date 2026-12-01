@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiGetBlob, changePassword, completeSecondFactor, currentSessionGeneration, isSignedOut, login, logout, restoreSession, setOnTokensChanged, setOnUnauthenticated, STEP_UP_HEADER } from "./client";
 import { refreshTokens } from "./refresh";
 import { REFRESH_TIMEOUT_MS } from "./authCookieLock";
-import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "./cluckwork";
+import { confirmTwoFactor, getTwoFactorStatus, hasSecondFactor, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "./cluckwork";
 import { clearAccessToken, clearBoundAccount, getAccessToken, getBoundAccountId, setAccessToken } from "../auth/tokenStore";
 import { freshCode } from "../test/codes";
 import { StaleSessionError } from "./sessionState";
@@ -171,9 +171,9 @@ describe("a stale session's 401 Auth.CredentialsSuperseded", () => {
     fetchMock
       .mockResolvedValueOnce(superseded())
       .mockResolvedValueOnce(pair(token("acct-E")))
-      .mockResolvedValueOnce(json({ enabled: true, recoveryCodesLeft: 10 }));
+      .mockResolvedValueOnce(json({ enabled: true, recoveryCodesLeft: 10, passkeys: 2 }));
 
-    await expect(getTwoFactorStatus()).resolves.toEqual({ enabled: true, recoveryCodesLeft: 10 });
+    await expect(getTwoFactorStatus()).resolves.toEqual({ enabled: true, recoveryCodesLeft: 10, passkeys: 2 });
     expect(to("/auth/refresh")).toHaveLength(1);
   });
 });
@@ -408,12 +408,23 @@ describe("after sign-out starts", () => {
     fetchMock.mockReset();
     fetchMock
       .mockResolvedValueOnce(pair(token("acct-L")))
-      .mockResolvedValueOnce(json({ enabled: false, recoveryCodesLeft: 0 }));
+      .mockResolvedValueOnce(json({ enabled: false, recoveryCodesLeft: 0, passkeys: 0 }));
 
     await login(credentials());
 
     expect(isSignedOut()).toBe(false);
-    await expect(getTwoFactorStatus()).resolves.toEqual({ enabled: false, recoveryCodesLeft: 0 });
+    await expect(getTwoFactorStatus()).resolves.toEqual({ enabled: false, recoveryCodesLeft: 0, passkeys: 0 });
+  });
+});
+
+describe("hasSecondFactor", () => {
+  it.each([
+    [{ enabled: false, passkeys: 0 }, false],
+    [{ enabled: true, passkeys: 0 }, true],
+    [{ enabled: false, passkeys: 1 }, true],
+    [{ enabled: true, passkeys: 2 }, true],
+  ] as const)("for %j returns %s", (status, expected) => {
+    expect(hasSecondFactor(status)).toBe(expected);
   });
 });
 

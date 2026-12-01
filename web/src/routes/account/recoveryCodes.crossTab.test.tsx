@@ -226,7 +226,7 @@ describe("a sign-in or sign-out in another tab", () => {
     await otherTabSignals();
     expect(codesDialog()).toBeNull();
 
-    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10 });
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 0 });
     vi.mocked(regenerateRecoveryCodes).mockResolvedValue({ recoveryCodes: freshCodes() });
     setStoredToken({ sub: "u1", role: "Worker", two_factor: "true" });
     await act(async () => { vi.mocked(setOnTokensChanged).mock.calls.at(-1)?.[0]?.(); });
