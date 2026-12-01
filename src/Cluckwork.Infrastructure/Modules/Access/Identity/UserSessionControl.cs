@@ -12,10 +12,10 @@ using OpenIddict.Abstractions;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// The session and Owner checks that IdentityProvider and the passkey service
-// share: the acting-session check, ending a user's sessions and connected apps,
-// the acting device's fresh pair, and the Owner re-check under the account lock.
-// The caller owns the transaction, saves and commits.
+// The session and Owner checks that IdentityProvider, the passkey service and
+// PasswordChangeService share: the acting-session check, ending a user's sessions
+// and connected apps, the acting device's fresh pair, and the Owner re-check under
+// the account lock. The caller owns the transaction, saves and commits.
 public sealed class UserSessionControl(
     AppDbContext db,
     UserManager<ApplicationUser> userManager,
@@ -34,14 +34,19 @@ public sealed class UserSessionControl(
         new(CredentialErrorCodes.Superseded, "Your credentials have been superseded. Sign in again.");
 
     internal async Task<bool> ActingSessionIsCurrentAsync(
+        Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct) =>
+        await CurrentActingUserAsync(accountId, userId, credentialEpoch, ct) is not null;
+
+    // Takes the user-row lock and returns the untracked row when its epoch
+    // still matches the acting token's claim, or null when the session is stale.
+    internal async Task<ApplicationUser?> CurrentActingUserAsync(
         Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct)
     {
         await UserRowLock.TakeAsync(db, accountId, userId, ct);
-        var epoch = await db.Users.AsNoTracking()
+        var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == userId && u.AccountId == accountId)
-            .Select(u => (int?)u.CredentialEpoch)
             .SingleOrDefaultAsync(ct);
-        return epoch == credentialEpoch;
+        return user?.CredentialEpoch == credentialEpoch ? user : null;
     }
 
     // Re-verify the ACTOR is still authorized, INSIDE the caller's account-
@@ -228,13 +233,18 @@ public sealed class UserSessionControl(
     // #1274 decision 8, #1282 decision 16: after a factor change every other
     // session and connected app ends, and the acting device gets a fresh pair
     // from the new epoch whose lineage starts now. The caller saves and commits.
-    internal async Task<TokenPair> ReissueActingSessionAsync(Guid accountId, Guid userId, CancellationToken ct)
+    internal async Task<TokenPair> ReissueActingSessionAsync(Guid accountId, Guid userId, CancellationToken ct) =>
+        await ReissueActingSessionAsync(
+            await db.Users.SingleAsync(u => u.Id == userId && u.AccountId == accountId, ct),
+            markSignedIn: true, ct);
+
+    internal async Task<TokenPair> ReissueActingSessionAsync(
+        ApplicationUser user, bool markSignedIn, CancellationToken ct)
     {
-        var user = await db.Users.SingleAsync(u => u.Id == userId && u.AccountId == accountId, ct);
         var now = timeProvider.GetUtcNow();
         await RevokeAllActiveForUserAsync(user.Id, now, ct);
         var (rawToken, tokenHash) = GenerateRefreshToken();
-        db.RefreshTokens.Add(NewToken(user, tokenHash, signedInAt: now));
+        db.RefreshTokens.Add(NewToken(user, tokenHash, signedInAt: markSignedIn ? now : null));
         var roles = await userManager.GetRolesAsync(user);
         return jwtTokenService.CreateTokenPair(user, [.. roles], rawToken);
     }

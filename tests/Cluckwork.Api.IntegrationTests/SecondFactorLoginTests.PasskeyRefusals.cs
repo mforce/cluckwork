@@ -5,7 +5,6 @@ using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Api.RateLimiting;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -232,11 +231,55 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync(pending.Challenge, await factory.NextTotpCodeAsync(user.Email))).StatusCode);
     }
 
-    // #143, #1274 decision 6, #1282 decision 13: every anonymous route under
-    // /api/v1/auth carries its named per-address policy. A new anonymous route
-    // fails this until it gets a row.
+    // An empty or whitespace-only code beside a passkey counts as absent,
+    // matching step-up and change-password.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ASecondStepWithABlankCodeBesideAPasskey_CountsCodeAsAbsent_AndSignsIn(string code)
+    {
+        var user = await AppAndPasskeyUserAsync();
+        var pending = await factory.PasswordStepAsync(user.Email);
+        var ceremony = await StartSecondStepAsync(pending.Challenge);
+
+        var response = await Anonymous().PostAsJsonAsync(TestHarness.SecondFactorPath, new
+        {
+            challenge = pending.Challenge,
+            code,
+            passkey = new { ceremony = ceremony.Id, credential = Credential(user.Key.Assert(ceremony.Options)) },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(await CeremonyExistsAsync(ceremony.Id));
+    }
+
+    // A passkey answer with no credential object is refused at the route
+    // before the module runs, keeping the ceremony and logging no event.
     [Fact]
-    public void EveryAnonymousAuthRoute_CarriesItsNamedRateLimit()
+    public async Task ASecondStepWithNoCredential_Is400_AndKeepsTheCeremony()
+    {
+        var user = await AppAndPasskeyUserAsync();
+        var pending = await factory.PasswordStepAsync(user.Email);
+        var ceremony = await StartSecondStepAsync(pending.Challenge);
+        factory.Sink.Events.Clear();
+
+        var response = await Anonymous().PostAsJsonAsync(TestHarness.SecondFactorPath, new
+        {
+            challenge = pending.Challenge,
+            passkey = new { ceremony = ceremony.Id },
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
+        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+    }
+
+    // #143, #1274 decision 6, #1282 decision 13, #1443: every route under
+    // /api/v1/auth — anonymous and authenticated — carries its named rate-limit
+    // policy (or an explicit null entry with the reason it carries none). Any
+    // new route under /api/v1/auth fails this until it gets a row.
+    [Fact]
+    public void EveryAuthRoute_CarriesItsNamedRateLimit()
     {
         var expected = new Dictionary<string, string?>
         {
@@ -248,17 +291,37 @@ public sealed partial class SecondFactorLoginTests
             ["POST /api/v1/auth/refresh"] = RateLimitingOptions.RefreshPolicyName,
             // Logout ends a session and spends nothing a guesser wants.
             ["POST /api/v1/auth/logout"] = null,
+            ["POST /api/v1/auth/change-password"] = RateLimitingOptions.LoginPolicyName,
+            ["POST /api/v1/auth/step-up"] = RateLimitingOptions.LoginPolicyName,
+            ["POST /api/v1/auth/step-up/passkey-options"] = RateLimitingOptions.LoginPolicyName,
+            // Spends a single-use step-up grant, already rate-limited at step-up.
+            ["DELETE /api/v1/auth/two-factor"] = null,
+            // Authenticated read of the caller's own two-factor status; checks no credential.
+            ["GET /api/v1/auth/two-factor"] = null,
+            // Spends a single-use step-up grant, already rate-limited at step-up.
+            ["POST /api/v1/auth/two-factor/start"] = null,
+            // Enrolment confirm is bounded by its own 5-attempt cap per step-up-gated enrolment (#1277).
+            ["POST /api/v1/auth/two-factor/confirm"] = null,
+            // Spends a single-use step-up grant, already rate-limited at step-up.
+            ["POST /api/v1/auth/two-factor/recovery-codes"] = null,
+            ["POST /api/v1/auth/passkeys/options"] = RateLimitingOptions.LoginPolicyName,
+            // Registration requires a single-use step-up grant and a ceremony from rate-limited /passkeys/options.
+            ["POST /api/v1/auth/passkeys"] = null,
+            // Listing the caller's own passkeys is a read and spends no credential.
+            ["GET /api/v1/auth/passkeys"] = null,
+            // Renaming the caller's own passkey checks no credential.
+            ["PATCH /api/v1/auth/passkeys/{id}"] = null,
+            // Removal requires a single-use step-up grant, already rate-limited at step-up.
+            ["DELETE /api/v1/auth/passkeys/{id}"] = null,
         };
         var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/auth/", StringComparison.Ordinal) == true
-                // The group has no authorization and the app no fallback policy,
-                // so a route with no IAuthorizeData is anonymous too.
-                && (e.Metadata.GetMetadata<IAllowAnonymous>() is not null || e.Metadata.GetOrderedMetadata<IAuthorizeData>().Count == 0))
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/auth/", StringComparison.Ordinal) == true)
             .SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(method => new KeyValuePair<string, string?>(
                 $"{method} {e.RoutePattern.RawText}", e.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName)))
             .ToList();
 
-        Assert.True(routes.Count >= 7, $"the walk found {routes.Count} anonymous auth routes, below its floor of 7");
+        Assert.True(routes.Count >= expected.Count,
+            $"the walk found {routes.Count} auth routes, below its floor of {expected.Count}");
         Assert.Equal(expected.OrderBy(r => r.Key), routes.OrderBy(r => r.Key));
     }
 }

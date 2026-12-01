@@ -51,9 +51,8 @@ public sealed class MustChangePasswordGateTests(CluckworkWebApplicationFactory f
     // treat that internal replay as a fresh request to a disallowed path.
     // Before the fix this returned Auth.MustChangePassword 403 instead of
     // the /error endpoint's intended mapped response, hiding the real
-    // failure. IIdentityProvider is swapped for a decorator that only
-    // overrides ChangeOwnPasswordAsync (everything else — including the
-    // login this test still needs — delegates to the real implementation),
+    // failure. IPasswordChangeService is swapped for a test double that
+    // throws on ChangeOwnPasswordAsync (leaving login untouched),
     // so the throw is 100% deterministic rather than depending on a
     // malformed body actually reaching UseExceptionHandler as an unhandled
     // exception, which minimal-API body binding does not reliably do.
@@ -62,12 +61,7 @@ public sealed class MustChangePasswordGateTests(CluckworkWebApplicationFactory f
     {
         using var throwingFactory = factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
-            {
-                services.AddScoped<Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider>();
-                services.AddScoped<IIdentityProvider>(sp =>
-                    new ChangePasswordThrowingIdentityProvider(
-                        sp.GetRequiredService<Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider>()));
-            }));
+                services.AddScoped<IPasswordChangeService, ThrowingPasswordChangeService>()));
 
         var accountId = Guid.NewGuid();
         var email = $"pending-{Guid.NewGuid():N}@test.local";
@@ -78,8 +72,8 @@ public sealed class MustChangePasswordGateTests(CluckworkWebApplicationFactory f
         });
         await factory.SeedUserPendingPasswordChangeAsync(accountId, email);
 
-        // Login through the SAME throwing factory (its decorator only
-        // overrides ChangeOwnPasswordAsync, so login still behaves normally)
+        // Login through the SAME throwing factory (it swaps only
+        // IPasswordChangeService for ThrowingPasswordChangeService, so login still behaves normally)
         // — it must share the app's JWT signing key and DB, which it does
         // since WithWebHostBuilder only layers ConfigureTestServices on top
         // of the existing host configuration.
@@ -203,16 +197,15 @@ public sealed class MustChangePasswordGateTests(CluckworkWebApplicationFactory f
     }
 }
 
-// Delegates every IIdentityProvider call to the real implementation except
-// ChangeOwnPasswordAsync, which throws — a deterministic way to make the
+// Throws on ChangeOwnPasswordAsync — a deterministic way to make the
 // change-password endpoint's HANDLER fail (as opposed to a malformed
 // request body) so the /error re-execution path above is exercised
 // reliably, without depending on framework body-binding exception behavior.
-internal sealed class ChangePasswordThrowingIdentityProvider(IIdentityProvider inner) : ForwardingIdentityProvider(inner)
+internal sealed class ThrowingPasswordChangeService : IPasswordChangeService
 {
-    public override Task<Result<TokenPair>> ChangeOwnPasswordAsync(
+    public Task<Result<TokenPair>> ChangeOwnPasswordAsync(
         Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
-        CancellationToken ct = default) =>
+        SecondFactorInput.Passkey? passkey, CancellationToken ct = default) =>
         throw new InvalidOperationException(
             "Simulated failure (MustChangePasswordGateTests) — verifies the /error re-execution path is not gated.");
 }

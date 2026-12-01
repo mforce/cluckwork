@@ -55,14 +55,15 @@ public sealed class SecondFactorFactory : CluckworkWebApplicationFactory
         public void Emit(LogEvent logEvent) => Events.Enqueue(logEvent);
     }
 
-    // A connected-app route that answers with the token's two_factor claim.
+    // A connected-app route that answers with a session claim (two_factor by default).
     private sealed class OAuthProbe : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
             next(app);
             var endpoints = (Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)app.Properties["__EndpointRouteBuilder"]!;
-            endpoints.MapGet(OAuthProbePath, (Microsoft.AspNetCore.Http.HttpContext context) => context.User.FindFirst("two_factor")?.Value ?? "absent")
+            endpoints.MapGet(OAuthProbePath, (Microsoft.AspNetCore.Http.HttpContext context, string? claim) =>
+                    context.User.FindFirst(claim ?? "two_factor")?.Value ?? "absent")
                 .AcceptOAuthTokens(OAuthScopes.ReadFarm)
                 .RequireAuthorization();
         };

@@ -69,9 +69,11 @@ public sealed class BodyReadingEndpointTests(CluckworkWebApplicationFactory fact
         ["POST /api/v1/auth/login/second-factor/passkey-options"] =
             "StartSecondFactorPasskey binds SecondFactorPasskeyOptionsRequest and takes HttpRequest only for the host.",
         ["POST /api/v1/auth/change-password"] =
-            "ChangePassword binds ChangeOwnPasswordRequest and takes HttpResponse to rotate the refresh cookie and set Retry-After.",
+            "ChangePassword binds ChangeOwnPasswordRequest, takes HttpRequest for Host.Host when a passkey is sent, and HttpResponse to rotate the refresh cookie and set Retry-After.",
         ["POST /api/v1/auth/step-up"] =
-            "StepUp binds StepUpRequest and takes HttpResponse to set Retry-After.",
+            "StepUp binds StepUpRequest, takes HttpRequest for Host.Host when a passkey is sent, and HttpResponse to set Retry-After.",
+        ["POST /api/v1/auth/step-up/passkey-options"] =
+            "StartStepUpPasskey has no body and takes HttpRequest for Host.Host only, which the ceremony is bound to.",
         ["DELETE /api/v1/auth/two-factor"] =
             "TurnOffTwoFactor has no body and takes HttpResponse to rotate the refresh cookie.",
         ["POST /api/v1/auth/two-factor/confirm"] =

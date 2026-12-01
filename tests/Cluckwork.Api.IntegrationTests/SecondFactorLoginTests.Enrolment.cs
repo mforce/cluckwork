@@ -439,7 +439,7 @@ public sealed partial class SecondFactorLoginTests
         var regenerated = await identity.RegenerateRecoveryCodesAsync(otherAccount, victim.UserId, epoch);
         var confirmed = await identity.ConfirmTwoFactorEnrolmentAsync(otherAccount, victim.UserId, CodeAt(victim, 0));
 
-        Assert.Equal(new TwoFactorStatus(false, 0, null), status);
+        Assert.Equal(new TwoFactorStatus(false, 0, null, 0), status);
         Assert.Equal(CredentialErrorCodes.Superseded, started.Error.Code);
         Assert.Equal(CredentialErrorCodes.Superseded, regenerated.Error.Code);
         Assert.Equal(EnrolmentErrorCodes.Expired, confirmed.Error.Code);
@@ -590,6 +590,8 @@ public sealed partial class SecondFactorLoginTests
         ["RemovePasskey"] = "no body; the credential id rides in the route and the grant in the step-up header",
         // #1285
         ["StartPasskeySignIn"] = "no body; the route reads only the request's host",
+        // #1443
+        ["StartStepUpPasskey"] = "no body; the route reads only the session and the request's host",
     };
 
     // The only route under the prefixes marked as reading its body by hand.

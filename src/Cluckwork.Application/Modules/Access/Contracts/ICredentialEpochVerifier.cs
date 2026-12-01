@@ -15,11 +15,12 @@ public interface ICredentialEpochVerifier
         Guid userId, Guid accountId, int tokenEpoch, bool connectedApp, CancellationToken ct = default);
 }
 
-// #1281 — the verdict and, from the same read, the two columns the Owner
-// two-factor gate needs, so the gate adds no query. CredentialEpochMiddleware
-// hands it on as a request feature on Current only.
+// #1281, #1443 — the verdict and, from the same read, whether the user has
+// the authenticator app or a passkey and their grace start, so the Owner
+// two-factor gate adds no query. CredentialEpochMiddleware hands it on as a
+// request feature on Current only.
 public readonly record struct CredentialCheck(
-    CredentialVerdict Verdict, bool TwoFactorEnabled, DateTimeOffset? SecondFactorRequiredSince);
+    CredentialVerdict Verdict, bool HasSecondFactor, DateTimeOffset? SecondFactorRequiredSince);
 
 // #1281 (#1274 decision 18) — sets an Owner's grace start, once: a null
 // SecondFactorRequiredSince becomes now. Never moves a value already set.

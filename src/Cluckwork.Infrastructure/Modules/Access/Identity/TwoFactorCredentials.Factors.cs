@@ -35,4 +35,13 @@ internal sealed partial class TwoFactorCredentials
         && user.CredentialEpoch == binding.CredentialEpoch
         && string.Equals(ProofBinding.HashStamp(user.SecurityStamp), binding.SecurityStampHash, StringComparison.Ordinal)
         && (binding.SignIns is not { } signIns || signIns == user.SecondFactorSignIns);
+
+    // #1443 (record 1282 decisions 10 and 18): the two last-factor rules,
+    // shared by AccessModule's pre-grant read and the locked checks in
+    // IdentityProvider.TurnOffTwoFactorAsync and PasskeyService.RemovePasskeyAsync
+    // so each rule lives in one place.
+    internal static bool TurnOffLeavesNoFactor(bool hasPasskey) => !hasPasskey;
+
+    internal static bool PasskeyRemovalLeavesNoFactor(bool hasAuthenticator, int passkeyCount) =>
+        !hasAuthenticator && passkeyCount == 1;
 }

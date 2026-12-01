@@ -11,11 +11,19 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 public sealed partial class IdentityProvider
 {
     public Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-        Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
+        Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
+            // CurrentActingUserAsync takes the user-row lock and compares
+            // credentialEpoch first, so the token's role claim behind
+            // keepLastFactor is current here: ChangeUserRoleAsync bumps
+            // CredentialEpoch on every real role change
+            // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
+            if (await sessions.CurrentActingUserAsync(accountId, userId, credentialEpoch, token) is not { } user)
                 return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
+            if (keepLastFactor && TwoFactorCredentials.TurnOffLeavesNoFactor(
+                hasPasskey: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Passkey)))
+                return Result.Failure<TokenPair?>(SecondFactorErrors.OwnerCannotTurnOff);
 
             var outcome = await twoFactor.ClearAsync(accountId, userId, token);
             if (outcome == ClearOutcome.NotFound)

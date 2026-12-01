@@ -10,6 +10,7 @@ public sealed class AccessOwnershipClaimTests
     [InlineData(typeof(IIdentityProvider))]
     [InlineData(typeof(IStepUpGrantService))]
     [InlineData(typeof(IPasskeyService))]
+    [InlineData(typeof(IPasswordChangeService))]
     public void IdentityPortIsOwnedByContractedAccessThroughItsNamespace(Type type)
     {
         var ledger = RealModuleLedger.Value;

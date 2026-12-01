@@ -194,7 +194,7 @@ public sealed partial class IdentityProvider(
     private string ClientIp =>
         httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
-    private static bool IsConcurrencyFailure(IdentityResult result) =>
+    internal static bool IsConcurrencyFailure(IdentityResult result) =>
         result.Errors.Any(e => e.Code == "ConcurrencyFailure");
 
     // Owners of this account, EXCLUDING `excludingUserId`, who are not disabled.
@@ -213,6 +213,6 @@ public sealed partial class IdentityProvider(
                 && u.DisabledAt == null
             select u.Id).CountAsync(token);
 
-    private static string Describe(IdentityResult result) =>
+    internal static string Describe(IdentityResult result) =>
         string.Join(" ", result.Errors.Select(e => e.Description));
 }

@@ -43,4 +43,6 @@ public static class PasskeyErrorCodes
     // A sixth passkey. 409.
     public const string LimitReached = "Auth.PasskeyLimitReached";
     public const string NotFound = "Passkeys.NotFound";
+    // An Owner removing their last second factor while TwoFactor:RequireForOwners is on. 409.
+    public const string LastFactor = "Auth.LastFactor";
 }

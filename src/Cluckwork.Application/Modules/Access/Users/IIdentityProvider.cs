@@ -194,7 +194,7 @@ public interface IIdentityProvider
     // credentialEpoch is the acting token's: a session superseded or disabled
     // since it authenticated gets Auth.CredentialsSuperseded and changes nothing.
     Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
-        Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default);
+        Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default);
 
     // #1277 — the caller's own enrolment (#1274 "Enrolling and replacing a
     // key"). Start and regenerate run after step-up: credentialEpoch is the
@@ -220,14 +220,6 @@ public interface IIdentityProvider
     // connected apps end; an ended enrolment alone is audited with pending.
     Task<Result> ResetUserTwoFactorAsync(
         Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default);
-
-    // #165 — self-service change, proving the current password. Revokes every
-    // refresh token for the user and returns a FRESH pair, so other devices are
-    // signed out while the caller stays signed in on this one. An enrolled user
-    // also proves code (#1274 decision 11); anyone else's code is ignored.
-    Task<Result<TokenPair>> ChangeOwnPasswordAsync(
-        Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
-        CancellationToken ct = default);
 
     Task<IReadOnlyList<UserSummary>> ListUsersAsync(Guid accountId, CancellationToken ct = default);
 
