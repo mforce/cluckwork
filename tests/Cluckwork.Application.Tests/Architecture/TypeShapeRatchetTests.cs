@@ -54,7 +54,7 @@ public sealed class TypeShapeRatchetTests
     private static readonly Dictionary<string, int> LegacyInterfaces = new(StringComparer.Ordinal)
     {
         ["Cluckwork.Application: Cluckwork.Application.Modules.Access.Contracts.IAccessModule"] = 44,
-        ["Cluckwork.Application: Cluckwork.Application.Modules.Access.Users.IIdentityProvider"] = 28,
+        ["Cluckwork.Application: Cluckwork.Application.Modules.Access.Users.IIdentityProvider"] = 27,
         ["Cluckwork.Application: Cluckwork.Application.Modules.Commerce.Contracts.ICommerceModule"] = 27,
         ["Cluckwork.Application: Cluckwork.Application.Modules.EggOperations.Contracts.IEggOperationsModule"] = 18,
         ["Cluckwork.Application: Cluckwork.Application.Modules.Farm.Contracts.IFarmModule"] = 15,

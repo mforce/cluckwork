@@ -177,6 +177,7 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         services.AddPersistentStepUpGrantRegistry();
         services.AddScoped<StepUpGrantToken>();
         services.AddScoped<IStepUpGrantService, StepUpGrantService>();
+        services.AddStepUpAndPasswordChange();
         // #1274 — the one owner of two-factor state; internal, so registered
         // through its Infrastructure extension like the registry above.
         services.AddTwoFactorCredentials();

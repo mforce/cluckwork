@@ -97,11 +97,6 @@ internal abstract class ForwardingIdentityProvider(IIdentityProvider inner) : II
         Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default) =>
         inner.ResetUserTwoFactorAsync(accountId, userId, actingUserId, ct);
 
-    public virtual Task<Result<TokenPair>> ChangeOwnPasswordAsync(
-        Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
-        SecondFactorInput.Passkey? passkey, CancellationToken ct = default) =>
-        inner.ChangeOwnPasswordAsync(accountId, userId, currentPassword, newPassword, code, passkey, ct);
-
     public virtual Task<IReadOnlyList<UserSummary>> ListUsersAsync(Guid accountId, CancellationToken ct = default) =>
         inner.ListUsersAsync(accountId, ct);
 

@@ -420,10 +420,10 @@ public sealed partial class SecondFactorLoginTests
         var (_, factor) = await SeedEnrolledAsync();
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var passwords = scope.ServiceProvider.GetRequiredService<IPasswordChangeService>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => TestHarness.InTransactionAsync(db,
-            _ => identity.ChangeOwnPasswordAsync(factor.AccountId, factor.UserId, TestHarness.Password, NewPassword, WrongCode(factor), passkey: null)));
+            _ => passwords.ChangeOwnPasswordAsync(factor.AccountId, factor.UserId, TestHarness.Password, NewPassword, WrongCode(factor), passkey: null)));
     }
 
     [Fact]

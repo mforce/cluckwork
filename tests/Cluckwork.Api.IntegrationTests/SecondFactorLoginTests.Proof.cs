@@ -26,10 +26,10 @@ public sealed partial class SecondFactorLoginTests
         {
             scope.ResolveTenantAndActor(session.AccountId, session.UserId, session.Email);
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var passwords = scope.ServiceProvider.GetRequiredService<IPasswordChangeService>();
             // The caller's transaction ends without a commit.
             var changed = await AmbientTransaction.RunAsync(db.Database, (_, token) =>
-                identity.ChangeOwnPasswordAsync(session.AccountId, session.UserId, TestHarness.Password, NewPassword, code: null, passkey: null, token));
+                passwords.ChangeOwnPasswordAsync(session.AccountId, session.UserId, TestHarness.Password, NewPassword, code: null, passkey: null, token));
             Assert.True(changed.IsSuccess);
         }
 

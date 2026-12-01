@@ -101,7 +101,7 @@ public sealed partial class SecondFactorLoginTests
             var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
             var done = change switch
             {
-                "password change" => (await identity.ChangeOwnPasswordAsync(accountId, factor.UserId, TestHarness.Password, NewPassword, factor.RecoveryCodes[0], passkey: null)).IsSuccess,
+                "password change" => (await scope.ServiceProvider.GetRequiredService<IPasswordChangeService>().ChangeOwnPasswordAsync(accountId, factor.UserId, TestHarness.Password, NewPassword, factor.RecoveryCodes[0], passkey: null)).IsSuccess,
                 "Owner password reset" => (await identity.SetUserPasswordAsync(accountId, factor.UserId, NewPassword)).IsSuccess,
                 "disable" => (await identity.DisableUserAsync(accountId, factor.UserId, ownerId, "test")).IsSuccess,
                 "disable then enable" => (await identity.DisableUserAsync(accountId, factor.UserId, ownerId, "test")).IsSuccess

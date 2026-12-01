@@ -290,9 +290,9 @@ public sealed partial class SecondFactorLoginTests
     public async Task AMissingUser_IsAWrongCurrentPassword()
     {
         using var scope = factory.Services.CreateScope();
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var passwords = scope.ServiceProvider.GetRequiredService<IPasswordChangeService>();
 
-        var result = await identity.ChangeOwnPasswordAsync(Guid.NewGuid(), Guid.NewGuid(), TestHarness.Password, NewPassword, code: null, passkey: null);
+        var result = await passwords.ChangeOwnPasswordAsync(Guid.NewGuid(), Guid.NewGuid(), TestHarness.Password, NewPassword, code: null, passkey: null);
 
         Assert.Equal("Users.CurrentPasswordIncorrect", result.Error.Code);
     }

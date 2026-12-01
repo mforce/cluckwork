@@ -1,8 +1,10 @@
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
@@ -108,5 +110,16 @@ internal static class SecondFactorProof
         if (entry.State == EntityState.Modified)
             await entry.ReloadAsync(ct);
         return binding;
+    }
+}
+
+public static class StepUpAndPasswordChangeRegistration
+{
+    // Plain type mappings, never factory delegates, so the MCP secondary-scope
+    // walk follows every dependency.
+    public static IServiceCollection AddStepUpAndPasswordChange(this IServiceCollection services)
+    {
+        services.AddScoped<IPasswordChangeService, PasswordChangeService>();
+        return services;
     }
 }
