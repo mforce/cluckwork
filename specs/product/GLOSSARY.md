@@ -1064,7 +1064,8 @@ The farm code is the way to disambiguate login across farms (#532): the sign-in
 form requires it before the email, because one email address can now exist in
 several farms and only the farm code says which one is meant, and a wrong or
 unrecognised one is refused with its own message. Signing in with a
-**passkey** (#320, planned) is the one exception: the passkey names its farm.
+**passkey** (#320), where the operator has turned passkeys on for this web
+address, is the one exception: the passkey names its farm.
 
 On the SPA sign-in page the field is prefilled in two ways. A `?farm=<slug>`
 link prefills the field with a validated slug (an invalid value is ignored, not
@@ -1399,18 +1400,21 @@ authenticator app** (for a new phone) runs the same set-up after a step-up with
 the password and a code; the old app keeps working until the new one's code is
 confirmed. Turning it on and replacing the app are audited
 (`User.TwoFactorEnabled`).
-Every **Owner** must turn it on (#1281). From the Owner's first request the
-Owner has `TwoFactor:OwnerGraceDays` days, 14 by default. Until that deadline,
-the **Dashboard** and the **Account** screen show "Every Owner must use
-two-factor authentication. Set it up by <date and time>", in the browser's time
-zone, with **Set up**, which opens the set-up on **Account**. No other screen
-shows it. From the deadline, the app shows only the set-up
-screen, which offers **Sign out**, until two-factor authentication is on, and
-then opens the page the Owner asked for. Sign-in itself is never refused. An
-operator can switch the requirement off for every Owner with
-`TwoFactor:RequireForOwners`. Once passkeys ship (#320), a **passkey** also
-meets this requirement, and the notice reads "Every Owner must set up a passkey
-or two-factor authentication".
+Every **Owner** must set up a **passkey** or two-factor authentication (#1281,
+#1443). From the Owner's first request the Owner has `TwoFactor:OwnerGraceDays`
+days, 14 by default. Until that deadline, the **Dashboard** and the **Account**
+screen show "Every Owner must set up a passkey or two-factor authentication. Set
+it up by <date and time>", in the browser's time zone, with **Set up**. When
+passkeys are on at this web address, **Set up** goes to **Account** →
+**Security** without opening a dialog so the Owner can choose **Add passkey** or
+**Set up**; while passkeys are off, it opens the authenticator-app set-up
+directly. No other screen shows the banner. From the deadline, the app shows
+only the **Protect your account** set-up screen, which offers **Set up a
+passkey** (when passkeys are on and this browser and address can use them),
+**Set up two-factor authentication**, and **Sign out**, until either factor is
+set up, and then opens the page the Owner asked for. Sign-in itself is never
+refused. An operator can switch the requirement off for every Owner with
+`TwoFactor:RequireForOwners`.
 
 **Authenticator app (#1277)** — the phone app that shows a new 6-digit code
 every 30 seconds for each account added to it. Cluckwork appears in it as
@@ -1429,19 +1433,20 @@ whole set and shows the new one once; the old codes stop working. It is audited
 (`User.RecoveryCodesRegenerated`). Using one is audited too
 (`User.RecoveryCodeUsed`).
 
-**Turn off two-factor authentication (#1277)** — a user removes their own
-second factor from **Account** → **Security** → **Turn off**, after a step-up
-with the password and a code. Their authenticator app and recovery codes stop
-working, every other session and connected app ends, this device stays signed
-in, and the next sign-in asks for the password only. It is audited
+**Turn off two-factor authentication (#1277, #1443)** — a user removes their own
+authenticator app from **Account** → **Security** → **Turn off**, after a
+step-up proof (a passkey when they have one and passkeys can run here, or the
+password and a code). Their authenticator app and recovery codes stop working,
+every other session and connected app ends, this device stays signed in, and the
+next sign-in asks for the password only unless they still have a **passkey**
+(in which case their passkeys keep working). It is audited
 (`User.TwoFactorDisabled`). Removing another user's is **Reset two-factor
-authentication**. While two-factor authentication is required for Owners
-(#1281), an Owner cannot turn it off: **Security** says why in place of
-**Turn off**. Once passkeys ship (#320), a user who still has a **passkey**
-signs in with it instead of the password alone, and an Owner who has one may
-turn the app off.
+authentication**. While the Owner requirement is on (#1281, #1443), an Owner
+with no passkey cannot turn it off: **Security** says why in place of
+**Turn off**. An Owner who has at least one **passkey** can turn the
+authenticator app off because their passkey still meets the requirement.
 
-**Reset two-factor authentication (#1280)** — an Owner, or `recover-admin`,
+**Reset two-factor authentication (#1280, #1443)** — an Owner, or `recover-admin`,
 removes another user's authenticator app and recovery codes so they can enrol
 again, for example after
 they lose their phone or their recovery codes. On the Users screen the selected
@@ -1451,31 +1456,31 @@ confirmation asks for a step-up proof (see **Step-up authentication**). The
 reset deletes the user's authenticator key, recovery codes and any started
 enrolment, bumps their **credential epoch** and rotates their security stamp,
 so every session, connected app, step-up grant and pending sign-in code step
-they had is refused. Their next sign-in takes the password only, unless, once
-passkeys ship (#320), they still have a **passkey**. It is audited
+they had is refused. Their next sign-in takes the password only, unless they
+still have a **passkey** (removing passkeys is a separate action). It is audited
 (`User.TwoFactorReset`). An Owner cannot reset their own two-factor
 authentication; they replace their authenticator through enrolment.
-`recover-admin` clears an Owner's second factor together with its password
-reset.
+`recover-admin` clears an Owner's second factor and passkeys together with its
+password reset.
 
-**Passkey (#320, planned)** — a way to sign in without typing the password:
+**Passkey (#320, #1443)** — a way to sign in without typing the password:
 the user's phone or computer checks their fingerprint, face or PIN, then proves
 it holds a key registered to that user. A passkey alone counts as both steps
 of a sign-in. Like the **authenticator app**, it is a second factor: a user who
-has either can no longer sign in or step up with the password alone, and the
-second sign-in step accepts a passkey, or the app's **authenticator code** or
-a **recovery code** when the user has the app. A passkey alone is a step-up
-proof, and it meets the Owner requirement (#1281). Users with a passkey or the
-app sign in fully again every `Auth:EnrolledSessionMaxDays` days. A passkey is
-not what this glossary calls **two-factor authentication**, which is the
-authenticator app, and removing a user's passkeys is a separate action from
-**Reset two-factor authentication**.
+has either can no longer sign in, change their own password, or step up with
+the password alone, and the second sign-in step accepts a passkey, or the app's
+**authenticator code** or a **recovery code** when the user has the app. A
+passkey alone is a step-up proof, and it meets the Owner requirement (#1281,
+#1443). Users with a passkey or the app sign in fully again every
+`Auth:EnrolledSessionMaxDays` days. A passkey is not what this glossary calls
+**two-factor authentication**, which is the authenticator app, and removing a
+user's passkeys is a separate action from **Reset two-factor authentication**.
 
 Passkeys are off until the operator lists the app's web addresses in
-`Passkeys:Origins`; until then no screen offers to add a passkey or sign in
-with one, and **Account** → **Security** lists any passkeys a user already
-has with **Remove** only, the same at a web address that is not on the
-list. Signing in with a
+`Passkeys:Origins`; until then no screen offers to add a passkey, sign in with
+one, or confirm an action with one, and **Account** → **Security** lists any
+passkeys a user already has with **Remove** only, the same at a web address
+that is not on the list. Signing in with a
 passkey needs no farm code: the passkey says which farm it belongs to. If a
 farm code is already in the field, the passkey must belong to that farm. A
 passkey works only at the web address where it was made, and **Account** →
@@ -1484,22 +1489,29 @@ whatever their role, may register up to five passkeys in all. A passkey saved in
 phone's or browser's password manager also works on that person's other
 devices. A user without a passkey whose browser can create one sees a
 one-time suggestion after a password sign-in, unless they are an Owner who
-already sees the Owner-requirement notice.
+already sees the Owner-requirement notice. An Owner who has exactly one passkey
+and no authenticator app sees a suggestion in **Account** → **Security** to add
+a backup (a second passkey or the authenticator app while passkeys are on, or
+the authenticator app while passkeys are off).
 
 Registering a user's first passkey, when they have no authenticator app, ends
 every other session and connected app and keeps this device signed in, as
 setting up two-factor authentication does; later passkeys end nothing.
 Removing one of their own passkeys does the same. While the Owner requirement
 is on, an Owner cannot remove their last passkey if they have no authenticator
-app. When an Owner removes another user's passkeys, every session and
-connected app of that user ends, as with a two-factor reset. Every user keeps
+app: **Security** explains why in place of **Remove**, and the server refuses
+with `Auth.LastFactor`. Another Owner can still remove an Owner's passkeys from
+the **Users** screen (**remove passkeys**), which ends every session and
+connected app of that user, as with a two-factor reset. Every user keeps
 a password, which recovery still uses. A user with only passkeys has no
-recovery codes, and the password alone cannot add a passkey: if every passkey
-is lost, an Owner removes the user's passkeys, after which the password works
-again; for an Owner, another Owner does it, or the operator runs
-`recover-admin`. A password reset or change leaves the
-passkeys in place; `recover-admin` clears both. Signing in with a passkey
-never skips a pending forced password change.
+recovery codes, and the password alone cannot add a passkey or complete step-up
+where passkeys cannot run (off at this web address, an IP address, or an
+unsupported browser — the dialog warns why and disables the action button): if
+every passkey is lost or passkeys are turned off, an Owner removes the user's
+passkeys, after which the password works again; for an Owner, another Owner
+does it, or the operator runs `recover-admin`. A password reset or change
+leaves the passkeys in place; `recover-admin` clears both. Signing in with a
+passkey never skips a pending forced password change.
 
 **Version (concurrency token)** — every mutable aggregate carries a `Version`
 that each mutation bumps. Two concurrent edits: first save wins, second gets
@@ -1590,10 +1602,17 @@ bumps the target's **credential epoch** and revokes their sessions — a demoted
 user's already-issued access token stops working on its very next request, not
 merely once its ~15-minute lifetime runs out.
 
-**Password change (#165)** — two paths with different rules. An Owner sets any
+**Password change (#165, #1443)** — two paths with different rules. An Owner sets any
 *other* user's password from the Users screen without the current one; any
-signed-in user changes their OWN from the **Account** screen by proving the
-current one. The Owner path **refuses self-targeting**: skipping the
+signed-in user changes their OWN from the **Account** screen by entering their
+current password and the new password, plus a second proof if they have one:
+with a **passkey** (when passkeys can run at this address), **Change password**
+opens the browser's passkey prompt after client-side validation of the new
+password, and a user who also has an authenticator app can switch with **Use an
+authenticator code** (and back with **Use a passkey**); with the authenticator
+app alone, the form asks for an authenticator or recovery code; a passkey-only
+user where passkeys cannot run sees a warning and **Change password** stays
+disabled. The Owner path **refuses self-targeting**: skipping the
 current-password proof for your own account would turn a stolen access token
 into a permanent takeover, so an Owner changes their own password like everyone
 else. One Owner *can* reset a co-Owner's password (all Owners are equivalent);
@@ -1606,62 +1625,73 @@ epoch** (see above) in that same transaction, and every authenticated request
 is checked against it — so an already-issued access token is rejected on its
 very next request, not merely bounded by the ~15-min access-token lifetime.
 
-**Step-up authentication (#308, #360, #606, #1277)** — a fresh proof of identity
+**Step-up authentication (#308, #360, #606, #1277, #1443)** — a fresh proof of identity
 required on top of a valid access token. An Owner gives it before these
 Users-screen actions: **creating any user**, **resetting any user's password**,
 **changing any user's role** (#355), **changing a login email**, **disabling a
 user**, **re-enabling a user** (#356), **assigning a worker to a flock**,
-**removing a worker's flock assignment** (#606), or **resetting a user's
-two-factor authentication** (#1280). The first three are
+**removing a worker's flock assignment** (#606), **resetting a user's
+two-factor authentication** (#1280), or **removing a user's passkeys**. The first three are
 unconditional: roles grant different, non-ordered capabilities, and every new
 or replaced authenticator can outlive a stolen-but-still-valid Owner access
 token (good for ~15 min — merely holding it bumps no credential epoch, see
 **Credential epoch** above). Disable/enable and login-email changes likewise
-alter durable access, and a two-factor reset ends another user's second factor
-and every one of their sign-ins (#1280). Flock scope can narrow or widen a
+alter durable access, and a two-factor reset or passkey removal ends another
+user's second factor and every one of their sign-ins (#1280). Flock scope can narrow or widen a
 Worker's durable authorization — including restoring farm-wide Worker scope when the last
 assignment is removed — which is exactly the durable-access shape the other
 categories are already gated for, so #606 closed it rather than leaving
 it as a declared-safe exception. Editing a display name remains **ungated**.
-The mechanism is **current-password re-confirmation**: the Users screen shows
-an inline "your current password" field in each gated action's dialog (never a
-separate popup), which the SPA exchanges for a short-lived (5 minutes by
-default), single-use, account-and-user-bound **step-up grant** via
-`POST /auth/step-up` and attaches to the one follow-up request. The grant is a
+The proof is collected inline in each gated action's dialog (never a separate
+popup), which the SPA exchanges for a short-lived (5 minutes by default),
+single-use, account-and-user-bound **step-up grant** via `POST /auth/step-up`
+and attaches to the one follow-up request. The grant is a
 JWT carrying a DIFFERENT audience than the normal access token, so it cannot
 be used as a Bearer token anywhere else; it is invalidated by a security-stamp
 change (any password change/reset for that user) and by that user logging out,
 and a used or expired grant is refused. Every rejection reason (missing,
 expired, replayed, wrong actor, wrong account, stamp-revoked, or
 logout-revoked) returns the identical non-enumerating denial, so a caller
-cannot tell which one applies. The entered password itself is never stored —
+cannot tell which one applies. An entered password or code is never stored —
 held only in the dialog's own field and cleared the instant it is sent.
 Trusted offline provisioning, seeding, and `recover-admin` commands use their
 separate one-shot trust boundary and never select a browser-visible bypass.
-For a user with two-factor authentication on (#1279), step-up takes the password
-**and** an authenticator code or a recovery code, entered in a second field
-beside the password and cleared with it. The password alone is refused, and that
-refusal counts no failed attempt. Each code works for one action only, so a
-second gated action straight after waits for the authenticator app's next code.
-A user without two-factor authentication steps up with the password, as before.
-Any user steps up on the **Account** screen's **Security** section too (#1277):
-**Set up** asks for the password, because the user has no second factor yet, and
-**Replace authenticator app**, **Regenerate** and **Turn off** ask for the
-password and a code.
-Once passkeys ship (#320), a **passkey** alone is also a step-up proof, and a
-user who has one cannot step up with the password alone.
+What proof the dialog asks for follows what the signed-in user has:
+a user with a **passkey** (when passkeys can run at this web address and browser)
+sees "Use your passkey to confirm this action." and confirms with their passkey
+in one step using the action's normal button; if they also have two-factor
+authentication on, they can switch with **Use password and authenticator code**
+(and back with **Use a passkey**). Where passkeys cannot run (off at this web
+address, an IP address, or an unsupported browser), a user who also has the
+authenticator app sees only the password and code fields, while a passkey-only
+user sees a warning explaining why and the action button stays disabled.
+For a user with two-factor authentication on and no passkey (#1279), step-up
+takes the password **and** an authenticator code or a recovery code, entered in
+a second field beside the password and cleared with it. The password alone is
+refused for anyone who has either factor, and that refusal counts no failed
+attempt. Each code works for one action only, so a second gated action straight
+after waits for the authenticator app's next code.
+A user with neither factor steps up with the password alone.
+Any user steps up on the **Account** screen's **Security** section too (#1277,
+#1443): **Set up**, **Replace authenticator app**, **Regenerate**, **Turn off**,
+**Add passkey**, and **Remove** on a passkey each use the same step-up proof
+rules.
 
-**Connecting an app (#798)** — approving an outside app, such as an AI assistant,
+**Connecting an app (#798, #1443)** — approving an outside app, such as an AI assistant,
 to act as you through OAuth. The app sends you to Cluckwork's consent screen
 (`/connect`), signing in first if needed; the sign-in screen names the app it
 continues to. The screen shows the app's self-chosen name with its **Verified
 domain** or an **Unverified app** marker (see **Verified domain**), what it asks for (**Read farm data**, **Record daily entries**, **Submit daily entries**, **Record farm operations**, **Record expenses**),
 that it acts as you with only your access, and where the browser returns. Each
 requested permission has a checkbox (#1326): the person unticks what they don't
-want, **Read farm data** included, and chooses **Allow** after re-entering **Your
-current password** (a **step-up grant**, see above), or **Cancel**. With two-factor
-authentication on, the connection screen also asks for an authenticator code or a
-recovery code, as every step-up does. Unticking
+want, **Read farm data** included, and confirms with **Allow** and a **step-up
+grant** (see above) — a **passkey** alone when they have one and passkeys can
+run here (with "Use your passkey to confirm this action." above **Allow**, and
+**Use password and authenticator code** if they also have the authenticator app),
+**Your current password** and a code when two-factor authentication is on, or
+**Your current password** alone when they have neither factor — or chooses
+**Cancel**. For a passkey-only user where passkeys cannot run, the screen shows
+a warning and disables **Allow**. Unticking
 everything leaves only **Cancel**. The app gets only the ticked permissions. Every
 approval spends a step-up grant, a reconnect included, and the checkboxes show on
 every connection, even for an app already approved for everything. When an app

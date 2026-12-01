@@ -16,4 +16,4 @@ references:
 
 # Change password
 
-Change one's own password by proving the current one. It also replaces a one-time password the Product requires at sign-in. Every other device is signed out; this one stays signed in.
+Change one's own password by proving the current one, plus a passkey (confirmed on submit when passkeys can run at this address) or an authenticator or recovery code when the person has a second factor. It also replaces a one-time password the Product requires at sign-in (which takes no passkey). Every other device is signed out; this one stays signed in.

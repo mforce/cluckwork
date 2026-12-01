@@ -408,7 +408,7 @@ describe("HelpPage", () => {
     expect(tl.help.glossaryFarmProvisioningDef).toContain("Settings");
   });
 
-  it("enumerates every step-up-gated category and the explicit ungated boundary (#356, #360, #1280, #1277)", () => {
+  it("enumerates every step-up-gated category and the explicit ungated boundary (#356, #360, #1280, #1277, #1443)", () => {
     // Pin the semantics, not merely the count: a stale Owner-only description
     // can still say "Six" while omitting one of the widened categories.
     render(<HelpPage />);
@@ -422,24 +422,20 @@ describe("HelpPage", () => {
     expect(paragraph).toHaveTextContent(/assigning a worker to a flock/i);
     expect(paragraph).toHaveTextContent(/removing a worker's flock assignment/i);
     expect(paragraph).toHaveTextContent(/resetting a user's two-factor authentication/i);
-    // #1277 — the Account page's own step-up actions.
-    expect(paragraph).toHaveTextContent(/Under Account › Security, Set up asks for your password, and Replace authenticator app, Regenerate and Turn off ask for your password and a code/i);
+    expect(paragraph).toHaveTextContent(/removing a user's passkeys/i);
+    // #1277/#1443 — the Account page's own step-up actions and passkey step-up.
+    expect(paragraph).toHaveTextContent(/Use your passkey to confirm this action\./i);
+    expect(paragraph).toHaveTextContent(/Under Account › Security, Set up, Replace authenticator app, Regenerate, Turn off, Add passkey and a passkey's Remove each use the same confirmation/i);
     // #606 — flock-assignment changes are no longer ungated; only display
     // name is left as the explicit contrast.
     expect(paragraph).toHaveTextContent(/Display-name changes do not ask again/i);
     expect(paragraph).not.toHaveTextContent(/flock-assignment changes do not ask again/i);
 
-    expect(en.help.rolesAdmin).toContain(
-      "Creating any sign-in, resetting any user's password, and changing any user's role asks the signed-in Admin (owner) to re-enter their current password.",
-    );
+    expect(en.help.rolesAdmin).toContain("with a passkey when they have one");
     expect(en.help.rolesAdmin).not.toContain("every other role change needs no re-confirmation");
-    expect(es.help.rolesAdmin).toContain(
-      "Crear cualquier inicio de sesión, restablecer la contraseña de cualquier usuario y cambiar el rol de cualquier usuario pide al Administrador (propietario) que ha iniciado sesión que vuelva a ingresar su contraseña actual.",
-    );
+    expect(es.help.rolesAdmin).toContain("con una llave de acceso cuando tiene una");
     expect(es.help.rolesAdmin).not.toContain("cualquier otro cambio de rol no necesita reconfirmación");
-    expect(tl.help.rolesAdmin).toContain(
-      "Ang paggawa ng kahit anong sign-in, pag-reset ng password ng kahit sinong user, at pagpapalit ng tungkulin ng kahit sinong user ay humihiling sa naka-sign-in na Admin (may-ari) na muling ilagay ang kasalukuyan niyang password.",
-    );
+    expect(tl.help.rolesAdmin).toContain("gamit ang passkey kapag mayroon siya");
     expect(tl.help.rolesAdmin).not.toContain("hindi na kailangan ng reconfirmation ang ibang pagbabago ng tungkulin");
   });
 
