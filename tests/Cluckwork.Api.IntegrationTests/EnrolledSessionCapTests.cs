@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
@@ -69,15 +68,7 @@ public sealed class EnrolledSessionCapTests(SecondFactorFactory factory) : IDisp
         var key = new SoftwareAuthenticator();
         await factory.SeedPasskeyAsync(accountId, userId, key);
 
-        var anonymous = factory.CreateClient(TestHarness.Cookieless(factory));
-        var optionsResponse = await anonymous.PostAsync("/api/v1/auth/login/passkey/options", null);
-        Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
-        var optionsBody = await optionsResponse.Content.ReadFromJsonAsync<JsonElement>();
-        var ceremony = optionsBody.GetProperty("ceremony").GetGuid();
-        var assertion = JsonSerializer.Deserialize<JsonElement>(key.Assert(optionsBody.GetProperty("options")));
-        var signedIn = await anonymous.PostAsJsonAsync("/api/v1/auth/login/passkey", new { ceremony, credential = assertion });
-        Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
-        var tokens = await TestHarness.ReadTokensAsync(signedIn);
+        var tokens = await factory.PasskeySignInAsync(key);
 
         var (answers, latest) = await RefreshDailyAsync(tokens.RefreshToken, accountId, 29);
         Assert.All(answers, status => Assert.Equal(HttpStatusCode.OK, status));

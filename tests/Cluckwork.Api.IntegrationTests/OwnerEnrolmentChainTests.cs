@@ -72,10 +72,7 @@ public sealed class OwnerEnrolmentChainTests(OwnerEnrolmentChainFactory factory)
 
         var grant = (await JsonAsync(await PostToAsync(passkeysHost, changed, "/api/v1/auth/step-up", new { password = newPassword })))
             .GetProperty("token").GetString()!;
-        var options = await JsonAsync(await PostToAsync(passkeysHost, changed, "/api/v1/auth/passkeys/options", body: null));
-        var credential = JsonDocument.Parse(new SoftwareAuthenticator().Attest(options.GetProperty("options"))).RootElement;
-        var registered = await AccessTokenAsync(await PostToAsync(passkeysHost, changed, "/api/v1/auth/passkeys",
-            new { ceremony = options.GetProperty("ceremony").GetGuid(), credential, name = "Owner phone" }, grant));
+        var registered = await passkeysHost.RegisterPasskeyAsync(factory, changed, grant, new SoftwareAuthenticator());
         var reached = await GetFromAsync(passkeysHost, registered);
 
         Assert.Equal((HttpStatusCode.Forbidden, "Auth.MustChangePassword"), passwordGate);

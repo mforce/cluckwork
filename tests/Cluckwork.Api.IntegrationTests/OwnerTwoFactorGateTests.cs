@@ -263,8 +263,8 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
         var owner = await SeedAsync();
         var key = new SoftwareAuthenticator();
         await factory.SeedPasskeyAsync(owner.AccountId, owner.UserId, key);
-        var jwt = await PasskeyLoginTokenAsync(key);
-        var grant = await PasskeyStepUpGrantAsync(jwt, key);
+        var jwt = (await factory.PasskeySignInAsync(key)).AccessToken;
+        var grant = await factory.PasskeyStepUpGrantAsync(jwt, key);
         var app = await ConnectedAppToken.IssueAsync(factory, jwt, grant: grant);
         await SetStartAsync(owner, factory.Clock.GetUtcNow() - PastTheDeadline);
 
@@ -312,7 +312,7 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
         var owner = await SeedAsync();
         var key = new SoftwareAuthenticator();
         await factory.SeedPasskeyAsync(owner.AccountId, owner.UserId, key);
-        var jwt = await PasskeyLoginTokenAsync(key);
+        var jwt = (await factory.PasskeySignInAsync(key)).AccessToken;
         await NullStartAsync(owner);
 
         using var off = factory.WithWebHostBuilder(builder => builder.UseSetting("TwoFactor:RequireForOwners", "false"));
@@ -331,24 +331,6 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
         await SetStartAsync(owner, factory.Clock.GetUtcNow() - PastTheDeadline);
         using var pastDeadline = await GetAsync(jwt);
         Assert.Equal(HttpStatusCode.OK, pastDeadline.StatusCode);
-    }
-
-    private async Task<string> PasskeyLoginTokenAsync(SoftwareAuthenticator key)
-    {
-        var anonymous = factory.CreateClient(TestHarness.Cookieless(factory));
-        var options = await JsonAsync(await anonymous.PostAsync("/api/v1/auth/login/passkey/options", null));
-        var credential = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(key.Assert(options.GetProperty("options")));
-        return await AccessTokenAsync(await anonymous.PostAsJsonAsync("/api/v1/auth/login/passkey",
-            new { ceremony = options.GetProperty("ceremony").GetGuid(), credential }));
-    }
-
-    private async Task<string> PasskeyStepUpGrantAsync(string jwt, SoftwareAuthenticator key)
-    {
-        var options = await JsonAsync(await PostAsync(jwt, "/api/v1/auth/step-up/passkey-options", null));
-        var credential = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(key.Assert(options.GetProperty("options")));
-        var stepUp = await JsonAsync(await PostAsync(jwt, "/api/v1/auth/step-up",
-            new { passkey = new { ceremony = options.GetProperty("ceremony").GetGuid(), credential } }));
-        return stepUp.GetProperty("token").GetString()!;
     }
 
     // G6.1: past the deadline an unenrolled Owner reaches exactly the open
@@ -606,7 +588,7 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
     // The status route tells an Owner the deadline (including an Owner with a
     // passkey and no app, G9.7), omits it for a Manager, and sends passkeys to every caller.
     [Fact]
-    public async Task TheStatusRoute_ReturnsRequiredByToAnOwner_AndOmitsItForAManager()
+    public async Task TheStatusRoute_ReturnsPasskeysToEveryCaller_AndRequiredByToOwnersOnly()
     {
         var owner = await SeedAsync();
         var passkeyOwner = await SeedAsync();
@@ -623,9 +605,9 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
         await factory.SeedPasskeyAsync(passkeyManager.AccountId, passkeyManager.UserId, managerKey);
 
         using var ownerStatus = await GetAsync(await factory.LoginForAccessTokenAsync(owner.Email), "/api/v1/auth/two-factor");
-        using var passkeyOwnerStatus = await GetAsync(await PasskeyLoginTokenAsync(ownerKey), "/api/v1/auth/two-factor");
+        using var passkeyOwnerStatus = await GetAsync((await factory.PasskeySignInAsync(ownerKey)).AccessToken, "/api/v1/auth/two-factor");
         using var managerStatus = await GetAsync(await factory.LoginForAccessTokenAsync(manager.Email), "/api/v1/auth/two-factor");
-        using var passkeyManagerStatus = await GetAsync(await PasskeyLoginTokenAsync(managerKey), "/api/v1/auth/two-factor");
+        using var passkeyManagerStatus = await GetAsync((await factory.PasskeySignInAsync(managerKey)).AccessToken, "/api/v1/auth/two-factor");
 
         var ownerBody = await ownerStatus.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         var passkeyOwnerBody = await passkeyOwnerStatus.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();

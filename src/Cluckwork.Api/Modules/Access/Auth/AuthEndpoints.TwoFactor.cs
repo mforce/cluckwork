@@ -23,7 +23,6 @@ public static partial class AuthEndpoints
     {
         if (!currentUser.IsResolved || !tenant.IsResolved || ActingEpoch(user) is not { } epoch)
             return Results.Unauthorized();
-
         var result = await access.TurnOffTwoFactorAsync(
             tenant.AccountId, currentUser.UserId, epoch, stepUpToken, keepLastFactor: KeepLastFactor(user, ownerGrace), ct);
         if (!result.IsSuccess) return StepUpRouteProblem(result.Error);

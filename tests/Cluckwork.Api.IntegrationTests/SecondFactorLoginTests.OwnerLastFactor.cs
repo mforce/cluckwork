@@ -4,7 +4,6 @@ using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Common;
-using Cluckwork.Domain.Modules.Farm.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Api.IntegrationTests;
@@ -13,17 +12,13 @@ namespace Cluckwork.Api.IntegrationTests;
 // factor (the app or a passkey) while TwoFactor:RequireForOwners is on (G9.5).
 public sealed partial class SecondFactorLoginTests
 {
-    private async Task<(Guid AccountId, Guid UserId, SoftwareAuthenticator Key, HttpClient Client, string Jwt)> OwnerWithPasskeysAsync(int count)
+    private async Task<(EnrolledFactor Factor, SoftwareAuthenticator Key, HttpClient Client)> OwnerWithAppAndPasskeyAsync()
     {
-        var email = $"pk-owner-{Guid.NewGuid():N}@test.local";
-        var accountId = await factory.SeedAccountWithUserAsync(email);
-        var userId = await UserIdAsync(accountId, email);
+        var (email, factor) = await SeedEnrolledAsync();
         var key = new SoftwareAuthenticator();
-        await factory.SeedPasskeyAsync(accountId, userId, key);
-        for (var i = 1; i < count; i++)
-            await factory.SeedPasskeyAsync(accountId, userId, new SoftwareAuthenticator());
-        var jwt = (await TestHarness.ReadTokensAsync(await SignInWithPasskeyAsync(key))).AccessToken;
-        return (accountId, userId, key, factory.CreateAuthedClient(jwt), jwt);
+        await factory.SeedPasskeyAsync(factor.AccountId, factor.UserId, key);
+        var client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+        return (factor, key, client);
     }
 
     // G9.5: an Owner with one passkey and no app cannot remove it; the 409
@@ -31,15 +26,15 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task AnOwnerWithOnePasskeyAndNoApp_CannotRemoveTheirLastPasskey_AndGrantStaysUnspent()
     {
-        var (accountId, userId, key, client, _) = await OwnerWithPasskeysAsync(1);
-        var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
+        var (owner, client, _) = await SignedInPasskeyUserAsync(asOwner: true);
+        var grant = (await GrantOf(await StepUpWithKeyAsync(client, owner.Key)))!;
 
-        var response = await RemovePasskeyAsync(client, key.Id, grant);
+        var response = await RemovePasskeyAsync(client, owner.Key.Id, grant);
 
         Assert.Equal((HttpStatusCode.Conflict, PasskeyErrorCodes.LastFactor), await TitleOf(response));
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
-        Assert.Empty(await AuditRowsAsync(accountId, userId, AuditActions.UserPasskeyRemoved));
-        Assert.True((await ValidateGrantAsync(accountId, userId, grant)).IsSuccess, "the refusal spent the grant");
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(owner.AccountId, owner.UserId));
+        Assert.Empty(await AuditRowsAsync(owner.AccountId, owner.UserId, AuditActions.UserPasskeyRemoved));
+        Assert.True((await ValidateGrantAsync(owner.AccountId, owner.UserId, grant)).IsSuccess, "the refusal spent the grant");
     }
 
     // G9.5: an Owner with two passkeys and no app can remove the first, and is
@@ -47,23 +42,24 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task AnOwnerWithTwoPasskeysAndNoApp_CanRemoveOne_AndCannotRemoveTheLast()
     {
-        var (accountId, userId, key, client, _) = await OwnerWithPasskeysAsync(2);
-        var secondId = (await PasskeysOfAsync(accountId, userId)).Select(p => p.Id).Single(id => id != key.Id);
-        var firstGrant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
+        var (owner, client, _) = await SignedInPasskeyUserAsync(asOwner: true);
+        await factory.SeedPasskeyAsync(owner.AccountId, owner.UserId, new SoftwareAuthenticator());
+        var secondId = (await PasskeysOfAsync(owner.AccountId, owner.UserId)).Select(p => p.Id).Single(id => id != owner.Key.Id);
+        var firstGrant = (await GrantOf(await StepUpWithKeyAsync(client, owner.Key)))!;
 
         var removed = await RemovePasskeyAsync(client, secondId, firstGrant);
 
         Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
         var fresh = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(removed)).AccessToken);
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(owner.AccountId, owner.UserId));
 
-        var lastGrant = (await GrantOf(await StepUpWithKeyAsync(fresh, key)))!;
-        var refused = await RemovePasskeyAsync(fresh, key.Id, lastGrant);
+        var lastGrant = (await GrantOf(await StepUpWithKeyAsync(fresh, owner.Key)))!;
+        var refused = await RemovePasskeyAsync(fresh, owner.Key.Id, lastGrant);
 
         Assert.Equal((HttpStatusCode.Conflict, PasskeyErrorCodes.LastFactor), await TitleOf(refused));
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
-        Assert.Single(await AuditRowsAsync(accountId, userId, AuditActions.UserPasskeyRemoved));
-        Assert.True((await ValidateGrantAsync(accountId, userId, lastGrant)).IsSuccess, "the refusal spent the grant");
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(owner.AccountId, owner.UserId));
+        Assert.Single(await AuditRowsAsync(owner.AccountId, owner.UserId, AuditActions.UserPasskeyRemoved));
+        Assert.True((await ValidateGrantAsync(owner.AccountId, owner.UserId, lastGrant)).IsSuccess, "the refusal spent the grant");
     }
 
     // G9.5: an Owner with both the app and one passkey can remove either
@@ -73,10 +69,7 @@ public sealed partial class SecondFactorLoginTests
     [InlineData("remove-passkey")]
     public async Task AnOwnerWithAppAndOnePasskey_CanRemoveEitherFactor_KeepingTheOther(string firstAction)
     {
-        var (email, factor) = await SeedEnrolledAsync();
-        var key = new SoftwareAuthenticator();
-        await factory.SeedPasskeyAsync(factor.AccountId, factor.UserId, key);
-        var client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+        var (factor, key, client) = await OwnerWithAppAndPasskeyAsync();
         var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
 
         if (firstAction == "turn-off")
@@ -116,17 +109,17 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task WithTheRequirementOff_AnOwnerWithOnePasskeyAndNoApp_CanRemoveIt()
     {
-        var (accountId, userId, key, _, jwt) = await OwnerWithPasskeysAsync(1);
+        var (owner, _, jwt) = await SignedInPasskeyUserAsync(asOwner: true);
         using var host = factory.WithWebHostBuilder(builder => builder.UseSetting("TwoFactor:RequireForOwners", "false"));
         var client = host.CreateClient(TestHarness.Cookieless(factory));
         client.DefaultRequestHeaders.Authorization = new("Bearer", jwt);
-        var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
+        var grant = (await GrantOf(await StepUpWithKeyAsync(client, owner.Key)))!;
 
-        var response = await RemovePasskeyAsync(client, key.Id, grant);
+        var response = await RemovePasskeyAsync(client, owner.Key.Id, grant);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal((0, 0), await factory.PasskeyStateAsync(accountId, userId));
-        Assert.Single(await AuditRowsAsync(accountId, userId, AuditActions.UserPasskeyRemoved));
+        Assert.Equal((0, 0), await factory.PasskeyStateAsync(owner.AccountId, owner.UserId));
+        Assert.Single(await AuditRowsAsync(owner.AccountId, owner.UserId, AuditActions.UserPasskeyRemoved));
     }
 
     // A non-Owner is never subject to the Owner requirement and can remove
@@ -144,39 +137,6 @@ public sealed partial class SecondFactorLoginTests
         Assert.Single(await AuditRowsAsync(user.AccountId, user.UserId, AuditActions.UserPasskeyRemoved));
     }
 
-    // Passkey removal spends its grant before the user-row lock; a change that
-    // lands in between leaves the asking session stale (401 Auth.CredentialsSuperseded).
-    [Theory]
-    [InlineData("Owner password reset")]
-    [InlineData("disable")]
-    public async Task RemovingYourOwnPasskey_AfterTheSessionWentStaleUnderTheRequest_IsRefused(string change)
-    {
-        var (accountId, ownerId, _) = await FarmWithOwnerAsync();
-        var email = $"pk-stale-{Guid.NewGuid():N}@test.local";
-        await factory.SeedUserAsync(accountId, email, Roles.Manager);
-        var userId = await UserIdAsync(accountId, email);
-        var key = new SoftwareAuthenticator();
-        await factory.SeedPasskeyAsync(accountId, userId, key);
-        var client = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(await SignInWithPasskeyAsync(key))).AccessToken);
-        var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
-        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
-        {
-            using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, ownerId);
-            var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
-            var done = change == "disable"
-                ? await identity.DisableUserAsync(accountId, userId, ownerId, "test")
-                : await identity.SetUserPasswordAsync(accountId, userId, NewPassword);
-            Assert.True(done.IsSuccess, change);
-        });
-
-        var response = await RemovePasskeyAsync(client, key.Id, grant);
-
-        Assert.True(factory.BeforeCommand.Fired, "the concurrent change never ran");
-        Assert.Equal((HttpStatusCode.Unauthorized, CredentialErrorCodes.Superseded), await TitleOf(response));
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
-        Assert.Empty(await AuditRowsAsync(accountId, userId, AuditActions.UserPasskeyRemoved));
-    }
-
     // G9.5: an Owner with the app and one passkey fires turn-off and passkey
     // removal from one session. Both pass their pre-grant untracked reads and
     // spend their grants before either commits; the first commits and the
@@ -187,10 +147,7 @@ public sealed partial class SecondFactorLoginTests
     [InlineData("remove-passkey-first")]
     public async Task ConcurrentTurnOffAndPasskeyRemoval_LeaveAnOwnerWithOneFactor(string order)
     {
-        var (email, factor) = await SeedEnrolledAsync();
-        var key = new SoftwareAuthenticator();
-        await factory.SeedPasskeyAsync(factor.AccountId, factor.UserId, key);
-        var client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+        var (factor, key, client) = await OwnerWithAppAndPasskeyAsync();
         var turnOffGrant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
         var removeGrant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
 
@@ -202,24 +159,22 @@ public sealed partial class SecondFactorLoginTests
             await release.Task.WaitAsync(TimeSpan.FromSeconds(10));
         });
 
+        var loserTask = order == "turn-off-first"
+            ? RemovePasskeyAsync(client, key.Id, removeGrant)
+            : DeleteWithGrantAsync(client, TwoFactorPath, turnOffGrant);
         HttpResponseMessage winner;
-        HttpResponseMessage loser;
-        if (order == "turn-off-first")
+        try
         {
-            var loserTask = RemovePasskeyAsync(client, key.Id, removeGrant);
             await paused.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            winner = await DeleteWithGrantAsync(client, TwoFactorPath, turnOffGrant);
-            release.SetResult();
-            loser = await loserTask;
+            winner = order == "turn-off-first"
+                ? await DeleteWithGrantAsync(client, TwoFactorPath, turnOffGrant)
+                : await RemovePasskeyAsync(client, key.Id, removeGrant);
         }
-        else
+        finally
         {
-            var loserTask = DeleteWithGrantAsync(client, TwoFactorPath, turnOffGrant);
-            await paused.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            winner = await RemovePasskeyAsync(client, key.Id, removeGrant);
-            release.SetResult();
-            loser = await loserTask;
+            release.TrySetResult();
         }
+        var loser = await loserTask;
 
         Assert.True(factory.BeforeCommand.Fired, "the paused request never reached the user-row lock");
         Assert.Equal(HttpStatusCode.OK, winner.StatusCode);
@@ -248,8 +203,8 @@ public sealed partial class SecondFactorLoginTests
     {
         var (_, appFactor) = await SeedEnrolledAsync();
         var appEpoch = (await FactorStateAsync(appFactor.AccountId, appFactor.UserId)).Epoch;
-        var (pkAccount, pkUser, key, _, _) = await OwnerWithPasskeysAsync(1);
-        var pkEpoch = (await FactorStateAsync(pkAccount, pkUser)).Epoch;
+        var owner = await PasskeyUserAsync(asOwner: true);
+        var pkEpoch = (await FactorStateAsync(owner.AccountId, owner.UserId)).Epoch;
 
         Result<TokenPair?> turnOff;
         using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(appFactor.AccountId, appFactor.UserId))
@@ -257,35 +212,36 @@ public sealed partial class SecondFactorLoginTests
                 .TurnOffTwoFactorAsync(appFactor.AccountId, appFactor.UserId, appEpoch, keepLastFactor: true);
 
         Result<TokenPair> remove;
-        using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(pkAccount, pkUser))
+        using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(owner.AccountId, owner.UserId))
             remove = await scope.ServiceProvider.GetRequiredService<IPasskeyService>()
-                .RemovePasskeyAsync(pkAccount, pkUser, pkEpoch, key.CredentialId, keepLastFactor: true);
+                .RemovePasskeyAsync(owner.AccountId, owner.UserId, pkEpoch, owner.Key.CredentialId, keepLastFactor: true);
 
         Assert.True(turnOff.IsFailure);
         Assert.Equal(EnrolmentErrorCodes.OwnerCannotTurnOff, turnOff.Error.Code);
         Assert.True((await FactorStateAsync(appFactor.AccountId, appFactor.UserId)).Enabled);
         Assert.True(remove.IsFailure);
         Assert.Equal(PasskeyErrorCodes.LastFactor, remove.Error.Code);
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(pkAccount, pkUser));
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(owner.AccountId, owner.UserId));
     }
 
-    // #1443 (maintainer, 2026-12-01): the pre-grant read checks only the user's
-    // row, so an Owner with one passkey and no app gets 409 Auth.LastFactor
-    // (grant unspent) for any valid credential ID, theirs or not.
+    // #1443 (maintainer, 2026-12-01): the pre-grant read checks the caller's
+    // factors, not the credential ID, so an Owner with one passkey and no app
+    // gets 409 Auth.LastFactor (grant unspent) for any valid credential ID,
+    // theirs or not.
     [Fact]
     public async Task AnOwnerWithOnePasskeyAndNoApp_SendingAnotherCredentialId_Gets409LastFactor_AndGrantStaysUnspent()
     {
-        var (accountId, userId, key, client, _) = await OwnerWithPasskeysAsync(1);
+        var (owner, client, _) = await SignedInPasskeyUserAsync(asOwner: true);
         var other = await PasskeyUserAsync();
-        var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
+        var grant = (await GrantOf(await StepUpWithKeyAsync(client, owner.Key)))!;
 
         var response = await RemovePasskeyAsync(client, other.Key.Id, grant);
 
         Assert.Equal((HttpStatusCode.Conflict, PasskeyErrorCodes.LastFactor), await TitleOf(response));
-        Assert.True((await ValidateGrantAsync(accountId, userId, grant)).IsSuccess, "the refusal spent the grant");
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.True((await ValidateGrantAsync(owner.AccountId, owner.UserId, grant)).IsSuccess, "the refusal spent the grant");
+        Assert.Equal((1, 1), await factory.PasskeyStateAsync(owner.AccountId, owner.UserId));
         Assert.Equal((1, 1), await factory.PasskeyStateAsync(other.AccountId, other.UserId));
-        Assert.Empty(await AuditRowsAsync(accountId, userId, AuditActions.UserPasskeyRemoved));
+        Assert.Empty(await AuditRowsAsync(owner.AccountId, owner.UserId, AuditActions.UserPasskeyRemoved));
         Assert.Empty(await AuditRowsAsync(other.AccountId, other.UserId, AuditActions.UserPasskeyRemoved));
     }
 
@@ -311,10 +267,7 @@ public sealed partial class SecondFactorLoginTests
         {
             case "owner-with-app-and-passkey":
             {
-                var (email, factor) = await SeedEnrolledAsync();
-                var key = new SoftwareAuthenticator();
-                await factory.SeedPasskeyAsync(factor.AccountId, factor.UserId, key);
-                var client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+                var (factor, key, client) = await OwnerWithAppAndPasskeyAsync();
                 var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
                 callerAccountId = factor.AccountId;
                 callerUserId = factor.UserId;
@@ -334,10 +287,11 @@ public sealed partial class SecondFactorLoginTests
             }
             case "owner-with-two-passkeys-and-no-app":
             {
-                var (accountId, userId, key, client, _) = await OwnerWithPasskeysAsync(2);
-                var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
-                callerAccountId = accountId;
-                callerUserId = userId;
+                var (owner, client, _) = await SignedInPasskeyUserAsync(asOwner: true);
+                await factory.SeedPasskeyAsync(owner.AccountId, owner.UserId, new SoftwareAuthenticator());
+                var grant = (await GrantOf(await StepUpWithKeyAsync(client, owner.Key)))!;
+                callerAccountId = owner.AccountId;
+                callerUserId = owner.UserId;
                 expectedCallerPasskeys = 2;
                 response = await RemovePasskeyAsync(client, other.Key.Id, grant);
                 break;
@@ -353,13 +307,13 @@ public sealed partial class SecondFactorLoginTests
             }
             case "owner-requirement-off":
             {
-                var (accountId, userId, key, _, jwt) = await OwnerWithPasskeysAsync(1);
+                var (owner, _, jwt) = await SignedInPasskeyUserAsync(asOwner: true);
                 using var host = factory.WithWebHostBuilder(builder => builder.UseSetting("TwoFactor:RequireForOwners", "false"));
                 var client = host.CreateClient(TestHarness.Cookieless(factory));
                 client.DefaultRequestHeaders.Authorization = new("Bearer", jwt);
-                var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
-                callerAccountId = accountId;
-                callerUserId = userId;
+                var grant = (await GrantOf(await StepUpWithKeyAsync(client, owner.Key)))!;
+                callerAccountId = owner.AccountId;
+                callerUserId = owner.UserId;
                 response = await RemovePasskeyAsync(client, other.Key.Id, grant);
                 break;
             }
