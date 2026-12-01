@@ -18,6 +18,7 @@ export const RETRY_MS = 30_000;
 // out past it.
 const MAX_WAIT_SECONDS = 900;
 
+// Boxed so two schedules with the same timestamp are distinct effect slots.
 type Due = { at: number };
 
 // unsupported: this browser or host cannot; off: the options route answered
@@ -36,9 +37,9 @@ type State =
 // Keep an in-flight options request (due: null); otherwise schedule one now.
 const nextDue = (state: State): Due | null => ("due" in state && state.due === null ? null : { at: 0 });
 
-// Run onDue at most once per deadline (per Due object, or per timestamp),
-// only while the page is visible. With waitForClock, an early wake re-arms
-// until Date.now() reaches the deadline.
+// Run onDue at most once per armed deadline while the page is visible; the
+// caller clears or replaces the deadline when it fires. With waitForClock, an
+// early wake re-arms until Date.now() reaches the deadline.
 function useVisibleDeadline(
   deadline: Due | number | null,
   onDue: () => void,
