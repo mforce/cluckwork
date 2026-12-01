@@ -1097,17 +1097,10 @@ describe("Login passkey in-flight renewal (#1487)", () => {
     },
   );
 
-  it("re-arms a renewal whose timer wakes before due.at, and fires once the clock reaches it", async () => {
+  it("renews at 4 minutes of page time even if the wall clock steps back", async () => {
     await readyWithFakeTimers();
-    const realNow = Date.now.bind(Date);
-    let lag = 100;
-    vi.spyOn(Date, "now").mockImplementation(() => realNow() - lag);
-
+    vi.setSystemTime(Date.now() - 2 * 60_000);
     await settle(RENEW_MS);
-    expect(mockStart).toHaveBeenCalledTimes(1);
-
-    lag = 0;
-    await settle(100);
     expect(mockStart).toHaveBeenCalledTimes(2);
     expect(passkeyButton()).toBeEnabled();
   });

@@ -37,8 +37,14 @@ type State =
 const nextDue = (state: State): Due | null => ("due" in state && state.due === null ? null : { at: 0 });
 
 // Run onDue at most once per deadline (per Due object, or per timestamp),
-// only while the page is visible.
-function useVisibleDeadline(deadline: Due | number | null, onDue: () => void) {
+// only while the page is visible. With waitForClock, an early wake re-arms
+// until Date.now() reaches the deadline.
+function useVisibleDeadline(
+  deadline: Due | number | null,
+  onDue: () => void,
+  options?: { waitForClock?: boolean },
+) {
+  const waitForClock = options?.waitForClock ?? false;
   const run = useEffectEvent(onDue);
   useEffect(() => {
     if (deadline === null) return;
@@ -49,7 +55,7 @@ function useVisibleDeadline(deadline: Due | number | null, onDue: () => void) {
       clearTimeout(timer);
       if (fired || document.visibilityState === "hidden") return;
       timer = window.setTimeout(() => {
-        if (Date.now() < at) {
+        if (waitForClock && Date.now() < at) {
           schedule();
           return;
         }
@@ -63,7 +69,7 @@ function useVisibleDeadline(deadline: Due | number | null, onDue: () => void) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [deadline]);
+  }, [deadline, waitForClock]);
 }
 
 function afterFailure(state: State, err: unknown): State {
@@ -159,7 +165,7 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
   useVisibleDeadline(due, () => void renew());
 
   const expiresAt = active && !busy && state.kind === "ready" ? state.expiresAt : null;
-  useVisibleDeadline(expiresAt, expire);
+  useVisibleDeadline(expiresAt, expire, { waitForClock: true });
 
   const listen = useEffectEvent(async (current: PasskeyCeremony, signal: AbortSignal) => {
     if (!(await window.PublicKeyCredential?.isConditionalMediationAvailable?.()) || signal.aborted) return;
