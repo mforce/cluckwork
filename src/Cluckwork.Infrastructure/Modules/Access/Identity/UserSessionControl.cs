@@ -228,13 +228,18 @@ public sealed class UserSessionControl(
     // #1274 decision 8, #1282 decision 16: after a factor change every other
     // session and connected app ends, and the acting device gets a fresh pair
     // from the new epoch whose lineage starts now. The caller saves and commits.
-    internal async Task<TokenPair> ReissueActingSessionAsync(Guid accountId, Guid userId, CancellationToken ct)
+    internal async Task<TokenPair> ReissueActingSessionAsync(Guid accountId, Guid userId, CancellationToken ct) =>
+        await ReissueActingSessionAsync(
+            await db.Users.SingleAsync(u => u.Id == userId && u.AccountId == accountId, ct),
+            markSignedIn: true, ct);
+
+    internal async Task<TokenPair> ReissueActingSessionAsync(
+        ApplicationUser user, bool markSignedIn, CancellationToken ct)
     {
-        var user = await db.Users.SingleAsync(u => u.Id == userId && u.AccountId == accountId, ct);
         var now = timeProvider.GetUtcNow();
         await RevokeAllActiveForUserAsync(user.Id, now, ct);
         var (rawToken, tokenHash) = GenerateRefreshToken();
-        db.RefreshTokens.Add(NewToken(user, tokenHash, signedInAt: now));
+        db.RefreshTokens.Add(NewToken(user, tokenHash, signedInAt: markSignedIn ? now : null));
         var roles = await userManager.GetRolesAsync(user);
         return jwtTokenService.CreateTokenPair(user, [.. roles], rawToken);
     }

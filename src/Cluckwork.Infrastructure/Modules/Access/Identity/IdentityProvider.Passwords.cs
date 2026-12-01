@@ -250,20 +250,14 @@ public sealed partial class IdentityProvider
 
         // Every session dies (other devices are signed out), then this caller gets
         // a fresh pair so the device that made the change stays signed in.
-        var now = timeProvider.GetUtcNow();
-        await sessions.RevokeAllActiveForUserAsync(user.Id, now, token);
-
         // Decision 8: an enrolled user's pair proves both factors, so its
         // lineage starts now.
-        var (rawToken, tokenHash) = UserSessionControl.GenerateRefreshToken();
-        db.RefreshTokens.Add(sessions.NewToken(user, tokenHash, signedInAt: accepted is null ? null : now));
+        var pair = await sessions.ReissueActingSessionAsync(user, markSignedIn: accepted is not null, token);
         await audit.WriteAsync(AuditActions.UserPasswordChanged, "User", user.Id,
             reason: null, details: null, ct: token);
         if (accepted is not null)
             await SecondFactorProof.WriteRecoveryCodeUsedAsync(audit, user.Id, accepted, token);
         await db.SaveChangesAsync(token);
-
-        var roles = await userManager.GetRolesAsync(user);
-        return jwtTokenService.CreateTokenPair(user, [.. roles], rawToken);
+        return pair;
     }
 }

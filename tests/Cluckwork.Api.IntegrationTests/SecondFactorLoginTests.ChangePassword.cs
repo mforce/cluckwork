@@ -92,6 +92,19 @@ public sealed partial class SecondFactorLoginTests
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var (activeTokens, auditCount) = await factory.WithTenantScopeAsync(session.AccountId, async db =>
+        {
+            var active = await db.RefreshTokens.AsNoTracking()
+                .Where(t => t.UserId == session.UserId && t.RevokedAt == null)
+                .Select(t => t.SignedInAt)
+                .ToListAsync();
+            var changed = await db.AuditEvents.AsNoTracking()
+                .CountAsync(e => e.EntityId == session.UserId && e.Action == AuditActions.UserPasswordChanged);
+            return (active, changed);
+        });
+        var signedInAt = Assert.Single(activeTokens);
+        Assert.Equal(kind != "unenrolled", signedInAt is not null);
+        Assert.Equal(1, auditCount);
         Assert.True(await PasswordSignsInAsync(session.Email, NewPassword));
         Assert.False(await PasswordSignsInAsync(session.Email, TestHarness.Password));
         Assert.Equal(HttpStatusCode.Unauthorized, await RefreshStatusAsync(session, session.Tokens.RefreshToken));
@@ -466,6 +479,8 @@ public sealed partial class SecondFactorLoginTests
 
         Assert.Equal(expected, response.StatusCode);
         Assert.Equal(before, await PasswordStateAsync(session));
+        Assert.Equal(0, await factory.WithTenantScopeAsync(session.AccountId, db =>
+            db.AuditEvents.AsNoTracking().CountAsync(e => e.EntityId == session.UserId && e.Action == AuditActions.UserPasswordChanged)));
         Assert.True(await PasswordSignsInAsync(session.Email, TestHarness.Password));
         Assert.Equal(HttpStatusCode.OK, (await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code)).StatusCode);
     }
