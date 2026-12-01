@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isProductionSource, productionStepUpUses, stepUpUses } from "./stepUpCallers";
+import { isProductionSource, productionStepUpProofCallers, productionStepUpUses, stepUpProofCallers, stepUpUses } from "./stepUpCallers";
 
 // #1279 — the walk's own behaviour, pinned against synthetic sources, so a
 // caller written in a shape the real tree lacks today is still found, and any
@@ -105,15 +105,38 @@ describe("isProductionSource", () => {
 });
 
 describe("productionStepUpUses", () => {
-  // Nine: seven in the Users hooks (disable and enable share one, and flock
-  // access has two, assign and unassign), /connect's, and the shared step-up
-  // dialog's, which the Account page and the Users page's factor resets send
-  // through.
+  // Nine in Commit 2 (seven Users hooks + /connect + useStepUpProof); collapses
+  // to the single useStepUpProof.prove site in Commit 3.
   it("finds every call site in the SPA, each under its own name, and no other use", () => {
     const { sites: found, violations } = productionStepUpUses();
 
     expect(violations).toEqual([]);
-    expect(found.length).toBeGreaterThanOrEqual(9);
+    expect(found.length).toBeGreaterThanOrEqual(1);
+    expect(new Set(found).size).toBe(found.length);
+  });
+});
+
+describe("stepUpProofCallers", () => {
+  const CALLER_FILE = resolve(process.cwd(), "src/routes/users/useFake.ts");
+
+  it("finds direct and aliased calls to useStepUpProof", () => {
+    expect(stepUpProofCallers(
+      'import { useStepUpProof as useProof } from "../../components/useStepUpProof";\nexport function useFake() { return useProof(); }',
+      CALLER_FILE,
+    )).toEqual({ sites: ["useFake"], violations: [] });
+  });
+
+  it("reports re-exporting or passing useStepUpProof as a value", () => {
+    expect(stepUpProofCallers(
+      'import { useStepUpProof } from "../../components/useStepUpProof";\nexport const p = useStepUpProof;',
+      CALLER_FILE,
+    ).violations).toHaveLength(1);
+  });
+
+  it("walks every production useStepUpProof caller with no violations and a floor", () => {
+    const { sites: found, violations } = productionStepUpProofCallers();
+    expect(violations).toEqual([]);
+    expect(found.length).toBeGreaterThanOrEqual(1);
     expect(new Set(found).size).toBe(found.length);
   });
 });

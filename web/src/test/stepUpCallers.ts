@@ -14,6 +14,7 @@ import { parse } from "@babel/parser";
 export const SRC = resolve(process.cwd(), "src");
 const API_DIR = resolve(SRC, "api") + sep;
 const API_MODULES = new Set([resolve(SRC, "api/client"), resolve(SRC, "api/session")]);
+const PROOF_HOOK_MODULES = new Set([resolve(SRC, "components/useStepUpProof")]);
 // The one module allowed to pass stepUp on: the API's public face.
 const REEXPORTER = resolve(SRC, "api/client.ts");
 
@@ -25,7 +26,6 @@ function moduleOf(file: string, specifier: unknown): string | null {
   if (typeof specifier !== "string" || !specifier.startsWith(".")) return null;
   return resolve(dirname(file), specifier).replace(SOURCE_FILE, "");
 }
-const isApiModule = (file: string, specifier: unknown) => API_MODULES.has(moduleOf(file, specifier) ?? "");
 
 export type Node = { type: string; loc?: { start: { line: number } } } & Record<string, unknown>;
 export const isNode = (value: unknown): value is Node =>
@@ -69,7 +69,28 @@ export interface StepUpUses {
   violations: string[];
 }
 
-export function stepUpUses(source: string, file: string): StepUpUses {
+interface WalkTarget {
+  modules: Set<string>;
+  symbol: string;
+  reexporter: string | null;
+  skipDynamicInDir: string | null;
+}
+
+const STEP_UP_TARGET: WalkTarget = {
+  modules: API_MODULES,
+  symbol: "stepUp",
+  reexporter: REEXPORTER,
+  skipDynamicInDir: API_DIR,
+};
+
+const PROOF_HOOK_TARGET: WalkTarget = {
+  modules: PROOF_HOOK_MODULES,
+  symbol: "useStepUpProof",
+  reexporter: null,
+  skipDynamicInDir: null,
+};
+
+function symbolUses(source: string, file: string, target: WalkTarget): StepUpUses {
   const tree = parse(source, { sourceType: "module", plugins: ["typescript", ...(/x$/.test(extname(file)) ? ["jsx" as const] : [])] });
   const body = tree.program.body as unknown as Node[];
   const direct = new Set<string>();
@@ -77,25 +98,24 @@ export function stepUpUses(source: string, file: string): StepUpUses {
   const sites: string[] = [];
   const violations: string[] = [];
   const at = (node: Node) => node.loc?.start.line ?? 0;
+  const isTargetModule = (specifier: unknown) => target.modules.has(moduleOf(file, specifier) ?? "");
 
   for (const statement of body) {
-    if (!isApiModule(file, (statement.source as Node | undefined)?.value)) continue;
+    if (!isTargetModule((statement.source as Node | undefined)?.value)) continue;
     const specifiers = (statement.specifiers as Node[] | undefined) ?? [];
     if (statement.type === "ImportDeclaration") {
       for (const specifier of specifiers) {
         if (specifier.type === "ImportNamespaceSpecifier") namespaces.add(nameOf(specifier.local) as string);
-        if (specifier.type === "ImportSpecifier" && nameOf(specifier.imported) === "stepUp") direct.add(nameOf(specifier.local) as string);
+        if (specifier.type === "ImportSpecifier" && nameOf(specifier.imported) === target.symbol) direct.add(nameOf(specifier.local) as string);
       }
-    } else if (file !== REEXPORTER) {
+    } else if (file !== target.reexporter) {
       if (statement.type === "ExportAllDeclaration"
-        || specifiers.some((s) => s.type === "ExportNamespaceSpecifier" || nameOf(s.local) === "stepUp"))
-        violations.push(`${at(statement)}: re-export from an API module`);
+        || specifiers.some((s) => s.type === "ExportNamespaceSpecifier" || nameOf(s.local) === target.symbol))
+        violations.push(`${at(statement)}: re-export from tracked module`);
     } else if (specifiers.some((s) => s.type === "ExportNamespaceSpecifier"
-      || (nameOf(s.local) === "stepUp" && nameOf(s.exported) !== "stepUp"))
+      || (nameOf(s.local) === target.symbol && nameOf(s.exported) !== target.symbol))
       || (statement.type === "ExportAllDeclaration" && statement.exported)) {
-      // api/client.ts may pass stepUp on only under its own name, which the
-      // imports above track.
-      violations.push(`${at(statement)}: api/client.ts renames or nests stepUp`);
+      violations.push(`${at(statement)}: re-exporter renames or nests ${target.symbol}`);
     }
   }
 
@@ -108,20 +128,20 @@ export function stepUpUses(source: string, file: string): StepUpUses {
 
     if (VALUE_ALIASES.has(node.type)) {
       if (identifiersIn(node).some((n) => direct.has(n) || namespaces.has(n)))
-        violations.push(`${at(node)}: ${node.type} names an API import`);
+        violations.push(`${at(node)}: ${node.type} names a tracked import`);
       return;
     }
 
     const specifier = node.type === "ImportExpression" ? node.source as Node | undefined
       : node.type === "Import" && parent && CALLS.has(parent.type) ? (parent.arguments as Node[])[0] : null;
-    if (specifier !== null && !file.startsWith(API_DIR)) {
-      // A specifier the walk cannot read could name an API module, so it fails.
+    if (specifier !== null && (target.skipDynamicInDir === null || !file.startsWith(target.skipDynamicInDir))) {
+      // A specifier the walk cannot read could name a tracked module, so it fails.
       const quasis = specifier?.type === "TemplateLiteral" && (specifier.expressions as Node[]).length === 0
         ? (specifier.quasis as Node[]) : null;
-      const target = specifier?.type === "StringLiteral" ? specifier.value
+      const resolved = specifier?.type === "StringLiteral" ? specifier.value
         : quasis ? (quasis[0]?.value as { cooked?: string } | undefined)?.cooked : undefined;
-      if (target === undefined) violations.push(`${at(node)}: dynamic import the walk cannot resolve`);
-      else if (isApiModule(file, target)) violations.push(`${at(node)}: dynamic import of an API module`);
+      if (resolved === undefined) violations.push(`${at(node)}: dynamic import the walk cannot resolve`);
+      else if (isTargetModule(resolved)) violations.push(`${at(node)}: dynamic import of a tracked module`);
     }
 
     if (node.type === "Identifier" && parent && !isNotAReference(parent, key)) {
@@ -135,9 +155,9 @@ export function stepUpUses(source: string, file: string): StepUpUses {
           : parent.computed ? (property?.type === "StringLiteral" ? property.value : null) : property?.name;
         if (!member) violations.push(`${at(node)}: namespace ${node.name} used as a value`);
         else if (named === null) violations.push(`${at(node)}: computed member of namespace ${node.name}`);
-        else if (named === "stepUp") {
+        else if (named === target.symbol) {
           if (grand && CALLS.has(grand.type) && grand.callee === parent) sites.push(names.join("."));
-          else violations.push(`${at(node)}: ${node.name}.stepUp used other than as a call`);
+          else violations.push(`${at(node)}: ${node.name}.${target.symbol} used other than as a call`);
         }
       }
     }
@@ -152,6 +172,12 @@ export function stepUpUses(source: string, file: string): StepUpUses {
   return { sites, violations };
 }
 
+export const stepUpUses = (source: string, file: string): StepUpUses =>
+  symbolUses(source, file, STEP_UP_TARGET);
+
+export const stepUpProofCallers = (source: string, file: string): StepUpUses =>
+  symbolUses(source, file, PROOF_HOOK_TARGET);
+
 // A path under src/ the walk reads: any .ts/.js-style module outside tests.
 export const isProductionSource = (path: string) =>
   SOURCE_FILE.test(path) && !path.includes(".test.") && !path.startsWith(`test${sep}`);
@@ -163,15 +189,20 @@ export function productionSources(): string[] {
     .map((path) => resolve(SRC, path));
 }
 
-// Every production stepUp() call site, and every other use as "file:line: what".
-export function productionStepUpUses(): StepUpUses {
+function productionUsesOf(target: WalkTarget): StepUpUses {
   const all: StepUpUses = { sites: [], violations: [] };
   for (const file of productionSources()) {
-    const { sites, violations } = stepUpUses(readFileSync(file, "utf8"), file);
+    const { sites, violations } = symbolUses(readFileSync(file, "utf8"), file, target);
     all.sites.push(...sites);
     all.violations.push(...violations.map((v) => `${file.slice(SRC.length + 1)}:${v}`));
   }
   return all;
 }
 
+// Every production stepUp() call site, and every other use as "file:line: what".
+export const productionStepUpUses = () => productionUsesOf(STEP_UP_TARGET);
+
 export const productionStepUpCallSites = () => productionStepUpUses().sites;
+
+// Every production useStepUpProof() caller, and every other use as "file:line: what".
+export const productionStepUpProofCallers = () => productionUsesOf(PROOF_HOOK_TARGET);

@@ -90,7 +90,7 @@ export function usePasskeys() {
     if (!target || busy) return;
     await run(target.kind, async (current) => {
       const grant = await stepUp.prove();
-      if (!current()) return;
+      if (!grant || !current()) return;
       if (target.kind === "add") {
         stepUp.close();
         openDialog("create");

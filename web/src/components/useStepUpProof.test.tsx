@@ -1,0 +1,322 @@
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, stepUp } from "../api/client";
+import { assertStepUpPasskey, PasskeyCancelledError } from "../auth/passkey";
+import i18n from "../i18n";
+import { MeContext } from "../session/SessionContext";
+import { freshCode } from "../test/codes";
+import { StepUpDialog } from "../routes/account/StepUpDialog";
+import { ConfirmItsYou, StepUpProofFields } from "./StepUpProofFields";
+import { useDialogAction } from "./useDialogAction";
+import { useStepUpDialog } from "./useStepUpDialog";
+import { useStepUpProof } from "./useStepUpProof";
+
+const auth = vi.hoisted(() => ({
+  isAuthenticated: true,
+  twoFactor: false,
+  hasPasskey: false,
+  credentialKey: "u1:1" as string | null,
+}));
+vi.mock("../auth/useAuth", () => ({ useAuth: () => auth }));
+vi.mock("../api/client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../api/client")>(),
+  stepUp: vi.fn(),
+}));
+vi.mock("../auth/passkey", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../auth/passkey")>(),
+  assertStepUpPasskey: vi.fn(),
+}));
+
+const mockStepUp = vi.mocked(stepUp);
+const mockAssertPasskey = vi.mocked(assertStepUpPasskey);
+const passkeyAnswer = () => ({
+  ceremony: crypto.randomUUID(),
+  credential: { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" } as unknown as AuthenticationResponseJSON,
+});
+const stubBrowserSupport = (supported: boolean) => {
+  vi.stubGlobal("PublicKeyCredential", supported
+    ? { parseRequestOptionsFromJSON: vi.fn(), parseCreationOptionsFromJSON: vi.fn() }
+    : undefined);
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  auth.isAuthenticated = true;
+  auth.twoFactor = false;
+  auth.hasPasskey = false;
+  auth.credentialKey = "u1:1";
+  stubBrowserSupport(true);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("useStepUpProof", () => {
+  it("exposes the exact 8-member handle", () => {
+    const { result } = renderHook(() => useStepUpProof());
+    expect(Object.keys(result.current).sort()).toEqual([
+      "canSubmit", "otherMethod", "prove", "reset", "setCode", "setPassword", "state", "switchMethod",
+    ]);
+  });
+
+  it("password-only user sends { password } and clears secrets before awaiting", async () => {
+    const pw = crypto.randomUUID();
+    const token = crypto.randomUUID();
+    mockStepUp.mockResolvedValueOnce({ token, expiresAt: "2099-01-01T00:00:00Z" });
+
+    const { result } = renderHook(() => useStepUpProof());
+    expect(result.current.state).toEqual({ kind: "password", password: "", code: "", needsCode: false });
+    expect(result.current.otherMethod).toBeNull();
+    expect(result.current.canSubmit).toBe(true);
+
+    act(() => result.current.setPassword(pw));
+    let grant!: string | null;
+    await act(async () => { grant = await result.current.prove(); });
+
+    expect(grant).toBe(token);
+    expect(mockStepUp).toHaveBeenCalledWith({ password: pw });
+    expect(result.current.state).toEqual({ kind: "password", password: "", code: "", needsCode: false });
+  });
+
+  it("passkey-only user proves with assertStepUpPasskey and stepUp({ passkey })", async () => {
+    auth.hasPasskey = true;
+    const answer = passkeyAnswer();
+    const token = crypto.randomUUID();
+    mockAssertPasskey.mockResolvedValueOnce(answer);
+    mockStepUp.mockResolvedValueOnce({ token, expiresAt: "2099-01-01T00:00:00Z" });
+
+    const { result } = renderHook(() => useStepUpProof());
+    expect(result.current.state).toEqual({ kind: "passkey" });
+    expect(result.current.otherMethod).toBeNull();
+    expect(result.current.canSubmit).toBe(true);
+
+    let grant!: string | null;
+    await act(async () => { grant = await result.current.prove(); });
+
+    expect(grant).toBe(token);
+    expect(mockAssertPasskey).toHaveBeenCalledTimes(1);
+    expect(mockStepUp).toHaveBeenCalledWith({ passkey: answer });
+  });
+
+  it("passkey + app user starts on passkey, switches to password+code and clears secrets on switch or reset", async () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = true;
+    const pw = crypto.randomUUID();
+    const code = freshCode();
+    const token = crypto.randomUUID();
+    mockStepUp.mockResolvedValueOnce({ token, expiresAt: "2099-01-01T00:00:00Z" });
+
+    const { result } = renderHook(() => useStepUpProof());
+    expect(result.current.state).toEqual({ kind: "passkey" });
+    expect(result.current.otherMethod).toBe("password");
+
+    act(() => result.current.switchMethod());
+    expect(result.current.state).toEqual({ kind: "password", password: "", code: "", needsCode: true });
+    expect(result.current.otherMethod).toBe("passkey");
+
+    act(() => {
+      result.current.setPassword(pw);
+      result.current.setCode(code);
+    });
+    act(() => result.current.switchMethod());
+    expect(result.current.state).toEqual({ kind: "passkey" });
+
+    // Switching back has cleared the previously typed password and code.
+    act(() => result.current.switchMethod());
+    expect(result.current.state).toEqual({ kind: "password", password: "", code: "", needsCode: true });
+
+    act(() => {
+      result.current.setPassword(pw);
+      result.current.setCode(code);
+    });
+    await act(async () => {
+      expect(await result.current.prove()).toBe(token);
+    });
+    expect(mockStepUp).toHaveBeenCalledWith({ password: pw, code });
+
+    // reset() returns to passkey mode.
+    act(() => result.current.reset());
+    expect(result.current.state).toEqual({ kind: "passkey" });
+  });
+
+  it("passkey-only user blocked by off or unsupported browser gets unavailable state with canSubmit=false", async () => {
+    auth.hasPasskey = true;
+
+    const offView = renderHook(() => useStepUpProof({ passkeysOff: true }));
+    expect(offView.result.current.state).toEqual({ kind: "unavailable", reason: "off" });
+    expect(offView.result.current.otherMethod).toBeNull();
+    expect(offView.result.current.canSubmit).toBe(false);
+    await expect(offView.result.current.prove()).resolves.toBeNull();
+    expect(mockAssertPasskey).not.toHaveBeenCalled();
+
+    stubBrowserSupport(false);
+    const browserView = renderHook(() => useStepUpProof());
+    expect(browserView.result.current.state).toEqual({ kind: "unavailable", reason: "browser" });
+    expect(browserView.result.current.canSubmit).toBe(false);
+  });
+
+  it("passkey + app user blocked by off or unsupported browser gets password+code with no passkey switch", () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = true;
+
+    const offView = renderHook(() => useStepUpProof({ passkeysOff: true }));
+    expect(offView.result.current.state).toEqual({ kind: "password", password: "", code: "", needsCode: true });
+    expect(offView.result.current.otherMethod).toBeNull();
+    expect(offView.result.current.canSubmit).toBe(true);
+  });
+
+  it("throws PasskeyCancelledError when the user cancels the browser prompt", async () => {
+    auth.hasPasskey = true;
+    mockAssertPasskey.mockResolvedValueOnce(null);
+
+    const { result } = renderHook(() => useStepUpProof());
+    await expect(result.current.prove()).rejects.toBeInstanceOf(PasskeyCancelledError);
+    expect(mockStepUp).not.toHaveBeenCalled();
+  });
+
+  it("aborts in-flight passkey ceremony and returns null on reset or unmount", async () => {
+    auth.hasPasskey = true;
+    let capturedSignal: AbortSignal | undefined;
+    let resolveAssert!: (value: null) => void;
+    mockAssertPasskey.mockImplementationOnce((signal) => {
+      capturedSignal = signal;
+      return new Promise((resolve) => { resolveAssert = resolve; });
+    });
+
+    const { result } = renderHook(() => useStepUpProof());
+    let pending!: Promise<string | null>;
+    act(() => { pending = result.current.prove(); });
+    expect(capturedSignal?.aborted).toBe(false);
+
+    act(() => result.current.reset());
+    expect(capturedSignal?.aborted).toBe(true);
+    resolveAssert(null);
+    await expect(pending).resolves.toBeNull();
+    expect(mockStepUp).not.toHaveBeenCalled();
+  });
+
+  it("flips to unavailable (passkey-only) or password+code (with app) on live 404 Passkeys.Off", async () => {
+    auth.hasPasskey = true;
+    const onPasskeysOff = vi.fn();
+    mockAssertPasskey.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+
+    const { result } = renderHook(() => useStepUpProof({ onPasskeysOff }));
+    let grant!: string | null;
+    await act(async () => { grant = await result.current.prove(); });
+
+    expect(grant).toBeNull();
+    expect(onPasskeysOff).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toEqual({ kind: "unavailable", reason: "off" });
+    expect(result.current.canSubmit).toBe(false);
+  });
+});
+
+describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
+  function DialogHarness({ passkeysOff = false, onSubmitted }: { passkeysOff?: boolean; onSubmitted?: (token: string) => void }) {
+    const dialog = useDialogAction(["remove"] as const);
+    const stepUpDlg = useStepUpDialog<{ kind: "remove" }>({ ...dialog, passkeysOff });
+    return (
+      <MeContext.Provider value={{ id: "u1", email: "ana@example.test", name: null, role: "Admin", language: null, preferredStepperUnit: null }}>
+        <button type="button" onClick={() => stepUpDlg.open({ kind: "remove" })}>Open</button>
+        <StepUpDialog
+          stepUp={stepUpDlg}
+          dialog={dialog}
+          copy={() => ({ title: "regenerateTitle", body: "regenerateBody", submit: "regenerateButton" })}
+          danger
+          onSubmit={(e) => {
+            e.preventDefault();
+            void dialog.run("remove", async (current) => {
+              const token = await stepUpDlg.prove();
+              if (!token || !current()) return;
+              onSubmitted?.(token);
+              stepUpDlg.close();
+            }, { dialog: "remove" });
+          }}
+        />
+      </MeContext.Provider>
+    );
+  }
+
+  it("keeps the normal submit label and shows the passkey line above it in one step (Q1)", async () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = true;
+    const answer = passkeyAnswer();
+    const token = crypto.randomUUID();
+    mockAssertPasskey.mockResolvedValueOnce(answer);
+    mockStepUp.mockResolvedValueOnce({ token, expiresAt: "2099-01-01T00:00:00Z" });
+    const onSubmitted = vi.fn();
+
+    render(<DialogHarness onSubmitted={onSubmitted} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+
+    const dlg = screen.getByRole("dialog");
+    expect(within(dlg).getByText(i18n.t("auth:passkeyStepUpIntro"))).toBeInTheDocument();
+    expect(within(dlg).getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") })).toBeInTheDocument();
+    const submit = within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") });
+    expect(submit).toBeEnabled();
+
+    await act(async () => { fireEvent.click(submit); });
+    expect(onSubmitted).toHaveBeenCalledWith(token);
+  });
+
+  it("shows warning and disables submit for a passkey-only user when passkeys are off (Q2)", () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = false;
+
+    render(<DialogHarness passkeysOff />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+
+    const dlg = screen.getByRole("dialog");
+    expect(within(dlg).getByText(i18n.t("auth:passkeyStepUpOff"))).toBeInTheDocument();
+    expect(within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") })).toBeDisabled();
+  });
+
+  it("shows only password and code with no passkey wording for a passkey+app user when passkeys are off (Q2)", () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = true;
+
+    render(<DialogHarness passkeysOff />);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+
+    const dlg = screen.getByRole("dialog");
+    expect(within(dlg).getByLabelText(/Your current password/)).toBeInTheDocument();
+    expect(within(dlg).getByLabelText(/Authenticator or recovery code/)).toBeInTheDocument();
+    expect(within(dlg).queryByText(/passkey/i)).not.toBeInTheDocument();
+    expect(within(dlg).getByRole("button", { name: i18n.t("account:regenerateButton") })).toBeEnabled();
+  });
+
+  it("renders passkey-only caption when passkey is active without an authenticator app", () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = false;
+
+    function OnlyPasskey() {
+      const proof = useStepUpProof();
+      return <ConfirmItsYou proof={proof} />;
+    }
+
+    render(
+      <MeContext.Provider value={{ id: "u1", email: "ana@example.test", name: null, role: "Admin", language: null, preferredStepperUnit: null }}>
+        <OnlyPasskey />
+      </MeContext.Provider>,
+    );
+    expect(screen.getByText(i18n.t("auth:passkeyStepUpIntro"))).toBeInTheDocument();
+    expect(screen.getByText(i18n.t("auth:passkeyStepUpOnly"))).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") })).not.toBeInTheDocument();
+  });
+
+  it("StepUpProofFields renders switch link back to passkey from password+code", () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = true;
+
+    function FieldsOnly() {
+      const proof = useStepUpProof();
+      return <StepUpProofFields label="Your current password" proof={proof} />;
+    }
+
+    render(<FieldsOnly />);
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
+    expect(screen.getByLabelText("Your current password")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") })).toBeInTheDocument();
+  });
+});

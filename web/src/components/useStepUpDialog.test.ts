@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { useDialogAction } from "./useDialogAction";
 import { useStepUpDialog } from "./useStepUpDialog";
 
-const auth = vi.hoisted(() => ({ isAuthenticated: true }));
+const auth = vi.hoisted(() => ({ isAuthenticated: true, twoFactor: false, hasPasskey: false, credentialKey: "u1:1" }));
 vi.mock("../auth/useAuth", () => ({ useAuth: () => auth }));
 
 // #1466 r5 (Gemini P3-1) — opening one dialog straight after another, with
@@ -12,11 +12,11 @@ it("opens with no proof from the dialog it replaces", () => {
   auth.isAuthenticated = true;
   const view = renderHook(() => useStepUpDialog<{ kind: "a" | "b" }>(useDialogAction(["a", "b"])));
   act(() => view.result.current.open({ kind: "a" }));
-  act(() => view.result.current.setProof({ password: crypto.randomUUID(), code: "" }));
+  act(() => view.result.current.proof.setPassword(crypto.randomUUID()));
 
   act(() => view.result.current.open({ kind: "b" }));
 
-  expect(view.result.current.proof.password).toBe("");
+  expect(view.result.current.proof.state).toEqual({ kind: "password", password: "", code: "", needsCode: false });
 });
 
 // #1466 r1 — the hook ends its own open dialog's session on logout, so a

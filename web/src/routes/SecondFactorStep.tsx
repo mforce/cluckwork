@@ -5,7 +5,7 @@ import { Alert, Button, Stack, Typography } from "@mui/material";
 import { useAuth } from "../auth/useAuth";
 import { ApiError, FARM_SUSPENDED, startSecondFactorPasskey } from "../api/client";
 import type { SecondFactor } from "../api/client";
-import { getPasskey, passkeysSupported, webAuthnHost } from "../auth/passkey";
+import { getPasskey, passkeyBlockReason } from "../auth/passkey";
 import { BusyButton } from "../components/BusyButton";
 import { SecondFactorCodeField } from "../components/SecondFactorCodeField";
 import { usePendingAction } from "../components/usePendingAction";
@@ -46,12 +46,7 @@ export function SecondFactorStep({ farmCode, email, challenge, factors, passkeys
   const { completeSecondFactor } = useAuth();
   const { busy, run } = usePendingAction();
   const codeOffered = factors.includes("authenticator");
-  // Why no passkey can answer here, if none can (record 1282 decision 5). The
-  // address comes first: no other browser helps at an IP address, and a plain
-  // http one is not a secure context, so it has no WebAuthn at all.
-  const blocked = !webAuthnHost(window.location.hostname) ? "ipHost"
-    : !passkeysSupported() ? "browser"
-      : passkeysOff ? "off" : null;
+  const blocked = passkeyBlockReason(passkeysOff);
   // #1283 "Sign-in A": the passkey first. The user's choice between the two
   // views; it gives way while no passkey can answer.
   const [usePasskey, setUsePasskey] = useState(factors.includes("passkey"));

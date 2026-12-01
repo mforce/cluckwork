@@ -107,6 +107,12 @@ export const tl = {
     passkeyRenewing: "Kumukuha ng bagong hiling ng passkey…",
     passkeySecondUnsupported: "Hindi makagamit ng passkey ang browser na ito. Gumamit ng ibang browser o device.",
     passkeyBrowserFailed: "Hindi nagamit ng browser o device na ito ang passkey. Subukan ulit, o gumamit ng ibang paraan para mag-sign in.",
+    passkeyStepUpIntro: "Gamitin ang iyong passkey para kumpirmahin ang aksyong ito.",
+    passkeyStepUpUsePasswordCode: "Gumamit ng password at authenticator code",
+    passkeyStepUpOnly: "Walang naka-set up na authenticator app. Hindi makukumpirma ng password lang ang aksyong ito.",
+    passkeyStepUpCancelled: "Kinansela ang pagsuri gamit ang passkey. Walang nabago.",
+    passkeyStepUpOff:
+      "Naka-off ang mga passkey sa web address na ito, at walang authenticator app ang iyong account. Buksan ang Cluckwork sa isang web address kung saan naka-on ang mga passkey, o hilingin sa isang Owner na alisin ang iyong mga passkey.",
     secondFactorIncorrect:
       "Hindi gumana ang code na iyon. Kung kagagamit mo lang nito, hintayin ang susunod.",
     secondFactorClockHint:

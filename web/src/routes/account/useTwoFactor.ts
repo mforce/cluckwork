@@ -132,7 +132,7 @@ export function useTwoFactor() {
     await run(next, async (current) => {
       if (next !== "regenerate") {
         const token = await prove();
-        if (!current()) return;
+        if (!token || !current()) return;
         await send(next, token, current);
         return;
       }
@@ -144,7 +144,7 @@ export function useTwoFactor() {
         const token = await prove();
         // #1277 — a session that ended during the proof sends nothing: the
         // server would replace the set, and deliver would drop the only copy.
-        if (!current() || !delivery.live()) return;
+        if (!token || !current() || !delivery.live()) return;
         await regenerate(token, current, delivery);
       } finally {
         delivery.release();

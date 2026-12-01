@@ -101,6 +101,12 @@ export const es = {
     passkeyRenewing: "Obteniendo una nueva solicitud de llave de acceso…",
     passkeySecondUnsupported: "Este navegador no puede usar llaves de acceso. Use otro navegador o dispositivo.",
     passkeyBrowserFailed: "Este navegador o dispositivo no pudo usar la llave de acceso. Inténtelo de nuevo o use otra forma de iniciar sesión.",
+    passkeyStepUpIntro: "Use su llave de acceso para confirmar esta acción.",
+    passkeyStepUpUsePasswordCode: "Usar contraseña y código de autenticación",
+    passkeyStepUpOnly: "No tiene una aplicación de autenticación configurada. Su contraseña sola no puede confirmar esta acción.",
+    passkeyStepUpCancelled: "Se canceló la comprobación con la llave de acceso. No se cambió nada.",
+    passkeyStepUpOff:
+      "Las llaves de acceso están desactivadas en esta dirección web y su cuenta no tiene aplicación de autenticación. Abra Cluckwork en una dirección web donde las llaves de acceso estén activadas, o pida a un Propietario que quite sus llaves de acceso.",
     secondFactorIncorrect:
       "Ese código no funcionó. Si acaba de usarlo, espere al siguiente.",
     secondFactorClockHint:

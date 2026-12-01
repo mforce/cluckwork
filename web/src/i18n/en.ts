@@ -140,6 +140,13 @@ export const en = {
     passkeyRenewing: "Getting a new passkey request…",
     passkeySecondUnsupported: "This browser cannot use passkeys. Use another browser or device.",
     passkeyBrowserFailed: "This browser or device could not use the passkey. Try again, or use another way to sign in.",
+    // #1443 — step-up confirmation with a passkey in dialogs and /connect.
+    passkeyStepUpIntro: "Use your passkey to confirm this action.",
+    passkeyStepUpUsePasswordCode: "Use password and authenticator code",
+    passkeyStepUpOnly: "No authenticator app is set up. Your password alone cannot confirm this action.",
+    passkeyStepUpCancelled: "Passkey check was cancelled. Nothing changed.",
+    passkeyStepUpOff:
+      "Passkeys are off at this web address, and your account has no authenticator app. Open Cluckwork at a web address where passkeys are on, or ask an Owner to remove your passkeys.",
     secondFactorIncorrect:
       "That code did not work. If you just used it, wait for the next one.",
     secondFactorClockHint:

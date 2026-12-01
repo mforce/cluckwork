@@ -27,7 +27,7 @@ export function StepUpDialog<T extends { kind: string }>({ stepUp, dialog, copy,
   const bodyId = useId();
   const { t } = useTranslation("account");
   const { t: tc } = useTranslation("common");
-  const { active, shown, proof, setProof, close } = stepUp;
+  const { active, shown, proof, close } = stepUp;
   const words = shown && copy(shown.kind);
   const { busy, isPending, errors } = dialog;
   return (
@@ -40,7 +40,7 @@ export function StepUpDialog<T extends { kind: string }>({ stepUp, dialog, copy,
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={close} disabled={busy}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" color={danger ? "error" : "primary"} disabled={busy}
+          <BusyButton variant="contained" type="submit" color={danger ? "error" : "primary"} disabled={busy || !proof.canSubmit}
             busy={active !== null && isPending(active.kind)}>
             {words && t(words.submit)}
           </BusyButton>
@@ -52,7 +52,7 @@ export function StepUpDialog<T extends { kind: string }>({ stepUp, dialog, copy,
         {target && <Typography sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>{target}</Typography>}
         <Typography id={bodyId} sx={{ lineHeight: 1.55 }}>{words && t(words.body)}</Typography>
         {children}
-        <ConfirmItsYou value={proof} onChange={setProof} disabled={busy} />
+        <ConfirmItsYou proof={proof} disabled={busy} />
         {shown && <DialogError errors={errors} scope={shown.kind} />}
       </Stack>
     </Dialog>
