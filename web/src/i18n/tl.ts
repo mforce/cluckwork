@@ -295,6 +295,7 @@ export const tl = {
     deadlineBanner: "Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner. I-set up ito hanggang {{deadline}}.",
     turnOffRequired: "Hindi mo puwedeng i-off ang iyong huling factor. Mag-set up muna ng passkey.",
     turnOffRequiredNoPasskey: "Kailangang naka-on ang two-factor authentication ng bawat Owner, kaya hindi mo ito puwedeng i-off.",
+    turnOffRequiredPasskeysOff: "Hindi magagamit ang mga passkey sa web address na ito, kaya ang authenticator app lang ang pangalawang hakbang na gumagana rito at hindi ito maaaring i-off.",
     turnOffHintWithPasskeys: "Magagamit pa rin ang iyong mga passkey pagkatapos mong i-off ang two-factor authentication.",
     setUpTitle: "I-set up ang two-factor authentication",
     setUpBody: "Idaragdag mo ang Cluckwork sa isang authenticator app sa iyong phone, tapos kukumpirmahin mo ang isang code mula rito.",

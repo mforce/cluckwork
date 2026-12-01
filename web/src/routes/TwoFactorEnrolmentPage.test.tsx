@@ -44,6 +44,7 @@ let passkeyCount: number;
 let passkeysEnabled: boolean;
 let requiredBy: string | undefined;
 let statusFails: boolean;
+let passkeysFail: boolean;
 let requests: string[];
 let recoveryCodes: string[];
 // Requests whose answers the test hands out itself, by key.
@@ -76,6 +77,7 @@ function answer(key: string): Response {
   }
   if (key === "GET /auth/passkeys") {
     if (statusDead) return json({ title: "Unauthorized" }, 401);
+    if (passkeysFail) return json({ title: "Server error" }, 500);
     return json({ enabled: passkeysEnabled, passkeys: [] });
   }
   if (key === "POST /auth/passkeys/options") {
@@ -218,6 +220,7 @@ beforeEach(() => {
   passkeysEnabled = false;
   requiredBy = PAST;
   statusFails = false;
+  passkeysFail = false;
   requests = [];
   held = new Map();
   holding = new Set();
@@ -464,6 +467,7 @@ describe("the forced two-factor setup screen", () => {
     await screen.findByText(t("statusLoadFailed"));
 
     statusFails = false;
+  passkeysFail = false;
     gated = false;
     requiredBy = undefined;
     await press(t("statusRetry"));
@@ -669,5 +673,19 @@ describe("the forced two-factor setup screen", () => {
 
     await press(i18n.t("common:cancel"));
     await waitFor(() => expect(screen.getByRole("button", { name: t("ownerSetUpPasskeyButton") })).toHaveFocus());
+  });
+
+  it("shows a retryable passkeys load error while keeping the authenticator app option usable", async () => {
+    passkeysEnabled = true;
+    passkeysFail = true;
+    stubPublicKeyCredential(true, vi.fn((o: unknown) => o));
+
+    render("/reports");
+    expect(await screen.findByText(t("passkeysLoadFailed"))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: t("ownerSetUpAppButton") })).toBeEnabled();
+
+    passkeysFail = false;
+    await press(t("statusRetry"));
+    expect(await screen.findByRole("button", { name: t("ownerSetUpPasskeyButton") })).toBeEnabled();
   });
 });

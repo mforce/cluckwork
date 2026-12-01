@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { AccountPage } from "../AccountPage";
 import { renderWithProviders } from "../../test/renderWithProviders";
@@ -15,6 +15,7 @@ import { ApiError, stepUp } from "../../api/client";
 import { parseError } from "../../api/errors";
 import i18n from "../../i18n";
 import { freshPassword } from "../../test/passwords";
+import { stubPublicKeyCredential } from "../../test/passkeys";
 import { responsiveStyle } from "../../test/renderedStyle";
 
 // #1277 — the Account page's Security section. The network is mocked at the
@@ -501,6 +502,47 @@ describe("Turn off while two-factor is required", () => {
     await renderAccount({ ...OFF, passkeys: 1 });
     expect(screen.queryByText(t("twoFactorOffHint"))).not.toBeInTheDocument();
   });
+
+  // #1443 (the maintainer, 2026-12-01) — server-side passkeys off hides Turn off
+  // for an Owner under the requirement even when old passkeys exist, and keeps
+  // Turn off shown where the requirement is off or passkeys are enabled on the
+  // server (including IP host or unsupported browser).
+  it("hides Turn off and explains why for an Owner under requirement when server passkeys are off", async () => {
+    vi.mocked(listPasskeys).mockResolvedValue({ enabled: false, passkeys: [] });
+    await renderAccount({ ...REQUIRED, passkeys: 1 });
+
+    expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+    expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument();
+    expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
+  });
+
+  it("keeps Turn off when passkeys are off without requiredBy, and omits the passkeys-available line", async () => {
+    vi.mocked(listPasskeys).mockResolvedValue({ enabled: false, passkeys: [] });
+    await renderAccount({ ...ON, passkeys: 1 });
+
+    expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled();
+    expect(screen.getByText(t("turnOffHint"))).toBeInTheDocument();
+    expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
+  });
+
+  it("keeps Turn off for an Owner under requirement when server passkeys are on even on an IP host or unsupported browser", async () => {
+    vi.mocked(listPasskeys).mockResolvedValue({ enabled: true, passkeys: [] });
+    stubPublicKeyCredential(false);
+    await renderAccount({ ...REQUIRED, passkeys: 1 });
+    expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled();
+    expect(screen.getByText(t("turnOffHintWithPasskeys"))).toBeInTheDocument();
+    cleanup();
+
+    stubPublicKeyCredential(true);
+    vi.stubGlobal("location", { hostname: "127.0.0.1" });
+    await renderAccount({ ...REQUIRED, passkeys: 1 });
+    expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled();
+    vi.unstubAllGlobals();
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 // #1281 — the scan step replaces the page, so the control that opened it is

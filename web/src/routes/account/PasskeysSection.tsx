@@ -17,9 +17,10 @@ import type { Passkeys } from "./usePasskeys";
 // #1283 "Account / Security A": the passkeys under the app in the Security
 // accordion, each with its address under its name. While passkeys are off at
 // this address the list keeps Remove only (record 1282 "What a caller sees").
-export function PasskeysSection({ passkeys, twoFactorStatus = null }: {
+export function PasskeysSection({ passkeys, twoFactorStatus = null, statusLoading = false }: {
   passkeys: Passkeys;
   twoFactorStatus?: TwoFactorStatus | null;
+  statusLoading?: boolean;
 }) {
   const { t } = useTranslation("account");
   const { role } = useAuth();
@@ -36,8 +37,11 @@ export function PasskeysSection({ passkeys, twoFactorStatus = null }: {
   const { enabled, passkeys: keys } = list.data;
   if (!enabled && keys.length === 0) return null;
   const full = keys.length >= MAX_PASSKEYS;
-  // #1443 — hide Remove on an Owner's last passkey while the requirement is on.
+  // #1443 — hide Remove on an Owner's last passkey while the requirement is on,
+  // and keep Remove disabled until two-factor status settles (including reloads
+  // after Turn off) so a stale status cannot briefly unlock the last factor.
   const lastFactorLocked = Boolean(twoFactorStatus?.requiredBy) && !twoFactorStatus?.enabled && keys.length === 1;
+  const lastFactorUnknown = role === "Admin" && keys.length === 1 && (statusLoading || twoFactorStatus === null);
   // #1443 — backup suggestion for an Owner with exactly one passkey and no
   // authenticator app, with no second-passkey wording while passkeys are off.
   const showBackupSuggestion = role === "Admin" && twoFactorStatus !== null && !twoFactorStatus.enabled && keys.length === 1;
@@ -65,7 +69,7 @@ export function PasskeysSection({ passkeys, twoFactorStatus = null }: {
                 {enabled && <Button disabled={busy} onClick={() => openRename(key)}>{t("renameButton")}</Button>}
                 {lastFactorLocked
                   ? <Typography variant="caption" color="text.secondary">{t(enabled ? "passkeyLastFactor" : "passkeyLastFactorOff")}</Typography>
-                  : <Button color="error" disabled={busy} onClick={() => openRemove(key)}>{t("removeButton")}</Button>}
+                  : <Button color="error" disabled={busy || lastFactorUnknown} onClick={() => openRemove(key)}>{t("removeButton")}</Button>}
               </Stack>
             )}>
               <Typography variant="h3" component="h4" sx={{ overflowWrap: "anywhere" }}>{key.name ?? t("passkeyDefaultName")}</Typography>

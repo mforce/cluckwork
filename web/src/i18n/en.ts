@@ -356,6 +356,7 @@ export const en = {
     deadlineBanner: "Every Owner must set up a passkey or two-factor authentication. Set it up by {{deadline}}.",
     turnOffRequired: "You cannot turn off your last factor. Set up a passkey first.",
     turnOffRequiredNoPasskey: "Every Owner must keep two-factor authentication on, so you can't turn it off.",
+    turnOffRequiredPasskeysOff: "Passkeys cannot be used at this web address, so the authenticator app is the only second factor that works here and cannot be turned off.",
     turnOffHintWithPasskeys: "Your passkeys will still be available after you turn off two-factor authentication.",
     setUpTitle: "Set up two-factor authentication",
     setUpBody: "You add Cluckwork to an authenticator app on your phone, then confirm a code from it.",

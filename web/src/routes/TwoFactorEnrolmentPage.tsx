@@ -78,6 +78,11 @@ export function TwoFactorEnrolmentPage() {
                       {t("statusLoadFailed")}
                     </Alert>
                   )}
+                  {passkeys.list.error !== null && passkeyBlockReason(false) === null && (
+                    <Alert severity="error" action={<Button color="inherit" onClick={passkeys.list.retry}>{t("statusRetry")}</Button>}>
+                      {t("passkeysLoadFailed")}
+                    </Alert>
+                  )}
                   {canUsePasskey && (
                     <Row action={(
                       <Button variant="contained" ref={passkeyButton} disabled={busy} onClick={passkeys.openAdd}>

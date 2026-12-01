@@ -286,6 +286,7 @@ export const es = {
     deadlineBanner: "Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos. Configúrela a más tardar el {{deadline}}.",
     turnOffRequired: "No puede desactivar su último factor. Configure primero una llave de acceso.",
     turnOffRequiredNoPasskey: "Todo propietario debe mantener activada la autenticación en dos pasos, así que no puede desactivarla.",
+    turnOffRequiredPasskeysOff: "No se pueden usar llaves de acceso en esta dirección web, por lo que la aplicación de autenticación es el único segundo factor que funciona aquí y no se puede desactivar.",
     turnOffHintWithPasskeys: "Sus llaves de acceso seguirán disponibles después de desactivar la autenticación en dos pasos.",
     setUpTitle: "Configurar la autenticación en dos pasos",
     setUpBody: "Agregará Cluckwork a una aplicación de autenticación en su teléfono y luego confirmará un código de ella.",

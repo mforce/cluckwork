@@ -28,7 +28,10 @@ export function SecurityPanel({ twoFactor, passkeysOff = false, children }: {
   const { busy: slotBusy } = useRecoveryCodesSlot();
   const busy = slotBusy || status.loading;
   const low = state?.enabled && state.recoveryCodesLeft <= LOW_RECOVERY_CODES;
-  const turnOffLocked = Boolean(state?.requiredBy) && state?.passkeys === 0;
+  // #1443 — under requiredBy, hide Turn off when the Owner has no passkey OR
+  // when passkeys are switched off on the server (enabled: false), because the
+  // authenticator app is then the only usable second factor at this address.
+  const turnOffLocked = Boolean(state?.requiredBy) && (state?.passkeys === 0 || passkeysOff);
 
   return (
     <Accordion defaultExpanded disableGutters>
@@ -69,12 +72,14 @@ export function SecurityPanel({ twoFactor, passkeysOff = false, children }: {
                 <Typography variant="body2" color="text.secondary">{t("replaceHint")}</Typography>
               </Row>
               {/* #1281/#1443 — requiredBy comes only to an Owner while the requirement is on;
-                  a passkey keeps the Owner above the requirement so Turn off stays available. */}
+                  a usable passkey keeps the Owner above the requirement so Turn off stays available. */}
               <Row action={!turnOffLocked && <Button color="error" disabled={busy} onClick={() => openProof("turn-off")}>{t("turnOffButton")}</Button>}>
                 <Typography variant="body2" color="text.secondary">
                   {t(turnOffLocked
-                    ? (passkeysOff ? "turnOffRequiredNoPasskey" : "turnOffRequired")
-                    : state.passkeys > 0 ? "turnOffHintWithPasskeys" : "turnOffHint")}
+                    ? (state.passkeys > 0
+                      ? "turnOffRequiredPasskeysOff"
+                      : passkeysOff ? "turnOffRequiredNoPasskey" : "turnOffRequired")
+                    : state.passkeys > 0 && !passkeysOff ? "turnOffHintWithPasskeys" : "turnOffHint")}
                 </Typography>
               </Row>
             </>

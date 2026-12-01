@@ -8,7 +8,7 @@ import { AuthContext } from "../../auth/AuthContext";
 import { FarmContext } from "../../farm/FarmContext";
 import { MeContext } from "../../session/SessionContext";
 import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "./recoveryCodes";
-import { getTwoFactorStatus, listMyConnectedApps, listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
+import { getTwoFactorStatus, listMyConnectedApps, listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration, turnOffTwoFactor } from "../../api/cluckwork";
 import type { Passkey, PasskeyList } from "../../api/cluckwork";
 import { ApiError, refreshTokens, stepUp } from "../../api/client";
 import { assertStepUpPasskey } from "../../auth/passkey";
@@ -31,6 +31,7 @@ vi.mock("../../api/cluckwork", async (importOriginal) => ({
   startPasskeyRegistration: vi.fn(),
   registerPasskey: vi.fn(),
   removePasskey: vi.fn(),
+  turnOffTwoFactor: vi.fn(),
 }));
 vi.mock("../../api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/client")>(),
@@ -1008,5 +1009,33 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
 
     expect(await screen.findByRole("heading", { name: t("passkeyCreatedHeading") })).toBeInTheDocument();
     expect(refreshTokens).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables Remove on an Owner's last passkey while two-factor status is loading or reloading after Turn off", async () => {
+    vi.mocked(getTwoFactorStatus).mockImplementationOnce(() => new Promise(() => {}));
+    mockList.mockResolvedValue({ enabled: true, passkeys: [passkey({ name: "Phone" })] });
+    renderWithProviders(<AccountPage />, { token: OWNER_PASSKEY, farm: FARM });
+    await screen.findByText("Phone");
+    expect(within(section()).getByRole("button", { name: t("removeButton") })).toBeDisabled();
+    cleanup();
+
+    // After turning the authenticator app off, Remove stays disabled while status reloads.
+    let resolveReload!: (v: { enabled: boolean; recoveryCodesLeft: number; passkeys: number; requiredBy: string }) => void;
+    vi.mocked(getTwoFactorStatus)
+      .mockResolvedValueOnce({ enabled: true, recoveryCodesLeft: 5, passkeys: 1, requiredBy: "2099-01-01T00:00:00Z" })
+      .mockImplementationOnce(() => new Promise((r) => { resolveReload = r; }));
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+    vi.mocked(turnOffTwoFactor).mockResolvedValueOnce(undefined);
+
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, { ...OWNER_PASSKEY, two_factor: "true" });
+    await press(t("turnOffButton"));
+    await press(t("turnOffButton"), dialog());
+    await waitFor(() => expect(turnOffTwoFactor).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(within(section()).getByRole("button", { name: t("removeButton") })).toBeDisabled();
+
+    await act(async () => { resolveReload({ enabled: false, recoveryCodesLeft: 0, passkeys: 1, requiredBy: "2099-01-01T00:00:00Z" }); });
+    await waitFor(() => expect(within(section()).queryByRole("button", { name: t("removeButton") })).not.toBeInTheDocument());
   });
 });

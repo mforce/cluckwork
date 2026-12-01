@@ -361,4 +361,23 @@ describe("the two-factor deadline banner", () => {
     await screen.findByRole("dialog", { name: t("codesHeading") });
     await waitFor(() => expect(banner()).toBeNull());
   });
+
+  it("waits for the passkey list when Set up is pressed on Account while GET /auth/passkeys is still loading", async () => {
+    passkeysEnabled = true;
+    holding.add("GET /auth/passkeys");
+    const scrollSpy = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollSpy });
+
+    render("/account");
+    await waitFor(() => expect(banner()).not.toBeNull());
+    await press(t("setUpButton"), banner()!);
+    await settle();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    holding.delete("GET /auth/passkeys");
+    await answerHeld("GET /auth/passkeys");
+    await waitFor(() => expect(document.getElementById(SECURITY_SUMMARY_ID)).toHaveFocus());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(scrollSpy).toHaveBeenCalled();
+  });
 });

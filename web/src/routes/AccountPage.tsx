@@ -123,7 +123,11 @@ export function AccountPage() {
       <ChangePasswordSection passkeysOff={passkeysOff} onPasskeysOff={markPasskeysOff} />
 
       <SecurityPanel twoFactor={twoFactorSection} passkeysOff={passkeysOff}>
-        <PasskeysSection passkeys={passkeys} twoFactorStatus={twoFactorSection.status.data} />
+        <PasskeysSection
+          passkeys={passkeys}
+          twoFactorStatus={twoFactorSection.status.data}
+          statusLoading={twoFactorSection.status.loading}
+        />
       </SecurityPanel>
       {dialogs}
 
