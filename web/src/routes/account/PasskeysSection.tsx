@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Box, Button, DialogActions, Stack, TextField, Typography } from "@mui/material";
 import { MAX_PASSKEYS, PASSKEY_NAME_MAX } from "../../api/cluckwork";
@@ -78,12 +78,12 @@ const COPY = {
 // create step, as ProofDialog is, since the create step reopens Add.
 export function PasskeyStepUpDialog({ passkeys }: { passkeys: Passkeys }) {
   const { t } = useTranslation("account");
-  const { stepUp, removing, onStepUp, dialog } = passkeys;
-  const remove = stepUp.action === "remove";
+  const { stepUp, onStepUp, dialog } = passkeys;
+  const removing = stepUp.shown?.kind === "remove" ? stepUp.shown.passkey : null;
   return (
-    <StepUpDialog stepUp={stepUp} dialog={dialog} danger={remove} onSubmit={onStepUp} copy={(action) => COPY[action]}
-      target={remove && (removing?.name ?? t("passkeyDefaultName"))}>
-      {remove && <Alert severity="warning" role="note">{t("passkeySessionWarning")}</Alert>}
+    <StepUpDialog stepUp={stepUp} dialog={dialog} danger={removing !== null} onSubmit={onStepUp} copy={(kind) => COPY[kind]}
+      target={removing && (removing.name ?? t("passkeyDefaultName"))}>
+      {removing && <Alert severity="warning" role="note">{t("passkeySessionWarning")}</Alert>}
     </StepUpDialog>
   );
 }
@@ -92,7 +92,15 @@ export function RenamePasskeyDialog({ passkeys }: { passkeys: Passkeys }) {
   const bodyId = useId();
   const { t } = useTranslation("account");
   const { t: tc } = useTranslation("common");
-  const { renaming, newName, setNewName, closeRename, onRename, dialog: { busy, isPending, errors } } = passkeys;
+  const { renaming, closeRename, onRename, dialog: { busy, isPending, errors } } = passkeys;
+  // Each open starts from the passkey's own name; a close keeps the typed one
+  // on screen through the exit fade.
+  const [newName, setNewName] = useState("");
+  const [nameFor, setNameFor] = useState<string | null>(null);
+  if ((renaming?.id ?? null) !== nameFor) {
+    setNameFor(renaming?.id ?? null);
+    if (renaming) setNewName(renaming.name ?? "");
+  }
   const blank = !newName.trim();
   return (
     <Dialog
@@ -107,7 +115,7 @@ export function RenamePasskeyDialog({ passkeys }: { passkeys: Passkeys }) {
           <BusyButton variant="contained" type="submit" disabled={busy || blank} busy={isPending("rename")}>{t("saveNameButton")}</BusyButton>
         </DialogActions>
       )}
-      formProps={{ onSubmit: onRename }}
+      formProps={{ onSubmit: (e) => onRename(e, newName) }}
     >
       <Stack spacing={2}>
         <Typography id={bodyId} sx={{ lineHeight: 1.55 }}>{t("renamePasskeyBody")}</Typography>

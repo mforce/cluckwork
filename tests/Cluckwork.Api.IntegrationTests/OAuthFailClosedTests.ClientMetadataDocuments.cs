@@ -430,6 +430,27 @@ public sealed partial class OAuthFailClosedTests
         foreach (var response in responses) response.Dispose();
     }
 
+    // The race above reaches the database's answer only on some schedules, so the
+    // discriminator is pinned directly: the client id's unique index is a concurrent copy,
+    // and a unique violation on any other constraint is not swallowed.
+    [Fact]
+    public void IsClientIdConflict_AcceptsOnlyTheClientIdIndex()
+    {
+        static DbUpdateException Failure(string sqlState, string constraint) => new(
+            "failed",
+            new Npgsql.PostgresException(
+                "duplicate", "ERROR", "ERROR", sqlState,
+                "detail", "hint", 0, 0, "query", "where", "public", "OpenIddictApplications",
+                "ClientId", "text", constraint, "file", "1", "routine"));
+
+        Assert.True(ClientMetadataDocuments.IsClientIdConflict(
+            Failure(Npgsql.PostgresErrorCodes.UniqueViolation, "IX_OpenIddictApplications_ClientId")));
+        Assert.False(ClientMetadataDocuments.IsClientIdConflict(
+            Failure(Npgsql.PostgresErrorCodes.UniqueViolation, "PK_OpenIddictApplications")));
+        Assert.False(ClientMetadataDocuments.IsClientIdConflict(
+            Failure(Npgsql.PostgresErrorCodes.ForeignKeyViolation, "IX_OpenIddictApplications_ClientId")));
+    }
+
     // Both requests read no row; the first stores its copy before the second's document
     // arrives, so OpenIddict refuses the second's insert as a duplicate client id. The
     // second must use the stored copy, not refuse a valid client.

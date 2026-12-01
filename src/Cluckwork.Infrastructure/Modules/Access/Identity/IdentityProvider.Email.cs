@@ -3,7 +3,6 @@ using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Npgsql;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
@@ -22,7 +21,7 @@ public sealed partial class IdentityProvider
             if (user is null)
                 return Result.Failure(Error.NotFound("Users", userId));
 
-            var actor = await RequireActiveOwnerAsync(accountId, actingUserId, token);
+            var actor = await sessions.RequireActiveOwnerAsync(accountId, actingUserId, token);
             if (actor.IsFailure)
                 return actor;
 
@@ -111,7 +110,7 @@ public sealed partial class IdentityProvider
                 }
 
                 user.CredentialEpoch++;
-                await RevokeAllActiveForUserAsync(user.Id, timeProvider.GetUtcNow(), token);
+                await sessions.RevokeAllActiveForUserAsync(user.Id, timeProvider.GetUtcNow(), token);
                 await audit.WriteAsync(AuditActions.UserEmailChanged, "User", user.Id,
                     reason: null, details: new { oldEmail, newEmail = email }, ct: token);
 
@@ -151,11 +150,7 @@ public sealed partial class IdentityProvider
         Error.Conflict("Users.DuplicateEmail", "A user with this email already exists.");
 
     internal static bool IsUserEmailConflict(DbUpdateException exception) =>
-        exception.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: "EmailIndex" or "UserNameIndex"
-        };
+        UniqueViolation.IsOn(exception, "EmailIndex") || UniqueViolation.IsOn(exception, "UserNameIndex");
 
     private sealed record TrackedEntrySnapshot(
         EntityEntry Entry,

@@ -27,8 +27,8 @@ public sealed class UserPasskeyConfiguration : IEntityTypeConfiguration<Identity
         // WebAuthn allows at most 1,023 bytes.
         builder.Property(p => p.CredentialId).HasMaxLength(1024);
         builder.OwnsOne(p => p.Data).ToJson();
-        builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(p => p.UserId).IsRequired();
 
+        // The one foreign key: AccountId is required, so it implies UserId -> AspNetUsers(Id).
         builder.Property<Guid>(nameof(Entity<Guid>.AccountId));
         builder.HasOne<ApplicationUser>()
             .WithMany()

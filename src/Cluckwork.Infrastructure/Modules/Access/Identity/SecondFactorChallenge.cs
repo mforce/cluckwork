@@ -11,7 +11,7 @@ internal readonly record struct ChallengeClaims(Guid AccountId, Guid UserId, Pro
 
 // #1274 decisions 1 to 3: what a correct password earns an enrolled user. A JWT
 // under Jwt:Issuer with its own literal audience, so the bearer handler refuses
-// it (as StepUpGrantService.Audience is refused). It carries sf_epoch, never
+// it (as StepUpGrantToken.Audience is refused). It carries sf_epoch, never
 // credential_epoch, so CredentialEpochMiddleware refuses it too if the audience
 // check were bypassed. No role, and the stamp only as a hash.
 internal static class SecondFactorChallenge
@@ -24,10 +24,11 @@ internal static class SecondFactorChallenge
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
 
     // A real challenge is a few hundred bytes; this caps parsing, as
-    // StepUpGrantService.ValidateAsync caps the grant.
+    // StepUpGrantToken.Read caps the grant.
     private const int MaxLength = 4096;
 
-    internal static LoginStep.SecondFactorRequired Issue(ApplicationUser user, JwtOptions options, DateTimeOffset now)
+    internal static LoginStep.SecondFactorRequired Issue(
+        ApplicationUser user, IReadOnlyList<string> secondFactors, JwtOptions options, DateTimeOffset now)
     {
         var expires = now + Lifetime;
         using var rsa = RSA.Create();
@@ -45,7 +46,7 @@ internal static class SecondFactorChallenge
             new(StampClaim, ProofBinding.HashStamp(user.SecurityStamp)),
         ];
         var token = new JwtSecurityToken(options.Issuer, Audience, claims, now.UtcDateTime, expires.UtcDateTime, credentials);
-        return new LoginStep.SecondFactorRequired(new JwtSecurityTokenHandler().WriteToken(token), expires);
+        return new LoginStep.SecondFactorRequired(new JwtSecurityTokenHandler().WriteToken(token), expires, secondFactors);
     }
 
     // Null for an expired, forged or malformed challenge: all are one answer.

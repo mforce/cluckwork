@@ -63,6 +63,8 @@ internal static partial class CredentialTypes
         new(null, "StatusCode", typeof(int), "an HTTP status code"),
         new(null, "RecoveryCodesLeft", typeof(int), "a count of recovery codes, not the codes"),
         new(null, "PasskeyCount", typeof(int), "a count of passkeys, not the passkeys"),
+        new(typeof(TwoFactorStatus), nameof(TwoFactorStatus.Passkeys), typeof(int), "a count of passkeys, not the passkeys"),
+        new(typeof(Cluckwork.Api.Modules.Access.Auth.TwoFactorStatusResponse), nameof(Cluckwork.Api.Modules.Access.Auth.TwoFactorStatusResponse.Passkeys), typeof(int), "a count of passkeys, not the passkeys"),
         new(null, "ConcurrencyStamp", typeof(string), "an optimistic-concurrency value"),
         new(null, "GrantTypes", typeof(string[]), "names of OAuth grant types from client metadata"),
         new(null, "TokenEndpointAuthMethod", typeof(string), "the name of an OAuth client auth method"),

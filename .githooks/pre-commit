@@ -7,7 +7,7 @@
 #   (the main-branch guard below still runs; only --no-verify skips it)
 #
 # Deliberately excluded: Cluckwork.Api.IntegrationTests (needs Docker, ~30s+)
-# — CI runs the full suite on every PR. This is a ~2s tripwire.
+# — CI runs the full suite on every PR. The hook runs the Domain and Application tests, which take minutes, not seconds.
 # POSIX sh on purpose: git invokes the shebang directly, and sh exists
 # everywhere git does (including git-for-windows).
 set -eu

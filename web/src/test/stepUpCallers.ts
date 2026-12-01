@@ -11,7 +11,7 @@ import { parse } from "@babel/parser";
 // The walk has no scope analysis: a local that shadows one of those names is
 // reported too. That only ever fails closed.
 
-const SRC = resolve(process.cwd(), "src");
+export const SRC = resolve(process.cwd(), "src");
 const API_DIR = resolve(SRC, "api") + sep;
 const API_MODULES = new Set([resolve(SRC, "api/client"), resolve(SRC, "api/session")]);
 // The one module allowed to pass stepUp on: the API's public face.
@@ -27,8 +27,8 @@ function moduleOf(file: string, specifier: unknown): string | null {
 }
 const isApiModule = (file: string, specifier: unknown) => API_MODULES.has(moduleOf(file, specifier) ?? "");
 
-type Node = { type: string; loc?: { start: { line: number } } } & Record<string, unknown>;
-const isNode = (value: unknown): value is Node =>
+export type Node = { type: string; loc?: { start: { line: number } } } & Record<string, unknown>;
+export const isNode = (value: unknown): value is Node =>
   typeof value === "object" && value !== null && typeof (value as Node).type === "string";
 const nameOf = (node: unknown) => isNode(node) ? (node.name ?? node.value) : undefined;
 
@@ -156,7 +156,7 @@ export function stepUpUses(source: string, file: string): StepUpUses {
 export const isProductionSource = (path: string) =>
   SOURCE_FILE.test(path) && !path.includes(".test.") && !path.startsWith(`test${sep}`);
 
-function productionSources(): string[] {
+export function productionSources(): string[] {
   return readdirSync(SRC, { recursive: true, encoding: "utf8" })
     .filter(isProductionSource)
     .sort()

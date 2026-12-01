@@ -17,8 +17,8 @@ import { AuthProvider } from "../auth/AuthContext";
 import { useAuth } from "../auth/useAuth";
 import { FarmContext } from "../farm/FarmContext";
 import { MeContext } from "../session/SessionContext";
-import { getTwoFactorStatus, listMyConnectedApps, regenerateRecoveryCodes, startTwoFactor } from "../api/cluckwork";
-import { confirmTwoFactor, setOnUnauthenticated, stepUp } from "../api/client";
+import { confirmTwoFactor, getTwoFactorStatus, listMyConnectedApps, regenerateRecoveryCodes, startTwoFactor } from "../api/cluckwork";
+import { setOnUnauthenticated, stepUp } from "../api/client";
 import i18n from "../i18n";
 
 

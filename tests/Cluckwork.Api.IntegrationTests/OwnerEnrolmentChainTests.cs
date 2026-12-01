@@ -49,6 +49,40 @@ public sealed class OwnerEnrolmentChainTests(OwnerEnrolmentChainFactory factory)
         Assert.Equal((HttpStatusCode.OK, null), reached);
     }
 
+    // #1443 G9.4 (G6.3 passkey case): a provisioned Owner past the deadline
+    // registers a passkey through the gate's open passkey routes and then reaches
+    // the app. Uses provision-account so the class's one default-farm bootstrap
+    // stays dedicated to the theory above.
+    [Fact]
+    public async Task AProvisionedOwner_ChangesThePassword_RegistersAPasskeyAndThenReachesTheApp()
+    {
+        using var passkeysHost = factory.WithWebHostBuilder(builder => builder
+            .UseSetting("Passkeys:Origins:0", SecondFactorFactory.PasskeyOrigin)
+            .UseSetting("AllowedHosts", "cluckwork.test;localhost"));
+        var (accountId, slug, email, temporaryPassword) = await ProvisionAsync("provision-account");
+
+        var firstLogin = await PostToAsync(passkeysHost, null, "/api/v1/auth/login", new { farmCode = slug, email, password = temporaryPassword });
+        var firstToken = await AccessTokenAsync(firstLogin);
+        var passwordGate = await GetFromAsync(passkeysHost, firstToken);
+        var newPassword = $"Aa1!{Guid.NewGuid():N}";
+        var changed = await AccessTokenAsync(await PostToAsync(passkeysHost, firstToken, "/api/v1/auth/change-password",
+            new { currentPassword = temporaryPassword, newPassword }));
+        await PastTheDeadlineAsync(accountId, email);
+        var enrolmentGate = await GetFromAsync(passkeysHost, changed);
+
+        var grant = (await JsonAsync(await PostToAsync(passkeysHost, changed, "/api/v1/auth/step-up", new { password = newPassword })))
+            .GetProperty("token").GetString()!;
+        var options = await JsonAsync(await PostToAsync(passkeysHost, changed, "/api/v1/auth/passkeys/options", body: null));
+        var credential = JsonDocument.Parse(new SoftwareAuthenticator().Attest(options.GetProperty("options"))).RootElement;
+        var registered = await AccessTokenAsync(await PostToAsync(passkeysHost, changed, "/api/v1/auth/passkeys",
+            new { ceremony = options.GetProperty("ceremony").GetGuid(), credential, name = "Owner phone" }, grant));
+        var reached = await GetFromAsync(passkeysHost, registered);
+
+        Assert.Equal((HttpStatusCode.Forbidden, "Auth.MustChangePassword"), passwordGate);
+        Assert.Equal((HttpStatusCode.Forbidden, EnrolmentErrorCodes.EnrolmentRequired), enrolmentGate);
+        Assert.Equal((HttpStatusCode.OK, null), reached);
+    }
+
     private async Task<(Guid AccountId, string Slug, string Email, string Password)> ProvisionAsync(string verb)
     {
         using var scope = factory.Services.CreateScope();
@@ -72,9 +106,13 @@ public sealed class OwnerEnrolmentChainTests(OwnerEnrolmentChainFactory factory)
         factory.WithTenantScopeAsync(accountId, db => db.Users.Where(u => u.Email == email)
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.SecondFactorRequiredSince, DateTimeOffset.UtcNow.AddDays(-15))));
 
-    private async Task<HttpResponseMessage> PostAsync(string? bearer, string path, object? body, string? grant = null)
+    private Task<HttpResponseMessage> PostAsync(string? bearer, string path, object? body, string? grant = null) =>
+        PostToAsync(factory, bearer, path, body, grant);
+
+    private async Task<HttpResponseMessage> PostToAsync(
+        Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> host, string? bearer, string path, object? body, string? grant = null)
     {
-        var client = factory.CreateClient(TestHarness.Cookieless(factory));
+        var client = host.CreateClient(TestHarness.Cookieless(factory));
         if (bearer is not null) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
         using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = body is null ? null : JsonContent.Create(body) };
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
@@ -82,9 +120,14 @@ public sealed class OwnerEnrolmentChainTests(OwnerEnrolmentChainFactory factory)
         return await client.SendAsync(request);
     }
 
-    private async Task<(HttpStatusCode, string?)> GetAsync(string bearer)
+    private Task<(HttpStatusCode, string?)> GetAsync(string bearer) => GetFromAsync(factory, bearer);
+
+    private async Task<(HttpStatusCode, string?)> GetFromAsync(
+        Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> host, string bearer)
     {
-        using var response = await factory.CreateAuthedClient(bearer).GetAsync(GatedPath);
+        var client = host.CreateClient(TestHarness.Cookieless(factory));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+        using var response = await client.GetAsync(GatedPath);
         return (response.StatusCode, response.IsSuccessStatusCode ? null
             : (await TestHarness.ReadProblemAsync(response)).GetProperty("title").GetString());
     }

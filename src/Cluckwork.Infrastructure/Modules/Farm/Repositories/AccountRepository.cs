@@ -66,7 +66,7 @@ public sealed class AccountRepository(AppDbContext db, TenantContext tenant) : I
         await db.Accounts
             .IgnoreQueryFilters()
             .OrderBy(a => a.Slug)
-            .Select(a => new FarmListing(a.Slug, a.Name, a.IsActive))
+            .Select(a => new FarmListing(a.Id, a.Slug, a.Name, a.IsActive))
             .ToListAsync(ct);
 
     public async Task<Guid?> FindIdBySlugAsync(string slug, CancellationToken ct = default)

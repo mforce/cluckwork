@@ -5,6 +5,7 @@ using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
+using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -217,5 +218,28 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
         var gated = await GetMeAsync((await TestHarness.ReadTokensAsync(signedIn)).AccessToken);
         Assert.Equal((HttpStatusCode.Forbidden, "Auth.MustChangePassword"), (gated.StatusCode, (await ProblemOf(gated)).Title));
+    }
+
+    // ClearAsync runs under the resolved tenant of the user's farm, as the
+    // enrolment writes do: under another farm's tenant it throws before it
+    // deletes anything, so even a pending enrolment stays.
+    [Fact]
+    public async Task AClear_UnderAnotherFarmsTenant_Throws_AndDeletesNothing()
+    {
+        var (_, accountId, userId, _, _) = await SignedInPlainAsync(asOwner: false);
+        await StartEnrolmentAsync(accountId, userId);
+        var otherFarm = await factory.SeedAccountWithUserAsync($"tf-other-{Guid.NewGuid():N}@test.local", asAdmin: false);
+        var rowsBefore = await TwoFactorRowsAsync(accountId, userId);
+        Assert.Contains(ProtectedTwoFactorValue.PendingAuthenticator.RowName, rowsBefore);
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(otherFarm);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var credentials = scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TestHarness.InTransactionAsync(db, ct => credentials.ClearAsync(accountId, userId, ct)));
+
+        Assert.Equal(rowsBefore.Order(), (await TwoFactorRowsAsync(accountId, userId)).Order());
     }
 }
