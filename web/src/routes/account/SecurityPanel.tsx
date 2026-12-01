@@ -14,7 +14,11 @@ import type { ProofAction, TwoFactor } from "./useTwoFactor";
 // #1275 "Account": the status, the recovery codes left, Regenerate and Turn
 // off together in one accordion.
 // #1284 — children: the passkeys, under the app in the same accordion.
-export function SecurityPanel({ twoFactor, children }: { twoFactor: TwoFactor; children?: ReactNode }) {
+export function SecurityPanel({ twoFactor, passkeysOff = false, children }: {
+  twoFactor: TwoFactor;
+  passkeysOff?: boolean;
+  children?: ReactNode;
+}) {
   const { t } = useTranslation("account");
   const { status, message, openProof } = twoFactor;
   const state = status.data;
@@ -24,6 +28,7 @@ export function SecurityPanel({ twoFactor, children }: { twoFactor: TwoFactor; c
   const { busy: slotBusy } = useRecoveryCodesSlot();
   const busy = slotBusy || status.loading;
   const low = state?.enabled && state.recoveryCodesLeft <= LOW_RECOVERY_CODES;
+  const turnOffLocked = Boolean(state?.requiredBy) && state?.passkeys === 0;
 
   return (
     <Accordion defaultExpanded disableGutters>
@@ -49,7 +54,9 @@ export function SecurityPanel({ twoFactor, children }: { twoFactor: TwoFactor; c
                 : <StatusDot label={t("twoFactorOff")} />}
             </Row>
           )}
-          {state && !state.enabled && <Typography variant="body2" color="text.secondary">{t("twoFactorOffHint")}</Typography>}
+          {state && !state.enabled && state.passkeys === 0 && (
+            <Typography variant="body2" color="text.secondary">{t("twoFactorOffHint")}</Typography>
+          )}
           {state?.enabled && (
             <>
               <Row action={<Button variant="outlined" disabled={busy} onClick={() => openProof("regenerate")}>{t("regenerateButton")}</Button>}>
@@ -61,9 +68,14 @@ export function SecurityPanel({ twoFactor, children }: { twoFactor: TwoFactor; c
               <Row action={<Button variant="outlined" disabled={busy} onClick={() => openProof("start")}>{t("replaceButton")}</Button>}>
                 <Typography variant="body2" color="text.secondary">{t("replaceHint")}</Typography>
               </Row>
-              {/* #1281 — requiredBy comes only to an Owner while the requirement is on. */}
-              <Row action={!state.requiredBy && <Button color="error" disabled={busy} onClick={() => openProof("turn-off")}>{t("turnOffButton")}</Button>}>
-                <Typography variant="body2" color="text.secondary">{t(state.requiredBy ? "turnOffRequired" : "turnOffHint")}</Typography>
+              {/* #1281/#1443 — requiredBy comes only to an Owner while the requirement is on;
+                  a passkey keeps the Owner above the requirement so Turn off stays available. */}
+              <Row action={!turnOffLocked && <Button color="error" disabled={busy} onClick={() => openProof("turn-off")}>{t("turnOffButton")}</Button>}>
+                <Typography variant="body2" color="text.secondary">
+                  {t(turnOffLocked
+                    ? (passkeysOff ? "turnOffRequiredNoPasskey" : "turnOffRequired")
+                    : state.passkeys > 0 ? "turnOffHintWithPasskeys" : "turnOffHint")}
+                </Typography>
               </Row>
             </>
           )}

@@ -2,6 +2,8 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Box, Button, DialogActions, Stack, TextField, Typography } from "@mui/material";
 import { MAX_PASSKEYS, PASSKEY_NAME_MAX } from "../../api/cluckwork";
+import type { TwoFactorStatus } from "../../api/cluckwork";
+import { useAuth } from "../../auth/useAuth";
 import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
@@ -15,8 +17,12 @@ import type { Passkeys } from "./usePasskeys";
 // #1283 "Account / Security A": the passkeys under the app in the Security
 // accordion, each with its address under its name. While passkeys are off at
 // this address the list keeps Remove only (record 1282 "What a caller sees").
-export function PasskeysSection({ passkeys }: { passkeys: Passkeys }) {
+export function PasskeysSection({ passkeys, twoFactorStatus = null }: {
+  passkeys: Passkeys;
+  twoFactorStatus?: TwoFactorStatus | null;
+}) {
   const { t } = useTranslation("account");
+  const { role } = useAuth();
   const { list, message, openAdd, openRemove, openRename, dialog: { busy } } = passkeys;
   const timeZone = useFarm().farm?.timeZoneId;
   if (list.error !== null) {
@@ -30,6 +36,11 @@ export function PasskeysSection({ passkeys }: { passkeys: Passkeys }) {
   const { enabled, passkeys: keys } = list.data;
   if (!enabled && keys.length === 0) return null;
   const full = keys.length >= MAX_PASSKEYS;
+  // #1443 (Q4) — hide Remove on an Owner's last passkey while the requirement is on.
+  const lastFactorLocked = Boolean(twoFactorStatus?.requiredBy) && !twoFactorStatus?.enabled && keys.length === 1;
+  // #1443 (Q5, Amendment F) — backup suggestion for an Owner with exactly one
+  // passkey and no authenticator app, with no second-passkey wording while off.
+  const showBackupSuggestion = role === "Admin" && twoFactorStatus !== null && !twoFactorStatus.enabled && keys.length === 1;
 
   return (
     <Box component="section" aria-labelledby="passkeys-heading">
@@ -50,9 +61,11 @@ export function PasskeysSection({ passkeys }: { passkeys: Passkeys }) {
         {keys.map((key) => (
           <li key={key.id}>
             <Row action={(
-              <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+              <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap" }}>
                 {enabled && <Button disabled={busy} onClick={() => openRename(key)}>{t("renameButton")}</Button>}
-                <Button color="error" disabled={busy} onClick={() => openRemove(key)}>{t("removeButton")}</Button>
+                {lastFactorLocked
+                  ? <Typography variant="caption" color="text.secondary">{t(enabled ? "passkeyLastFactor" : "passkeyLastFactorOff")}</Typography>
+                  : <Button color="error" disabled={busy} onClick={() => openRemove(key)}>{t("removeButton")}</Button>}
               </Stack>
             )}>
               <Typography variant="h3" component="h4" sx={{ overflowWrap: "anywhere" }}>{key.name ?? t("passkeyDefaultName")}</Typography>
@@ -65,6 +78,11 @@ export function PasskeysSection({ passkeys }: { passkeys: Passkeys }) {
           </li>
         ))}
       </Box>
+      {showBackupSuggestion && (
+        <Alert severity="warning" role="note" sx={{ mt: 1.5 }}>
+          {t(enabled ? "passkeyBackupSuggestion" : "passkeyBackupSuggestionOff")}
+        </Alert>
+      )}
     </Box>
   );
 }

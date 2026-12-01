@@ -258,6 +258,7 @@ export const tl = {
     passwordMismatchError: "Hindi magkatugma ang mga bagong password.",
     passwordTooShortError: "Dapat hindi bababa sa {{min}} na karakter ang bagong password.",
     passwordChangedMessage: "Napalitan ang password. Na-sign out na ang ibang mga device.",
+    changePasswordPasskeyHint: "Kukumpirmahin mo gamit ang iyong passkey.",
 
     // #1277 — ang Security section: ang sariling two-factor authentication ng user.
     securityHeading: "Seguridad",
@@ -285,7 +286,9 @@ export const tl = {
     requiredBody: "Kailangang gumamit ng two-factor authentication ang bawat Owner. I-set up ito ngayon para patuloy mong magamit ang Cluckwork. Kailangan mo ang iyong password at isang authenticator app sa iyong phone.",
     requiredSignOut: "Mag-sign out",
     deadlineBanner: "Kailangang gumamit ng two-factor authentication ang bawat Owner. I-set up ito hanggang {{deadline}}.",
-    turnOffRequired: "Kailangang naka-on ang two-factor authentication ng bawat Owner, kaya hindi mo ito puwedeng i-off.",
+    turnOffRequired: "Hindi mo puwedeng i-off ang iyong huling factor. Mag-set up muna ng passkey.",
+    turnOffRequiredNoPasskey: "Kailangang naka-on ang two-factor authentication ng bawat Owner, kaya hindi mo ito puwedeng i-off.",
+    turnOffHintWithPasskeys: "Magagamit pa rin ang iyong mga passkey pagkatapos mong i-off ang two-factor authentication.",
     setUpTitle: "I-set up ang two-factor authentication",
     setUpBody: "Idaragdag mo ang Cluckwork sa isang authenticator app sa iyong phone, tapos kukumpirmahin mo ang isang code mula rito.",
     replaceTitle: "Palitan ang iyong authenticator app?",
@@ -384,6 +387,10 @@ export const tl = {
     passkeyUnsupported: "Hindi sinusuportahan ng browser o device na ito ang mga passkey.",
     passkeyUnsupportedHint: "Subukan ang suportadong browser o ibang device.",
     backToSecurityButton: "Bumalik sa Seguridad",
+    passkeyLastFactor: "Hindi maalis ang iyong huling factor. Mag-set up muna ng isa pang passkey o ng authenticator app.",
+    passkeyLastFactorOff: "Hindi maalis ang iyong huling factor. Mag-set up muna ng authenticator app.",
+    passkeyBackupSuggestion: "Magdagdag ng pangalawang passkey o mag-set up ng authenticator app para may isa ka pang paraan sa pagpasok.",
+    passkeyBackupSuggestionOff: "Mag-set up ng authenticator app para may isa ka pang paraan sa pagpasok.",
   },
   // #799 — Connected apps: the Account panel and the Owner's farm-wide page.
   connectedApps: {
@@ -426,7 +433,8 @@ export const tl = {
     farmEmpty: "Wala pang nagkonekta ng app sa bukid na ito.",
   },
   errors: {
-    "Auth.OwnerCannotTurnOffTwoFactor": "Kailangang naka-on ang two-factor authentication ng bawat Owner, kaya hindi mo ito puwedeng i-off.",
+    "Auth.OwnerCannotTurnOffTwoFactor": "Hindi mo puwedeng i-off ang iyong huling factor. Mag-set up muna ng passkey.",
+    "Auth.LastFactor": "Hindi maalis ang iyong huling factor. Mag-set up muna ng isa pang passkey o ng authenticator app.",
     "Identity.StepUpRequired": "Hindi na valid ang iyong kumpirmasyon. Ilagay ulit ang kasalukuyan mong password, at isang bagong code kung gumagamit ka ng two-factor authentication.",
     "Auth.Forbidden": "Wala kang pahintulot na gawin ito.",
     "Users.CannotResetOwnTwoFactor": "Hindi mo puwedeng i-reset ang sarili mong two-factor authentication. Humingi ng tulong sa ibang Owner.",

@@ -1,5 +1,5 @@
 export { STEP_UP_HEADER } from "./request";
-export { apiGet, apiPost, apiPut, apiPutBytes, apiDelete, apiGetBlob, apiFetch, restoreSession } from "./refresh";
+export { apiGet, apiPost, apiPut, apiPutBytes, apiDelete, apiGetBlob, apiFetch, refreshTokens, restoreSession } from "./refresh";
 export { FARM_SUSPENDED, login, completeSecondFactor, passkeyLogin, startPasskeySignIn, startSecondFactorPasskey, changePassword, stepUp, adoptingWrite, logout, currentSessionGeneration, isSessionLive, isSignedOut } from "./session";
 export type { AccessTokenResponse } from "./types";
 export type { LoginOutcome, StepUpInput, StepUpProof, SecondFactor, PasskeyCeremony, PasskeyAnswer } from "./session";

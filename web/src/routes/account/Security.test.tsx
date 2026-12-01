@@ -481,6 +481,26 @@ describe("Turn off while two-factor is required", () => {
     await press(t("turnOffButton"), dialog());
     expect(await within(dialog()).findByText(t("turnOffRequired"))).toBeInTheDocument();
   });
+
+  // #1443 — an Owner who also has a passkey can turn off the authenticator app.
+  it("offers Turn off while requiredBy is set when the Owner has a passkey, and notes passkeys stay available", async () => {
+    await renderAccount({ ...REQUIRED, passkeys: 1 });
+    expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled();
+    expect(screen.getByText(t("turnOffHintWithPasskeys"))).toBeInTheDocument();
+    expect(screen.queryByText(t("turnOffRequired"))).not.toBeInTheDocument();
+  });
+
+  it("does not suggest setting up a passkey in the locked Turn off hint when passkeys are off", async () => {
+    vi.mocked(listPasskeys).mockResolvedValue({ enabled: false, passkeys: [] });
+    await renderAccount(REQUIRED);
+    expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+    expect(screen.getByText(t("turnOffRequiredNoPasskey"))).toBeInTheDocument();
+  });
+
+  it("does not say password-only when the app is off but a passkey is registered", async () => {
+    await renderAccount({ ...OFF, passkeys: 1 });
+    expect(screen.queryByText(t("twoFactorOffHint"))).not.toBeInTheDocument();
+  });
 });
 
 // #1281 — the scan step replaces the page, so the control that opened it is

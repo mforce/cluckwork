@@ -46,7 +46,11 @@ export function takeSetUpRequest(state: unknown): boolean {
   return true;
 }
 
-export function useTwoFactor() {
+export function useTwoFactor({ passkeysOff = false, onPasskeysOff, passkeysSettled = 0 }: {
+  passkeysOff?: boolean;
+  onPasskeysOff?: () => void;
+  passkeysSettled?: number;
+} = {}) {
   // #1281 — credentialKey: a new user or new credentials (a role change)
   // can mean the gate no longer refuses this user, so the status is read
   // again. A refresh keeps it, so a refresh alone reads nothing.
@@ -54,17 +58,15 @@ export function useTwoFactor() {
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const [flow, setFlow] = useState<Flow>(SUMMARY);
-  const stepUp = useStepUpDialog<{ kind: ProofAction }>(dialog);
+  const stepUp = useStepUpDialog<{ kind: ProofAction }>({ ...dialog, passkeysOff, onPasskeysOff });
   const { active, prove } = stepUp;
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const slot = useRecoveryCodesSlot();
-  // #1277 — reloaded each time a code-issuing request settles, and
-  // whenever the session's two_factor claim changes (a Turn off that
-  // answers after the user came back), so a page mounted since still shows
-  // what the server now holds. Both triggers stay: a Turn off is not a slot
-  // request, and a regenerate changes no claim.
-  const status = useLatestLoad([slot.settled, enrolled, credentialKey], getTwoFactorStatus);
+  // #1277/#1443 — reloaded each time a code-issuing request settles, when
+  // passkeys are added/removed, and whenever the session's two_factor claim
+  // changes.
+  const status = useLatestLoad([slot.settled, enrolled, credentialKey, passkeysSettled], getTwoFactorStatus);
   // #1281 — counts returns to the summary with no dialog to take focus (a
   // Cancel, or a Replace that issues no codes), so the screen can move focus
   // to where the user goes back to.

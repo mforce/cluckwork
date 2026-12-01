@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { refreshTokens } from "../../api/client";
 import { listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
+import { currentUserHasPasskey } from "../../auth/claims";
 import { createPasskey, passkeysSupported } from "../../auth/passkey";
 import type { Passkey } from "../../api/cluckwork";
 import { useAuth } from "../../auth/useAuth";
@@ -38,18 +40,28 @@ function browserError(err: unknown): Error {
 // Add's and Remove's step-up, with the passkey Remove acts on.
 type PasskeyStepUp = { kind: "add" } | { kind: "remove"; passkey: Passkey };
 
-export function usePasskeys() {
-  const { isAuthenticated, credentialKey } = useAuth();
+export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
+  passkeysOff?: boolean;
+  onPasskeysOff?: () => void;
+} = {}) {
+  const { isAuthenticated, twoFactor: enrolled, credentialKey } = useAuth();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
-  const stepUp = useStepUpDialog<PasskeyStepUp>(dialog);
   const list = useLatestLoad([credentialKey], listPasskeys);
+  const stepUp = useStepUpDialog<PasskeyStepUp>({
+    ...dialog,
+    passkeysOff: passkeysOff || list.data?.enabled === false,
+    onPasskeysOff,
+  });
   const [flow, setFlow] = useState<PasskeyFlow>(LIST);
   const [renaming, setRenaming] = useState<Passkey | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   // Counts returns from the flow to the list, so the page can move focus to
   // where the user comes back: the control that started the flow is gone.
   const [backToList, setBackToList] = useState(0);
+  // Bumped whenever a passkey is registered or removed so sibling Security
+  // panels (two-factor status) reload the current passkey count.
+  const [settled, setSettled] = useState(0);
 
   // #308 — a grant never outlives the session.
   useEffect(() => {
@@ -100,6 +112,7 @@ export function usePasskeys() {
       await removePasskey(target.passkey.id, grant);
       if (!current()) return;
       list.retry();
+      setSettled((n) => n + 1);
       setMessage(i18n.t("account:passkeyRemovedMessage"));
       stepUp.close();
     }, { dialog: target.kind });
@@ -149,8 +162,13 @@ export function usePasskeys() {
       const passkey = await registerPasskey(
         { ceremony, credential, name: chosen }, grant,
       );
+      // #1443 — registering a first passkey beside an existing authenticator
+      // app answers 201 with no token pair, so refresh once to pick up the new
+      // "passkey" claim through AuthContext's onTokensChanged callback.
+      if (enrolled && !currentUserHasPasskey()) await refreshTokens().catch(() => undefined);
       if (!current()) return;
       list.retry();
+      setSettled((n) => n + 1);
       dismissDialog("create");
       setFlow({ step: "created", name: passkey.name ?? chosen });
     });
@@ -163,7 +181,7 @@ export function usePasskeys() {
   }
 
   return {
-    list, flow, stepUp, renaming, message, dialog, backToList,
+    list, flow, stepUp, renaming, message, dialog, backToList, settled,
     openAdd, openRemove, openRename, closeRename, onStepUp, onRename, onCreate, leaveFlow,
   };
 }

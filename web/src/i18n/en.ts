@@ -319,6 +319,7 @@ export const en = {
     passwordMismatchError: "The new passwords don't match.",
     passwordTooShortError: "The new password must be at least {{min}} characters.",
     passwordChangedMessage: "Password changed. Any other devices have been signed out.",
+    changePasswordPasskeyHint: "You will confirm with your passkey.",
 
     // #1277 — the Security section: the user's own two-factor authentication.
     securityHeading: "Security",
@@ -346,7 +347,9 @@ export const en = {
     requiredBody: "Every Owner must use two-factor authentication. Set it up now to keep using Cluckwork. You need your password and an authenticator app on your phone.",
     requiredSignOut: "Sign out",
     deadlineBanner: "Every Owner must use two-factor authentication. Set it up by {{deadline}}.",
-    turnOffRequired: "Every Owner must keep two-factor authentication on, so you can't turn it off.",
+    turnOffRequired: "You cannot turn off your last factor. Set up a passkey first.",
+    turnOffRequiredNoPasskey: "Every Owner must keep two-factor authentication on, so you can't turn it off.",
+    turnOffHintWithPasskeys: "Your passkeys will still be available after you turn off two-factor authentication.",
     setUpTitle: "Set up two-factor authentication",
     setUpBody: "You add Cluckwork to an authenticator app on your phone, then confirm a code from it.",
     replaceTitle: "Replace your authenticator app?",
@@ -445,6 +448,11 @@ export const en = {
     passkeyUnsupported: "This browser or device does not support passkeys.",
     passkeyUnsupportedHint: "Try a supported browser or another device.",
     backToSecurityButton: "Back to Security",
+    // #1443 — Owner last-factor lock and one-passkey backup suggestion.
+    passkeyLastFactor: "Cannot remove your last factor. Set up another passkey or the authenticator app first.",
+    passkeyLastFactorOff: "Cannot remove your last factor. Set up the authenticator app first.",
+    passkeyBackupSuggestion: "Add a second passkey or set up the authenticator app, so you have another way in.",
+    passkeyBackupSuggestionOff: "Set up the authenticator app, so you have another way in.",
   },
   // #799 — Connected apps: the Account panel and the Owner's farm-wide page.
   connectedApps: {
@@ -490,7 +498,8 @@ export const en = {
   // (e.g. "Me.Language.Format"). With keySeparator:false (see init) these are
   // literal flat keys, not nested paths. Filled in Task 4.
   errors: {
-    "Auth.OwnerCannotTurnOffTwoFactor": "Every Owner must keep two-factor authentication on, so you can't turn it off.",
+    "Auth.OwnerCannotTurnOffTwoFactor": "You cannot turn off your last factor. Set up a passkey first.",
+    "Auth.LastFactor": "Cannot remove your last factor. Set up another passkey or the authenticator app first.",
     // #1280 — step-up and Owner refusals shared by the Users routes, and the
     // two-factor reset's own self-target refusal.
     "Identity.StepUpRequired": "Your confirmation is no longer valid. Enter your current password again, and a new code if you use two-factor authentication.",

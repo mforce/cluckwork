@@ -249,6 +249,7 @@ export const es = {
     passwordMismatchError: "Las nuevas contraseñas no coinciden.",
     passwordTooShortError: "La nueva contraseña debe tener al menos {{min}} caracteres.",
     passwordChangedMessage: "Contraseña cambiada. Se cerró la sesión en los demás dispositivos.",
+    changePasswordPasskeyHint: "Confirmará con su llave de acceso.",
 
     // #1277 — la sección Seguridad: la autenticación en dos pasos del usuario.
     securityHeading: "Seguridad",
@@ -276,7 +277,9 @@ export const es = {
     requiredBody: "Todo propietario debe usar la autenticación en dos pasos. Configúrela ahora para seguir usando Cluckwork. Necesita su contraseña y una aplicación de autenticación en su teléfono.",
     requiredSignOut: "Cerrar sesión",
     deadlineBanner: "Todo propietario debe usar la autenticación en dos pasos. Configúrela a más tardar el {{deadline}}.",
-    turnOffRequired: "Todo propietario debe mantener activada la autenticación en dos pasos, así que no puede desactivarla.",
+    turnOffRequired: "No puede desactivar su último factor. Configure primero una llave de acceso.",
+    turnOffRequiredNoPasskey: "Todo propietario debe mantener activada la autenticación en dos pasos, así que no puede desactivarla.",
+    turnOffHintWithPasskeys: "Sus llaves de acceso seguirán disponibles después de desactivar la autenticación en dos pasos.",
     setUpTitle: "Configurar la autenticación en dos pasos",
     setUpBody: "Agregará Cluckwork a una aplicación de autenticación en su teléfono y luego confirmará un código de ella.",
     replaceTitle: "¿Reemplazar su aplicación de autenticación?",
@@ -375,6 +378,10 @@ export const es = {
     passkeyUnsupported: "Este navegador o dispositivo no admite llaves de acceso.",
     passkeyUnsupportedHint: "Pruebe con un navegador compatible u otro dispositivo.",
     backToSecurityButton: "Volver a Seguridad",
+    passkeyLastFactor: "No puede quitar su último factor. Configure primero otra llave de acceso o la aplicación de autenticación.",
+    passkeyLastFactorOff: "No puede quitar su último factor. Configure primero la aplicación de autenticación.",
+    passkeyBackupSuggestion: "Agregue una segunda llave de acceso o configure la aplicación de autenticación para tener otra forma de entrar.",
+    passkeyBackupSuggestionOff: "Configure la aplicación de autenticación para tener otra forma de entrar.",
   },
   // #799 — Connected apps: the Account panel and the Owner's farm-wide page.
   connectedApps: {
@@ -417,7 +424,8 @@ export const es = {
     farmEmpty: "Nadie de esta granja ha conectado una aplicación.",
   },
   errors: {
-    "Auth.OwnerCannotTurnOffTwoFactor": "Todo propietario debe mantener activada la autenticación en dos pasos, así que no puede desactivarla.",
+    "Auth.OwnerCannotTurnOffTwoFactor": "No puede desactivar su último factor. Configure primero una llave de acceso.",
+    "Auth.LastFactor": "No puede quitar su último factor. Configure primero otra llave de acceso o la aplicación de autenticación.",
     "Identity.StepUpRequired": "Su confirmación ya no es válida. Vuelva a ingresar su contraseña actual y, si usa la autenticación en dos pasos, un código nuevo.",
     "Auth.Forbidden": "No tiene permiso para hacer esto.",
     "Users.CannotResetOwnTwoFactor": "No puede restablecer su propia autenticación en dos pasos. Pida a otro propietario.",

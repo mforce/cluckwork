@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { AccountPage } from "../AccountPage";
 import { renderWithProviders } from "../../test/renderWithProviders";
@@ -10,7 +10,8 @@ import { MeContext } from "../../session/SessionContext";
 import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "./recoveryCodes";
 import { getTwoFactorStatus, listMyConnectedApps, listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
 import type { Passkey, PasskeyList } from "../../api/cluckwork";
-import { ApiError, stepUp } from "../../api/client";
+import { ApiError, refreshTokens, stepUp } from "../../api/client";
+import { assertStepUpPasskey } from "../../auth/passkey";
 import { parseError } from "../../api/errors";
 import i18n from "../../i18n";
 import { freshCode } from "../../test/codes";
@@ -33,9 +34,14 @@ vi.mock("../../api/cluckwork", async (importOriginal) => ({
 vi.mock("../../api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/client")>(),
   stepUp: vi.fn(),
+  refreshTokens: vi.fn(),
   logout: vi.fn(),
   setOnTokensChanged: vi.fn(),
   setOnUnauthenticated: vi.fn(),
+}));
+vi.mock("../../auth/passkey", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../auth/passkey")>(),
+  assertStepUpPasskey: vi.fn(),
 }));
 
 const mockList = vi.mocked(listPasskeys);
@@ -894,5 +900,115 @@ describe("after a refusal", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     expect(await within(section()).findByText(t("passkeysEmpty"))).toBeInTheDocument();
+  });
+});
+
+describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)", () => {
+  const OWNER = { sub: "u1", role: "Admin" };
+  const OWNER_PASSKEY = { ...OWNER, passkey: "true" };
+  const DEADLINE = new Date(Date.now() + 86_400_000).toISOString();
+
+  it("hides Remove and shows the explanation on an Owner's last passkey while requiredBy is set (Q4)", async () => {
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, requiredBy: DEADLINE, passkeys: 1 });
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
+
+    expect(within(section()).queryByRole("button", { name: t("removeButton") })).not.toBeInTheDocument();
+    expect(within(section()).getByText(t("passkeyLastFactor"))).toBeInTheDocument();
+    expect(within(section()).getByRole("button", { name: t("renameButton") })).toBeEnabled();
+  });
+
+  it("uses no second-passkey wording in the last-factor explanation when passkeys are off (Amendment F)", async () => {
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, requiredBy: DEADLINE, passkeys: 1 });
+    await renderAccount({ enabled: false, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
+
+    expect(within(section()).queryByRole("button", { name: t("removeButton") })).not.toBeInTheDocument();
+    expect(within(section()).getByText(t("passkeyLastFactorOff"))).toBeInTheDocument();
+  });
+
+  it("keeps Remove available when the Owner has 2 passkeys, or has the app on, or when requiredBy is absent", async () => {
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, requiredBy: DEADLINE, passkeys: 2 });
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "A" }), passkey({ name: "B" })] }, OWNER_PASSKEY);
+    expect(within(section()).getAllByRole("button", { name: t("removeButton") })).toHaveLength(2);
+    cleanup();
+
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, requiredBy: DEADLINE, passkeys: 1 });
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "A" })] }, { ...OWNER_PASSKEY, two_factor: "true" });
+    expect(within(section()).getByRole("button", { name: t("removeButton") })).toBeEnabled();
+    cleanup();
+
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, passkeys: 1 });
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "A" })] }, OWNER_PASSKEY);
+    expect(within(section()).getByRole("button", { name: t("removeButton") })).toBeEnabled();
+  });
+
+  it("shows errors:Auth.LastFactor when a stale screen hits 409 Auth.LastFactor on removal", async () => {
+    const key = passkey({ name: "Phone" });
+    await renderAccount({ enabled: true, passkeys: [key] }, OWNER);
+    mockRemove.mockRejectedValueOnce(await parseError(new Response(
+      JSON.stringify({ title: "Auth.LastFactor", detail: "Last factor." }),
+      { status: 409, headers: { "Content-Type": "application/problem+json" } },
+    )));
+
+    await press(t("removeButton"), section());
+    fireEvent.change(within(dialog()).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
+    await press(t("removePasskeyButton"), dialog());
+
+    expect(await within(dialog()).findByText(i18n.t("errors:Auth.LastFactor"))).toBeInTheDocument();
+  });
+
+  it("shows the backup suggestion for an Owner with 1 passkey and no app (even without requiredBy), without second-passkey wording when off (Q5 & Amendment F)", async () => {
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, passkeys: 1 });
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
+    expect(within(section()).getByText(t("passkeyBackupSuggestion"))).toBeInTheDocument();
+    cleanup();
+
+    await renderAccount({ enabled: false, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
+    expect(within(section()).getByText(t("passkeyBackupSuggestionOff"))).toBeInTheDocument();
+    expect(within(section()).queryByText(t("passkeyBackupSuggestion"))).not.toBeInTheDocument();
+    cleanup();
+
+    // Not shown for a non-Owner (Manager or Worker)
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, { sub: "u1", role: "Manager", passkey: "true" });
+    expect(within(section()).queryByText(t("passkeyBackupSuggestion"))).not.toBeInTheDocument();
+    cleanup();
+
+    // Not shown when the Owner has 2 passkeys
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, passkeys: 2 });
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "A" }), passkey({ name: "B" })] }, OWNER_PASSKEY);
+    expect(within(section()).queryByText(t("passkeyBackupSuggestion"))).not.toBeInTheDocument();
+  });
+
+  it("Add passkey confirms in one step with a passkey keeping Continue label (Q1)", async () => {
+    const answer = {
+      ceremony: crypto.randomUUID(),
+      credential: { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" } as unknown as AuthenticationResponseJSON,
+    };
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(answer);
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
+
+    await press(t("addPasskeyButton"), section());
+    expect(within(dialog()).getByText(i18n.t("auth:passkeyStepUpIntro"))).toBeInTheDocument();
+    await press(t("continueButton"), dialog());
+
+    expect(mockStepUp).toHaveBeenCalledWith({ passkey: answer });
+    expect(await screen.findByRole("heading", { name: t("createPasskeyHeading") })).toBeInTheDocument();
+  });
+
+  it("refreshes session tokens after registering a first passkey beside an existing authenticator app (Amendment B)", async () => {
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 0 });
+    vi.mocked(refreshTokens).mockResolvedValue("fresh-at");
+    mockStart.mockResolvedValueOnce({ ceremony: crypto.randomUUID(), options: {} as PublicKeyCredentialCreationOptionsJSON });
+    create.mockResolvedValueOnce(credential().value);
+    mockRegister.mockResolvedValueOnce(passkey({ name: "Phone" }));
+
+    await renderAccount({ enabled: true, passkeys: [] }, ENROLLED);
+    await press(t("addPasskeyButton"), section());
+    fireEvent.change(within(dialog()).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
+    fireEvent.change(within(dialog()).getByLabelText(/Authenticator or recovery code/), { target: { value: freshCode() } });
+    await press(t("continueButton"), dialog());
+    await press(t("createPasskeyButton"));
+
+    expect(await screen.findByRole("heading", { name: t("passkeyCreatedHeading") })).toBeInTheDocument();
+    expect(refreshTokens).toHaveBeenCalledTimes(1);
   });
 });
