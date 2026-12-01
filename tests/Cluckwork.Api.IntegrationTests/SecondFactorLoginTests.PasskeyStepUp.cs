@@ -367,9 +367,14 @@ public sealed partial class SecondFactorLoginTests
         Assert.False(await CeremonyExistsAsync(ceremony.Id));
     }
 
-    // A direct caller sending a code beside a passkey is refused as sending both proofs.
-    [Fact]
-    public async Task IssueAsync_WithBothCodeAndPasskey_Throws()
+    // A direct caller sending a non-blank password or code beside a passkey is
+    // refused; a blank one counts as absent, matching the HTTP validator.
+    [Theory]
+    [InlineData("password", "")]
+    [InlineData("password", "   ")]
+    [InlineData("code", "")]
+    [InlineData("code", "   ")]
+    public async Task IssueAsync_WithBlankPasswordOrCodeBesidePasskey_MintsGrant(string field, string value)
     {
         var (user, client, _) = await SignedInPasskeyUserAsync();
         var ceremony = await StartStepUpPasskeyAsync(client);
@@ -379,8 +384,34 @@ public sealed partial class SecondFactorLoginTests
         scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
         var stepUp = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IStepUpGrantService>();
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            stepUp.IssueAsync(user.AccountId, user.UserId, currentPassword: null, code: "123456", passkey));
+        var result = await stepUp.IssueAsync(
+            user.AccountId, user.UserId,
+            currentPassword: field == "password" ? value : null,
+            code: field == "code" ? value : null,
+            passkey);
+
+        Assert.True(result.IsSuccess);
+        Assert.False(await CeremonyExistsAsync(ceremony.Id));
+    }
+
+    [Theory]
+    [InlineData("password")]
+    [InlineData("code")]
+    public async Task IssueAsync_WithNonBlankPasswordOrCodeBesidePasskey_Throws(string field)
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var passkey = new SecondFactorInput.Passkey(ceremony.Id, user.Key.Assert(ceremony.Options), "localhost");
+
+        using var scope = factory.Services.CreateScope();
+        scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
+        var stepUp = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IStepUpGrantService>();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => stepUp.IssueAsync(
+            user.AccountId, user.UserId,
+            currentPassword: field == "password" ? TestHarness.Password : null,
+            code: field == "code" ? "123456" : null,
+            passkey));
         Assert.True(await CeremonyExistsAsync(ceremony.Id));
     }
 

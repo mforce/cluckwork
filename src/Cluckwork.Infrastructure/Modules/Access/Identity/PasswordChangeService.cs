@@ -19,6 +19,9 @@ internal sealed class PasswordChangeService(
         Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
         SecondFactorInput.Passkey? passkey, CancellationToken ct = default)
     {
+        if (passkey is not null && !string.IsNullOrWhiteSpace(code))
+            throw new ArgumentException("Send either a code or a passkey, not both.", nameof(passkey));
+
         var user = await userManager.FindByIdAsync(userId.ToString());
         if (user is null || user.AccountId != accountId)
             return Result.Failure<TokenPair>(CurrentPasswordCheck.Incorrect);

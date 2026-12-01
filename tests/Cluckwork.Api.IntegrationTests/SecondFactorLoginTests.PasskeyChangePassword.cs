@@ -3,6 +3,7 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -279,5 +280,43 @@ public sealed partial class SecondFactorLoginTests
         Assert.True(await CeremonyExistsAsync(ceremonyId), "a wrong current password consumed the ceremony");
         Assert.True(await PasswordSignsInAsync(email, TestHarness.Password));
         Assert.False(await PasswordSignsInAsync(email, NewPassword));
+    }
+
+    // A direct caller sending a blank code beside a passkey counts as absent;
+    // a non-blank code beside a passkey throws without spending the ceremony.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ChangeOwnPasswordAsync_WithBlankCodeBesidePasskey_ChangesPassword(string code)
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var passkey = new SecondFactorInput.Passkey(ceremony.Id, user.Key.Assert(ceremony.Options), "localhost");
+
+        using var scope = factory.Services.CreateScope();
+        scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
+        var passwords = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IPasswordChangeService>();
+
+        var result = await passwords.ChangeOwnPasswordAsync(
+            user.AccountId, user.UserId, TestHarness.Password, NewPassword, code, passkey);
+
+        Assert.True(result.IsSuccess);
+        Assert.False(await CeremonyExistsAsync(ceremony.Id));
+    }
+
+    [Fact]
+    public async Task ChangeOwnPasswordAsync_WithNonBlankCodeBesidePasskey_Throws()
+    {
+        var (user, client, _) = await SignedInPasskeyUserAsync();
+        var ceremony = await StartStepUpPasskeyAsync(client);
+        var passkey = new SecondFactorInput.Passkey(ceremony.Id, user.Key.Assert(ceremony.Options), "localhost");
+
+        using var scope = factory.Services.CreateScope();
+        scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
+        var passwords = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IPasswordChangeService>();
+
+        await Assert.ThrowsAsync<ArgumentException>(() => passwords.ChangeOwnPasswordAsync(
+            user.AccountId, user.UserId, TestHarness.Password, NewPassword, code: "123456", passkey));
+        Assert.True(await CeremonyExistsAsync(ceremony.Id));
     }
 }

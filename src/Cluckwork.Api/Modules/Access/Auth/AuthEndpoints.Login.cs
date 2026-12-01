@@ -168,7 +168,7 @@ public static partial class AuthEndpoints
         SecondFactorLoginRequest request, HttpRequest http, IAccessModule access, HttpResponse response,
         IWebHostEnvironment env, CancellationToken ct)
     {
-        if (request.Passkey is not null && request.Code is not null)
+        if (request.Passkey is not null && !string.IsNullOrWhiteSpace(request.Code))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["passkey"] = ["Send a code or a passkey, not both."] });
         if (!TryReadPasskey(request.Passkey, http, out var passkey, out var invalid)) return invalid;
         SecondFactorInput input = passkey is not null ? passkey : new SecondFactorInput.Code(request.Code);

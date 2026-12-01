@@ -231,6 +231,28 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync(pending.Challenge, await factory.NextTotpCodeAsync(user.Email))).StatusCode);
     }
 
+    // An empty or whitespace-only code beside a passkey counts as absent,
+    // matching step-up and change-password.
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ASecondStepWithABlankCodeBesideAPasskey_CountsCodeAsAbsent_AndSignsIn(string code)
+    {
+        var user = await AppAndPasskeyUserAsync();
+        var pending = await factory.PasswordStepAsync(user.Email);
+        var ceremony = await StartSecondStepAsync(pending.Challenge);
+
+        var response = await Anonymous().PostAsJsonAsync(TestHarness.SecondFactorPath, new
+        {
+            challenge = pending.Challenge,
+            code,
+            passkey = new { ceremony = ceremony.Id, credential = Credential(user.Key.Assert(ceremony.Options)) },
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(await CeremonyExistsAsync(ceremony.Id));
+    }
+
     // A passkey answer with no credential object is refused at the route
     // before the module runs, keeping the ceremony and logging no event.
     [Fact]
