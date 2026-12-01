@@ -102,6 +102,8 @@ internal sealed class PasskeyService(
             // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
             if (await sessions.CurrentActingUserAsync(accountId, userId, credentialEpoch, token) is not { } user)
                 return Result.Failure<TokenPair>(UserSessionControl.CredentialsSuperseded);
+            // Counts rows through ListAsync rather than reading PasskeyCount so
+            // PasskeyService needs no PasskeyOwnershipTests row; G7.13 keeps the two equal.
             if (keepLastFactor && TwoFactorCredentials.PasskeyRemovalLeavesNoFactor(
                 hasAuthenticator: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Authenticator),
                 passkeyCount: (await passkeys.ListAsync(accountId, userId, token)).Count))

@@ -161,7 +161,8 @@ public sealed class AccessModule(
 
     // #1274 decision 8, #1443: an Owner keeps at least one factor while
     // RequireForOwners is on. The untracked read refuses before the grant is
-    // spent; TurnOffTwoFactorAsync re-checks under the user-row lock.
+    // spent; IdentityProvider.TurnOffTwoFactorAsync and
+    // PasskeyService.RemovePasskeyAsync re-check under the user-row lock.
     public Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, bool keepLastFactor, CancellationToken ct) =>
         WithLastFactorGuardAsync(accountId, userId, stepUpToken, keepLastFactor: keepLastFactor,
