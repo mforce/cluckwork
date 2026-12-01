@@ -164,7 +164,7 @@ describe("useStepUpProof", () => {
     expect(mockStepUp).not.toHaveBeenCalled();
   });
 
-  it("aborts in-flight passkey ceremony and returns null on reset or unmount", async () => {
+  it("aborts in-flight passkey ceremony and returns null on reset", async () => {
     auth.hasPasskey = true;
     let capturedSignal: AbortSignal | undefined;
     let resolveAssert!: (value: null) => void;
@@ -183,6 +183,50 @@ describe("useStepUpProof", () => {
     resolveAssert(null);
     await expect(pending).resolves.toBeNull();
     expect(mockStepUp).not.toHaveBeenCalled();
+  });
+
+  it("aborts in-flight passkey ceremony and returns null on unmount", async () => {
+    auth.hasPasskey = true;
+    let capturedSignal: AbortSignal | undefined;
+    let resolveAssert!: (value: ReturnType<typeof passkeyAnswer>) => void;
+    mockAssertPasskey.mockImplementationOnce((signal) => {
+      capturedSignal = signal;
+      return new Promise((resolve) => { resolveAssert = resolve; });
+    });
+
+    const view = renderHook(() => useStepUpProof());
+    let pending!: Promise<string | null>;
+    act(() => { pending = view.result.current.prove(); });
+    expect(capturedSignal?.aborted).toBe(false);
+
+    view.unmount();
+    expect(capturedSignal?.aborted).toBe(true);
+    resolveAssert(passkeyAnswer());
+    await expect(pending).resolves.toBeNull();
+    expect(mockStepUp).not.toHaveBeenCalled();
+  });
+
+  it("discards a stepUp grant that arrives after reset, method switch, or unmount", async () => {
+    auth.hasPasskey = true;
+    auth.twoFactor = true;
+
+    for (const action of ["reset", "switch", "unmount"] as const) {
+      let resolveStepUp!: (value: { token: string; expiresAt: string }) => void;
+      mockAssertPasskey.mockResolvedValueOnce(passkeyAnswer());
+      mockStepUp.mockImplementationOnce(() => new Promise((resolve) => { resolveStepUp = resolve; }));
+
+      const view = renderHook(() => useStepUpProof());
+      let pending!: Promise<string | null>;
+      act(() => { pending = view.result.current.prove(); });
+      await act(async () => { await Promise.resolve(); });
+
+      if (action === "reset") act(() => view.result.current.reset());
+      else if (action === "switch") act(() => view.result.current.switchMethod());
+      else view.unmount();
+
+      resolveStepUp({ token: `late-${action}`, expiresAt: "2099-01-01T00:00:00Z" });
+      await expect(pending).resolves.toBeNull();
+    }
   });
 
   it("flips to unavailable (passkey-only) or password+code (with app) on live 404 Passkeys.Off", async () => {

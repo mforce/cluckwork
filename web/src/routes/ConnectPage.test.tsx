@@ -713,4 +713,83 @@ describe("ConnectPage passkey step-up (#1443)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("errors:Auth.PasskeyRefused"));
     expect(approveConsent).not.toHaveBeenCalled();
   });
+
+  it("does not approve or redirect when stepUp resolves after unmount or returns null on 404 Passkeys.Off", async () => {
+    vi.mocked(askConsent).mockResolvedValue(REQUEST);
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+    let resolveStepUp!: (value: { token: string; expiresAt: string }) => void;
+    vi.mocked(stepUp).mockImplementationOnce(() => new Promise((r) => { resolveStepUp = r; }));
+    vi.mocked(approveConsent).mockResolvedValue({ redirectUri: "http://127.0.0.1:5000/cb?code=late" });
+
+    const view = renderWithProviders(<ConnectPage />, {
+      route: `/connect${SEARCH}`,
+      token: { sub: "u1", role: "Manager", passkey: "true" },
+      me: { id: "u1", email: "m@farm.test", name: null, role: "Manager", language: null, preferredStepperUnit: null },
+      farm: account(),
+    });
+    const allowBtn = await screen.findByRole("button", { name: "Allow" });
+    fireEvent.click(allowBtn);
+    await waitFor(() => expect(stepUp).toHaveBeenCalledTimes(1));
+
+    view.unmount();
+    await act(async () => { resolveStepUp({ token: "late-grant", expiresAt: "2099-01-01T00:00:00Z" }); });
+    expect(approveConsent).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+
+    // Null grant on live 404 Passkeys.Off sends no approveConsent write.
+    vi.mocked(assertStepUpPasskey).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+    await show(REQUEST, "Manager", { passkey: "true" });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Allow" })); });
+    expect(approveConsent).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
+  });
+
+  it("aborts in-flight passkey prompt, clears prior error, and ignores late approval when search changes", async () => {
+    const reqA: ConsentRequest = { ...REQUEST, clientId: "appA", clientName: "App A" };
+    const reqB: ConsentRequest = { ...REQUEST, clientId: "appB", clientName: "App B" };
+    vi.mocked(askConsent).mockImplementation(async (s) => (s.includes("appB") ? reqB : reqA));
+    let signalA: AbortSignal | undefined;
+    vi.mocked(assertStepUpPasskey)
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce((s) => {
+        signalA = s;
+        return new Promise((resolve) => { s?.addEventListener("abort", () => resolve(null), { once: true }); });
+      });
+
+    renderWithProviders(
+      <>
+        <Link to="/connect?client_id=appB">Switch consent</Link>
+        <Routes><Route path="/connect" element={<ConnectPage />} /></Routes>
+      </>,
+      {
+        route: "/connect?client_id=appA",
+        token: { sub: "u1", role: "Manager", passkey: "true" },
+        me: { id: "u1", email: "m@farm.test", name: null, role: "Manager", language: null, preferredStepperUnit: null },
+        farm: account(),
+      },
+    );
+    expect(await screen.findByRole("heading", { name: /App A/ })).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Allow" })); });
+    expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("auth:passkeyStepUpCancelled"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(signalA?.aborted).toBe(false));
+
+    fireEvent.click(screen.getByRole("link", { name: "Switch consent" }));
+    expect(await screen.findByRole("heading", { name: /App B/ })).toBeInTheDocument();
+    expect(signalA?.aborted).toBe(true);
+    expect(screen.queryByText(i18n.t("auth:passkeyStepUpCancelled"))).not.toBeInTheDocument();
+
+    // Also prove a late approveConsent resolution for App B after switching back never redirects.
+    let resolveApprove!: (v: { redirectUri: string }) => void;
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+    vi.mocked(stepUp).mockResolvedValueOnce({ token: "g-b", expiresAt: "2099-01-01T00:00:00Z" });
+    vi.mocked(approveConsent).mockImplementationOnce(() => new Promise((r) => { resolveApprove = r; }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(approveConsent).toHaveBeenCalledTimes(1));
+
+    cleanup();
+    await act(async () => { resolveApprove({ redirectUri: "http://127.0.0.1:5000/cb?code=stale" }); });
+    expect(assign).not.toHaveBeenCalled();
+  });
 });

@@ -76,11 +76,12 @@ afterEach(() => {
 });
 
 async function renderUsers(claims: Record<string, unknown> = { passkey: "true" }) {
-  renderWithProviders(<UsersPage />, {
+  const view = renderWithProviders(<UsersPage />, {
     token: { sub: "u1", role: "Admin", credential_epoch: 1, ...claims },
     me: { id: "u1", email: "owner@farm.test", name: null, role: "Admin", language: null, preferredStepperUnit: null },
   });
   await screen.findByText("worker@farm.test");
+  return view;
 }
 
 function openInspectorAction(email: RegExp, action: RegExp) {
@@ -271,5 +272,48 @@ describe("UsersPage passkey step-up (#1443)", () => {
     await act(async () => { fireEvent.click(within(dialog()).getByRole("button", { name: "Change role" })); });
     expect(within(dialog()).getByRole("alert")).toHaveTextContent(i18n.t("errors:Auth.PasskeyRefused"));
     expect(changeUserRole).not.toHaveBeenCalled();
+  });
+
+  it("sends no write when prove() returns null on live 404 Passkeys.Off across every Users caller", async () => {
+    const first = await renderUsers({ passkey: "true" });
+
+    // Create user
+    mockAssertPasskey.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+    fireEvent.click(screen.getByRole("button", { name: "New user" }));
+    fireEvent.change(within(dialog()).getByLabelText("Email *"), { target: { value: "n@farm.test" } });
+    fireEvent.change(within(dialog()).getAllByLabelText(/Password/)[0]!, { target: { value: crypto.randomUUID() } });
+    await act(async () => { fireEvent.click(within(dialog()).getByRole("button", { name: "Create user" })); });
+    expect(createUser).not.toHaveBeenCalled();
+    expect(within(dialog()).getByRole("button", { name: "Create user" })).toBeDisabled();
+    first.unmount();
+
+    // Fresh page mount for Change role, Set password, Change email, Disable, Factor reset, Flock access
+    for (const check of [
+      { open: () => openInspectorAction(/worker@farm.test/, /^role$/i), submit: "Change role", fn: changeUserRole },
+      { open: () => {
+        openInspectorAction(/worker@farm.test/, /^password$/i);
+        const pw = crypto.randomUUID();
+        fireEvent.change(within(dialog()).getByLabelText(/New password/), { target: { value: pw } });
+        fireEvent.change(within(dialog()).getByLabelText(/Confirm new password/), { target: { value: pw } });
+      }, submit: "Set password", fn: setUserPassword },
+      { open: () => {
+        openInspectorAction(/worker@farm.test/, /change email/i);
+        fireEvent.change(within(dialog()).getByLabelText("Login email"), { target: { value: "m@farm.test" } });
+      }, submit: "Change email", fn: changeUserEmail },
+      { open: () => openInspectorAction(/worker@farm.test/, /^disable$/i), submit: "Disable", fn: disableUser },
+      { open: () => openInspectorAction(/worker@farm.test/, /reset two-factor/i), submit: "Reset two-factor", fn: resetUserTwoFactor },
+      { open: async () => {
+        openInspectorAction(/worker@farm.test/, /^flocks$/i);
+        const dlg = await screen.findByRole("dialog");
+        await within(dlg).findByRole("listitem");
+      }, submit: "remove", fn: unassignFlock },
+    ]) {
+      const view = await renderUsers({ passkey: "true" });
+      mockAssertPasskey.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+      await check.open();
+      await act(async () => { fireEvent.click(within(dialog()).getByRole("button", { name: check.submit })); });
+      expect(check.fn).not.toHaveBeenCalled();
+      view.unmount();
+    }
   });
 });

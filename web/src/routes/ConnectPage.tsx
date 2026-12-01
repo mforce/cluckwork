@@ -59,10 +59,23 @@ export function ConnectPage() {
   const [error, setError] = useState<string | null>(null);
   const { passkeysOff, markPasskeysOff } = usePasskeysEnabled();
   const proof = useStepUpProof({ passkeysOff, onPasskeysOff: markPasskeysOff, onSwitch: () => setError(null) });
+  const { reset: resetProof } = proof;
+  const activeSearchRef = useRef<string | null>(search);
   const { busy, run } = usePendingAction();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const wrongPassword = error === t("wrongPassword");
+
+  // A new OAuth request or leaving the screen discards any pending proof or
+  // prior error so one app's ceremony never approves or redirects for another.
+  useEffect(() => {
+    activeSearchRef.current = search;
+    resetProof();
+    setError(null);
+    return () => {
+      activeSearchRef.current = null;
+    };
+  }, [search, resetProof]);
 
   // A screen reader starts at the request, and a phone keeps its keyboard closed until
   // the user reaches the password. Only a wrong password sends focus back to the field.
@@ -111,13 +124,17 @@ export function ConnectPage() {
       try {
         grant = await proof.prove();
       } catch (err) {
+        if (activeSearchRef.current !== asked) return;
         setError(stepUpMessage(err));
         return;
       }
-      if (!grant) return;
+      if (!grant || activeSearchRef.current !== asked) return;
       try {
-        follow(await approveConsent(asked, grant, selected), read);
+        const answer = await approveConsent(asked, grant, selected);
+        if (activeSearchRef.current !== asked) return;
+        follow(answer, read);
       } catch (err) {
+        if (activeSearchRef.current !== asked) return;
         if (isOff(err)) setOutcome({ read, kind: "off" });
         else setError(t("failed"));
       }
@@ -125,11 +142,16 @@ export function ConnectPage() {
   }
 
   async function cancel() {
+    const asked = search;
+    const read = ask.data;
     await run("cancel", async () => {
       setError(null);
       try {
-        follow(await declineConsent(search), ask.data);
+        const answer = await declineConsent(asked);
+        if (activeSearchRef.current !== asked) return;
+        follow(answer, read);
       } catch {
+        if (activeSearchRef.current !== asked) return;
         setError(t("failed"));
       }
     });

@@ -42,8 +42,10 @@ export function useStepUpProof({
   const [code, setCode] = useState("");
   const [runtimeOffKey, setRuntimeOffKey] = useState<string | null | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
+  const proveGenRef = useRef(0);
 
   const reset = useCallback(() => {
+    proveGenRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     setChoice("passkey");
@@ -52,6 +54,7 @@ export function useStepUpProof({
   }, []);
 
   const switchMethod = useCallback(() => {
+    proveGenRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     setChoice((prev) => (prev === "passkey" ? "password" : "passkey"));
@@ -61,6 +64,7 @@ export function useStepUpProof({
   }, [onSwitch]);
 
   useEffect(() => () => {
+    proveGenRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
   }, []);
@@ -91,6 +95,7 @@ export function useStepUpProof({
 
   async function prove(): Promise<string | null> {
     if (state.kind === "unavailable") return null;
+    const startedGen = proveGenRef.current;
     let controller: AbortController | null = null;
     try {
       let input: StepUpInput;
@@ -99,7 +104,7 @@ export function useStepUpProof({
         controller = new AbortController();
         abortRef.current = controller;
         const answer = await assertStepUpPasskey(controller.signal);
-        if (controller.signal.aborted) return null;
+        if (controller.signal.aborted || proveGenRef.current !== startedGen) return null;
         if (answer === null) throw new PasskeyCancelledError();
         input = { passkey: answer };
       } else {
@@ -107,8 +112,11 @@ export function useStepUpProof({
         setPassword("");
         setCode("");
       }
-      return (await stepUp(input)).token;
+      const grant = await stepUp(input);
+      if (proveGenRef.current !== startedGen) return null;
+      return grant.token;
     } catch (err) {
+      if (proveGenRef.current !== startedGen) return null;
       if (state.kind === "passkey" && isProblem(err, 404, "Passkeys.Off")) {
         setRuntimeOffKey(credentialKey);
         onPasskeysOff?.();
