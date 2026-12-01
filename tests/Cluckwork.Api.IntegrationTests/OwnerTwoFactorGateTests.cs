@@ -264,7 +264,11 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
         var key = new SoftwareAuthenticator();
         await factory.SeedPasskeyAsync(owner.AccountId, owner.UserId, key);
         var jwt = (await factory.PasskeySignInAsync(key)).AccessToken;
-        var grant = await factory.PasskeyStepUpGrantAsync(jwt, key);
+        var stepUpOptions = await JsonAsync(await PostAsync(jwt, "/api/v1/auth/step-up/passkey-options", null));
+        var credential = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(key.Assert(stepUpOptions.GetProperty("options")));
+        var grant = (await JsonAsync(await PostAsync(jwt, "/api/v1/auth/step-up",
+            new { passkey = new { ceremony = stepUpOptions.GetProperty("ceremony").GetGuid(), credential } })))
+            .GetProperty("token").GetString()!;
         var app = await ConnectedAppToken.IssueAsync(factory, jwt, grant: grant);
         await SetStartAsync(owner, factory.Clock.GetUtcNow() - PastTheDeadline);
 

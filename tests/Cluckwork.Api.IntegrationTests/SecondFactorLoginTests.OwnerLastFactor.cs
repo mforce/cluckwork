@@ -43,11 +43,11 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnOwnerWithTwoPasskeysAndNoApp_CanRemoveOne_AndCannotRemoveTheLast()
     {
         var (owner, client, _) = await SignedInPasskeyUserAsync(asOwner: true);
-        await factory.SeedPasskeyAsync(owner.AccountId, owner.UserId, new SoftwareAuthenticator());
-        var secondId = (await PasskeysOfAsync(owner.AccountId, owner.UserId)).Select(p => p.Id).Single(id => id != owner.Key.Id);
+        var second = new SoftwareAuthenticator();
+        await factory.SeedPasskeyAsync(owner.AccountId, owner.UserId, second);
         var firstGrant = (await GrantOf(await StepUpWithKeyAsync(client, owner.Key)))!;
 
-        var removed = await RemovePasskeyAsync(client, secondId, firstGrant);
+        var removed = await RemovePasskeyAsync(client, second.Id, firstGrant);
 
         Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
         var fresh = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(removed)).AccessToken);

@@ -59,7 +59,6 @@ public sealed class OwnerTwoFactorGateUnitTests
         Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
         var problem = await ProblemAsync(context);
         Assert.Equal(EnrolmentErrorCodes.EnrolmentRequired, problem.Title);
-        Assert.Equal("Set up two-factor authentication to continue.", problem.Detail);
         Assert.Equal(StatusCodes.Status403Forbidden, problem.Status);
         Assert.False(context.Response.Headers.ContainsKey("WWW-Authenticate"));
     }

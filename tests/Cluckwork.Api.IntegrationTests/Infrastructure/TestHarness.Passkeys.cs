@@ -74,21 +74,4 @@ internal static partial class TestHarness
         Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
         return await ReadTokensAsync(signedIn);
     }
-
-    // Mints a step-up grant with a passkey through the step-up options and
-    // finish routes.
-    public static async Task<string> PasskeyStepUpGrantAsync(
-        this CluckworkWebApplicationFactory factory, string bearer, SoftwareAuthenticator key)
-    {
-        var client = factory.CreateAuthedClient(bearer);
-        using var optionsResponse = await client.PostAsync("/api/v1/auth/step-up/passkey-options", null);
-        Assert.Equal(HttpStatusCode.OK, optionsResponse.StatusCode);
-        var options = await optionsResponse.Content.ReadFromJsonAsync<JsonElement>();
-        var credential = JsonDocument.Parse(key.Assert(options.GetProperty("options"))).RootElement;
-        using var stepUpResponse = await client.PostWithKeyAsync("/api/v1/auth/step-up", Guid.NewGuid().ToString(),
-            new { passkey = new { ceremony = options.GetProperty("ceremony").GetGuid(), credential } });
-        Assert.Equal(HttpStatusCode.OK, stepUpResponse.StatusCode);
-        var stepUp = await stepUpResponse.Content.ReadFromJsonAsync<JsonElement>();
-        return stepUp.GetProperty("token").GetString()!;
-    }
 }
