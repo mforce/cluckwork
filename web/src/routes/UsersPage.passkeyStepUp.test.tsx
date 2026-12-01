@@ -13,6 +13,7 @@ import type { User } from "../api/cluckwork";
 import { assertStepUpPasskey } from "../auth/passkey";
 import i18n from "../i18n";
 import { freshCode } from "../test/codes";
+import { passkeyAnswer, stubPublicKeyCredential } from "../test/passkeys";
 
 vi.mock("../api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../api/client")>(),
@@ -53,18 +54,13 @@ const FLOCK = {
   id: "fl-1", farmId: "farm-1", houseId: "h-1", name: "Coop B", breed: "Lohmann",
   placementDate: "2026-01-01", initialCount: 100, currentBirds: 100, status: "Active",
 };
-const PASSKEY_ANSWER = () => ({
-  ceremony: crypto.randomUUID(),
-  credential: { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" } as unknown as AuthenticationResponseJSON,
-});
-
 const mockStepUp = vi.mocked(stepUp);
 const mockAssertPasskey = vi.mocked(assertStepUpPasskey);
 const mockListPasskeys = vi.mocked(listPasskeys);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubGlobal("PublicKeyCredential", { parseRequestOptionsFromJSON: vi.fn(), parseCreationOptionsFromJSON: vi.fn() });
+  stubPublicKeyCredential(true);
   vi.mocked(listUsers).mockResolvedValue([WORKER, DISABLED]);
   vi.mocked(listFlocks).mockResolvedValue([FLOCK]);
   vi.mocked(listFlockAssignments).mockResolvedValue([
@@ -72,7 +68,7 @@ beforeEach(() => {
   ]);
   mockListPasskeys.mockResolvedValue({ enabled: true, passkeys: [] });
   mockStepUp.mockImplementation(async () => ({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" }));
-  mockAssertPasskey.mockImplementation(async () => PASSKEY_ANSWER());
+  mockAssertPasskey.mockImplementation(async () => passkeyAnswer());
 });
 
 afterEach(() => {

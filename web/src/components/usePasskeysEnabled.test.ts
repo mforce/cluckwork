@@ -1,10 +1,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listPasskeys } from "../api/cluckwork";
+import { resetAuthStub } from "../test/passkeys";
 import { usePasskeysEnabled } from "./usePasskeysEnabled";
 
 const auth = vi.hoisted(() => ({
   isAuthenticated: true,
+  twoFactor: false,
   hasPasskey: false,
   credentialKey: "u1:1" as string | null,
 }));
@@ -15,9 +17,7 @@ const mockListPasskeys = vi.mocked(listPasskeys);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  auth.isAuthenticated = true;
-  auth.hasPasskey = false;
-  auth.credentialKey = "u1:1";
+  resetAuthStub(auth);
 });
 
 describe("usePasskeysEnabled", () => {

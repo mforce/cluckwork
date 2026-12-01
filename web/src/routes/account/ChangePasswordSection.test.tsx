@@ -4,6 +4,7 @@ import { ApiError, changePassword } from "../../api/client";
 import { assertStepUpPasskey } from "../../auth/passkey";
 import i18n from "../../i18n";
 import { freshCode } from "../../test/codes";
+import { passkeyAnswer, resetAuthStub, stubPublicKeyCredential } from "../../test/passkeys";
 import { freshPassword } from "../../test/passwords";
 import { ChangePasswordSection } from "./ChangePasswordSection";
 
@@ -25,16 +26,6 @@ vi.mock("../../auth/passkey", async (importOriginal) => ({
 
 const mockChangePassword = vi.mocked(changePassword);
 const mockAssertPasskey = vi.mocked(assertStepUpPasskey);
-const passkeyAnswer = () => ({
-  ceremony: crypto.randomUUID(),
-  credential: { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" } as unknown as AuthenticationResponseJSON,
-});
-
-function stubBrowser(supported: boolean) {
-  vi.stubGlobal("PublicKeyCredential", supported
-    ? { parseRequestOptionsFromJSON: vi.fn(), parseCreationOptionsFromJSON: vi.fn() }
-    : undefined);
-}
 
 function fillPasswords(current = freshPassword(), next = freshPassword(), confirm = next) {
   fireEvent.change(screen.getByLabelText(/Current password/), { target: { value: current } });
@@ -50,11 +41,8 @@ function submitButton() {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  auth.isAuthenticated = true;
-  auth.twoFactor = false;
-  auth.hasPasskey = false;
-  auth.credentialKey = "u1:1";
-  stubBrowser(true);
+  resetAuthStub(auth);
+  stubPublicKeyCredential(true);
 });
 
 afterEach(() => {
@@ -124,7 +112,7 @@ describe("ChangePasswordSection (#1443)", () => {
     expect(submitButton()).toBeDisabled();
     unmount();
 
-    stubBrowser(false);
+    stubPublicKeyCredential(false);
     render(<ChangePasswordSection passkeysOff={false} onPasskeysOff={vi.fn()} />);
     expect(screen.getByText(i18n.t("auth:passkeySecondUnsupported"))).toBeInTheDocument();
     expect(submitButton()).toBeDisabled();

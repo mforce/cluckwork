@@ -15,6 +15,7 @@ import { assertStepUpPasskey } from "../../auth/passkey";
 import { parseError } from "../../api/errors";
 import i18n from "../../i18n";
 import { freshCode } from "../../test/codes";
+import { passkeyAnswer, stubPublicKeyCredential } from "../../test/passkeys";
 import { freshPassword } from "../../test/passwords";
 
 // #1284 — Account → Security's passkeys (record 1282, #1283 "Account /
@@ -79,7 +80,7 @@ beforeEach(() => {
   vi.mocked(listMyConnectedApps).mockResolvedValue([]);
   mockStepUp.mockImplementation(async () => grant());
   parse.mockImplementation((options: unknown) => ({ parsed: options }));
-  vi.stubGlobal("PublicKeyCredential", { parseCreationOptionsFromJSON: parse, parseRequestOptionsFromJSON: parse });
+  stubPublicKeyCredential(true, parse);
   Object.defineProperty(navigator, "credentials", { value: { create }, configurable: true });
 });
 afterEach(() => {
@@ -979,10 +980,7 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
   });
 
   it("Add passkey confirms in one step with a passkey keeping Continue label", async () => {
-    const answer = {
-      ceremony: crypto.randomUUID(),
-      credential: { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" } as unknown as AuthenticationResponseJSON,
-    };
+    const answer = passkeyAnswer();
     vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(answer);
     await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
 

@@ -5,6 +5,7 @@ import { assertStepUpPasskey, PasskeyCancelledError } from "../auth/passkey";
 import i18n from "../i18n";
 import { MeContext } from "../session/SessionContext";
 import { freshCode } from "../test/codes";
+import { passkeyAnswer, resetAuthStub, stubPublicKeyCredential } from "../test/passkeys";
 import { StepUpDialog } from "../routes/account/StepUpDialog";
 import { ConfirmItsYou, StepUpProofFields } from "./StepUpProofFields";
 import { useDialogAction } from "./useDialogAction";
@@ -29,23 +30,11 @@ vi.mock("../auth/passkey", async (importOriginal) => ({
 
 const mockStepUp = vi.mocked(stepUp);
 const mockAssertPasskey = vi.mocked(assertStepUpPasskey);
-const passkeyAnswer = () => ({
-  ceremony: crypto.randomUUID(),
-  credential: { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" } as unknown as AuthenticationResponseJSON,
-});
-const stubBrowserSupport = (supported: boolean) => {
-  vi.stubGlobal("PublicKeyCredential", supported
-    ? { parseRequestOptionsFromJSON: vi.fn(), parseCreationOptionsFromJSON: vi.fn() }
-    : undefined);
-};
 
 beforeEach(() => {
   vi.resetAllMocks();
-  auth.isAuthenticated = true;
-  auth.twoFactor = false;
-  auth.hasPasskey = false;
-  auth.credentialKey = "u1:1";
-  stubBrowserSupport(true);
+  resetAuthStub(auth);
+  stubPublicKeyCredential(true);
 });
 
 afterEach(() => {
@@ -150,7 +139,7 @@ describe("useStepUpProof", () => {
     await expect(offView.result.current.prove()).resolves.toBeNull();
     expect(mockAssertPasskey).not.toHaveBeenCalled();
 
-    stubBrowserSupport(false);
+    stubPublicKeyCredential(false);
     const browserView = renderHook(() => useStepUpProof());
     expect(browserView.result.current.state).toEqual({ kind: "unavailable", reason: "browser" });
     expect(browserView.result.current.canSubmit).toBe(false);

@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { assertStepUpPasskey, passkeyBlockReason, webAuthnHost } from "./passkey";
 import { startStepUpPasskey } from "../api/cluckwork";
+import { stubPublicKeyCredential } from "../test/passkeys";
 
 vi.mock("../api/cluckwork", () => ({
   startStepUpPasskey: vi.fn(),
@@ -25,34 +26,28 @@ describe("webAuthnHost", () => {
 });
 
 describe("passkeyBlockReason", () => {
-  const stubSupport = (supported: boolean) => {
-    vi.stubGlobal("PublicKeyCredential", supported
-      ? { parseRequestOptionsFromJSON: vi.fn(), parseCreationOptionsFromJSON: vi.fn() }
-      : undefined);
-  };
-
   it("reports ipHost ahead of browser and off", () => {
-    stubSupport(false);
+    stubPublicKeyCredential(false);
     expect(passkeyBlockReason(true, "127.0.0.1")).toBe("ipHost");
   });
 
   it("reports browser ahead of off on a valid hostname", () => {
-    stubSupport(false);
+    stubPublicKeyCredential(false);
     expect(passkeyBlockReason(true, "farm.example.test")).toBe("browser");
   });
 
   it("reports off when supported on a valid hostname and passkeys are off", () => {
-    stubSupport(true);
+    stubPublicKeyCredential(true);
     expect(passkeyBlockReason(true, "farm.example.test")).toBe("off");
   });
 
   it("returns null when hostname, browser and server allow passkeys", () => {
-    stubSupport(true);
+    stubPublicKeyCredential(true);
     expect(passkeyBlockReason(false, "farm.example.test")).toBeNull();
   });
 
   it("does not throw when window.location has no hostname", () => {
-    stubSupport(true);
+    stubPublicKeyCredential(true);
     vi.stubGlobal("location", { reload: vi.fn() });
     expect(passkeyBlockReason(false)).toBeNull();
   });

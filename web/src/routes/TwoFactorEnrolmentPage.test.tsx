@@ -13,6 +13,7 @@ import { useAuth } from "../auth/useAuth";
 import { otherTabSignals } from "../test/otherTab";
 import i18n from "../i18n";
 import { freshPassword } from "../test/passwords";
+import { stubPublicKeyCredential } from "../test/passkeys";
 
 // #1281 — an Owner past the grace deadline. The API answers 403
 // Auth.TwoFactorEnrolmentRequired to everything but the steps of enrolment,
@@ -597,10 +598,7 @@ describe("the forced two-factor setup screen", () => {
 
   it("offers both passkey and authenticator app when passkeys are on and supported, and enrols with a passkey to release the Owner", async () => {
     passkeysEnabled = true;
-    vi.stubGlobal("PublicKeyCredential", {
-      parseRequestOptionsFromJSON: vi.fn((o: unknown) => o),
-      parseCreationOptionsFromJSON: vi.fn((o: unknown) => o),
-    });
+    stubPublicKeyCredential(true, vi.fn((o: unknown) => o));
     const credJson = { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" };
     Object.defineProperty(navigator, "credentials", {
       value: { create: vi.fn().mockResolvedValue({ toJSON: () => credJson }) },
@@ -633,10 +631,7 @@ describe("the forced two-factor setup screen", () => {
 
   it("hides the passkey option while keeping the notice when passkeys are off, on an IP host, or in an unsupported browser", async () => {
     passkeysEnabled = false;
-    vi.stubGlobal("PublicKeyCredential", {
-      parseRequestOptionsFromJSON: vi.fn((o: unknown) => o),
-      parseCreationOptionsFromJSON: vi.fn((o: unknown) => o),
-    });
+    stubPublicKeyCredential(true, vi.fn((o: unknown) => o));
     const { unmount } = render("/reports");
     await setUpScreen();
     await waitFor(() => expect(requests).toContain("GET /auth/passkeys"));
@@ -647,17 +642,14 @@ describe("the forced two-factor setup screen", () => {
     unmount();
 
     passkeysEnabled = true;
-    vi.stubGlobal("PublicKeyCredential", undefined);
+    stubPublicKeyCredential(false);
     const { unmount: unmountBrowser } = render("/reports");
     await setUpScreen();
     await settle();
     expect(screen.queryByRole("button", { name: t("ownerSetUpPasskeyButton") })).not.toBeInTheDocument();
     unmountBrowser();
 
-    vi.stubGlobal("PublicKeyCredential", {
-      parseRequestOptionsFromJSON: vi.fn((o: unknown) => o),
-      parseCreationOptionsFromJSON: vi.fn((o: unknown) => o),
-    });
+    stubPublicKeyCredential(true, vi.fn((o: unknown) => o));
     vi.stubGlobal("location", { hostname: "127.0.0.1" });
     render("/reports");
     await setUpScreen();
@@ -667,10 +659,7 @@ describe("the forced two-factor setup screen", () => {
 
   it("returns focus to Set up a passkey when cancelling passkey creation", async () => {
     passkeysEnabled = true;
-    vi.stubGlobal("PublicKeyCredential", {
-      parseRequestOptionsFromJSON: vi.fn((o: unknown) => o),
-      parseCreationOptionsFromJSON: vi.fn((o: unknown) => o),
-    });
+    stubPublicKeyCredential(true, vi.fn((o: unknown) => o));
     render("/reports");
     await press(t("ownerSetUpPasskeyButton"), (await screen.findByRole("button", { name: t("ownerSetUpPasskeyButton") })).closest("main")!);
     const proof = await screen.findByRole("dialog");

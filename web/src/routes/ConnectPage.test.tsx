@@ -12,6 +12,7 @@ import { assertStepUpPasskey } from "../auth/passkey";
 import i18n from "../i18n";
 import { freshCode } from "../test/codes";
 import { cssVar } from "../test/cssVar";
+import { passkeyAnswer, stubPublicKeyCredential } from "../test/passkeys";
 
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
@@ -46,7 +47,7 @@ const originalLocation = window.location;
 
 beforeEach(() => {
   Object.defineProperty(window, "location", { configurable: true, value: { ...originalLocation, assign } });
-  vi.stubGlobal("PublicKeyCredential", { parseRequestOptionsFromJSON: vi.fn(), parseCreationOptionsFromJSON: vi.fn() });
+  stubPublicKeyCredential(true);
   vi.mocked(listPasskeys).mockResolvedValue({ enabled: true, passkeys: [] });
 });
 afterEach(() => {
@@ -641,11 +642,6 @@ describe("ConnectPage with two-factor authentication (#1279)", () => {
 });
 
 describe("ConnectPage passkey step-up (#1443)", () => {
-  const passkeyAnswer = () => ({
-    ceremony: crypto.randomUUID(),
-    credential: { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" } as unknown as AuthenticationResponseJSON,
-  });
-
   it("does not call listPasskeys when the user has no passkey claim", async () => {
     await show(REQUEST, "Manager", {});
     expect(listPasskeys).not.toHaveBeenCalled();
