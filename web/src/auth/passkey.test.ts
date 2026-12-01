@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { assertStepUpPasskey, passkeyBlockReason, webAuthnHost } from "./passkey";
+import { assertStepUpPasskey, PasskeyBrowserError, passkeyBlockReason, webAuthnHost } from "./passkey";
 import { startStepUpPasskey } from "../api/cluckwork";
+import i18n from "../i18n";
 import { stubPublicKeyCredential } from "../test/passkeys";
 
 vi.mock("../api/cluckwork", () => ({
@@ -105,5 +106,24 @@ describe("assertStepUpPasskey", () => {
 
     await expect(assertStepUpPasskey(controller.signal)).resolves.toBeNull();
     expect(get).not.toHaveBeenCalled();
+  });
+
+  it("throws PasskeyBrowserError with the step-up message (not sign-in wording) on browser failure", async () => {
+    stubPublicKeyCredential(true, vi.fn((o: unknown) => o));
+    mockStartStepUpPasskey.mockResolvedValueOnce({ ceremony: "c1", options: {} as PublicKeyCredentialRequestOptionsJSON });
+    Object.defineProperty(navigator, "credentials", {
+      value: { get: vi.fn().mockRejectedValueOnce(new DOMException("boom", "UnknownError")) },
+      configurable: true,
+    });
+
+    let thrown: unknown;
+    try {
+      await assertStepUpPasskey();
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(PasskeyBrowserError);
+    expect((thrown as Error).message).toBe(i18n.t("auth:passkeyStepUpBrowserFailed"));
+    expect((thrown as Error).message).not.toMatch(/sign in/i);
   });
 });

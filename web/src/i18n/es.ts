@@ -101,6 +101,7 @@ export const es = {
     passkeyRenewing: "Obteniendo una nueva solicitud de llave de acceso…",
     passkeySecondUnsupported: "Este navegador no puede usar llaves de acceso. Use otro navegador o dispositivo.",
     passkeyBrowserFailed: "Este navegador o dispositivo no pudo usar la llave de acceso. Inténtelo de nuevo o use otra forma de iniciar sesión.",
+    passkeyStepUpBrowserFailed: "Este navegador o dispositivo no pudo usar la llave de acceso. Inténtelo de nuevo.",
     passkeyStepUpIntro: "Use su llave de acceso para confirmar esta acción.",
     passkeyStepUpUsePasswordCode: "Usar contraseña y código de autenticación",
     passkeyStepUpOnly: "No tiene una aplicación de autenticación configurada. Su contraseña sola no puede confirmar esta acción.",
@@ -296,6 +297,7 @@ export const es = {
     regenerateBody: "El nuevo juego reemplaza todos los códigos que guardó antes. Guarde los nuevos códigos después de este paso.",
     turnOffTitle: "¿Desactivar la autenticación en dos pasos?",
     turnOffBody: "Iniciará sesión solo con su contraseña. Sus otros dispositivos y aplicaciones conectadas tendrán que iniciar sesión de nuevo.",
+    turnOffBodyWithPasskeys: "Sus llaves de acceso seguirán funcionando y ya no se le pedirá un código de autenticación. Sus otros dispositivos y aplicaciones conectadas tendrán que iniciar sesión de nuevo.",
     proofHintPassword: "Ingrese su contraseña para confirmar este cambio.",
     proofHint: "Ingrese su contraseña y un código de su aplicación de autenticación, o un código de recuperación, para confirmar este cambio.",
     continueButton: "Continuar",
@@ -432,9 +434,9 @@ export const es = {
     farmEmpty: "Nadie de esta granja ha conectado una aplicación.",
   },
   errors: {
-    "Auth.OwnerCannotTurnOffTwoFactor": "No puede desactivar su último factor. Configure primero una llave de acceso.",
-    "Auth.LastFactor": "No puede quitar su último factor. Configure primero otra llave de acceso o la aplicación de autenticación.",
-    "Identity.StepUpRequired": "Su confirmación ya no es válida. Vuelva a ingresar su contraseña actual y, si usa la autenticación en dos pasos, un código nuevo.",
+    "Auth.OwnerCannotTurnOffTwoFactor": "Todo propietario debe mantener un segundo factor activado, así que no puede desactivarlo.",
+    "Auth.LastFactor": "Todo propietario debe mantener un segundo factor activado, así que no puede quitar su última llave de acceso.",
+    "Identity.StepUpRequired": "Su confirmación ya no es válida. Confirme nuevamente que es usted.",
     "Auth.Forbidden": "No tiene permiso para hacer esto.",
     "Users.CannotResetOwnTwoFactor": "No puede restablecer su propia autenticación en dos pasos. Pida a otro propietario.",
     // #1284 — the passkey routes' refusals (record 1282 "What a caller sees").
@@ -2914,7 +2916,7 @@ export const es = {
       + "<strong>rol</strong> asciende o desciende a un usuario existente entre los cinco roles — rechaza "
       + "dirigirse a su propio inicio de sesión, y rechaza degradar al último Administrador (propietario) "
       + "de la cuenta, para que la granja nunca pueda quedarse sin administración de usuarios. Las acciones "
-      + "protegidas sobre usuarios piden al Administrador (propietario) confirmar que es usted: con una llave "
+      + "protegidas sobre usuarios piden al Administrador (propietario) confirmar su identidad: con una llave "
       + "de acceso cuando tiene una y las llaves de acceso están activadas en esta dirección web, con contraseña "
       + "y código cuando la autenticación en dos pasos está activada, o solo con la contraseña actual cuando no "
       + "tiene ninguna configurada. "
@@ -3578,8 +3580,9 @@ export const es = {
       + "esté configurada, y luego abre la página que pidió. Configúrela antes de la fecha límite: cuando se abre "
       + "la pantalla de configuración, se pierden los cambios aún no guardados en la pantalla donde estaba, y debe "
       + "ingresarlos de nuevo después de la configuración. Mientras sea obligatoria, un propietario debe mantener al "
-      + "menos un factor: <strong>Desactivar</strong> se oculta si no tiene ninguna llave de acceso (y sigue "
-      + "disponible si tiene una llave de acceso), y <strong>Quitar</strong> se oculta en su última llave de acceso "
+      + "menos un factor: <strong>Desactivar</strong> se oculta si no tiene ninguna llave de acceso o si las llaves "
+      + "de acceso están desactivadas en esta dirección web (y sigue disponible si tiene una llave de acceso "
+      + "mientras están activadas), y <strong>Quitar</strong> se oculta en su última llave de acceso "
       + "si no tiene aplicación de autenticación. Otro propietario aún puede quitar las llaves de acceso de un "
       + "propietario en la pantalla <strong>Usuarios</strong>.",
 
@@ -4204,7 +4207,8 @@ export const es = {
       + "autenticación y sus códigos de recuperación dejan de funcionar, se cierra la sesión en sus otros "
       + "dispositivos y aplicaciones conectadas, e inicia sesión solo con su contraseña salvo que aún tenga una "
       + "llave de acceso. Mientras el requisito para propietarios está activado, un propietario sin llave de "
-      + "acceso no puede desactivarla, mientras que uno que tiene una llave de acceso sí puede.",
+      + "acceso no puede desactivarla, y Desactivar también se oculta mientras las llaves de acceso están "
+      + "desactivadas en esta dirección web; uno que tiene una llave de acceso puede desactivarla mientras están activadas.",
 
     glossaryPasskeyTerm: "Llave de acceso",
     glossaryPasskeyDef:

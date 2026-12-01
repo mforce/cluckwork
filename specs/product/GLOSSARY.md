@@ -1444,7 +1444,9 @@ next sign-in asks for the password only unless they still have a **passkey**
 authentication**. While the Owner requirement is on (#1281, #1443), an Owner
 with no passkey cannot turn it off: **Security** says why in place of
 **Turn off**. An Owner who has at least one **passkey** can turn the
-authenticator app off because their passkey still meets the requirement.
+authenticator app off because their passkey still meets the requirement, except
+that while passkeys are off at this web address **Security** hides **Turn off**
+and explains that the authenticator app is the only usable second factor here.
 
 **Reset two-factor authentication (#1280, #1443)** — an Owner, or `recover-admin`,
 removes another user's authenticator app and recovery codes so they can enrol
@@ -1487,10 +1489,10 @@ passkey works only at the web address where it was made, and **Account** →
 **Security** shows that address when there is more than one. Any user,
 whatever their role, may register up to five passkeys in all. A passkey saved in a
 phone's or browser's password manager also works on that person's other
-devices. A user without a passkey whose browser can create one sees a
-one-time suggestion after a password sign-in, unless they are an Owner who
-already sees the Owner-requirement notice. An Owner who has exactly one passkey
-and no authenticator app sees a suggestion in **Account** → **Security** to add
+devices. (#1444, planned) A user without a passkey whose browser can create one
+will see a one-time suggestion after a password sign-in, unless they are an
+Owner who already sees the Owner-requirement notice. An Owner who has exactly
+one passkey and no authenticator app sees a suggestion in **Account** → **Security** to add
 a backup (a second passkey or the authenticator app while passkeys are on, or
 the authenticator app while passkeys are off).
 

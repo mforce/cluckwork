@@ -107,6 +107,7 @@ export const tl = {
     passkeyRenewing: "Kumukuha ng bagong hiling ng passkey…",
     passkeySecondUnsupported: "Hindi makagamit ng passkey ang browser na ito. Gumamit ng ibang browser o device.",
     passkeyBrowserFailed: "Hindi nagamit ng browser o device na ito ang passkey. Subukan ulit, o gumamit ng ibang paraan para mag-sign in.",
+    passkeyStepUpBrowserFailed: "Hindi nagamit ng browser o device na ito ang passkey. Subukan ulit.",
     passkeyStepUpIntro: "Gamitin ang iyong passkey para kumpirmahin ang aksyong ito.",
     passkeyStepUpUsePasswordCode: "Gumamit ng password at authenticator code",
     passkeyStepUpOnly: "Walang naka-set up na authenticator app. Hindi makukumpirma ng password lang ang aksyong ito.",
@@ -305,6 +306,7 @@ export const tl = {
     regenerateBody: "Papalitan ng bagong set ang lahat ng code na na-save mo dati. I-save ang mga bagong code pagkatapos ng hakbang na ito.",
     turnOffTitle: "I-off ang two-factor authentication?",
     turnOffBody: "Password lang ang gagamitin mo sa pag-sign in. Kailangang mag-sign in ulit ng iba mo pang device at mga connected app.",
+    turnOffBodyWithPasskeys: "Gagana pa rin ang iyong mga passkey, at hindi ka na hihingan ng authenticator code. Kailangang mag-sign in ulit ng iba mo pang device at mga connected app.",
     proofHintPassword: "Ilagay ang iyong password para kumpirmahin ang pagbabagong ito.",
     proofHint: "Ilagay ang iyong password at isang code mula sa iyong authenticator app, o isang recovery code, para kumpirmahin ang pagbabagong ito.",
     continueButton: "Magpatuloy",
@@ -441,9 +443,9 @@ export const tl = {
     farmEmpty: "Wala pang nagkonekta ng app sa bukid na ito.",
   },
   errors: {
-    "Auth.OwnerCannotTurnOffTwoFactor": "Hindi mo puwedeng i-off ang iyong huling factor. Mag-set up muna ng passkey.",
-    "Auth.LastFactor": "Hindi maalis ang iyong huling factor. Mag-set up muna ng isa pang passkey o ng authenticator app.",
-    "Identity.StepUpRequired": "Hindi na valid ang iyong kumpirmasyon. Ilagay ulit ang kasalukuyan mong password, at isang bagong code kung gumagamit ka ng two-factor authentication.",
+    "Auth.OwnerCannotTurnOffTwoFactor": "Kailangang may naka-on na pangalawang factor ang bawat Owner, kaya hindi mo ito puwedeng i-off.",
+    "Auth.LastFactor": "Kailangang may naka-on na pangalawang factor ang bawat Owner, kaya hindi mo puwedeng alisin ang huli mong passkey.",
+    "Identity.StepUpRequired": "Hindi na valid ang iyong kumpirmasyon. Kumpirmahin ulit na ikaw ito.",
     "Auth.Forbidden": "Wala kang pahintulot na gawin ito.",
     "Users.CannotResetOwnTwoFactor": "Hindi mo puwedeng i-reset ang sarili mong two-factor authentication. Humingi ng tulong sa ibang Owner.",
     // #1284 — the passkey routes' refusals (record 1282 "What a caller sees").
@@ -3694,7 +3696,8 @@ export const tl = {
       + "nito ang page na hiningi mo. I-set up ito bago ang deadline: kapag bumukas ang setup screen, mawawala ang "
       + "mga pagbabagong hindi pa naka-save sa screen na kinaroroonan mo, at kailangan mo itong ilagay ulit "
       + "pagkatapos ng setup. Habang kailangan ito, dapat magpanatili ang Owner ng kahit isang factor: nakatago ang "
-      + "<strong>I-off</strong> kapag wala kang passkey (at nananatiling magagamit kung may passkey ka), at "
+      + "<strong>I-off</strong> kapag wala kang passkey o kapag naka-off ang mga passkey sa web address na ito "
+      + "(at nananatiling magagamit kung may passkey ka habang naka-on ang mga passkey), at "
       + "nakatago ang <strong>Alisin</strong> sa huli mong passkey kung wala kang authenticator app. Puwede pa ring "
       + "alisin ng ibang Owner ang mga passkey ng isang Owner sa screen na <strong>Mga User</strong>.",
 
@@ -4322,7 +4325,7 @@ export const tl = {
       "Pag-alis ng sarili mong authenticator app, gamit ang I-off sa Account › Seguridad. Hihinto sa paggana "
       + "ang iyong authenticator app at mga recovery code, masa-sign out ang iba mo pang device at mga connected "
       + "app, at password lang ang gagamitin mo sa pag-sign in maliban kung may passkey ka pa."
-      + " Habang naka-on ang kinakailangan para sa Owner, hindi ito puwedeng i-off ng Owner na walang passkey, habang puwede naman ang Owner na may passkey.",
+      + " Habang naka-on ang kinakailangan para sa Owner, hindi ito puwedeng i-off ng Owner na walang passkey, at nakatago rin ang I-off habang naka-off ang mga passkey sa web address na ito; puwede itong i-off ng Owner na may passkey habang naka-on ang mga passkey.",
 
     glossaryPasskeyTerm: "Passkey",
     glossaryPasskeyDef:

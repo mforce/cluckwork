@@ -103,9 +103,9 @@ export function Row({ children, action }: { children: ReactNode; action?: ReactN
   );
 }
 
-function copyFor(action: ProofAction, enrolled: boolean) {
+function copyFor(action: ProofAction, enrolled: boolean, hasPasskeys: boolean) {
   if (action === "regenerate") return { title: "regenerateTitle", body: "regenerateBody", submit: "regenerateButton" } as const;
-  if (action === "turn-off") return { title: "turnOffTitle", body: "turnOffBody", submit: "turnOffButton" } as const;
+  if (action === "turn-off") return { title: "turnOffTitle", body: hasPasskeys ? "turnOffBodyWithPasskeys" : "turnOffBody", submit: "turnOffButton" } as const;
   return enrolled
     ? { title: "replaceTitle", body: "replaceBody", submit: "continueButton" } as const
     : { title: "setUpTitle", body: "setUpBody", submit: "continueButton" } as const;
@@ -115,9 +115,10 @@ function copyFor(action: ProofAction, enrolled: boolean) {
 // so the page renders it outside both.
 export function ProofDialog({ twoFactor }: { twoFactor: TwoFactor }) {
   const { twoFactor: enrolled } = useAuth();
-  const { stepUp, onProof, dialog } = twoFactor;
+  const { stepUp, onProof, dialog, status } = twoFactor;
+  const hasPasskeys = (status.data?.passkeys ?? 0) > 0;
   return (
     <StepUpDialog stepUp={stepUp} dialog={dialog} danger={stepUp.shown?.kind === "turn-off"} onSubmit={onProof}
-      copy={(kind) => copyFor(kind, enrolled)} />
+      copy={(kind) => copyFor(kind, enrolled, hasPasskeys)} />
   );
 }

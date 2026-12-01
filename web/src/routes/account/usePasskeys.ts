@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { refreshTokens } from "../../api/client";
+import { isProblem, refreshTokens } from "../../api/client";
 import { listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
 import { currentUserHasPasskey } from "../../auth/claims";
 import { createPasskey, passkeysSupported } from "../../auth/passkey";
@@ -48,9 +48,10 @@ export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const list = useLatestLoad([credentialKey], listPasskeys);
+  const effectivePasskeysOff = passkeysOff || list.data?.enabled === false;
   const stepUp = useStepUpDialog<PasskeyStepUp>({
     ...dialog,
-    passkeysOff: passkeysOff || list.data?.enabled === false,
+    passkeysOff: effectivePasskeysOff,
     onPasskeysOff,
   });
   const [flow, setFlow] = useState<PasskeyFlow>(LIST);
@@ -109,7 +110,10 @@ export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
         setFlow({ step: "create", phase: "ready", grant });
         return;
       }
-      await removePasskey(target.passkey.id, grant);
+      await removePasskey(target.passkey.id, grant).catch((err: unknown) => {
+        if (!isProblem(err, 409, "Auth.LastFactor")) throw err;
+        throw new Error(i18n.t(effectivePasskeysOff ? "account:passkeyLastFactorOff" : "account:passkeyLastFactor"));
+      });
       if (!current()) return;
       list.retry();
       setMessage(i18n.t("account:passkeyRemovedMessage"));

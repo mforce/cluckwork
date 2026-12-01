@@ -471,7 +471,7 @@ describe("Turn off while two-factor is required", () => {
     expect(screen.getByRole("button", { name: t("replaceButton") })).toBeInTheDocument();
   });
 
-  it("shows the Owner refusal, not a generic error, when the screen was stale", async () => {
+  it("shows the Owner refusal, not a generic error, when the screen was stale, without passkey wording when passkeys are off", async () => {
     await renderAccount(ON);
     mockTurnOff.mockRejectedValueOnce(await parseError(new Response(
       JSON.stringify({ title: "Auth.OwnerCannotTurnOffTwoFactor", detail: crypto.randomUUID() }),
@@ -481,6 +481,19 @@ describe("Turn off while two-factor is required", () => {
     prove(true);
     await press(t("turnOffButton"), dialog());
     expect(await within(dialog()).findByText(t("turnOffRequired"))).toBeInTheDocument();
+    cleanup();
+
+    vi.mocked(listPasskeys).mockResolvedValue({ enabled: false, passkeys: [] });
+    await renderAccount(ON);
+    mockTurnOff.mockRejectedValueOnce(await parseError(new Response(
+      JSON.stringify({ title: "Auth.OwnerCannotTurnOffTwoFactor", detail: crypto.randomUUID() }),
+      { status: 403, headers: { "Content-Type": "application/problem+json" } },
+    )));
+    await press(t("turnOffButton"));
+    prove(true);
+    await press(t("turnOffButton"), dialog());
+    expect(await within(dialog()).findByText(t("turnOffRequiredNoPasskey"))).toBeInTheDocument();
+    expect(within(dialog()).queryByText(/passkey/i)).not.toBeInTheDocument();
   });
 
   // #1443 — an Owner who also has a passkey can turn off the authenticator app.
@@ -489,6 +502,10 @@ describe("Turn off while two-factor is required", () => {
     expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled();
     expect(screen.getByText(t("turnOffHintWithPasskeys"))).toBeInTheDocument();
     expect(screen.queryByText(t("turnOffRequired"))).not.toBeInTheDocument();
+
+    await press(t("turnOffButton"));
+    expect(within(dialog()).getByText(t("turnOffBodyWithPasskeys"))).toBeInTheDocument();
+    expect(within(dialog()).queryByText(t("turnOffBody"))).not.toBeInTheDocument();
   });
 
   it("does not suggest setting up a passkey in the locked Turn off hint when passkeys are off", async () => {

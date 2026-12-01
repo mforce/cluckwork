@@ -97,7 +97,10 @@ export function useTwoFactor({ passkeysOff = false, onPasskeysOff, passkeysSettl
       openDialog("confirm");
       setFlow({ step: "scan", enrolment, replacing });
     } else {
-      await turnOffTwoFactor(token);
+      await turnOffTwoFactor(token).catch((err: unknown) => {
+        if (!isProblem(err, 403, "Auth.OwnerCannotTurnOffTwoFactor")) throw err;
+        throw new Error(i18n.t(passkeysOff ? "account:turnOffRequiredNoPasskey" : "account:turnOffRequired"));
+      });
       // A 204 (two-factor was already off) rotates nothing, so neither the
       // claim nor a settle would reload the status; this does.
       status.retry();

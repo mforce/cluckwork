@@ -140,6 +140,7 @@ export const en = {
     passkeyRenewing: "Getting a new passkey request…",
     passkeySecondUnsupported: "This browser cannot use passkeys. Use another browser or device.",
     passkeyBrowserFailed: "This browser or device could not use the passkey. Try again, or use another way to sign in.",
+    passkeyStepUpBrowserFailed: "This browser or device could not use the passkey. Try again.",
     // #1443 — step-up confirmation with a passkey in dialogs and /connect.
     passkeyStepUpIntro: "Use your passkey to confirm this action.",
     passkeyStepUpUsePasswordCode: "Use password and authenticator code",
@@ -366,6 +367,7 @@ export const en = {
     regenerateBody: "The new set replaces every code you saved before. Save the new codes after this step.",
     turnOffTitle: "Turn off two-factor authentication?",
     turnOffBody: "You will sign in with your password only. Your other devices and connected apps will need to sign in again.",
+    turnOffBodyWithPasskeys: "Your passkeys will keep working, and you will no longer be asked for an authenticator code. Your other devices and connected apps will need to sign in again.",
     proofHintPassword: "Enter your password to confirm this change.",
     proofHint: "Enter your password and a code from your authenticator app, or a recovery code, to confirm this change.",
     continueButton: "Continue",
@@ -506,11 +508,11 @@ export const en = {
   // (e.g. "Me.Language.Format"). With keySeparator:false (see init) these are
   // literal flat keys, not nested paths. Filled in Task 4.
   errors: {
-    "Auth.OwnerCannotTurnOffTwoFactor": "You cannot turn off your last factor. Set up a passkey first.",
-    "Auth.LastFactor": "Cannot remove your last factor. Set up another passkey or the authenticator app first.",
+    "Auth.OwnerCannotTurnOffTwoFactor": "Every Owner must keep a second factor on, so you can't turn this off.",
+    "Auth.LastFactor": "Every Owner must keep a second factor on, so you can't remove your last passkey.",
     // #1280 — step-up and Owner refusals shared by the Users routes, and the
     // two-factor reset's own self-target refusal.
-    "Identity.StepUpRequired": "Your confirmation is no longer valid. Enter your current password again, and a new code if you use two-factor authentication.",
+    "Identity.StepUpRequired": "Your confirmation is no longer valid. Confirm it's you again.",
     "Auth.Forbidden": "You do not have permission to do this.",
     "Users.CannotResetOwnTwoFactor": "You can't reset your own two-factor authentication. Ask another Owner.",
     // #1284 — the passkey routes' refusals (record 1282 "What a caller sees").
@@ -4272,8 +4274,9 @@ export const en = {
       + "two-factor authentication</strong> — until either is set up, then opens the page you asked for. Set it "
       + "up before the deadline: when the set-up screen opens, changes not yet saved on the screen you were on "
       + "are lost, and you enter them again after set-up. While the requirement is on, an Owner must keep at "
-      + "least one factor: <strong>Turn off</strong> is hidden when you have no passkey (and stays available if "
-      + "you have a passkey), and <strong>Remove</strong> is hidden on your last passkey if you have no "
+      + "least one factor: <strong>Turn off</strong> is hidden when you have no passkey or when passkeys are off "
+      + "at this web address (and stays available if you have a passkey while passkeys are on), and "
+      + "<strong>Remove</strong> is hidden on your last passkey if you have no "
       + "authenticator app. Another Owner can still remove an Owner's passkeys on the <strong>Users</strong> screen.",
 
     // Install on a phone
@@ -4827,7 +4830,8 @@ export const en = {
       "Removing your own authenticator app, with Turn off in Account › Security. Your authenticator app and recovery "
       + "codes stop working, your other devices and connected apps are signed out, and you sign in with your "
       + "password only unless you still have a passkey."
-      + " While the Owner requirement is on, an Owner without a passkey can't turn it off, while an Owner who has a passkey can.",
+      + " While the Owner requirement is on, an Owner without a passkey can't turn it off, and Turn off is also "
+      + "hidden while passkeys are off at this web address; an Owner with a passkey can turn it off while passkeys are on.",
 
     // #1280/#1443
     glossaryPasskeyTerm: "Passkey",

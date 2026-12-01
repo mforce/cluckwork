@@ -943,19 +943,31 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
     expect(within(section()).getByRole("button", { name: t("removeButton") })).toBeEnabled();
   });
 
-  it("shows errors:Auth.LastFactor when a stale screen hits 409 Auth.LastFactor on removal", async () => {
-    const key = passkey({ name: "Phone" });
-    await renderAccount({ enabled: true, passkeys: [key] }, OWNER);
-    mockRemove.mockRejectedValueOnce(await parseError(new Response(
+  it("maps stale 409 Auth.LastFactor to passkeyLastFactor when on and passkeyLastFactorOff when off", async () => {
+    const lastFactorError = async () => parseError(new Response(
       JSON.stringify({ title: "Auth.LastFactor", detail: "Last factor." }),
       { status: 409, headers: { "Content-Type": "application/problem+json" } },
-    )));
+    ));
+    const key = passkey({ name: "Phone" });
+    await renderAccount({ enabled: true, passkeys: [key] }, OWNER);
+    mockRemove.mockRejectedValueOnce(await lastFactorError());
 
     await press(t("removeButton"), section());
     fireEvent.change(within(dialog()).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
     await press(t("removePasskeyButton"), dialog());
 
-    expect(await within(dialog()).findByText(i18n.t("errors:Auth.LastFactor"))).toBeInTheDocument();
+    expect(await within(dialog()).findByText(t("passkeyLastFactor"))).toBeInTheDocument();
+    cleanup();
+
+    await renderAccount({ enabled: false, passkeys: [key] }, OWNER);
+    mockRemove.mockRejectedValueOnce(await lastFactorError());
+
+    await press(t("removeButton"), section());
+    fireEvent.change(within(dialog()).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
+    await press(t("removePasskeyButton"), dialog());
+
+    expect(await within(dialog()).findByText(t("passkeyLastFactorOff"))).toBeInTheDocument();
+    expect(within(dialog()).queryByText(/another passkey/i)).not.toBeInTheDocument();
   });
 
   it("shows the backup suggestion for an Owner with 1 passkey and no app (even without requiredBy), without second-passkey wording when off", async () => {

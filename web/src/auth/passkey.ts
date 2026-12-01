@@ -25,10 +25,11 @@ export function passkeyBlockReason(passkeysOff: boolean, host = window.location.
 }
 
 // The browser or the authenticator failed, as opposed to the user cancelling.
-// Its message is the one text every passkey surface shows for it.
+// Sign-in uses passkeyBrowserFailed; step-up and change-password use
+// passkeyStepUpBrowserFailed so signed-in users are never told to sign in.
 export class PasskeyBrowserError extends Error {
-  constructor(cause: unknown) {
-    super(i18n.t("auth:passkeyBrowserFailed"), { cause });
+  constructor(cause: unknown, messageKey: "passkeyBrowserFailed" | "passkeyStepUpBrowserFailed" = "passkeyBrowserFailed") {
+    super(i18n.t(`auth:${messageKey}`), { cause });
   }
 }
 
@@ -44,7 +45,8 @@ const isDomError = (err: unknown, ...names: string[]) => err instanceof DOMExcep
 
 // Null when the user cancels or the request is aborted.
 export async function getPasskey(
-  { ceremony, options }: PasskeyCeremony, init: { signal?: AbortSignal; conditional?: boolean } = {},
+  { ceremony, options }: PasskeyCeremony,
+  init: { signal?: AbortSignal; conditional?: boolean; browserErrorKey?: "passkeyBrowserFailed" | "passkeyStepUpBrowserFailed" } = {},
 ): Promise<PasskeyAnswer | null> {
   try {
     const credential = await navigator.credentials.get({
@@ -55,7 +57,7 @@ export async function getPasskey(
     return credential && { ceremony, credential: credential.toJSON() as AuthenticationResponseJSON };
   } catch (err) {
     if (isDomError(err, "NotAllowedError", "AbortError")) return null;
-    throw new PasskeyBrowserError(err);
+    throw new PasskeyBrowserError(err, init.browserErrorKey);
   }
 }
 
@@ -71,7 +73,7 @@ export async function assertStepUpPasskey(signal?: AbortSignal): Promise<Passkey
     throw err;
   }
   if (signal?.aborted) return null;
-  return getPasskey(ceremony, { signal });
+  return getPasskey(ceremony, { signal, browserErrorKey: "passkeyStepUpBrowserFailed" });
 }
 
 // Null when the user cancels. Other errors are rethrown as the browser gave
