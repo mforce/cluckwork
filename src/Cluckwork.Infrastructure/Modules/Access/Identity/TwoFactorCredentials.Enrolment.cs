@@ -112,13 +112,11 @@ internal sealed partial class TwoFactorCredentials
     // #1274 "Enrolling and replacing a key": deletes every row without reading
     // a value. Only an enrolled user's clear is a factor change (decision 8);
     // ending sessions for an unenrolled user would cost them for nothing.
-    public async Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, bool keepLastFactor, CancellationToken ct)
+    public async Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct)
     {
         RequireTenant(accountId);
         var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
         if (user is null) return ClearOutcome.NotFound;
-        if (keepLastFactor && TurnOffLeavesNoFactor(hasPasskey: SecondFactorsOf(user).Contains(SecondFactorKinds.Passkey)))
-            return ClearOutcome.OwnerCannotTurnOff;
 
         var pendingDeleted = await Rows(accountId, userId)
             .Where(t => t.Name == ProtectedTwoFactorValue.PendingAuthenticator.RowName).ExecuteDeleteAsync(ct) > 0;

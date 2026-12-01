@@ -34,14 +34,19 @@ public sealed class UserSessionControl(
         new(CredentialErrorCodes.Superseded, "Your credentials have been superseded. Sign in again.");
 
     internal async Task<bool> ActingSessionIsCurrentAsync(
+        Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct) =>
+        await CurrentActingUserAsync(accountId, userId, credentialEpoch, ct) is not null;
+
+    // Takes the user-row lock and returns the untracked row when its epoch
+    // still matches the acting token's claim, or null when the session is stale.
+    internal async Task<ApplicationUser?> CurrentActingUserAsync(
         Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct)
     {
         await UserRowLock.TakeAsync(db, accountId, userId, ct);
-        var epoch = await db.Users.AsNoTracking()
+        var user = await db.Users.AsNoTracking()
             .Where(u => u.Id == userId && u.AccountId == accountId)
-            .Select(u => (int?)u.CredentialEpoch)
             .SingleOrDefaultAsync(ct);
-        return epoch == credentialEpoch;
+        return user?.CredentialEpoch == credentialEpoch ? user : null;
     }
 
     // Re-verify the ACTOR is still authorized, INSIDE the caller's account-

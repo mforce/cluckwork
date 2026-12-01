@@ -14,19 +14,20 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            // ActingSessionIsCurrentAsync takes the user-row lock and compares
+            // CurrentActingUserAsync takes the user-row lock and compares
             // credentialEpoch first, so the token's role claim behind
             // keepLastFactor is current here: ChangeUserRoleAsync bumps
             // CredentialEpoch on every real role change
             // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
-            if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
+            if (await sessions.CurrentActingUserAsync(accountId, userId, credentialEpoch, token) is not { } user)
                 return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
+            if (keepLastFactor && TwoFactorCredentials.TurnOffLeavesNoFactor(
+                hasPasskey: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Passkey)))
+                return Result.Failure<TokenPair?>(SecondFactorErrors.OwnerCannotTurnOff);
 
-            var outcome = await twoFactor.ClearAsync(accountId, userId, keepLastFactor: keepLastFactor, token);
+            var outcome = await twoFactor.ClearAsync(accountId, userId, token);
             if (outcome == ClearOutcome.NotFound)
                 return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
-            if (outcome == ClearOutcome.OwnerCannotTurnOff)
-                return Result.Failure<TokenPair?>(SecondFactorErrors.OwnerCannotTurnOff);
             if (outcome != ClearOutcome.Cleared)
             {
                 await transaction.CommitAsync(token);
@@ -54,7 +55,7 @@ public sealed partial class IdentityProvider
             if (actor.IsFailure)
                 return actor;
 
-            switch (await twoFactor.ClearAsync(accountId, userId, keepLastFactor: false, token))
+            switch (await twoFactor.ClearAsync(accountId, userId, token))
             {
                 case ClearOutcome.NotFound:
                     return Result.Failure(Error.NotFound("Users", userId));

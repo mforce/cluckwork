@@ -3,9 +3,8 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
+using Cluckwork.Domain.Common;
 using Cluckwork.Domain.Modules.Farm.Contracts;
-using Cluckwork.Infrastructure.Modules.Access.Identity;
-using Cluckwork.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Api.IntegrationTests;
@@ -241,35 +240,32 @@ public sealed partial class SecondFactorLoginTests
         }
     }
 
-    // The locked checks enforce the last-factor rule inside the user-row lock
-    // independently of the pre-grant read and the acting-epoch check.
+    // The locked checks in IdentityProvider and PasskeyService enforce the
+    // last-factor rule under the user-row lock independently of AccessModule's
+    // early read, mapping directly to Auth.OwnerCannotTurnOffTwoFactor and Auth.LastFactor.
     [Fact]
     public async Task TheLockedChecks_RefuseLeavingNoFactor_WhenKeepLastFactorIsTrue()
     {
         var (_, appFactor) = await SeedEnrolledAsync();
+        var appEpoch = (await FactorStateAsync(appFactor.AccountId, appFactor.UserId)).Epoch;
         var (pkAccount, pkUser, key, _, _) = await OwnerWithPasskeysAsync(1);
+        var pkEpoch = (await FactorStateAsync(pkAccount, pkUser)).Epoch;
 
-        ClearOutcome clearOutcome;
+        Result<TokenPair?> turnOff;
         using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(appFactor.AccountId, appFactor.UserId))
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var twoFactor = scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>();
-            clearOutcome = await TestHarness.InTransactionAsync(db,
-                ct => twoFactor.ClearAsync(appFactor.AccountId, appFactor.UserId, keepLastFactor: true, ct));
-        }
+            turnOff = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+                .TurnOffTwoFactorAsync(appFactor.AccountId, appFactor.UserId, appEpoch, keepLastFactor: true);
 
-        RemovePasskeyOutcome removeOutcome;
+        Result<TokenPair> remove;
         using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(pkAccount, pkUser))
-        {
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            var passkeys = scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>();
-            removeOutcome = await TestHarness.InTransactionAsync(db,
-                ct => passkeys.RemoveAsync(pkAccount, pkUser, key.CredentialId, keepLastFactor: true, ct));
-        }
+            remove = await scope.ServiceProvider.GetRequiredService<IPasskeyService>()
+                .RemovePasskeyAsync(pkAccount, pkUser, pkEpoch, key.CredentialId, keepLastFactor: true);
 
-        Assert.Equal(ClearOutcome.OwnerCannotTurnOff, clearOutcome);
+        Assert.True(turnOff.IsFailure);
+        Assert.Equal(EnrolmentErrorCodes.OwnerCannotTurnOff, turnOff.Error.Code);
         Assert.True((await FactorStateAsync(appFactor.AccountId, appFactor.UserId)).Enabled);
-        Assert.Equal(RemovePasskeyOutcome.LastFactor, removeOutcome);
+        Assert.True(remove.IsFailure);
+        Assert.Equal(PasskeyErrorCodes.LastFactor, remove.Error.Code);
         Assert.Equal((1, 1), await factory.PasskeyStateAsync(pkAccount, pkUser));
     }
 

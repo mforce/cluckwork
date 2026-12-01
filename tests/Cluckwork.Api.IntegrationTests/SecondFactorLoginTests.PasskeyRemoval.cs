@@ -130,17 +130,17 @@ public sealed partial class SecondFactorLoginTests
             await both.Task.WaitAsync(TimeSpan.FromSeconds(10));
         }, times: 2);
 
-        async Task<RemovePasskeyOutcome> RemoveAsync()
+        async Task<bool> RemoveAsync()
         {
             using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, userId);
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var passkeys = scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>();
-            return await TestHarness.InTransactionAsync(db, ct => passkeys.RemoveAsync(accountId, userId, credentialId, keepLastFactor: false, ct));
+            return await TestHarness.InTransactionAsync(db, ct => passkeys.RemoveAsync(accountId, userId, credentialId, ct));
         }
 
         var outcomes = await Task.WhenAll(Task.Run(RemoveAsync), Task.Run(RemoveAsync));
 
-        Assert.Equal([RemovePasskeyOutcome.Removed, RemovePasskeyOutcome.NotFound], outcomes.Order());
+        Assert.Equal([false, true], outcomes.Order());
         Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
     }
 

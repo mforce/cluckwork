@@ -57,11 +57,9 @@ public interface IPasskeyCredentials
 
     Task<bool> RenameAsync(Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct);
 
-    // NotFound when the user has no such passkey; LastFactor when keepLastFactor
-    // is true and removing a passkey would leave no second factor. A removal
-    // bumps the epoch and rotates the stamp; the caller revokes.
-    Task<RemovePasskeyOutcome> RemoveAsync(
-        Guid accountId, Guid userId, byte[] credentialId, bool keepLastFactor, CancellationToken ct);
+    // False when the user has no such passkey. A removal bumps the epoch and
+    // rotates the stamp; the caller revokes.
+    Task<bool> RemoveAsync(Guid accountId, Guid userId, byte[] credentialId, CancellationToken ct);
 
     // Every passkey, without reading Data. Null when the user is not in the
     // farm. A user who had any gets the epoch bump and stamp rotation; the
@@ -114,8 +112,6 @@ public abstract record RegisterOutcome
 
     public sealed record LimitReached : RegisterOutcome;
 }
-
-public enum RemovePasskeyOutcome { Removed, NotFound, LastFactor }
 
 public static class PasskeyCredentialsServiceCollectionExtensions
 {

@@ -42,7 +42,7 @@ public sealed partial class SecondFactorLoginTests
                 DateTimeOffset.MaxValue), accountId, userId, "{}", "Phone", "localhost", ct),
             "List" => passkeys.ListAsync(accountId, userId, ct),
             "Rename" => passkeys.RenameAsync(accountId, userId, key.CredentialId, "Renamed", ct),
-            "Remove" => passkeys.RemoveAsync(accountId, userId, key.CredentialId, keepLastFactor: false, ct),
+            "Remove" => passkeys.RemoveAsync(accountId, userId, key.CredentialId, ct),
             "RemoveAll" => passkeys.RemoveAllAsync(accountId, userId, ct),
             "UsersWithPasskeys" => passkeys.UsersWithPasskeysAsync(accountId, ct),
             _ => throw new ArgumentOutOfRangeException(nameof(operation)),
