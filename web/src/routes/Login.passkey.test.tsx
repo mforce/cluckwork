@@ -1068,22 +1068,67 @@ describe("Login passkey in-flight renewal (#1487)", () => {
     },
   );
 
-  it("asks once when a password attempt settles while the initial loading options request is in flight", async () => {
-    const first = Promise.withResolvers<PasskeyCeremony>();
-    mockStart.mockImplementationOnce(() => first.promise);
-    mockLogin.mockRejectedValueOnce(new ApiError(401, "Auth.InvalidCredentials", "Invalid."));
-    await bootWithFakeTimers();
+  it.each(["loading", "limited"] as const)(
+    "asks once when a password attempt settles while a %s options request is in flight",
+    async (from) => {
+      const pending = Promise.withResolvers<PasskeyCeremony>();
+      if (from === "limited") {
+        mockStart
+          .mockRejectedValueOnce(new ApiError(429, "Too Many Requests", "Too many.", { retryAfterSeconds: 60 }))
+          .mockImplementationOnce(() => pending.promise);
+      } else {
+        mockStart.mockImplementationOnce(() => pending.promise);
+      }
+      mockLogin.mockRejectedValueOnce(new ApiError(401, "Auth.InvalidCredentials", "Invalid."));
+      await bootWithFakeTimers();
+      if (from === "limited") await settle(61_000);
+      const expected = from === "limited" ? 2 : 1;
+      expect(mockStart).toHaveBeenCalledTimes(expected);
+
+      fireEvent.change(screen.getByLabelText(/Farm code/), { target: { value: "default-farm" } });
+      fireEvent.change(emailField(), { target: { value: "owner@farm.co" } });
+      fireEvent.change(screen.getByLabelText(/Password/), { target: { value: "wrong" } });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:signIn") })));
+      await settle(10);
+
+      expect(mockStart).toHaveBeenCalledTimes(expected);
+      await act(async () => pending.resolve(ceremony(expected)));
+      expect(passkeyButton()).toBeEnabled();
+    },
+  );
+
+  it("re-arms a renewal whose timer wakes before due.at, and fires once the clock reaches it", async () => {
+    await readyWithFakeTimers();
+    const realNow = Date.now.bind(Date);
+    let lag = 100;
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() - lag);
+
+    await settle(RENEW_MS);
     expect(mockStart).toHaveBeenCalledTimes(1);
 
-    fireEvent.change(screen.getByLabelText(/Farm code/), { target: { value: "default-farm" } });
-    fireEvent.change(emailField(), { target: { value: "owner@farm.co" } });
-    fireEvent.change(screen.getByLabelText(/Password/), { target: { value: "wrong" } });
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:signIn") })));
-    await settle(10);
-
-    expect(mockStart).toHaveBeenCalledTimes(1);
-    await act(async () => first.resolve(ceremony(1)));
+    lag = 0;
+    await settle(100);
+    expect(mockStart).toHaveBeenCalledTimes(2);
     expect(passkeyButton()).toBeEnabled();
+  });
+
+  it("re-arms expiry when its timer wakes before expiresAt, and disables the button once time is reached", async () => {
+    await readyWithFakeTimers();
+    mockStart.mockImplementationOnce(() => new Promise(() => {}));
+    await settle(RENEW_MS);
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(passkeyButton()).toBeEnabled();
+
+    const realNow = Date.now.bind(Date);
+    let lag = 100;
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() - lag);
+    await settle(60_000);
+    expect(passkeyButton()).toBeEnabled();
+
+    lag = 0;
+    await settle(100);
+    expect(passkeyButton()).toBeDisabled();
+    expect(live()).toHaveLength(0);
   });
 
   it("retries immediately after a 429 with Retry-After 0 in the same tick", async () => {

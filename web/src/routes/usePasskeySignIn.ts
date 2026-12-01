@@ -36,7 +36,8 @@ type State =
 // Keep an in-flight options request (due: null); otherwise schedule one now.
 const nextDue = (state: State): Due | null => ("due" in state && state.due === null ? null : { at: 0 });
 
-// Run onDue at most once for each deadline, only while the page is visible.
+// Run onDue at most once per deadline (per Due object, or per timestamp),
+// only while the page is visible.
 function useVisibleDeadline(deadline: Due | number | null, onDue: () => void) {
   const run = useEffectEvent(onDue);
   useEffect(() => {
@@ -48,8 +49,11 @@ function useVisibleDeadline(deadline: Due | number | null, onDue: () => void) {
       clearTimeout(timer);
       if (fired || document.visibilityState === "hidden") return;
       timer = window.setTimeout(() => {
+        if (Date.now() < at) {
+          schedule();
+          return;
+        }
         fired = true;
-        document.removeEventListener("visibilitychange", schedule);
         run();
       }, Math.max(0, at - Date.now()));
     };
