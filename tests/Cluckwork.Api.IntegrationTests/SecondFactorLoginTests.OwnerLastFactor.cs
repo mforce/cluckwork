@@ -14,7 +14,7 @@ namespace Cluckwork.Api.IntegrationTests;
 // factor (the app or a passkey) while TwoFactor:RequireForOwners is on (G9.5).
 public sealed partial class SecondFactorLoginTests
 {
-    private async Task<(Guid AccountId, Guid UserId, SoftwareAuthenticator Key, HttpClient Client)> OwnerWithPasskeysAsync(int count)
+    private async Task<(Guid AccountId, Guid UserId, SoftwareAuthenticator Key, HttpClient Client, string Jwt)> OwnerWithPasskeysAsync(int count)
     {
         var email = $"pk-owner-{Guid.NewGuid():N}@test.local";
         var accountId = await factory.SeedAccountWithUserAsync(email);
@@ -24,7 +24,7 @@ public sealed partial class SecondFactorLoginTests
         for (var i = 1; i < count; i++)
             await factory.SeedPasskeyAsync(accountId, userId, new SoftwareAuthenticator());
         var jwt = (await TestHarness.ReadTokensAsync(await SignInWithPasskeyAsync(key))).AccessToken;
-        return (accountId, userId, key, factory.CreateAuthedClient(jwt));
+        return (accountId, userId, key, factory.CreateAuthedClient(jwt), jwt);
     }
 
     // G9.5: an Owner with one passkey and no app cannot remove it; the 409
@@ -32,7 +32,7 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task AnOwnerWithOnePasskeyAndNoApp_CannotRemoveTheirLastPasskey_AndGrantStaysUnspent()
     {
-        var (accountId, userId, key, client) = await OwnerWithPasskeysAsync(1);
+        var (accountId, userId, key, client, _) = await OwnerWithPasskeysAsync(1);
         var grant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
 
         var response = await RemovePasskeyAsync(client, key.Id, grant);
@@ -48,7 +48,7 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task AnOwnerWithTwoPasskeysAndNoApp_CanRemoveOne_AndCannotRemoveTheLast()
     {
-        var (accountId, userId, key, client) = await OwnerWithPasskeysAsync(2);
+        var (accountId, userId, key, client, _) = await OwnerWithPasskeysAsync(2);
         var secondId = (await PasskeysOfAsync(accountId, userId)).Select(p => p.Id).Single(id => id != key.Id);
         var firstGrant = (await GrantOf(await StepUpWithKeyAsync(client, key)))!;
 
@@ -117,8 +117,7 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task WithTheRequirementOff_AnOwnerWithOnePasskeyAndNoApp_CanRemoveIt()
     {
-        var (accountId, userId, key, _) = await OwnerWithPasskeysAsync(1);
-        var jwt = (await TestHarness.ReadTokensAsync(await SignInWithPasskeyAsync(key))).AccessToken;
+        var (accountId, userId, key, _, jwt) = await OwnerWithPasskeysAsync(1);
         using var host = factory.WithWebHostBuilder(builder => builder.UseSetting("TwoFactor:RequireForOwners", "false"));
         var client = host.CreateClient(TestHarness.Cookieless(factory));
         client.DefaultRequestHeaders.Authorization = new("Bearer", jwt);
@@ -248,7 +247,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task TheLockedChecks_RefuseLeavingNoFactor_WhenKeepLastFactorIsTrue()
     {
         var (_, appFactor) = await SeedEnrolledAsync();
-        var (pkAccount, pkUser, key, _) = await OwnerWithPasskeysAsync(1);
+        var (pkAccount, pkUser, key, _, _) = await OwnerWithPasskeysAsync(1);
 
         ClearOutcome clearOutcome;
         using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(appFactor.AccountId, appFactor.UserId))
