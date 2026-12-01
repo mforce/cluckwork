@@ -533,13 +533,45 @@ describe("Turn off while two-factor is required", () => {
     expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
   });
 
-  it("keeps Turn off when passkeys are off without requiredBy, and omits the passkeys-available line", async () => {
+  it("keeps Turn off when passkeys are off without requiredBy, and omits the passkeys-available line and dialog body", async () => {
     vi.mocked(listPasskeys).mockResolvedValue({ enabled: false, passkeys: [] });
     await renderAccount({ ...ON, passkeys: 1 });
 
     expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled();
     expect(screen.getByText(t("turnOffHint"))).toBeInTheDocument();
     expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
+
+    await press(t("turnOffButton"));
+    expect(within(dialog()).getByText(t("turnOffBody"))).toBeInTheDocument();
+    expect(within(dialog()).queryByText(t("turnOffBodyWithPasskeys"))).not.toBeInTheDocument();
+  });
+
+  it("disables Turn off and omits passkeys-available hint for an Owner under requirement while passkey list is loading", async () => {
+    let resolvePasskeys!: (v: { enabled: boolean; passkeys: [] }) => void;
+    vi.mocked(listPasskeys).mockImplementationOnce(() => new Promise((r) => { resolvePasskeys = r; }));
+    await renderAccount({ ...REQUIRED, passkeys: 1 });
+
+    const turnOffBtn = screen.getByRole("button", { name: t("turnOffButton") });
+    expect(turnOffBtn).toBeDisabled();
+    expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
+
+    await act(async () => { resolvePasskeys({ enabled: false, passkeys: [] }); });
+    await waitFor(() => expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument());
+  });
+
+  it("keeps Turn off disabled with retry when the passkey list fails to load for an Owner under requirement", async () => {
+    vi.mocked(listPasskeys)
+      .mockRejectedValueOnce(new Error("network"))
+      .mockResolvedValueOnce({ enabled: true, passkeys: [] });
+    await renderAccount({ ...REQUIRED, passkeys: 1 });
+
+    expect(await screen.findByText(t("passkeysLoadFailed"))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeDisabled();
+    expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
+
+    await press(t("statusRetry"));
+    await waitFor(() => expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled());
+    expect(screen.getByText(t("turnOffHintWithPasskeys"))).toBeInTheDocument();
   });
 
   it("keeps Turn off for an Owner under requirement when server passkeys are on even on an IP host or unsupported browser", async () => {

@@ -14,9 +14,10 @@ import type { ProofAction, TwoFactor } from "./useTwoFactor";
 // #1275 "Account": the status, the recovery codes left, Regenerate and Turn
 // off together in one accordion.
 // #1284 — children: the passkeys, under the app in the same accordion.
-export function SecurityPanel({ twoFactor, passkeysOff = false, children }: {
+export function SecurityPanel({ twoFactor, passkeysOff = false, passkeysUnknown = false, children }: {
   twoFactor: TwoFactor;
   passkeysOff?: boolean;
+  passkeysUnknown?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useTranslation("account");
@@ -31,7 +32,11 @@ export function SecurityPanel({ twoFactor, passkeysOff = false, children }: {
   // #1443 — under requiredBy, hide Turn off when the Owner has no passkey OR
   // when passkeys are switched off on the server (enabled: false), because the
   // authenticator app is then the only usable second factor at this address.
+  // While the passkey list is loading or failed, disable Turn off and omit the
+  // "still available" line so a click before enabled:false arrives cannot leave
+  // an Owner with no usable factor.
   const turnOffLocked = Boolean(state?.requiredBy) && (state?.passkeys === 0 || passkeysOff);
+  const turnOffPendingPasskeys = Boolean(state?.requiredBy) && (state?.passkeys ?? 0) > 0 && passkeysUnknown;
 
   return (
     <Accordion defaultExpanded disableGutters>
@@ -73,13 +78,13 @@ export function SecurityPanel({ twoFactor, passkeysOff = false, children }: {
               </Row>
               {/* #1281/#1443 — requiredBy comes only to an Owner while the requirement is on;
                   a usable passkey keeps the Owner above the requirement so Turn off stays available. */}
-              <Row action={!turnOffLocked && <Button color="error" disabled={busy} onClick={() => openProof("turn-off")}>{t("turnOffButton")}</Button>}>
+              <Row action={!turnOffLocked && <Button color="error" disabled={busy || turnOffPendingPasskeys} onClick={() => openProof("turn-off")}>{t("turnOffButton")}</Button>}>
                 <Typography variant="body2" color="text.secondary">
                   {t(turnOffLocked
                     ? (state.passkeys > 0
                       ? "turnOffRequiredPasskeysOff"
                       : passkeysOff ? "turnOffRequiredNoPasskey" : "turnOffRequired")
-                    : state.passkeys > 0 && !passkeysOff ? "turnOffHintWithPasskeys" : "turnOffHint")}
+                    : state.passkeys > 0 && !passkeysOff && !passkeysUnknown ? "turnOffHintWithPasskeys" : "turnOffHint")}
                 </Typography>
               </Row>
             </>
@@ -113,12 +118,15 @@ function copyFor(action: ProofAction, enrolled: boolean, hasPasskeys: boolean) {
 
 // The action's step-up. Start again opens it from the enrolment screen too,
 // so the page renders it outside both.
-export function ProofDialog({ twoFactor }: { twoFactor: TwoFactor }) {
+export function ProofDialog({ twoFactor, passkeysOff = false }: {
+  twoFactor: TwoFactor;
+  passkeysOff?: boolean;
+}) {
   const { twoFactor: enrolled } = useAuth();
   const { stepUp, onProof, dialog, status } = twoFactor;
-  const hasPasskeys = (status.data?.passkeys ?? 0) > 0;
+  const usablePasskeys = (status.data?.passkeys ?? 0) > 0 && !passkeysOff;
   return (
     <StepUpDialog stepUp={stepUp} dialog={dialog} danger={stepUp.shown?.kind === "turn-off"} onSubmit={onProof}
-      copy={(kind) => copyFor(kind, enrolled, hasPasskeys)} />
+      copy={(kind) => copyFor(kind, enrolled, usablePasskeys)} />
   );
 }

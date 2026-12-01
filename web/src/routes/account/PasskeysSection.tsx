@@ -17,8 +17,9 @@ import type { Passkeys } from "./usePasskeys";
 // #1283 "Account / Security A": the passkeys under the app in the Security
 // accordion, each with its address under its name. While passkeys are off at
 // this address the list keeps Remove only (record 1282 "What a caller sees").
-export function PasskeysSection({ passkeys, twoFactorStatus = null, statusLoading = false }: {
+export function PasskeysSection({ passkeys, passkeysOff = false, twoFactorStatus = null, statusLoading = false }: {
   passkeys: Passkeys;
+  passkeysOff?: boolean;
   twoFactorStatus?: TwoFactorStatus | null;
   statusLoading?: boolean;
 }) {
@@ -34,7 +35,8 @@ export function PasskeysSection({ passkeys, twoFactorStatus = null, statusLoadin
     );
   }
   if (!list.data) return null;
-  const { enabled, passkeys: keys } = list.data;
+  const { passkeys: keys } = list.data;
+  const enabled = list.data.enabled && !passkeysOff;
   if (!enabled && keys.length === 0) return null;
   const full = keys.length >= MAX_PASSKEYS;
   // #1443 — hide Remove on an Owner's last passkey while the requirement is on,

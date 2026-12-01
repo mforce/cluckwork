@@ -34,6 +34,7 @@ export function AccountPage() {
   const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
   const passkeys = usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff: markPasskeysOff });
   const passkeysOff = runtimeOff || passkeys.list.data?.enabled === false;
+  const passkeysUnknown = !runtimeOff && (passkeys.list.loading || passkeys.list.data === null || passkeys.list.error !== null);
   const twoFactorSection = useTwoFactor({ passkeysOff, onPasskeysOff: markPasskeysOff, passkeysSettled: passkeys.settled });
   const setUpRequest = useLocation().state as unknown;
   const { openProof, backToSummary } = twoFactorSection;
@@ -84,7 +85,7 @@ export function AccountPage() {
 
   // #1277 — enrolment takes the page while it runs. New recovery codes open in
   // the slot above the routes (account/recoveryCodes.tsx).
-  const dialogs = <><ProofDialog twoFactor={twoFactorSection} /><PasskeyStepUpDialog passkeys={passkeys} /><RenamePasskeyDialog passkeys={passkeys} /></>;
+  const dialogs = <><ProofDialog twoFactor={twoFactorSection} passkeysOff={passkeysOff || passkeysUnknown} /><PasskeyStepUpDialog passkeys={passkeys} /><RenamePasskeyDialog passkeys={passkeys} /></>;
   const { flow } = twoFactorSection;
   if (flow.step !== "summary") return <><TwoFactorFlow twoFactor={twoFactorSection} />{dialogs}</>;
   // #1284 — the passkey create step takes the page the same way.
@@ -122,9 +123,10 @@ export function AccountPage() {
 
       <ChangePasswordSection passkeysOff={passkeysOff} onPasskeysOff={markPasskeysOff} />
 
-      <SecurityPanel twoFactor={twoFactorSection} passkeysOff={passkeysOff}>
+      <SecurityPanel twoFactor={twoFactorSection} passkeysOff={passkeysOff} passkeysUnknown={passkeysUnknown}>
         <PasskeysSection
           passkeys={passkeys}
+          passkeysOff={passkeysOff}
           twoFactorStatus={twoFactorSection.status.data}
           statusLoading={twoFactorSection.status.loading}
         />

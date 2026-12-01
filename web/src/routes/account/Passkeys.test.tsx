@@ -1050,4 +1050,25 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
     await act(async () => { resolveReload({ enabled: false, recoveryCodesLeft: 0, passkeys: 1, requiredBy: "2099-01-01T00:00:00Z" }); });
     await waitFor(() => expect(within(section()).queryByRole("button", { name: t("removeButton") })).not.toBeInTheDocument());
   });
+
+  it("hides Add passkey and Rename and switches to off wording after a live 404 Passkeys.Off on Account", async () => {
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({
+      enabled: true, recoveryCodesLeft: 5, passkeys: 1, requiredBy: "2099-01-01T00:00:00Z",
+    });
+    vi.mocked(assertStepUpPasskey).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, { ...OWNER_PASSKEY, two_factor: "true" });
+    expect(within(section()).getByRole("button", { name: t("addPasskeyButton") })).toBeEnabled();
+    expect(within(section()).getByRole("button", { name: t("renameButton") })).toBeEnabled();
+
+    await press(t("turnOffButton"));
+    await press(t("turnOffButton"), dialog());
+    await press(i18n.t("common:cancel"), dialog());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+    expect(within(section()).queryByRole("button", { name: t("addPasskeyButton") })).not.toBeInTheDocument();
+    expect(within(section()).queryByRole("button", { name: t("renameButton") })).not.toBeInTheDocument();
+    expect(within(section()).getByText(t("passkeysOffHint"))).toBeInTheDocument();
+  });
 });
