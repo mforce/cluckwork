@@ -55,6 +55,7 @@ function render() {
     const h = useChangeEmail({
       dialog, setUsers: vi.fn(), keyFor: () => "key-1", clearKey: vi.fn(), setMessage, myId: "self",
       emailUser, setEmailUser, emailValue, setEmailValue, setEmailFieldError: setFieldError,
+      passkeysOff: false, onPasskeysOff: vi.fn(),
     });
     return { h, dialog, emailUser, message, setEmailValue };
   });

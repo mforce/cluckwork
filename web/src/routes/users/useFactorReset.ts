@@ -48,8 +48,8 @@ export function useFactorReset({
   keyFor: (scope: string) => string;
   clearKey: (scope: string) => void;
   setMessage: Dispatch<SetStateAction<string | null>>;
-  passkeysOff?: boolean;
-  onPasskeysOff?: () => void;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
 }) {
   const { busy, run } = dialog;
   const resetDialog = useStepUpDialog<Reset>({ ...dialog, passkeysOff, onPasskeysOff });

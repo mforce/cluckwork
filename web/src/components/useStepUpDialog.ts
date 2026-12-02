@@ -11,12 +11,12 @@ import type { StepUpProofView } from "./useStepUpProof";
 // does opening, because a closing dialog's field can still take input while it
 // fades. A closed dialog keeps what it showed, so its words stay through the
 // exit fade; only an open one (active) can act.
-export function useStepUpDialog<T extends { kind: string }>({ openDialog, dismissDialog, errors, passkeysOff = false, onPasskeysOff }: {
+export function useStepUpDialog<T extends { kind: string }>({ openDialog, dismissDialog, errors, passkeysOff, onPasskeysOff }: {
   openDialog: (scope: T["kind"]) => void;
   dismissDialog: (scope: T["kind"]) => void;
   errors: Pick<DialogErrors, "clearDialog">;
-  passkeysOff?: boolean;
-  onPasskeysOff?: () => void;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
 }) {
   const { isAuthenticated } = useAuth();
   const [shown, setShown] = useState<{ value: T; open: boolean } | null>(null);

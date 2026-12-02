@@ -33,7 +33,7 @@ export function AccountPage() {
   const { role } = useAuth();
   const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
   const passkeys = usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff: markPasskeysOff });
-  const passkeysOff = runtimeOff || passkeys.list.data?.enabled === false;
+  const { passkeysOff } = passkeys;
   const passkeysUnknown = !runtimeOff && (passkeys.list.loading || passkeys.list.data === null || passkeys.list.error !== null);
   const twoFactorSection = useTwoFactor({ passkeysOff, passkeysUnknown, onPasskeysOff: markPasskeysOff, passkeysSettled: passkeys.settled });
   const setUpRequest = useLocation().state as unknown;

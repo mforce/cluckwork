@@ -11,6 +11,7 @@ it("clears the proof the moment the dialog closes", () => {
   const { result } = renderHook(() => useFactorReset({
     dialog: useDialogAction(["reset-two-factor", "remove-passkeys"]),
     setUsers: vi.fn(), keyFor: () => "key", clearKey: vi.fn(), setMessage: vi.fn(),
+    passkeysOff: false, onPasskeysOff: vi.fn(),
   }));
   act(() => result.current.openReset({
     id: "target", email: "target@farm.test", displayName: null, role: "Worker",

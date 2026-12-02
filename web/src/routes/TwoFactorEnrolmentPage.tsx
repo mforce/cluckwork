@@ -30,7 +30,7 @@ export function TwoFactorEnrolmentPage() {
   const passkeys = usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff: markPasskeysOff });
   const twoFactor = useTwoFactor({
     passkeysSettled: passkeys.settled,
-    passkeysOff: runtimeOff || passkeys.list.data?.enabled === false,
+    passkeysOff: passkeys.passkeysOff,
     onPasskeysOff: markPasskeysOff,
   });
   const { flow, status, openProof, backToSummary } = twoFactor;
@@ -42,7 +42,7 @@ export function TwoFactorEnrolmentPage() {
   const released = status.data !== null && (hasSecondFactor(status.data) || !status.data.requiredBy);
   // Record 1282 line 104: offer no passkey ceremony while passkeys are off or
   // while this host/browser cannot run one.
-  const canUsePasskey = !runtimeOff && passkeys.list.data?.enabled === true && passkeyBlockReason(false) === null;
+  const canUsePasskey = !passkeys.passkeysOff && passkeys.list.data?.enabled === true && passkeyBlockReason(false) === null;
 
   useEffect(() => {
     if (released) setMustEnrolTwoFactor(false);

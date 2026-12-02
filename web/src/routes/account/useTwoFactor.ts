@@ -46,12 +46,12 @@ export function takeSetUpRequest(state: unknown): boolean {
   return true;
 }
 
-export function useTwoFactor({ passkeysOff = false, passkeysUnknown = false, onPasskeysOff, passkeysSettled = 0 }: {
-  passkeysOff?: boolean;
+export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysOff, passkeysSettled = 0 }: {
+  passkeysOff: boolean;
   passkeysUnknown?: boolean;
-  onPasskeysOff?: () => void;
+  onPasskeysOff: () => void;
   passkeysSettled?: number;
-} = {}) {
+}) {
   // #1281 — credentialKey: a new user or new credentials (a role change)
   // can mean the gate no longer refuses this user, so the status is read
   // again. A refresh keeps it, so a refresh alone reads nothing.

@@ -26,8 +26,8 @@ export function useCreateUser({
   keyFor: (scope: string) => string;
   clearKey: (scope: string) => void;
   setMessage: Dispatch<SetStateAction<string | null>>;
-  passkeysOff?: boolean;
-  onPasskeysOff?: () => void;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
 }) {
   const { errors, run, openDialog, dismissDialog } = dialog;
   const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("create") });

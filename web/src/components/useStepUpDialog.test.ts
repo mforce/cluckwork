@@ -10,7 +10,7 @@ vi.mock("../auth/useAuth", () => ({ useAuth: () => auth }));
 // no close between, starts with no proof.
 it("opens with no proof from the dialog it replaces", () => {
   auth.isAuthenticated = true;
-  const view = renderHook(() => useStepUpDialog<{ kind: "a" | "b" }>(useDialogAction(["a", "b"])));
+  const view = renderHook(() => useStepUpDialog<{ kind: "a" | "b" }>({ ...useDialogAction(["a", "b"]), passkeysOff: false, onPasskeysOff: vi.fn() }));
   act(() => view.result.current.open({ kind: "a" }));
   act(() => view.result.current.proof.setPassword(crypto.randomUUID()));
 
@@ -26,7 +26,7 @@ it("ends the open dialog's session when the session ends", async () => {
   auth.isAuthenticated = true;
   const view = renderHook(() => {
     const dialog = useDialogAction(["remove"]);
-    return { dialog, stepUp: useStepUpDialog<{ kind: "remove" }>(dialog) };
+    return { dialog, stepUp: useStepUpDialog<{ kind: "remove" }>({ ...dialog, passkeysOff: false, onPasskeysOff: vi.fn() }) };
   });
   act(() => view.result.current.stepUp.open({ kind: "remove" }));
   let answer!: () => void;

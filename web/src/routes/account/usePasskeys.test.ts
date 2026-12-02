@@ -47,7 +47,7 @@ afterEach(() => {
 });
 
 async function toCreateStep() {
-  const view = renderHook(() => usePasskeys());
+  const view = renderHook(() => usePasskeys({ passkeysOff: false, onPasskeysOff: vi.fn() }));
   await waitFor(() => expect(view.result.current.list.data).not.toBeNull());
   act(() => view.result.current.openAdd());
   await act(async () => { await view.result.current.onStepUp(event); });

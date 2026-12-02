@@ -4,7 +4,6 @@ import type { PasskeyAnswer, StepUpInput } from "../api/client";
 import { assertStepUpPasskey, passkeyBlockReason, PasskeyCancelledError } from "../auth/passkey";
 import type { PasskeyBlockReason } from "../auth/passkey";
 import { useAuth } from "../auth/useAuth";
-import { usePasskeysOffLatch } from "./usePasskeysEnabled";
 
 // #1443 — the one step-up proof state machine shared by every step-up dialog,
 // /connect, and change-password. A passkey user confirms in one step with
@@ -15,6 +14,11 @@ import { usePasskeysOffLatch } from "./usePasskeysEnabled";
 type StepUpProofState =
   | { kind: "passkey" }
   | { kind: "password"; password: string; code: string; needsCode: boolean }
+  | { kind: "unavailable"; reason: PasskeyBlockReason };
+
+type StepUpPasskeyState =
+  | { kind: "passkey" }
+  | { kind: "password"; code: string; needsCode: boolean }
   | { kind: "unavailable"; reason: PasskeyBlockReason };
 
 // Display-only slice for components that render the proof (ConfirmItsYou,
@@ -34,35 +38,30 @@ export interface StepUpProofHandle extends StepUpProofView {
   prove: () => Promise<string | null>;
 }
 
-export interface StepUpPasskeyHandle extends StepUpProofView {
+export interface StepUpPasskeyHandle extends Omit<StepUpProofView, "state" | "setPassword"> {
+  state: StepUpPasskeyState;
   reset: () => void;
   assertPasskey: () => Promise<PasskeyAnswer | null>;
 }
 
 interface StepUpProofOptions {
-  passkeysOff?: boolean;
-  onPasskeysOff?: () => void;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
   onSwitch?: () => void;
 }
 
 function useStepUpProofCore({
-  passkeysOff = false,
+  passkeysOff,
   onPasskeysOff,
   onSwitch,
-}: StepUpProofOptions = {}) {
+}: StepUpProofOptions) {
   const unavailableId = useId();
   const { isAuthenticated, twoFactor, hasPasskey } = useAuth();
-  const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
   const [choice, setChoice] = useState<"passkey" | "password">("passkey");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const proveGenRef = useRef(0);
-
-  const latchOff = () => {
-    markPasskeysOff();
-    onPasskeysOff?.();
-  };
 
   const reset = useCallback(() => {
     proveGenRef.current += 1;
@@ -89,11 +88,12 @@ function useStepUpProofCore({
     abortRef.current = null;
   }, []);
 
+  // Resets on sign-out only: a step-up's own 401 refresh changes credentialKey while the proof is in flight, and the server checks every grant against the current credentials.
   useEffect(() => {
     if (!isAuthenticated) reset();
   }, [isAuthenticated, reset]);
 
-  const blocked = hasPasskey ? passkeyBlockReason(passkeysOff || runtimeOff) : null;
+  const blocked = hasPasskey ? passkeyBlockReason(passkeysOff) : null;
 
   let state: StepUpProofState;
   let otherMethod: "passkey" | "password" | null = null;
@@ -127,7 +127,7 @@ function useStepUpProofCore({
     } catch (err) {
       if (controller.signal.aborted || proveGenRef.current !== startedGen) return null;
       if (isProblem(err, 404, "Passkeys.Off")) {
-        latchOff();
+        onPasskeysOff();
         return null;
       }
       throw err;
@@ -143,14 +143,14 @@ function useStepUpProofCore({
 
   return {
     state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset,
-    runAssertPasskey, assertPasskey, latchOff, proveGenRef,
+    runAssertPasskey, assertPasskey, onPasskeysOff, proveGenRef,
   };
 }
 
-export function useStepUpProof(options: StepUpProofOptions = {}): StepUpProofHandle {
+export function useStepUpProof(options: StepUpProofOptions): StepUpProofHandle {
   const {
     state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset,
-    runAssertPasskey, latchOff, proveGenRef,
+    runAssertPasskey, onPasskeysOff, proveGenRef,
   } = useStepUpProofCore(options);
 
   async function prove(): Promise<string | null> {
@@ -173,7 +173,7 @@ export function useStepUpProof(options: StepUpProofOptions = {}): StepUpProofHan
     } catch (err) {
       if (proveGenRef.current !== startedGen) return null;
       if ("passkey" in input && isProblem(err, 404, "Passkeys.Off")) {
-        latchOff();
+        onPasskeysOff();
         return null;
       }
       throw err;
@@ -185,9 +185,12 @@ export function useStepUpProof(options: StepUpProofOptions = {}): StepUpProofHan
 
 // Direct passkey assertion handle for change-password only, which submits the
 // assertion straight to /auth/change-password instead of minting a step-up grant.
-export function useStepUpPasskey(options: StepUpProofOptions = {}): StepUpPasskeyHandle {
+export function useStepUpPasskey(options: StepUpProofOptions): StepUpPasskeyHandle {
   const {
-    state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset, assertPasskey,
+    state, otherMethod, canSubmit, describedBy, setCode, switchMethod, reset, assertPasskey,
   } = useStepUpProofCore(options);
-  return { state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset, assertPasskey };
+  const passkeyState: StepUpPasskeyState = state.kind === "password"
+    ? { kind: "password", code: state.code, needsCode: state.needsCode }
+    : state;
+  return { state: passkeyState, otherMethod, canSubmit, describedBy, setCode, switchMethod, reset, assertPasskey };
 }

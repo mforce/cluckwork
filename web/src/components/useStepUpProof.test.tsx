@@ -10,6 +10,7 @@ import { passkeyAnswer, resetAuthStub, stubPublicKeyCredential } from "../test/p
 import { StepUpDialog } from "../routes/account/StepUpDialog";
 import { ConfirmItsYou, StepUpProofFields } from "./StepUpProofFields";
 import { useDialogAction } from "./useDialogAction";
+import { usePasskeysOffLatch } from "./usePasskeysEnabled";
 import { useStepUpDialog } from "./useStepUpDialog";
 import { useStepUpPasskey, useStepUpProof } from "./useStepUpProof";
 
@@ -31,6 +32,7 @@ vi.mock("../auth/passkey", async (importOriginal) => ({
 
 const mockStepUp = vi.mocked(stepUp);
 const mockAssertPasskey = vi.mocked(assertStepUpPasskey);
+const OPTS = { passkeysOff: false, onPasskeysOff: () => {} };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -43,16 +45,17 @@ afterEach(() => {
 });
 
 describe("useStepUpProof", () => {
-  it("exposes the exact 9-member handle without assertPasskey, and useStepUpPasskey exposes assertPasskey without prove", () => {
-    const { result } = renderHook(() => useStepUpProof());
+  it("exposes the exact 9-member handle without assertPasskey, and useStepUpPasskey exposes 8 members without prove or setPassword", () => {
+    const { result } = renderHook(() => useStepUpProof(OPTS));
     expect(Object.keys(result.current).sort()).toEqual([
       "canSubmit", "describedBy", "otherMethod", "prove", "reset", "setCode", "setPassword", "state", "switchMethod",
     ]);
 
-    const { result: passkeyResult } = renderHook(() => useStepUpPasskey());
+    const { result: passkeyResult } = renderHook(() => useStepUpPasskey(OPTS));
     expect(Object.keys(passkeyResult.current).sort()).toEqual([
-      "assertPasskey", "canSubmit", "describedBy", "otherMethod", "reset", "setCode", "setPassword", "state", "switchMethod",
+      "assertPasskey", "canSubmit", "describedBy", "otherMethod", "reset", "setCode", "state", "switchMethod",
     ]);
+    expect(passkeyResult.current.state).toEqual({ kind: "password", code: "", needsCode: false });
   });
 
   it("password-only user sends { password } and clears secrets before awaiting", async () => {
@@ -60,7 +63,7 @@ describe("useStepUpProof", () => {
     const token = crypto.randomUUID();
     mockStepUp.mockResolvedValueOnce({ token, expiresAt: "2099-01-01T00:00:00Z" });
 
-    const { result } = renderHook(() => useStepUpProof());
+    const { result } = renderHook(() => useStepUpProof(OPTS));
     expect(result.current.state).toEqual({ kind: "password", password: "", code: "", needsCode: false });
     expect(result.current.otherMethod).toBeNull();
     expect(result.current.canSubmit).toBe(true);
@@ -81,7 +84,7 @@ describe("useStepUpProof", () => {
     mockAssertPasskey.mockResolvedValueOnce(answer);
     mockStepUp.mockResolvedValueOnce({ token, expiresAt: "2099-01-01T00:00:00Z" });
 
-    const { result } = renderHook(() => useStepUpProof());
+    const { result } = renderHook(() => useStepUpProof(OPTS));
     expect(result.current.state).toEqual({ kind: "passkey" });
     expect(result.current.otherMethod).toBeNull();
     expect(result.current.canSubmit).toBe(true);
@@ -102,7 +105,7 @@ describe("useStepUpProof", () => {
     const token = crypto.randomUUID();
     mockStepUp.mockResolvedValueOnce({ token, expiresAt: "2099-01-01T00:00:00Z" });
 
-    const { result } = renderHook(() => useStepUpProof());
+    const { result } = renderHook(() => useStepUpProof(OPTS));
     expect(result.current.state).toEqual({ kind: "passkey" });
     expect(result.current.otherMethod).toBe("password");
 
@@ -138,7 +141,7 @@ describe("useStepUpProof", () => {
   it("passkey-only user blocked by off or unsupported browser gets unavailable state with canSubmit=false", async () => {
     auth.hasPasskey = true;
 
-    const offView = renderHook(() => useStepUpProof({ passkeysOff: true }));
+    const offView = renderHook(() => useStepUpProof({ ...OPTS, passkeysOff: true }));
     expect(offView.result.current.state).toEqual({ kind: "unavailable", reason: "off" });
     expect(offView.result.current.otherMethod).toBeNull();
     expect(offView.result.current.canSubmit).toBe(false);
@@ -146,7 +149,7 @@ describe("useStepUpProof", () => {
     expect(mockAssertPasskey).not.toHaveBeenCalled();
 
     stubPublicKeyCredential(false);
-    const browserView = renderHook(() => useStepUpProof());
+    const browserView = renderHook(() => useStepUpProof(OPTS));
     expect(browserView.result.current.state).toEqual({ kind: "unavailable", reason: "browser" });
     expect(browserView.result.current.canSubmit).toBe(false);
   });
@@ -155,17 +158,23 @@ describe("useStepUpProof", () => {
     auth.hasPasskey = true;
     auth.twoFactor = true;
 
-    const offView = renderHook(() => useStepUpProof({ passkeysOff: true }));
+    const offView = renderHook(() => useStepUpProof({ ...OPTS, passkeysOff: true }));
     expect(offView.result.current.state).toEqual({ kind: "password", password: "", code: "", needsCode: true });
     expect(offView.result.current.otherMethod).toBeNull();
     expect(offView.result.current.canSubmit).toBe(true);
+
+    stubPublicKeyCredential(false);
+    const browserView = renderHook(() => useStepUpProof(OPTS));
+    expect(browserView.result.current.state).toEqual({ kind: "password", password: "", code: "", needsCode: true });
+    expect(browserView.result.current.otherMethod).toBeNull();
+    expect(browserView.result.current.canSubmit).toBe(true);
   });
 
   it("throws PasskeyCancelledError when the user cancels the browser prompt", async () => {
     auth.hasPasskey = true;
     mockAssertPasskey.mockResolvedValueOnce(null);
 
-    const { result } = renderHook(() => useStepUpProof());
+    const { result } = renderHook(() => useStepUpProof(OPTS));
     await expect(result.current.prove()).rejects.toBeInstanceOf(PasskeyCancelledError);
     expect(mockStepUp).not.toHaveBeenCalled();
   });
@@ -179,7 +188,7 @@ describe("useStepUpProof", () => {
       return new Promise((resolve) => { resolveAssert = resolve; });
     });
 
-    const { result } = renderHook(() => useStepUpProof());
+    const { result } = renderHook(() => useStepUpProof(OPTS));
     let pending!: Promise<string | null>;
     act(() => { pending = result.current.prove(); });
     expect(capturedSignal?.aborted).toBe(false);
@@ -200,7 +209,7 @@ describe("useStepUpProof", () => {
       return new Promise((resolve) => { resolveAssert = resolve; });
     });
 
-    const view = renderHook(() => useStepUpProof());
+    const view = renderHook(() => useStepUpProof(OPTS));
     let pending!: Promise<string | null>;
     act(() => { pending = view.result.current.prove(); });
     expect(capturedSignal?.aborted).toBe(false);
@@ -221,7 +230,7 @@ describe("useStepUpProof", () => {
       mockAssertPasskey.mockResolvedValueOnce(passkeyAnswer());
       mockStepUp.mockImplementationOnce(() => new Promise((resolve) => { resolveStepUp = resolve; }));
 
-      const view = renderHook(() => useStepUpProof());
+      const view = renderHook(() => useStepUpProof(OPTS));
       let pending!: Promise<string | null>;
       act(() => { pending = view.result.current.prove(); });
       await act(async () => { await Promise.resolve(); });
@@ -245,7 +254,7 @@ describe("useStepUpProof", () => {
       mockAssertPasskey.mockResolvedValueOnce(passkeyAnswer());
       mockStepUp.mockImplementationOnce(() => new Promise((_, reject) => { rejectStepUp = reject; }));
 
-      const view = renderHook(() => useStepUpProof({ onPasskeysOff }));
+      const view = renderHook(() => useStepUpProof({ passkeysOff: false, onPasskeysOff }));
       let pending!: Promise<string | null>;
       act(() => { pending = view.result.current.prove(); });
       await act(async () => { await Promise.resolve(); });
@@ -260,19 +269,40 @@ describe("useStepUpProof", () => {
     }
   });
 
-  it("flips to unavailable (passkey-only) or password+code (with app) on live 404 Passkeys.Off", async () => {
+  it("flips to unavailable (passkey-only) or password+code (with app) on live 404 Passkeys.Off from assertStepUpPasskey or stepUp", async () => {
     auth.hasPasskey = true;
-    const onPasskeysOff = vi.fn();
+    const onOff = vi.fn();
     mockAssertPasskey.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
 
-    const { result } = renderHook(() => useStepUpProof({ onPasskeysOff }));
+    const onlyView = renderHook(() => {
+      const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
+      return useStepUpProof({ passkeysOff: runtimeOff, onPasskeysOff: () => { onOff(); markPasskeysOff(); } });
+    });
     let grant!: string | null;
-    await act(async () => { grant = await result.current.prove(); });
+    await act(async () => { grant = await onlyView.result.current.prove(); });
 
     expect(grant).toBeNull();
-    expect(onPasskeysOff).toHaveBeenCalledTimes(1);
-    expect(result.current.state).toEqual({ kind: "unavailable", reason: "off" });
-    expect(result.current.canSubmit).toBe(false);
+    expect(onOff).toHaveBeenCalledTimes(1);
+    expect(onlyView.result.current.state).toEqual({ kind: "unavailable", reason: "off" });
+    expect(onlyView.result.current.canSubmit).toBe(false);
+
+    // Passkey + app user hitting 404 Passkeys.Off at stepUp() flips to password+code with no switch.
+    auth.twoFactor = true;
+    const onOffApp = vi.fn();
+    mockAssertPasskey.mockResolvedValueOnce(passkeyAnswer());
+    mockStepUp.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+
+    const appView = renderHook(() => {
+      const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
+      return useStepUpProof({ passkeysOff: runtimeOff, onPasskeysOff: () => { onOffApp(); markPasskeysOff(); } });
+    });
+    await act(async () => { grant = await appView.result.current.prove(); });
+
+    expect(grant).toBeNull();
+    expect(onOffApp).toHaveBeenCalledTimes(1);
+    expect(appView.result.current.state).toEqual({ kind: "password", password: "", code: "", needsCode: true });
+    expect(appView.result.current.otherMethod).toBeNull();
+    expect(appView.result.current.canSubmit).toBe(true);
   });
 
   it("supersedes an earlier prove() or assertPasskey() when a second call overlaps", async () => {
@@ -286,7 +316,7 @@ describe("useStepUpProof", () => {
       .mockImplementationOnce(() => new Promise((r) => { resolveFirstStepUp = r; }))
       .mockImplementationOnce(() => new Promise((r) => { resolveSecondStepUp = r; }));
 
-    const { result } = renderHook(() => useStepUpProof());
+    const { result } = renderHook(() => useStepUpProof(OPTS));
     let p1!: Promise<string | null>;
     let p2!: Promise<string | null>;
     act(() => { p1 = result.current.prove(); });
@@ -311,7 +341,7 @@ describe("useStepUpProof", () => {
       .mockImplementationOnce((s) => { sig1 = s; return new Promise((r) => { resolveA1 = r; }); })
       .mockImplementationOnce(() => new Promise((r) => { resolveA2 = r; }));
 
-    const pkView = renderHook(() => useStepUpPasskey());
+    const pkView = renderHook(() => useStepUpPasskey(OPTS));
     let a1!: Promise<ReturnType<typeof passkeyAnswer> | null>;
     let a2!: Promise<ReturnType<typeof passkeyAnswer> | null>;
     act(() => { a1 = pkView.result.current.assertPasskey(); });
@@ -327,7 +357,7 @@ describe("useStepUpProof", () => {
 describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
   function DialogHarness({ passkeysOff = false, onSubmitted }: { passkeysOff?: boolean; onSubmitted?: (token: string) => void }) {
     const dialog = useDialogAction(["remove"] as const);
-    const stepUpDlg = useStepUpDialog<{ kind: "remove" }>({ ...dialog, passkeysOff });
+    const stepUpDlg = useStepUpDialog<{ kind: "remove" }>({ ...dialog, passkeysOff, onPasskeysOff: () => {} });
     return (
       <MeContext.Provider value={{ id: "u1", email: "ana@example.test", name: null, role: "Admin", language: null, preferredStepperUnit: null }}>
         <button type="button" onClick={() => stepUpDlg.open({ kind: "remove" })}>Open</button>
@@ -409,7 +439,7 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     auth.twoFactor = false;
 
     function OnlyPasskey() {
-      const proof = useStepUpProof();
+      const proof = useStepUpProof(OPTS);
       return <ConfirmItsYou proof={proof} />;
     }
 
@@ -428,7 +458,7 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     auth.twoFactor = true;
 
     function FieldsOnly() {
-      const proof = useStepUpProof();
+      const proof = useStepUpProof(OPTS);
       return <StepUpProofFields label="Your current password" proof={proof} />;
     }
 
@@ -476,7 +506,7 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     auth.twoFactor = true;
 
     function NonFormDialog({ actionDisabled = false }: { actionDisabled?: boolean }) {
-      const proof = useStepUpProof();
+      const proof = useStepUpProof(OPTS);
       const actionRef = useRef<HTMLButtonElement | null>(null);
       return (
         <MeContext.Provider value={{ id: "u1", email: "ana@example.test", name: null, role: "Admin", language: null, preferredStepperUnit: null }}>

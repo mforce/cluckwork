@@ -40,18 +40,18 @@ function browserError(err: unknown): Error {
 // Add's and Remove's step-up, with the passkey Remove acts on.
 type PasskeyStepUp = { kind: "add" } | { kind: "remove"; passkey: Passkey };
 
-export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
-  passkeysOff?: boolean;
-  onPasskeysOff?: () => void;
-} = {}) {
+export function usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff }: {
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
+}) {
   const { isAuthenticated, twoFactor: enrolled, credentialKey } = useAuth();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const list = useLatestLoad([credentialKey], listPasskeys);
-  const effectivePasskeysOff = passkeysOff || list.data?.enabled === false;
+  const passkeysOff = runtimeOff || list.data?.enabled === false;
   const stepUp = useStepUpDialog<PasskeyStepUp>({
     ...dialog,
-    passkeysOff: effectivePasskeysOff,
+    passkeysOff,
     onPasskeysOff,
   });
   const [flow, setFlow] = useState<PasskeyFlow>(LIST);
@@ -60,8 +60,8 @@ export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
   // Counts returns from the flow to the list, so the page can move focus to
   // where the user comes back: the control that started the flow is gone.
   const [backToList, setBackToList] = useState(0);
-  // Bumped whenever a passkey is registered or removed so sibling Security
-  // panels (two-factor status) reload the current passkey count.
+  // Bumped after a passkey is registered so sibling Security panels (two-factor
+  // status) reload the current passkey count (removal reloads via credentialKey).
   const [settled, setSettled] = useState(0);
 
   // #308 — a grant never outlives the session.
@@ -112,7 +112,7 @@ export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
       }
       await removePasskey(target.passkey.id, grant).catch((err: unknown) => {
         if (!isProblem(err, 409, "Auth.LastFactor")) throw err;
-        throw new Error(i18n.t(effectivePasskeysOff ? "account:passkeyLastFactorOff" : "account:passkeyLastFactor"));
+        throw new Error(i18n.t(passkeysOff ? "account:passkeyLastFactorOff" : "account:passkeyLastFactor"));
       });
       if (!current()) return;
       list.retry();
@@ -150,7 +150,7 @@ export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
     if (!chosen) return;
     await run("create", async (current) => {
       const notePasskeysOff = (err: unknown): never => {
-        if (isProblem(err, 404, "Passkeys.Off")) onPasskeysOff?.();
+        if (isProblem(err, 404, "Passkeys.Off")) onPasskeysOff();
         throw err;
       };
       toPhase({ phase: "ready", grant });
@@ -188,7 +188,7 @@ export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
   }
 
   return {
-    list, flow, stepUp, renaming, message, dialog, backToList, settled,
+    list, passkeysOff, flow, stepUp, renaming, message, dialog, backToList, settled,
     openAdd, openRemove, openRename, closeRename, onStepUp, onRename, onCreate, leaveFlow,
   };
 }

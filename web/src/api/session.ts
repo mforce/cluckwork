@@ -274,7 +274,7 @@ async function performLogin<T extends AccessTokenResponse>(path: string, body: u
 
 // #1279 — the step-up request body. `code` is the authenticator or recovery
 // code, present only for a user with two-factor authentication on.
-export interface StepUpProof {
+interface StepUpProof {
   password: string;
   code?: string;
 }

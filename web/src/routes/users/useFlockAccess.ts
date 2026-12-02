@@ -33,8 +33,8 @@ export function useFlockAccess({
   setAssignFlockGen: Dispatch<SetStateAction<number>>;
   assignFlockSnapshot: PickerSnapshot<Flock>;
   setAssignPickerOpen: Dispatch<SetStateAction<boolean>>;
-  passkeysOff?: boolean;
-  onPasskeysOff?: () => void;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
 }) {
   const { busy, errors, run, startLoad, openDialog, dismissDialog } = dialog;
   const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("flock-access") });

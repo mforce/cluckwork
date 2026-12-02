@@ -38,8 +38,8 @@ export function useChangeEmail({
   emailValue: string;
   setEmailValue: Dispatch<SetStateAction<string>>;
   setEmailFieldError: Dispatch<SetStateAction<string | null>>;
-  passkeysOff?: boolean;
-  onPasskeysOff?: () => void;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
 }) {
   const { busy, errors, run, openDialog, dismissDialog } = dialog;
   const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("change-email") });
