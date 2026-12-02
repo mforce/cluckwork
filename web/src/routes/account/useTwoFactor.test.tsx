@@ -32,7 +32,7 @@ beforeEach(() => {
 
 describe("new recovery codes", () => {
   it("go to the slot, which shows them, and never into the hook's state", async () => {
-    const { result } = renderHook(useTwoFactor, { wrapper: RecoveryCodesProvider });
+    const { result } = renderHook(() => useTwoFactor({ passkeysOff: false, onPasskeysOff: vi.fn() }), { wrapper: RecoveryCodesProvider });
     await waitFor(() => expect(result.current.status.data?.enabled).toBe(true));
     act(() => result.current.openProof("regenerate"));
     act(() => result.current.stepUp.proof.setPassword(crypto.randomUUID()));
