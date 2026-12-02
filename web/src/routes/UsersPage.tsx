@@ -48,8 +48,14 @@ function errText(err: unknown): string {
 const DIALOG_SCOPES = ["flock-access", "create", "edit-user", "set-password", "change-role", "change-email", "disable-enable", "reset-two-factor", "remove-passkeys"] as const;
 
 // MUI's auto table layout shrinks any wrappable cell below its content width,
-// so short values (names, numbers, chips, actions) are pinned; free text wraps.
+// so short values (roles, chips, actions) are pinned; user-supplied text wraps.
 const NOWRAP = { whiteSpace: "nowrap" as const };
+// From md up, user-supplied text (email, display name) wraps rather than widen
+// the table past the pane; phones keep one line (#984, #1400, #1443).
+const WRAP_AT_MD = {
+  whiteSpace: { xs: "nowrap" as const, md: "normal" as const },
+  overflowWrap: { md: "anywhere" as const },
+};
 
 // #73 — minimal user management: create a worker (or another admin) and see
 // who exists. The full user-administration UI belongs to the RBAC slice.
@@ -295,10 +301,8 @@ export function UsersPage() {
                 {users.map((u) => (
                   <TableRow key={u.id} className={u.disabledAt ? "muted" : undefined}
                     {...selectableRowProps(u.id === selectedId, () => setSelectedId(u.id))}>
-                    <TableCell sx={NOWRAP}>{u.email}</TableCell>
-                    {/* A name is free text, so from md up it wraps rather than
-                        widen the table past the pane. Phones keep one line (#984). */}
-                    <TableCell sx={{ whiteSpace: { xs: "nowrap", md: "normal" } }}>{u.displayName ?? "—"}</TableCell>
+                    <TableCell sx={WRAP_AT_MD}>{u.email}</TableCell>
+                    <TableCell sx={WRAP_AT_MD}>{u.displayName ?? "—"}</TableCell>
                     <TableCell sx={NOWRAP}>{roleLabel(u.role)}</TableCell>
                     <TableCell sx={NOWRAP}>
                       {u.disabledAt
