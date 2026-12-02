@@ -88,6 +88,7 @@ describe("stepUpUses: every other use is a violation", () => {
     ["a dynamic import with a variable specifier", 'const where = "../../api/client";\nexport async function f() { await import(where); }'],
     ["a dynamic import of the API through a plain template", "export async function f() { await import(`../../api/client`); }"],
     ["a raw /auth/step-up URL bypassing stepUp()", 'import { apiPost } from "../../api/client";\nexport async function f() { await apiPost("/auth/step-up", { password: "" }); }'],
+    ["a raw /auth/step-up/passkey-options URL bypassing startStepUpPasskey()", 'import { apiFetch } from "../../api/client";\nexport async function f() { await apiFetch("/auth/step-up/passkey-options", { method: "POST", body: "{}" }); }'],
   ])("reports %s", (_, source) => {
     expect(flagged(source)).toBeGreaterThan(0);
   });
@@ -175,7 +176,7 @@ describe("stepUpProofCallers", () => {
 
     const assertPasskey = productionAssertStepUpPasskeyCallers();
     expect(assertPasskey.violations).toEqual([]);
-    expect(assertPasskey.sites).toEqual(["useStepUpProofCore.assertPasskey"]);
+    expect(assertPasskey.sites).toEqual(["useStepUpProofCore.runAssertPasskey"]);
 
     const core = productionStepUpProofCoreCallers();
     expect(core.violations).toEqual([]);

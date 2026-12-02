@@ -18,11 +18,11 @@ import { parse } from "@babel/parser";
 // - Computed member calls (`obj[expr]()`) and computed destructuring
 //   (`const { [k]: fn } = obj`) fail closed, but a computed property read into
 //   a variable (`const fn = proof[k]; fn()`) or `Reflect.get(proof, "prove")`
-//   followed by a call is not seen (S8, S9, Gemini shape 1).
-// - The direct URL scan matches the literal `"/auth/step-up"` only, not
-//   concatenation (`"/auth/" + "step-up"`) or a trailing slash (S10, S11).
-// - Production code importing a helper under `web/src/test/` is not walked
-//   (Gemini P3-2).
+//   followed by a call is not seen.
+// - The direct URL scan flags any string or template literal containing
+//   `"/auth/step-up"` outside `api/session.ts` and `api/cluckwork/passkeys.ts`,
+//   but does not evaluate string concatenation (`"/auth/" + "step-up"`).
+// - Production code importing a helper under `web/src/test/` is not walked.
 
 export const SRC = resolve(process.cwd(), "src");
 const API_DIR = resolve(SRC, "api") + sep;
@@ -218,20 +218,23 @@ function parseModule(source: string, file: string): ParsedModule {
   return entry;
 }
 
-const STEP_UP_SESSION_FILE = resolve(SRC, "api/session.ts");
-const STEP_UP_URL_RE = /(?:^|\/)auth\/step-up(?:[?#]|$)/;
+const STEP_UP_URL_FILES = new Set([
+  resolve(SRC, "api/session.ts"),
+  resolve(SRC, "api/cluckwork/passkeys.ts"),
+]);
 
-// Returns any direct `/auth/step-up` URL literals outside `api/session.ts`, so
-// a caller cannot bypass `stepUp()` via raw `apiPost("/auth/step-up", …)`.
+// Returns any string or template literal containing `/auth/step-up` outside
+// the API files that define `stepUp` and `startStepUpPasskey`, so no caller
+// can bypass either helper via a raw URL string.
 function directStepUpUrlViolations(body: Node[], file: string): string[] {
-  if (file === STEP_UP_SESSION_FILE) return [];
+  if (STEP_UP_URL_FILES.has(file)) return [];
   const hits: string[] = [];
   const walk = (node: Node): void => {
     const val = node.type === "StringLiteral" ? (node.value as string)
       : node.type === "TemplateElement" ? ((node.value as { cooked?: string } | undefined)?.cooked ?? "")
       : null;
-    if (val !== null && STEP_UP_URL_RE.test(val)) {
-      hits.push(`${node.loc?.start.line ?? 0}: direct /auth/step-up URL outside api/session.ts`);
+    if (val !== null && val.includes("/auth/step-up")) {
+      hits.push(`${node.loc?.start.line ?? 0}: direct /auth/step-up URL outside api/session.ts or api/cluckwork/passkeys.ts`);
     }
     for (const [childKey, child] of Object.entries(node)) {
       if (childKey === "loc" || childKey === "start" || childKey === "end" || childKey === "extra") continue;
