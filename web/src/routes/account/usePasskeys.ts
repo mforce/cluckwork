@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { isProblem, refreshTokens } from "../../api/client";
-import { listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
+import { registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
 import { currentUserHasPasskey } from "../../auth/claims";
 import { createPasskey, passkeysSupported } from "../../auth/passkey";
 import type { Passkey } from "../../api/cluckwork";
@@ -41,23 +41,17 @@ function browserError(err: unknown): Error {
 // Add's and Remove's step-up, with the passkey Remove acts on.
 type PasskeyStepUp = { kind: "add" } | { kind: "remove"; passkey: Passkey };
 
-export function usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff }: {
-  passkeysOff: boolean;
-  onPasskeysOff: () => void;
-}) {
+export function usePasskeys() {
   const { isAuthenticated, twoFactor: enrolled, credentialKey } = useAuth();
-  const { recordEnabled } = usePasskeysAvailability();
+  const { enabled, loadList, recordOff } = usePasskeysAvailability();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
-  const list = useLatestLoad([credentialKey], listPasskeys);
-  useEffect(() => {
-    if (list.data != null) recordEnabled(list.data.enabled);
-  }, [list.data, recordEnabled]);
-  const passkeysOff = runtimeOff || list.data?.enabled === false;
+  const list = useLatestLoad([credentialKey], loadList);
+  const passkeysOff = enabled === false;
   const stepUp = useStepUpDialog<PasskeyStepUp>({
     ...dialog,
     passkeysOff,
-    onPasskeysOff,
+    onPasskeysOff: recordOff,
   });
   const { active: stepUpActive, close: closeStepUp } = stepUp;
   const passkeysOffRef = useRef(passkeysOff);
@@ -189,7 +183,7 @@ export function usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff }: {
     if (!chosen) return;
     await run("create", async (current) => {
       const notePasskeysOff = (err: unknown): never => {
-        if (isProblem(err, 404, "Passkeys.Off")) onPasskeysOff();
+        if (isProblem(err, 404, "Passkeys.Off")) recordOff();
         throw err;
       };
       toPhase({ phase: "ready", grant });

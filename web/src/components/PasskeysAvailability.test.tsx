@@ -54,7 +54,6 @@ describe("PasskeysAvailabilityProvider", () => {
 
     // Sign-out clears the cache so signing back in as the same user does not auto-fetch or reuse stale state.
     act(() => {
-      view.result.current.recordEnabled(true);
       view.result.current.recordOff();
     });
     expect(view.result.current.enabled).toBe(false);
@@ -73,28 +72,60 @@ describe("PasskeysAvailabilityProvider", () => {
     expect(view.result.current.enabled).toBeNull();
   });
 
-  it("reuses recordEnabled without fetching, and recordOff overrides enabled: true until credentialKey changes", async () => {
+  it("reuses loadList without fetching again, and recordOff overrides enabled: true until credentialKey changes", async () => {
+    mockListPasskeys.mockResolvedValue({ enabled: true, passkeys: [] });
     const view = renderHook(() => usePasskeysAvailability(), { wrapper });
 
-    act(() => view.result.current.recordEnabled(true));
+    await act(async () => {
+      await view.result.current.loadList(new AbortController().signal);
+    });
     expect(view.result.current.enabled).toBe(true);
+    expect(mockListPasskeys).toHaveBeenCalledTimes(1);
 
     act(() => view.result.current.ensureChecked());
     await Promise.resolve();
-    expect(mockListPasskeys).not.toHaveBeenCalled();
+    expect(mockListPasskeys).toHaveBeenCalledTimes(1);
 
-    // Runtime 404 Passkeys.Off wins even if recordEnabled(true) arrives again for the same session.
+    // A later failed loadList preserves an already-known boolean answer for the same session.
+    mockListPasskeys.mockRejectedValueOnce(new Error("500"));
+    await act(async () => {
+      await expect(view.result.current.loadList(new AbortController().signal)).rejects.toThrow("500");
+    });
+    expect(view.result.current.enabled).toBe(true);
+
+    // Runtime 404 Passkeys.Off wins even if a subsequent loadList answers enabled: true for the same session.
     act(() => view.result.current.recordOff());
     expect(view.result.current.enabled).toBe(false);
-    act(() => view.result.current.recordEnabled(true));
+    await act(async () => {
+      await view.result.current.loadList(new AbortController().signal);
+    });
     expect(view.result.current.enabled).toBe(false);
 
     // Next credential change clears the off latch.
     auth.credentialKey = "u1:2";
     view.rerender();
     expect(view.result.current.enabled).toBeNull();
-    act(() => view.result.current.recordEnabled(true));
+    await act(async () => {
+      await view.result.current.loadList(new AbortController().signal);
+    });
     expect(view.result.current.enabled).toBe(true);
+  });
+
+  it("throws outside PasskeysAvailabilityProvider and starts no fetch or timer on an already-aborted signal", async () => {
+    expect(() => renderHook(() => usePasskeysAvailability())).toThrow(
+      "usePasskeysAvailability needs a PasskeysAvailabilityProvider above it.",
+    );
+
+    vi.useFakeTimers();
+    try {
+      const view = renderHook(() => usePasskeysAvailability(), { wrapper });
+      await expect(view.result.current.loadList(AbortSignal.abort())).rejects.toThrow();
+      expect(mockListPasskeys).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reports settled false until the read answers, fails, or times out, and aborts a hung request at the timeout", async () => {
@@ -119,7 +150,8 @@ describe("PasskeysAvailabilityProvider", () => {
       expect(view.result.current.enabled).toBeNull();
       view.unmount();
 
-      // Unmounting while a check is still pending forwards the outer abort to listPasskeys.
+      // Unmounting, signing out, and changing credentialKey while a check is pending each
+      // abort listPasskeys and clear the 3 s timer so no orphan timer leaks.
       let unmountSignal: AbortSignal | undefined;
       mockListPasskeys.mockImplementationOnce((signal) => {
         unmountSignal = signal;
@@ -128,8 +160,39 @@ describe("PasskeysAvailabilityProvider", () => {
       const pending = renderHook(() => usePasskeysAvailability(), { wrapper });
       act(() => pending.result.current.ensureChecked());
       expect(unmountSignal?.aborted).toBe(false);
+      expect(vi.getTimerCount()).toBe(1);
       pending.unmount();
       expect(unmountSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+
+      let signOutSignal: AbortSignal | undefined;
+      mockListPasskeys.mockImplementationOnce((signal) => {
+        signOutSignal = signal;
+        return new Promise(() => {});
+      });
+      const signedIn = renderHook(() => usePasskeysAvailability(), { wrapper });
+      act(() => signedIn.result.current.ensureChecked());
+      expect(vi.getTimerCount()).toBe(1);
+      auth.isAuthenticated = false;
+      signedIn.rerender();
+      expect(signOutSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+      signedIn.unmount();
+
+      auth.isAuthenticated = true;
+      let credSignal: AbortSignal | undefined;
+      mockListPasskeys.mockImplementationOnce((signal) => {
+        credSignal = signal;
+        return new Promise(() => {});
+      });
+      const credView = renderHook(() => usePasskeysAvailability(), { wrapper });
+      act(() => credView.result.current.ensureChecked());
+      expect(vi.getTimerCount()).toBe(1);
+      auth.credentialKey = "u1:2";
+      credView.rerender();
+      expect(credSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+      credView.unmount();
     } finally {
       vi.useRealTimers();
     }

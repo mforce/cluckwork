@@ -5,7 +5,7 @@ import { hasSecondFactor } from "../api/cluckwork";
 import { passkeyBlockReason } from "../auth/passkey";
 import { useAuth } from "../auth/useAuth";
 import { usePendingAction } from "../components/usePendingAction";
-import { usePasskeysOffLatch } from "../components/usePasskeysEnabled";
+import { usePasskeysAvailability } from "../components/PasskeysAvailability";
 import { PasskeyFlow } from "./account/PasskeyFlow";
 import { PasskeyStepUpDialog } from "./account/PasskeysSection";
 import { ProofDialog, Row } from "./account/SecurityPanel";
@@ -26,12 +26,12 @@ export function TwoFactorEnrolmentPage() {
   const { t } = useTranslation("account");
   const { t: tn } = useTranslation("nav");
   const { logout, setMustEnrolTwoFactor } = useAuth();
-  const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
-  const passkeys = usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff: markPasskeysOff });
+  const { enabled: passkeysEnabled, recordOff } = usePasskeysAvailability();
+  const passkeys = usePasskeys();
   const twoFactor = useTwoFactor({
     passkeysSettled: passkeys.settled,
-    passkeysOff: passkeys.passkeysOff,
-    onPasskeysOff: markPasskeysOff,
+    passkeysOff: passkeysEnabled === false,
+    onPasskeysOff: recordOff,
   });
   const { flow, status, openProof, backToSummary } = twoFactor;
   const busy = twoFactor.dialog.busy || passkeys.dialog.busy;
@@ -42,7 +42,7 @@ export function TwoFactorEnrolmentPage() {
   const released = status.data !== null && (hasSecondFactor(status.data) || !status.data.requiredBy);
   // Record 1282 line 104: offer no passkey ceremony while passkeys are off or
   // while this host/browser cannot run one.
-  const canUsePasskey = !passkeys.passkeysOff && passkeys.list.data?.enabled === true && passkeyBlockReason(false) === null;
+  const canUsePasskey = passkeysEnabled === true && passkeyBlockReason(false) === null;
 
   useEffect(() => {
     if (released) setMustEnrolTwoFactor(false);

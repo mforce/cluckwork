@@ -132,6 +132,13 @@ const START_STEP_UP_PASSKEY_TARGET: WalkTarget = {
   skipDynamicInDir: API_DIR,
 };
 
+const LIST_PASSKEYS_TARGET: WalkTarget = {
+  modules: PASSKEY_API_MODULES,
+  symbol: "listPasskeys",
+  reexporter: CLUCKWORK_REEXPORTER,
+  skipDynamicInDir: API_DIR,
+};
+
 const ASSERT_STEP_UP_PASSKEY_TARGET: WalkTarget = {
   modules: PASSKEY_AUTH_MODULES,
   symbol: "assertStepUpPasskey",
@@ -222,19 +229,19 @@ const STEP_UP_URL_FILES = new Set([
   resolve(SRC, "api/session.ts"),
   resolve(SRC, "api/cluckwork/passkeys.ts"),
 ]);
+const PASSKEYS_LIST_URL_FILES = new Set([resolve(SRC, "api/cluckwork/passkeys.ts")]);
 
-// Returns any string or template literal containing `/auth/step-up` outside
-// the API files that define `stepUp` and `startStepUpPasskey`, so no caller
-// can bypass either helper via a raw URL string.
-function directStepUpUrlViolations(body: Node[], file: string): string[] {
-  if (STEP_UP_URL_FILES.has(file)) return [];
+// Returns any string or template literal containing `needle` outside `allowed`,
+// so no caller can bypass the tracked API helper with a raw URL string.
+function directUrlViolations(body: Node[], file: string, allowed: Set<string>, needle: string, message: string): string[] {
+  if (allowed.has(file)) return [];
   const hits: string[] = [];
   const walk = (node: Node): void => {
     const val = node.type === "StringLiteral" ? (node.value as string)
       : node.type === "TemplateElement" ? ((node.value as { cooked?: string } | undefined)?.cooked ?? "")
       : null;
-    if (val !== null && val.includes("/auth/step-up")) {
-      hits.push(`${node.loc?.start.line ?? 0}: direct /auth/step-up URL outside api/session.ts or api/cluckwork/passkeys.ts`);
+    if (val !== null && val.includes(needle)) {
+      hits.push(`${node.loc?.start.line ?? 0}: ${message}`);
     }
     for (const [childKey, child] of Object.entries(node)) {
       if (childKey === "loc" || childKey === "start" || childKey === "end" || childKey === "extra") continue;
@@ -251,7 +258,11 @@ function symbolUses(source: string, file: string, target: WalkTarget): StepUpUse
   const direct = new Set<string>();
   const namespaces = new Set<string>();
   const sites: string[] = [];
-  const violations: string[] = target === STEP_UP_TARGET ? directStepUpUrlViolations(body, file) : [];
+  const violations: string[] = target === STEP_UP_TARGET
+    ? directUrlViolations(body, file, STEP_UP_URL_FILES, "/auth/step-up", "direct /auth/step-up URL outside api/session.ts or api/cluckwork/passkeys.ts")
+    : target === LIST_PASSKEYS_TARGET
+      ? directUrlViolations(body, file, PASSKEYS_LIST_URL_FILES, "/auth/passkeys", "direct /auth/passkeys URL outside api/cluckwork/passkeys.ts")
+      : [];
   const at = (node: Node) => node.loc?.start.line ?? 0;
   const isTargetModule = (specifier: unknown) => target.modules.has(moduleOf(file, specifier) ?? "");
   const isDefiningFile = target.modules.has(file.replace(SOURCE_FILE, "")) && file !== target.reexporter;
@@ -473,6 +484,9 @@ export const stepUpUses = (source: string, file: string): StepUpUses =>
 export const startStepUpPasskeyCallers = (source: string, file: string): StepUpUses =>
   symbolUses(source, file, START_STEP_UP_PASSKEY_TARGET);
 
+export const listPasskeysCallers = (source: string, file: string): StepUpUses =>
+  symbolUses(source, file, LIST_PASSKEYS_TARGET);
+
 export const assertStepUpPasskeyCallers = (source: string, file: string): StepUpUses =>
   symbolUses(source, file, ASSERT_STEP_UP_PASSKEY_TARGET);
 
@@ -517,6 +531,9 @@ export const productionStepUpCallSites = () => productionStepUpUses().sites;
 
 // Every production startStepUpPasskey() caller (pinned to auth/passkey.ts).
 export const productionStartStepUpPasskeyCallers = () => productionUsesOf(START_STEP_UP_PASSKEY_TARGET);
+
+// Every production listPasskeys() caller (pinned to PasskeysAvailabilityProvider).
+export const productionListPasskeysCallers = () => productionUsesOf(LIST_PASSKEYS_TARGET);
 
 // Every production assertStepUpPasskey() caller (pinned to useStepUpProofCore).
 export const productionAssertStepUpPasskeyCallers = () => productionUsesOf(ASSERT_STEP_UP_PASSKEY_TARGET);

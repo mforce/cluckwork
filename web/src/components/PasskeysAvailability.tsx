@@ -1,126 +1,213 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { listPasskeys } from "../api/cluckwork";
+import type { PasskeyList } from "../api/cluckwork";
 import { useAuth } from "../auth/useAuth";
-import { useLatestLoad } from "./useLatestLoad";
 
-// apiGet has no built-in request timeout, so the banner's own passkeys check
-// bounds its wait here: a stalled GET /api/v1/auth/passkeys aborts and falls
-// back to the two-factor-only banner instead of hiding the deadline for good.
+// 3 s covers a slow mobile/3G round-trip for the ~100 B passkeys JSON
+// (including one 401 refresh) while showing the deadline banner before an
+// Owner leaves Dashboard or Account.
 export const PASSKEYS_CHECK_TIMEOUT_MS = 3_000;
 
-function withTimeout<T>(
-  signal: AbortSignal,
-  ms: number,
-  run: (combined: AbortSignal) => Promise<T>,
-): Promise<T> {
-  const timed = new AbortController();
-  const onAbort = () => timed.abort();
-  signal.addEventListener("abort", onAbort, { once: true });
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      timed.abort();
-      reject(new DOMException("Passkeys check timed out.", "AbortError"));
-    }, ms);
-    const cleanup = () => {
-      clearTimeout(timer);
-      signal.removeEventListener("abort", onAbort);
-    };
-    run(timed.signal).then(
-      (value) => { cleanup(); resolve(value); },
-      (err: unknown) => { cleanup(); reject(err); },
-    );
-  });
+interface ListWaiter {
+  resolve: (list: PasskeyList) => void;
+  reject: (err: unknown) => void;
 }
 
-// #1443 — session-scoped passkey availability cache shared across routes
-// (Dashboard, Account, and live 404 Passkeys.Off latches). Lives above the
-// routes alongside RecoveryCodesProvider so the Owner deadline banner reads
-// GET /api/v1/auth/passkeys at most once per sign-in or credentialKey change,
-// not once per page mount, and clears on sign-out or credential change.
-interface PasskeysAvailability {
-  // true: server confirmed passkeys enabled for this sessionKey (and no live 404).
-  // false: server answered enabled: false or a live 404 Passkeys.Off occurred.
-  // null: not yet checked, still loading, or the read failed/timed out.
+interface InFlight {
+  key: string;
+  controller: AbortController;
+  timeoutId: ReturnType<typeof setTimeout> | null;
+  closed: boolean;
+  hasCheckWaiter: boolean;
+  waiters: Set<ListWaiter>;
+}
+
+// #1443 — single session owner for "can passkeys be used at this web address"
+// and the sole production caller of GET /api/v1/auth/passkeys (keyed by
+// sign-in generation and credentialKey, mounted above the routes alongside
+// RecoveryCodesProvider).
+//
+// Disagreement rule: within a session, a live 404 Passkeys.Off (recordOff) is
+// sticky and overrides every GET /api/v1/auth/passkeys answer (earlier,
+// in-flight, or later) until sign-out or a credential change; without one, the
+// latest successful list enabled value wins, and a failed or timed-out read
+// keeps any already-known answer (or settles enabled: null).
+export interface PasskeysAvailability {
   enabled: boolean | null;
-  // true once this sessionKey has a known answer or its read failed/timed out,
-  // so a waiting caller (Dashboard banner) can render once without swapping text.
   settled: boolean;
   ensureChecked: () => void;
-  recordEnabled: (enabled: boolean) => void;
+  loadList: (signal: AbortSignal) => Promise<PasskeyList>;
   recordOff: () => void;
 }
 
-const NOOP_AVAILABILITY: PasskeysAvailability = {
-  enabled: null,
-  settled: true,
-  ensureChecked: () => {},
-  recordEnabled: () => {},
-  recordOff: () => {},
-};
-
-const PasskeysAvailabilityContext = createContext<PasskeysAvailability>(NOOP_AVAILABILITY);
+const PasskeysAvailabilityContext = createContext<PasskeysAvailability | null>(null);
 
 export function usePasskeysAvailability(): PasskeysAvailability {
-  return useContext(PasskeysAvailabilityContext);
+  const ctx = useContext(PasskeysAvailabilityContext);
+  if (!ctx) throw new Error("usePasskeysAvailability needs a PasskeysAvailabilityProvider above it.");
+  return ctx;
 }
 
 export function PasskeysAvailabilityProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated, credentialKey } = useAuth();
   const [generation, setGeneration] = useState(0);
   const sessionKey = isAuthenticated ? `${generation}:${credentialKey ?? ""}` : null;
-  const [requestedKey, setRequestedKey] = useState<string | null>(null);
-  const [recorded, setRecorded] = useState<{ key: string; enabled: boolean } | null>(null);
+  const [answer, setAnswer] = useState<{ key: string; enabled: boolean | null } | null>(null);
   const [offKey, setOffKey] = useState<string | null>(null);
+
+  const sessionKeyRef = useRef<string | null>(sessionKey);
+  sessionKeyRef.current = sessionKey;
+  const answerRef = useRef<{ key: string; enabled: boolean | null } | null>(answer);
+  answerRef.current = answer;
+  const offKeyRef = useRef<string | null>(offKey);
+  offKeyRef.current = offKey;
+  const inFlightRef = useRef<InFlight | null>(null);
+
+  const clearTimer = (entry: InFlight) => {
+    if (entry.timeoutId !== null) {
+      clearTimeout(entry.timeoutId);
+      entry.timeoutId = null;
+    }
+  };
+
+  const settleAvailability = useCallback((key: string, outcome: { ok: true; list: PasskeyList | undefined } | { ok: false }) => {
+    if (sessionKeyRef.current !== key) return;
+    if (outcome.ok && outcome.list != null) {
+      const next = { key, enabled: outcome.list.enabled };
+      answerRef.current = next;
+      setAnswer(next);
+      return;
+    }
+    setAnswer((prev) => {
+      const next = prev !== null && prev.key === key && prev.enabled !== null ? prev : { key, enabled: null };
+      answerRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const finishEntry = useCallback((entry: InFlight, outcome: { ok: true; list: PasskeyList } | { ok: false; err: unknown }) => {
+    if (entry.closed) return;
+    entry.closed = true;
+    clearTimer(entry);
+    if (inFlightRef.current === entry) inFlightRef.current = null;
+    settleAvailability(entry.key, outcome.ok ? { ok: true, list: outcome.list } : { ok: false });
+    for (const w of entry.waiters) {
+      if (outcome.ok) w.resolve(outcome.list);
+      else w.reject(outcome.err);
+    }
+    entry.waiters.clear();
+  }, [settleAvailability]);
+
+  const cancelEntry = useCallback((entry: InFlight | null) => {
+    if (!entry || entry.closed) return;
+    entry.closed = true;
+    clearTimer(entry);
+    if (inFlightRef.current === entry) inFlightRef.current = null;
+    entry.controller.abort();
+    const err = new DOMException("Passkeys check aborted.", "AbortError");
+    for (const w of entry.waiters) w.reject(err);
+    entry.waiters.clear();
+  }, []);
+
+  const armTimeout = useCallback((entry: InFlight) => {
+    if (entry.closed || entry.timeoutId !== null) return;
+    entry.timeoutId = setTimeout(() => {
+      entry.timeoutId = null;
+      entry.hasCheckWaiter = false;
+      if (entry.waiters.size === 0) {
+        entry.controller.abort();
+        finishEntry(entry, { ok: false, err: new DOMException("Passkeys check timed out.", "AbortError") });
+      } else {
+        // Settle the banner's wait without aborting the passkey list read Account is waiting on.
+        settleAvailability(entry.key, { ok: false });
+      }
+    }, PASSKEYS_CHECK_TIMEOUT_MS);
+  }, [finishEntry, settleAvailability]);
+
+  function startEntry(key: string): InFlight {
+    if (inFlightRef.current && inFlightRef.current.key !== key) cancelEntry(inFlightRef.current);
+    const controller = new AbortController();
+    const entry: InFlight = { key, controller, timeoutId: null, closed: false, hasCheckWaiter: false, waiters: new Set() };
+    inFlightRef.current = entry;
+    void listPasskeys(controller.signal).then(
+      (list) => finishEntry(entry, { ok: true, list }),
+      (err: unknown) => finishEntry(entry, { ok: false, err }),
+    );
+    return entry;
+  }
+  const startEntryRef = useRef(startEntry);
+  startEntryRef.current = startEntry;
 
   useEffect(() => {
     if (isAuthenticated) return;
     setGeneration((g) => g + 1);
-    setRequestedKey(null);
-    setRecorded(null);
+    answerRef.current = null;
+    offKeyRef.current = null;
+    setAnswer(null);
     setOffKey(null);
   }, [isAuthenticated]);
 
-  const hasRecorded = recorded !== null && recorded.key === sessionKey;
-  const shouldFetch = sessionKey !== null && requestedKey === sessionKey && !hasRecorded && offKey !== sessionKey;
-
-  const load = useLatestLoad([shouldFetch, sessionKey], async (signal): Promise<{ key: string; enabled: boolean | null } | null> => {
-    if (!shouldFetch) return null;
-    try {
-      const res = await withTimeout(signal, PASSKEYS_CHECK_TIMEOUT_MS, (s) => listPasskeys(s));
-      return { key: sessionKey, enabled: res.enabled };
-    } catch {
-      return { key: sessionKey, enabled: null };
-    }
-  });
+  useEffect(() => {
+    const activeKey = sessionKey;
+    return () => {
+      if (inFlightRef.current && (activeKey === null || inFlightRef.current.key === activeKey)) {
+        cancelEntry(inFlightRef.current);
+      }
+    };
+  }, [sessionKey, cancelEntry]);
 
   const ensureChecked = useCallback(() => {
     if (sessionKey === null) return;
-    setRequestedKey((prev) => (prev === sessionKey ? prev : sessionKey));
-  }, [sessionKey]);
+    if (offKeyRef.current === sessionKey || answerRef.current?.key === sessionKey) return;
+    const entry = inFlightRef.current?.key === sessionKey ? inFlightRef.current : startEntryRef.current(sessionKey);
+    entry.hasCheckWaiter = true;
+    armTimeout(entry);
+  }, [sessionKey, armTimeout]);
 
-  const recordEnabled = useCallback((enabled: boolean) => {
-    if (sessionKey === null) return;
-    setRecorded({ key: sessionKey, enabled });
-  }, [sessionKey]);
+  const loadList = useCallback((signal: AbortSignal): Promise<PasskeyList> => {
+    if (signal.aborted) return Promise.reject(new DOMException("Passkeys check aborted.", "AbortError"));
+    const key = sessionKeyRef.current;
+    if (key === null) return Promise.reject(new DOMException("Passkeys check aborted.", "AbortError"));
+    const entry = inFlightRef.current?.key === key ? inFlightRef.current : startEntryRef.current(key);
+    return new Promise<PasskeyList>((resolve, reject) => {
+      const cleanup = () => signal.removeEventListener("abort", onAbort);
+      const waiter: ListWaiter = {
+        resolve: (list) => { cleanup(); resolve(list); },
+        reject: (err) => { cleanup(); reject(err); },
+      };
+      const onAbort = () => {
+        entry.waiters.delete(waiter);
+        if (entry.waiters.size === 0 && !entry.hasCheckWaiter) cancelEntry(entry);
+        reject(new DOMException("Passkeys check aborted.", "AbortError"));
+      };
+      entry.waiters.add(waiter);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }, [cancelEntry]);
 
   const recordOff = useCallback(() => {
-    if (sessionKey === null) return;
-    setOffKey(sessionKey);
-  }, [sessionKey]);
+    const key = sessionKeyRef.current;
+    if (key === null) return;
+    offKeyRef.current = key;
+    setOffKey(key);
+    if (inFlightRef.current?.key === key && inFlightRef.current.waiters.size === 0) {
+      cancelEntry(inFlightRef.current);
+    }
+  }, [cancelEntry]);
 
-  const loadSettled = shouldFetch && !load.loading && load.data?.key === sessionKey;
-  const settled = sessionKey === null || offKey === sessionKey || hasRecorded || loadSettled;
+  const isOff = sessionKey !== null && offKey === sessionKey;
+  const hasAnswer = sessionKey !== null && answer !== null && answer.key === sessionKey;
+  const settled = sessionKey === null || isOff || hasAnswer;
   const enabled: boolean | null =
     sessionKey === null ? null
-    : offKey === sessionKey ? false
-    : hasRecorded ? recorded.enabled
-    : loadSettled ? load.data!.enabled
+    : isOff ? false
+    : hasAnswer ? answer.enabled
     : null;
 
   const value = useMemo<PasskeysAvailability>(
-    () => ({ enabled, settled, ensureChecked, recordEnabled, recordOff }),
-    [enabled, settled, ensureChecked, recordEnabled, recordOff],
+    () => ({ enabled, settled, ensureChecked, loadList, recordOff }),
+    [enabled, settled, ensureChecked, loadList, recordOff],
   );
 
   return (

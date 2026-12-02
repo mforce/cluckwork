@@ -8,6 +8,7 @@ import { AuthContext } from "../../auth/AuthContext";
 import { FarmContext } from "../../farm/FarmContext";
 import { MeContext } from "../../session/SessionContext";
 import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "./recoveryCodes";
+import { PasskeysAvailabilityProvider } from "../../components/PasskeysAvailability";
 import { getTwoFactorStatus, listMyConnectedApps, listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration, turnOffTwoFactor } from "../../api/cluckwork";
 import type { Passkey, PasskeyList } from "../../api/cluckwork";
 import { ApiError, changePassword, refreshTokens, stepUp } from "../../api/client";
@@ -475,9 +476,11 @@ describe("the grant and the proof", () => {
         login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
       }}>
         <RecoveryCodesProvider>
-          <MeContext.Provider value={{ id: "u1", email: "test@farm.local", name: null, role: "Worker", language: null, preferredStepperUnit: null }}>
-            <FarmContext.Provider value={farmState({ farm: FARM })}><AccountPage /></FarmContext.Provider>
-          </MeContext.Provider>
+          <PasskeysAvailabilityProvider>
+            <MeContext.Provider value={{ id: "u1", email: "test@farm.local", name: null, role: "Worker", language: null, preferredStepperUnit: null }}>
+              <FarmContext.Provider value={farmState({ farm: FARM })}><AccountPage /></FarmContext.Provider>
+            </MeContext.Provider>
+          </PasskeysAvailabilityProvider>
         </RecoveryCodesProvider>
       </AuthContext.Provider>
     </MemoryRouter>

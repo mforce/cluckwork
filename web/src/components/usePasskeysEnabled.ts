@@ -1,35 +1,18 @@
-import { useCallback, useState } from "react";
-import { listPasskeys } from "../api/cluckwork";
+import { useEffect } from "react";
 import { useAuth } from "../auth/useAuth";
-import { useLatestLoad } from "./useLatestLoad";
 import { usePasskeysAvailability } from "./PasskeysAvailability";
 
-// #1443 — records a runtime 404 Passkeys.Off for the current credentialKey so
-// a server config flip mid-session takes effect immediately without another
-// read, and clears automatically on the next credential change.
-export function usePasskeysOffLatch() {
-  const { credentialKey } = useAuth();
-  const { recordOff } = usePasskeysAvailability();
-  const [offKey, setOffKey] = useState<string | null | undefined>(undefined);
-  const markPasskeysOff = useCallback(() => {
-    setOffKey(credentialKey);
-    recordOff();
-  }, [credentialKey, recordOff]);
-  return { runtimeOff: offKey === credentialKey, markPasskeysOff };
-}
-
-// #1443 — reads whether passkeys are enabled at this web address once per page
-// mount and credential change, skipping the request altogether when the token
-// has no passkey claim.
+// #1443 — thin read of PasskeysAvailabilityProvider for step-up screens
+// (Users, Connect). Requests the session check only when the token carries
+// the passkey claim and no session answer is known or in flight yet.
 export function usePasskeysEnabled() {
-  const { isAuthenticated, hasPasskey, credentialKey } = useAuth();
+  const { isAuthenticated, hasPasskey } = useAuth();
+  const { enabled, ensureChecked, recordOff } = usePasskeysAvailability();
   const shouldCheck = isAuthenticated && hasPasskey;
-  const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
 
-  const load = useLatestLoad([shouldCheck, credentialKey], async (signal) =>
-    shouldCheck ? (await listPasskeys(signal)).enabled : true,
-  );
+  useEffect(() => {
+    if (shouldCheck) ensureChecked();
+  }, [shouldCheck, ensureChecked]);
 
-  const passkeysOff = shouldCheck && (load.data === false || runtimeOff);
-  return { passkeysOff, markPasskeysOff };
+  return { passkeysOff: enabled === false, markPasskeysOff: recordOff };
 }

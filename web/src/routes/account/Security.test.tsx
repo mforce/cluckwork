@@ -9,6 +9,7 @@ import { AuthContext } from "../../auth/AuthContext";
 import { FarmContext } from "../../farm/FarmContext";
 import { MeContext } from "../../session/SessionContext";
 import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "./recoveryCodes";
+import { PasskeysAvailabilityProvider } from "../../components/PasskeysAvailability";
 import { confirmTwoFactor, getTwoFactorStatus, listMyConnectedApps, listPasskeys, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { TwoFactorStatus } from "../../api/cluckwork";
 import { ApiError, stepUp } from "../../api/client";
@@ -428,9 +429,11 @@ describe("the step-up proof", () => {
           login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
         }}>
           <RecoveryCodesProvider>
-            <MeContext.Provider value={{ id: "u1", email: EMAIL, name: null, role: "Worker", language: null, preferredStepperUnit: null }}>
-              <FarmContext.Provider value={farmState({ farm: null })}><AccountPage /></FarmContext.Provider>
-            </MeContext.Provider>
+            <PasskeysAvailabilityProvider>
+              <MeContext.Provider value={{ id: "u1", email: EMAIL, name: null, role: "Worker", language: null, preferredStepperUnit: null }}>
+                <FarmContext.Provider value={farmState({ farm: null })}><AccountPage /></FarmContext.Provider>
+              </MeContext.Provider>
+            </PasskeysAvailabilityProvider>
           </RecoveryCodesProvider>
         </AuthContext.Provider>
       </MemoryRouter>

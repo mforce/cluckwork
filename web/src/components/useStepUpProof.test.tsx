@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, stepUp } from "../api/client";
@@ -10,7 +10,6 @@ import { passkeyAnswer, resetAuthStub, stubPublicKeyCredential } from "../test/p
 import { StepUpDialog } from "../routes/account/StepUpDialog";
 import { ConfirmItsYou, StepUpProofFields } from "./StepUpProofFields";
 import { useDialogAction } from "./useDialogAction";
-import { usePasskeysOffLatch } from "./usePasskeysEnabled";
 import { useStepUpDialog } from "./useStepUpDialog";
 import { useStepUpPasskey, useStepUpProof } from "./useStepUpProof";
 
@@ -275,8 +274,8 @@ describe("useStepUpProof", () => {
     mockAssertPasskey.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
 
     const onlyView = renderHook(() => {
-      const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
-      return useStepUpProof({ passkeysOff: runtimeOff, onPasskeysOff: () => { onOff(); markPasskeysOff(); } });
+      const [off, setOff] = useState(false);
+      return useStepUpProof({ passkeysOff: off, onPasskeysOff: () => { onOff(); setOff(true); } });
     });
     let grant!: string | null;
     await act(async () => { grant = await onlyView.result.current.prove(); });
@@ -293,8 +292,8 @@ describe("useStepUpProof", () => {
     mockStepUp.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
 
     const appView = renderHook(() => {
-      const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
-      return useStepUpProof({ passkeysOff: runtimeOff, onPasskeysOff: () => { onOffApp(); markPasskeysOff(); } });
+      const [off, setOff] = useState(false);
+      return useStepUpProof({ passkeysOff: off, onPasskeysOff: () => { onOffApp(); setOff(true); } });
     });
     await act(async () => { grant = await appView.result.current.prove(); });
 

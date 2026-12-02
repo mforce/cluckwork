@@ -9,6 +9,7 @@ import { AccountPage } from "../routes/AccountPage";
 import { AppLayout } from "../routes/AppLayout";
 import { ProtectedRoute } from "../routes/ProtectedRoute";
 import { RecoveryCodesProvider } from "../routes/account/recoveryCodes";
+import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 import { AppNoticeProvider } from "../components/AppNotice";
 import { farmState } from "./fixtures";
 import { freshCode } from "./codes";
@@ -68,6 +69,7 @@ export function renderApp(path: string, enrolled: boolean) {
     <AuthProvider>
       <AppNoticeProvider>
       <RecoveryCodesProvider>
+      <PasskeysAvailabilityProvider>
         <BrowserRouter>
           <MeContext.Provider value={{ id: "u1", email: EMAIL, name: null, role: "Worker", language: null, preferredStepperUnit: null }}>
             <FarmContext.Provider value={farmState({ farm: null })}>
@@ -85,6 +87,7 @@ export function renderApp(path: string, enrolled: boolean) {
             </FarmContext.Provider>
           </MeContext.Provider>
         </BrowserRouter>
+      </PasskeysAvailabilityProvider>
       </RecoveryCodesProvider>
       </AppNoticeProvider>
     </AuthProvider>,

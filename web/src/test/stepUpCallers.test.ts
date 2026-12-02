@@ -4,7 +4,9 @@ import {
   applyActionExclusions,
   assertStepUpPasskeyCallers,
   isProductionSource,
+  listPasskeysCallers,
   productionAssertStepUpPasskeyCallers,
+  productionListPasskeysCallers,
   productionStartStepUpPasskeyCallers,
   productionStepUpActions,
   productionStepUpDialogCallers,
@@ -338,5 +340,21 @@ describe("stepUpProofCallers", () => {
     expect(prod.assertPasskeySites).toEqual([
       "routes/account/ChangePasswordSection.tsx:ChangePasswordSection.onSubmit",
     ]);
+  }, 20_000);
+
+  // #1443 — one production reader of GET /api/v1/auth/passkeys in the entire SPA.
+  it("pins listPasskeys to PasskeysAvailabilityProvider with no second reader or raw URL bypass", () => {
+    const prod = productionListPasskeysCallers();
+    expect(prod.violations).toEqual([]);
+    expect(prod.sites).toEqual(["PasskeysAvailabilityProvider.startEntry"]);
+
+    expect(listPasskeysCallers(
+      'import { listPasskeys } from "../api/cluckwork";\nexport function SneakPage() { return listPasskeys(); }',
+      resolve(process.cwd(), "src/routes/SneakPage.tsx"),
+    )).toEqual({ sites: ["SneakPage"], violations: [] });
+    expect(listPasskeysCallers(
+      'import { apiGet } from "../api/client";\nexport function SneakPage() { return apiGet("/auth/passkeys"); }',
+      resolve(process.cwd(), "src/routes/SneakPage.tsx"),
+    ).violations).toHaveLength(1);
   }, 20_000);
 });

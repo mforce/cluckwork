@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listPasskeys } from "../api/cluckwork";
 import { resetAuthStub } from "../test/passkeys";
+import { PasskeysAvailabilityProvider } from "./PasskeysAvailability";
 import { usePasskeysEnabled } from "./usePasskeysEnabled";
 
 const auth = vi.hoisted(() => ({
@@ -14,6 +15,7 @@ vi.mock("../auth/useAuth", () => ({ useAuth: () => auth }));
 vi.mock("../api/cluckwork", () => ({ listPasskeys: vi.fn() }));
 
 const mockListPasskeys = vi.mocked(listPasskeys);
+const wrapper = PasskeysAvailabilityProvider;
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -23,7 +25,7 @@ beforeEach(() => {
 describe("usePasskeysEnabled", () => {
   it("does not call listPasskeys when the token has no passkey claim", async () => {
     auth.hasPasskey = false;
-    const view = renderHook(() => usePasskeysEnabled());
+    const view = renderHook(() => usePasskeysEnabled(), { wrapper });
     view.rerender();
     await Promise.resolve();
 
@@ -31,11 +33,11 @@ describe("usePasskeysEnabled", () => {
     expect(view.result.current.passkeysOff).toBe(false);
   });
 
-  it("calls listPasskeys at most once per page mount and once per credential change", async () => {
+  it("calls listPasskeys at most once per sign-in and once per credential change", async () => {
     auth.hasPasskey = true;
     mockListPasskeys.mockResolvedValue({ enabled: true, passkeys: [] });
 
-    const view = renderHook(() => usePasskeysEnabled());
+    const view = renderHook(() => usePasskeysEnabled(), { wrapper });
     await waitFor(() => expect(mockListPasskeys).toHaveBeenCalledTimes(1));
 
     // Re-renders on the same mount and credentialKey make no second request.
@@ -57,7 +59,7 @@ describe("usePasskeysEnabled", () => {
     auth.hasPasskey = true;
     mockListPasskeys.mockResolvedValue({ enabled: true, passkeys: [] });
 
-    const view = renderHook(() => usePasskeysEnabled());
+    const view = renderHook(() => usePasskeysEnabled(), { wrapper });
     await waitFor(() => expect(mockListPasskeys).toHaveBeenCalledTimes(1));
     expect(view.result.current.passkeysOff).toBe(false);
 
@@ -71,11 +73,11 @@ describe("usePasskeysEnabled", () => {
     expect(view.result.current.passkeysOff).toBe(false);
   });
 
-  it("fails open when listPasskeys rejects, and aborts in-flight fetch on unmount", async () => {
+  it("fails open when listPasskeys rejects, and aborts in-flight fetch on provider unmount", async () => {
     auth.hasPasskey = true;
     mockListPasskeys.mockRejectedValueOnce(new Error("offline"));
 
-    const failed = renderHook(() => usePasskeysEnabled());
+    const failed = renderHook(() => usePasskeysEnabled(), { wrapper });
     await waitFor(() => expect(mockListPasskeys).toHaveBeenCalledTimes(1));
     expect(failed.result.current.passkeysOff).toBe(false);
     failed.unmount();
@@ -85,7 +87,7 @@ describe("usePasskeysEnabled", () => {
       captured = signal;
       return new Promise(() => {});
     });
-    const pending = renderHook(() => usePasskeysEnabled());
+    const pending = renderHook(() => usePasskeysEnabled(), { wrapper });
     await waitFor(() => expect(captured).toBeDefined());
     pending.unmount();
     expect(captured?.aborted).toBe(true);

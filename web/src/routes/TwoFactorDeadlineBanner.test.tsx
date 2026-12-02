@@ -13,6 +13,7 @@ import { apiGet } from "../api/client";
 import i18n from "../i18n";
 import { freshPassword } from "../test/passwords";
 import { stubPublicKeyCredential } from "../test/passkeys";
+import { PASSKEYS_CHECK_TIMEOUT_MS } from "../components/PasskeysAvailability";
 import { SECURITY_SUMMARY_ID } from "./account/recoveryCodes";
 
 // #1281 — the Owner's grace deadline, from requiredBy on the status route,
@@ -531,22 +532,24 @@ describe("the two-factor deadline banner passkey wording (#1443)", () => {
     }
   });
 
-  it("does not wait on Account while Account's own GET /auth/passkeys read is pending or failed", async () => {
+  it("hides the Account banner while its GET /auth/passkeys read is pending, then shows it once on answer or failure", async () => {
     const when = inZone(status.requiredBy as string);
     stubPublicKeyCredential(true);
     try {
       passkeysEnabled = true;
       holding.add("GET /auth/passkeys");
       const pendingView = render("/account");
-      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
       await sent("GET /auth/passkeys");
-      expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+      await statusRead();
+      expect(deadlineNote()).toBeNull();
       expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
 
       await answerHeld("GET /auth/passkeys");
       await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
       pendingView.unmount();
 
+      holding.delete("GET /auth/passkeys");
       passkeysFail = true;
       const failedView = render("/account");
       await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
@@ -554,6 +557,58 @@ describe("the two-factor deadline banner passkey wording (#1443)", () => {
       expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
       failedView.unmount();
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("at 3 s on a slow cold /account load, shows two-factor-only without aborting Account's list; at 4 s the list loads without swapping the mounted banner; remounting uses the session answer", async () => {
+    const when = inZone(status.requiredBy as string);
+    stubPublicKeyCredential(true);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      passkeysEnabled = true;
+      let capturedSignal: AbortSignal | null | undefined;
+      let resolveSlowList!: (res: Response) => void;
+      vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit = {}) => {
+        const key = `${init.method ?? "GET"} ${url.replace(/^\/api\/v1/, "")}`;
+        requests.push(key);
+        if (key === "GET /auth/passkeys" && !capturedSignal) {
+          capturedSignal = init.signal ?? null;
+          return new Promise<Response>((resolve) => { resolveSlowList = resolve; });
+        }
+        return Promise.resolve(answer(key));
+      }));
+
+      const view = render("/account");
+      await waitFor(() => expect(requests).toContain("GET /auth/two-factor"));
+      await waitFor(() => expect(requests).toContain("GET /auth/passkeys"));
+      expect(deadlineNote()).toBeNull();
+
+      // At 3 s, the banner settles to two-factor-only while Account's list read stays alive.
+      await act(async () => { await vi.advanceTimersByTimeAsync(PASSKEYS_CHECK_TIMEOUT_MS); });
+      expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+      expect(capturedSignal?.aborted).toBe(false);
+
+      // At 4 s, the slow list arrives: PasskeysSection is usable, and the mounted banner's text stays put.
+      await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+      await act(async () => {
+        resolveSlowList(json({
+          enabled: true,
+          passkeys: [{ id: "pk-1", name: "YubiKey", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null }],
+        }));
+      });
+      await waitFor(() => expect(screen.getByText("YubiKey")).toBeInTheDocument());
+      expect(screen.getByRole("button", { name: t("addPasskeyButton") })).toBeEnabled();
+      expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+
+      // Moving away and back remounts the banner, which now shows the session's settled passkey sentence.
+      await press("go water");
+      await screen.findByRole("heading", { name: i18n.t("water:title") });
+      await press("go account");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

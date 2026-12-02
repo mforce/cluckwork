@@ -377,3 +377,57 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     }
   });
 });
+
+test("cold /account load waits while GET /api/v1/auth/passkeys is held 1.5 s, then shows the passkey deadline banner once with no text change", async ({ page }) => {
+  await page.addInitScript(() => {
+    const texts: string[] = [];
+    (window as unknown as { __bannerTexts: string[] }).__bannerTexts = texts;
+    const record = () => {
+      for (const note of document.querySelectorAll('[role="note"]')) {
+        if (!note.querySelector("button")) continue;
+        const msg = note.querySelector(".MuiAlert-message")?.textContent?.trim() ?? note.textContent?.trim() ?? "";
+        if (msg && texts[texts.length - 1] !== msg) texts.push(msg);
+      }
+    };
+    const obs = new MutationObserver(record);
+    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    window.addEventListener("DOMContentLoaded", record);
+  });
+
+  let passkeyReads = 0;
+  let releaseHold!: () => void;
+  const holdReady = new Promise<void>((resolve) => { releaseHold = resolve; });
+  await page.route("**/api/v1/auth/passkeys", async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    passkeyReads += 1;
+    releaseHold();
+    await new Promise((r) => setTimeout(r, 1_500));
+    await route.continue();
+  });
+
+  const twoFactorAnswered = page.waitForResponse(
+    (r) => r.request().method() === "GET" && new URL(r.url()).pathname === "/api/v1/auth/two-factor" && r.status() === 200,
+  );
+  await page.goto("/account");
+  await submitSignIn(page, owner());
+  await expect(page).toHaveURL(/\/account$/);
+  await Promise.all([twoFactorAnswered, holdReady]);
+
+  // While GET /api/v1/auth/passkeys is held, the deadline banner stays hidden.
+  const deadlineBanner = page.getByRole("note").filter({ has: page.getByRole("button") });
+  await expect(deadlineBanner).toHaveCount(0);
+
+  // Once the passkeys list answers, the banner appears once with the passkey sentence and never swaps text.
+  await expect(deadlineBanner).toBeVisible();
+  await expect(deadlineBanner).toContainText(bannerBefore!);
+  await expect(deadlineBanner).toContainText(bannerAfter!);
+
+  const observed = await page.evaluate(() => (window as unknown as { __bannerTexts: string[] }).__bannerTexts);
+  expect(passkeyReads).toBe(1);
+  expect(observed).toHaveLength(1);
+  expect(observed[0]).toContain(bannerBefore!);
+  expect(observed[0]).toContain(bannerAfter!);
+});
