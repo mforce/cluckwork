@@ -1445,7 +1445,7 @@ authentication**. While the Owner requirement is on (#1281, #1443), an Owner
 with no passkey cannot turn it off: **Security** says why in place of
 **Turn off**. An Owner who has at least one **passkey** can turn the
 authenticator app off because their passkey still meets the requirement, except
-that while passkeys are off at this web address **Security** hides **Turn off**
+that where passkeys cannot be used at this web address **Security** hides **Turn off**
 and explains that the authenticator app is the only usable second factor here.
 
 **Reset two-factor authentication (#1280, #1443)** — an Owner, or `recover-admin`,

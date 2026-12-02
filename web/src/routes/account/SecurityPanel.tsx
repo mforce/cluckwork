@@ -30,8 +30,9 @@ export function SecurityPanel({ twoFactor, passkeysOff = false, passkeysUnknown 
   const busy = slotBusy || status.loading;
   const low = state?.enabled && state.recoveryCodesLeft <= LOW_RECOVERY_CODES;
   // #1443 — under requiredBy, hide Turn off when the Owner has no passkey OR
-  // when passkeys are switched off on the server (enabled: false), because the
-  // authenticator app is then the only usable second factor at this address.
+  // where the server says passkeys cannot be used at this web address
+  // (enabled: false, including an IP-address host), because the authenticator
+  // app is then the only usable second factor here.
   // While the passkey list is loading or failed, disable Turn off and omit the
   // "still available" line so a click before enabled:false arrives cannot leave
   // an Owner with no usable factor.

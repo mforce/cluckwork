@@ -3580,9 +3580,9 @@ export const es = {
       + "esté configurada, y luego abre la página que pidió. Configúrela antes de la fecha límite: cuando se abre "
       + "la pantalla de configuración, se pierden los cambios aún no guardados en la pantalla donde estaba, y debe "
       + "ingresarlos de nuevo después de la configuración. Mientras sea obligatoria, un propietario debe mantener al "
-      + "menos un factor: <strong>Desactivar</strong> se oculta si no tiene ninguna llave de acceso o si las llaves "
-      + "de acceso están desactivadas en esta dirección web (y sigue disponible si tiene una llave de acceso "
-      + "mientras están activadas), y <strong>Quitar</strong> se oculta en su última llave de acceso "
+      + "menos un factor: <strong>Desactivar</strong> se oculta si no tiene ninguna llave de acceso o donde no se "
+      + "pueden usar llaves de acceso en esta dirección web (y sigue disponible si tiene una llave de acceso "
+      + "donde pueden usarse aquí), y <strong>Quitar</strong> se oculta en su última llave de acceso "
       + "si no tiene aplicación de autenticación. Otro propietario aún puede quitar las llaves de acceso de un "
       + "propietario en la pantalla <strong>Usuarios</strong>.",
 
@@ -4207,8 +4207,8 @@ export const es = {
       + "autenticación y sus códigos de recuperación dejan de funcionar, se cierra la sesión en sus otros "
       + "dispositivos y aplicaciones conectadas, e inicia sesión solo con su contraseña salvo que aún tenga una "
       + "llave de acceso. Mientras el requisito para propietarios está activado, un propietario sin llave de "
-      + "acceso no puede desactivarla, y Desactivar también se oculta mientras las llaves de acceso están "
-      + "desactivadas en esta dirección web; uno que tiene una llave de acceso puede desactivarla mientras están activadas.",
+      + "acceso no puede desactivarla, y Desactivar también se oculta donde no se pueden usar llaves de acceso en "
+      + "esta dirección web; uno que tiene una llave de acceso puede desactivarla donde pueden usarse aquí.",
 
     glossaryPasskeyTerm: "Llave de acceso",
     glossaryPasskeyDef:

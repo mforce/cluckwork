@@ -4274,8 +4274,8 @@ export const en = {
       + "two-factor authentication</strong> — until either is set up, then opens the page you asked for. Set it "
       + "up before the deadline: when the set-up screen opens, changes not yet saved on the screen you were on "
       + "are lost, and you enter them again after set-up. While the requirement is on, an Owner must keep at "
-      + "least one factor: <strong>Turn off</strong> is hidden when you have no passkey or when passkeys are off "
-      + "at this web address (and stays available if you have a passkey while passkeys are on), and "
+      + "least one factor: <strong>Turn off</strong> is hidden when you have no passkey or where passkeys cannot "
+      + "be used at this web address (and stays available if you have a passkey where passkeys can be used here), and "
       + "<strong>Remove</strong> is hidden on your last passkey if you have no "
       + "authenticator app. Another Owner can still remove an Owner's passkeys on the <strong>Users</strong> screen.",
 
@@ -4831,7 +4831,7 @@ export const en = {
       + "codes stop working, your other devices and connected apps are signed out, and you sign in with your "
       + "password only unless you still have a passkey."
       + " While the Owner requirement is on, an Owner without a passkey can't turn it off, and Turn off is also "
-      + "hidden while passkeys are off at this web address; an Owner with a passkey can turn it off while passkeys are on.",
+      + "hidden where passkeys cannot be used at this web address; an Owner with a passkey can turn it off where passkeys can be used here.",
 
     // #1280/#1443
     glossaryPasskeyTerm: "Passkey",

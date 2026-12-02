@@ -3696,8 +3696,8 @@ export const tl = {
       + "nito ang page na hiningi mo. I-set up ito bago ang deadline: kapag bumukas ang setup screen, mawawala ang "
       + "mga pagbabagong hindi pa naka-save sa screen na kinaroroonan mo, at kailangan mo itong ilagay ulit "
       + "pagkatapos ng setup. Habang kailangan ito, dapat magpanatili ang Owner ng kahit isang factor: nakatago ang "
-      + "<strong>I-off</strong> kapag wala kang passkey o kapag naka-off ang mga passkey sa web address na ito "
-      + "(at nananatiling magagamit kung may passkey ka habang naka-on ang mga passkey), at "
+      + "<strong>I-off</strong> kapag wala kang passkey o kung saan hindi magagamit ang mga passkey sa web address na ito "
+      + "(at nananatiling magagamit kung may passkey ka kung saan magagamit ang mga ito rito), at "
       + "nakatago ang <strong>Alisin</strong> sa huli mong passkey kung wala kang authenticator app. Puwede pa ring "
       + "alisin ng ibang Owner ang mga passkey ng isang Owner sa screen na <strong>Mga User</strong>.",
 
@@ -4325,7 +4325,7 @@ export const tl = {
       "Pag-alis ng sarili mong authenticator app, gamit ang I-off sa Account › Seguridad. Hihinto sa paggana "
       + "ang iyong authenticator app at mga recovery code, masa-sign out ang iba mo pang device at mga connected "
       + "app, at password lang ang gagamitin mo sa pag-sign in maliban kung may passkey ka pa."
-      + " Habang naka-on ang kinakailangan para sa Owner, hindi ito puwedeng i-off ng Owner na walang passkey, at nakatago rin ang I-off habang naka-off ang mga passkey sa web address na ito; puwede itong i-off ng Owner na may passkey habang naka-on ang mga passkey.",
+      + " Habang naka-on ang kinakailangan para sa Owner, hindi ito puwedeng i-off ng Owner na walang passkey, at nakatago rin ang I-off kung saan hindi magagamit ang mga passkey sa web address na ito; puwede itong i-off ng Owner na may passkey kung saan magagamit ang mga ito rito.",
 
     glossaryPasskeyTerm: "Passkey",
     glossaryPasskeyDef:
