@@ -1143,6 +1143,7 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.queryByRole("heading", { name: t("createPasskeyHeading") })).not.toBeInTheDocument();
+    expect(document.getElementById(SECURITY_SUMMARY_ID)).toHaveFocus();
     expect(within(section()).queryByRole("button", { name: t("addPasskeyButton") })).not.toBeInTheDocument();
     expect(within(section()).queryByRole("button", { name: t("renameButton") })).not.toBeInTheDocument();
     expect(within(section()).getByText(t("passkeysOffHint"))).toBeInTheDocument();

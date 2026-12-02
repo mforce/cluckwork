@@ -83,6 +83,21 @@ export function AccountPage() {
     if (backToSummary > 0 || backToList > 0) document.getElementById(SECURITY_SUMMARY_ID)?.focus();
   }, [backToSummary, backToList]);
 
+  // #1443 — when a modal dialog closes itself because passkeys turned off
+  // (removing its trigger button), the layout effect above runs while MUI's
+  // FocusTrap is still active and yanks focus back into the closing portal.
+  // This passive effect runs after the child FocusTrap cleanup so focus lands
+  // on #account-security, without stealing focus when a dialog is opening or
+  // when a later unrelated dialog closes.
+  const handledBackRef = useRef({ summary: 0, list: 0 });
+  const anyStepUpOpen = twoFactorSection.stepUp.active !== null || passkeys.stepUp.active !== null;
+  useEffect(() => {
+    const prev = handledBackRef.current;
+    if (backToSummary === prev.summary && backToList === prev.list) return;
+    handledBackRef.current = { summary: backToSummary, list: backToList };
+    if (!anyStepUpOpen) document.getElementById(SECURITY_SUMMARY_ID)?.focus();
+  }, [backToSummary, backToList, anyStepUpOpen]);
+
   // #1277 — enrolment takes the page while it runs. New recovery codes open in
   // the slot above the routes (account/recoveryCodes.tsx).
   const dialogs = <><ProofDialog twoFactor={twoFactorSection} /><PasskeyStepUpDialog passkeys={passkeys} /><RenamePasskeyDialog passkeys={passkeys} /></>;

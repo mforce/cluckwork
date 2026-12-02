@@ -294,9 +294,37 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     expect((await stepUpRes).status()).toBe(200);
     await expect(pwdDlg).toBeHidden();
 
-    // 3. Back on Account -> Security, Owner can turn off the authenticator app while keeping their passkey.
+    // 3. Back on Account -> Security, verify live 404 Passkeys.Off closes an open
+    // Turn off or Add passkey dialog and moves focus to #account-security (not <body>).
     await page.getByRole("navigation", { name: tEn("nav:primaryNavAriaLabel") }).getByRole("link", { name: tEn("nav:account") }).click();
     await expect(page).toHaveURL(/\/account$/);
+    await expect(page.getByText(tEn("account:turnOffHintWithPasskeys"))).toBeVisible();
+
+    await page.route("**/api/v1/auth/step-up/passkey-options", async (route) => {
+      await route.fulfill({
+        status: 404,
+        contentType: "application/problem+json",
+        json: { title: "Passkeys.Off", status: 404, detail: "Passkeys are off." },
+      });
+    });
+    for (const [trigger, submit] of [
+      [tEn("account:turnOffButton"), tEn("account:turnOffButton")],
+      [tEn("account:addPasskeyButton"), tEn("account:continueButton")],
+    ] as const) {
+      await page.getByRole("button", { name: trigger }).click();
+      const dlg = page.getByRole("dialog");
+      await expect(dlg).toBeVisible();
+      await dlg.getByRole("button", { name: submit }).click();
+      await expect(dlg).toBeHidden();
+      // Wait for the dialog portal's exit fade to unmount so real-browser focus drop cannot hide.
+      await expect(page.locator(".MuiDialog-root")).toHaveCount(0);
+      await expect(page.locator("#account-security")).toBeFocused();
+      await page.reload();
+      await expect(page.getByRole("button", { name: tEn("account:turnOffButton") })).toBeVisible();
+    }
+    await page.unroute("**/api/v1/auth/step-up/passkey-options");
+
+    // 4. Owner turns off the authenticator app while keeping their passkey.
     await expect(page.getByText(tEn("account:turnOffHintWithPasskeys"))).toBeVisible();
     await page.getByRole("button", { name: tEn("account:turnOffButton") }).click();
     const turnOffDlg = page.getByRole("dialog", { name: tEn("account:turnOffTitle") });

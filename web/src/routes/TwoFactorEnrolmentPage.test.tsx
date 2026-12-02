@@ -717,6 +717,7 @@ describe("the forced two-factor setup screen", () => {
 
       await press(t("createPasskeyButton"));
       await waitFor(() => expect(screen.queryByRole("heading", { name: t("createPasskeyHeading") })).not.toBeInTheDocument());
+      expect(screen.getByRole("heading", { name: t("ownerProtectHeading") })).toHaveFocus();
       expect(screen.queryByRole("button", { name: t("startAgainButton") })).not.toBeInTheDocument();
       expect(screen.getByText(/Every Owner must use two-factor authentication/)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: t("ownerSetUpPasskeyButton") })).not.toBeInTheDocument();

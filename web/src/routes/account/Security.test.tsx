@@ -660,6 +660,13 @@ describe("Turn off while two-factor is required", () => {
       expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
       expect(mockTurnOff).not.toHaveBeenCalled();
+      expect(document.getElementById(SECURITY_SUMMARY_ID)).toHaveFocus();
+      // Cancelling a later unrelated dialog must still return focus to its own button, not #account-security.
+      const regenBtn = screen.getByRole("button", { name: t("regenerateButton") });
+      await act(async () => { regenBtn.focus(); fireEvent.click(regenBtn); });
+      await press(i18n.t("common:cancel"), dialog());
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(regenBtn).toHaveFocus();
       cleanup();
     }
 
