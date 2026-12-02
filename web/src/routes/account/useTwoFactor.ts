@@ -46,8 +46,9 @@ export function takeSetUpRequest(state: unknown): boolean {
   return true;
 }
 
-export function useTwoFactor({ passkeysOff = false, onPasskeysOff, passkeysSettled = 0 }: {
+export function useTwoFactor({ passkeysOff = false, passkeysUnknown = false, onPasskeysOff, passkeysSettled = 0 }: {
   passkeysOff?: boolean;
+  passkeysUnknown?: boolean;
   onPasskeysOff?: () => void;
   passkeysSettled?: number;
 } = {}) {
@@ -58,6 +59,8 @@ export function useTwoFactor({ passkeysOff = false, onPasskeysOff, passkeysSettl
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const [flow, setFlow] = useState<Flow>(SUMMARY);
+  // passkeysUnknown stays out of useStepUpDialog so a passkey step-up is not
+  // blocked while GET /auth/passkeys is still loading.
   const stepUp = useStepUpDialog<{ kind: ProofAction }>({ ...dialog, passkeysOff, onPasskeysOff });
   const { active, prove } = stepUp;
   const [code, setCode] = useState("");
@@ -99,7 +102,7 @@ export function useTwoFactor({ passkeysOff = false, onPasskeysOff, passkeysSettl
     } else {
       await turnOffTwoFactor(token).catch((err: unknown) => {
         if (!isProblem(err, 403, "Auth.OwnerCannotTurnOffTwoFactor")) throw err;
-        throw new Error(i18n.t(passkeysOff ? "account:turnOffRequiredNoPasskey" : "account:turnOffRequired"));
+        throw new Error(i18n.t(passkeysOff || passkeysUnknown ? "account:turnOffRequiredNoPasskey" : "account:turnOffRequired"));
       });
       // A 204 (two-factor was already off) rotates nothing, so neither the
       // claim nor a settle would reload the status; this does.

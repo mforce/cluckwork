@@ -35,7 +35,7 @@ export function AccountPage() {
   const passkeys = usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff: markPasskeysOff });
   const passkeysOff = runtimeOff || passkeys.list.data?.enabled === false;
   const passkeysUnknown = !runtimeOff && (passkeys.list.loading || passkeys.list.data === null || passkeys.list.error !== null);
-  const twoFactorSection = useTwoFactor({ passkeysOff, onPasskeysOff: markPasskeysOff, passkeysSettled: passkeys.settled });
+  const twoFactorSection = useTwoFactor({ passkeysOff, passkeysUnknown, onPasskeysOff: markPasskeysOff, passkeysSettled: passkeys.settled });
   const setUpRequest = useLocation().state as unknown;
   const { openProof, backToSummary } = twoFactorSection;
   const { backToList } = passkeys;

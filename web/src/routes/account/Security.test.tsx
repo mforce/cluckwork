@@ -501,6 +501,46 @@ describe("Turn off while two-factor is required", () => {
     expect(within(dialog()).queryByText(/passkey/i)).not.toBeInTheDocument();
   });
 
+  it("omits the passkey suggestion on a stale 403 Owner refusal while the passkey list is loading or failed, without blocking passkey step-up", async () => {
+    const ownerRefusal = () => parseError(new Response(
+      JSON.stringify({ title: "Auth.OwnerCannotTurnOffTwoFactor", detail: crypto.randomUUID() }),
+      { status: 403, headers: { "Content-Type": "application/problem+json" } },
+    ));
+
+    vi.mocked(listPasskeys).mockImplementationOnce(() => new Promise(() => {}));
+    await renderAccount(ON);
+    mockTurnOff.mockRejectedValueOnce(await ownerRefusal());
+    await press(t("turnOffButton"));
+    prove(true);
+    await press(t("turnOffButton"), dialog());
+    expect(await within(dialog()).findByText(t("turnOffRequiredNoPasskey"))).toBeInTheDocument();
+    expect(within(dialog()).queryByText(/passkey/i)).not.toBeInTheDocument();
+    cleanup();
+
+    vi.mocked(listPasskeys).mockRejectedValueOnce(new Error("network"));
+    await renderAccount(ON);
+    expect(await screen.findByText(t("passkeysLoadFailed"))).toBeInTheDocument();
+    mockTurnOff.mockRejectedValueOnce(await ownerRefusal());
+    await press(t("turnOffButton"));
+    prove(true);
+    await press(t("turnOffButton"), dialog());
+    expect(await within(dialog()).findByText(t("turnOffRequiredNoPasskey"))).toBeInTheDocument();
+    expect(within(dialog()).queryByText(/passkey/i)).not.toBeInTheDocument();
+    cleanup();
+
+    // Passkey step-up must stay usable while GET /auth/passkeys is still loading.
+    stubPublicKeyCredential(true);
+    vi.mocked(listPasskeys).mockImplementationOnce(() => new Promise(() => {}));
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+    mockTurnOff.mockClear();
+    mockTurnOff.mockResolvedValueOnce(undefined);
+    await renderAccount({ ...ON, passkeys: 1 }, { ...ENROLLED, passkey: "true" });
+    await press(t("turnOffButton"));
+    await press(t("turnOffButton"), dialog());
+    await waitFor(() => expect(assertStepUpPasskey).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockTurnOff).toHaveBeenCalledTimes(1));
+  });
+
   // #1443 — an Owner who also has a passkey can turn off the authenticator app.
   it("offers Turn off while requiredBy is set when the Owner has a passkey, and notes passkeys stay available", async () => {
     await renderAccount({ ...REQUIRED, passkeys: 1 });
