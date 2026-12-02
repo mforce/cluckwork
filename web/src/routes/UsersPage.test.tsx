@@ -10,6 +10,7 @@ import { ProtectedRoute } from "./ProtectedRoute";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { farmState, NO_RECORD_HISTORY } from "../test/fixtures";
 import { AuthContext } from "../auth/AuthContext";
+import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 import type { Role } from "../auth/claims";
 import { FarmContext } from "../farm/FarmContext";
 import { MeContext } from "../session/SessionContext";
@@ -1310,11 +1311,13 @@ describe("UsersPage change-role step-up (#308, #355)", () => {
           login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
         }}
         >
-          <MeContext.Provider value={me}>
-            <FarmContext.Provider value={farmState({ farm: null })}>
-              <UsersPage />
-            </FarmContext.Provider>
-          </MeContext.Provider>
+          <PasskeysAvailabilityProvider>
+            <MeContext.Provider value={me}>
+              <FarmContext.Provider value={farmState({ farm: null })}>
+                <UsersPage />
+              </FarmContext.Provider>
+            </MeContext.Provider>
+          </PasskeysAvailabilityProvider>
         </AuthContext.Provider>
       </MemoryRouter>
     );
@@ -3125,11 +3128,13 @@ describe("UsersPage step-up authentication (#308)", () => {
           login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
         }}
         >
-          <MeContext.Provider value={me}>
-            <FarmContext.Provider value={farmState({ farm: null })}>
-              <UsersPage />
-            </FarmContext.Provider>
-          </MeContext.Provider>
+          <PasskeysAvailabilityProvider>
+            <MeContext.Provider value={me}>
+              <FarmContext.Provider value={farmState({ farm: null })}>
+                <UsersPage />
+              </FarmContext.Provider>
+            </MeContext.Provider>
+          </PasskeysAvailabilityProvider>
         </AuthContext.Provider>
       </MemoryRouter>
     );
@@ -3695,11 +3700,13 @@ describe("UsersPage abandoned-attempt success on the consolidated dialogs (#703 
           login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
         }}
         >
-          <MeContext.Provider value={me}>
-            <FarmContext.Provider value={farmState({ farm: null })}>
-              <UsersPage />
-            </FarmContext.Provider>
-          </MeContext.Provider>
+          <PasskeysAvailabilityProvider>
+            <MeContext.Provider value={me}>
+              <FarmContext.Provider value={farmState({ farm: null })}>
+                <UsersPage />
+              </FarmContext.Provider>
+            </MeContext.Provider>
+          </PasskeysAvailabilityProvider>
         </AuthContext.Provider>
       </MemoryRouter>
     );
@@ -4194,14 +4201,16 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
           login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
         }}
         >
-          <MeContext.Provider value={{
-            id: "u1", email: "test@farm.local", name: null, role: "Admin", language: null, preferredStepperUnit: null,
-          }}
-          >
-            <FarmContext.Provider value={farmState({ farm: null })}>
-              <UsersPage />
-            </FarmContext.Provider>
-          </MeContext.Provider>
+          <PasskeysAvailabilityProvider>
+            <MeContext.Provider value={{
+              id: "u1", email: "test@farm.local", name: null, role: "Admin", language: null, preferredStepperUnit: null,
+            }}
+            >
+              <FarmContext.Provider value={farmState({ farm: null })}>
+                <UsersPage />
+              </FarmContext.Provider>
+            </MeContext.Provider>
+          </PasskeysAvailabilityProvider>
         </AuthContext.Provider>
       </MemoryRouter>
     );
