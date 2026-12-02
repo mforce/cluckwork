@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listPasskeys } from "../api/cluckwork";
 import { resetAuthStub } from "../test/passkeys";
-import { PasskeysAvailabilityProvider, usePasskeysAvailability } from "./PasskeysAvailability";
+import { PASSKEYS_CHECK_TIMEOUT_MS, PasskeysAvailabilityProvider, usePasskeysAvailability } from "./PasskeysAvailability";
 
 const auth = vi.hoisted(() => ({
   isAuthenticated: true,
@@ -95,5 +95,43 @@ describe("PasskeysAvailabilityProvider", () => {
     expect(view.result.current.enabled).toBeNull();
     act(() => view.result.current.recordEnabled(true));
     expect(view.result.current.enabled).toBe(true);
+  });
+
+  it("reports settled false until the read answers, fails, or times out, and aborts a hung request at the timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      let capturedSignal: AbortSignal | undefined;
+      mockListPasskeys.mockImplementationOnce((signal) => {
+        capturedSignal = signal;
+        return new Promise(() => {});
+      });
+      const view = renderHook(() => usePasskeysAvailability(), { wrapper });
+      expect(view.result.current.settled).toBe(false);
+
+      act(() => view.result.current.ensureChecked());
+      expect(mockListPasskeys).toHaveBeenCalledTimes(1);
+      expect(capturedSignal?.aborted).toBe(false);
+      expect(view.result.current.settled).toBe(false);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(PASSKEYS_CHECK_TIMEOUT_MS); });
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(view.result.current.settled).toBe(true);
+      expect(view.result.current.enabled).toBeNull();
+      view.unmount();
+
+      // Unmounting while a check is still pending forwards the outer abort to listPasskeys.
+      let unmountSignal: AbortSignal | undefined;
+      mockListPasskeys.mockImplementationOnce((signal) => {
+        unmountSignal = signal;
+        return new Promise(() => {});
+      });
+      const pending = renderHook(() => usePasskeysAvailability(), { wrapper });
+      act(() => pending.result.current.ensureChecked());
+      expect(unmountSignal?.aborted).toBe(false);
+      pending.unmount();
+      expect(unmountSignal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1406,8 +1406,8 @@ days, 14 by default. Until that deadline, the **Dashboard** and the **Account**
 screen show "Every Owner must set up a passkey or two-factor authentication. Set
 it up by <date and time>" where passkeys can be used here, or "Every Owner must
 use two-factor authentication. Set it up by <date and time>" where they cannot
-(while passkeys are off, on an IP address, in an unsupported browser, or before
-the check answers), in the browser's time zone, with **Set up**. When
+(while passkeys are off, on an IP address, in an unsupported browser, or if the
+check fails), in the browser's time zone, with **Set up**. When
 passkeys are on at this web address, **Set up** goes to **Account** →
 **Security** without opening a dialog so the Owner can choose **Add passkey** or
 **Set up**; while passkeys are off, it opens the authenticator-app set-up

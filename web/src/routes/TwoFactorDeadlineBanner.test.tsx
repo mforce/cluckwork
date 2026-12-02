@@ -466,37 +466,97 @@ describe("the two-factor deadline banner passkey wording (#1443)", () => {
     },
   );
 
-  it.each([["Dashboard", "/"], ["Account", "/account"]])(
-    "shows two-factor-only on %s while GET /auth/passkeys is pending or failed, and upgrades when enabled: true lands",
-    async (_, route) => {
-      const when = inZone(status.requiredBy as string);
-      stubPublicKeyCredential(true);
+  it("hides the Dashboard banner while its GET /auth/passkeys read is pending, then shows it once on answered on, answered off, failed, or timed out", async () => {
+    const when = inZone(status.requiredBy as string);
+    stubPublicKeyCredential(true);
+    try {
+      // 1. Pending -> hidden until answered enabled: true, then renders once with passkey wording.
+      passkeysEnabled = true;
+      holding.add("GET /auth/passkeys");
+      const onPending = render("/");
+      await sent("GET /auth/passkeys");
+      await settle();
+      expect(deadlineNote()).toBeNull();
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+
+      await answerHeld("GET /auth/passkeys");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      onPending.unmount();
+
+      // 2. Pending -> hidden until answered enabled: false, then renders once with two-factor-only wording.
+      requests = [];
+      held = new Map();
+      passkeysEnabled = false;
+      holding.add("GET /auth/passkeys");
+      const offPending = render("/");
+      await sent("GET /auth/passkeys");
+      await settle();
+      expect(deadlineNote()).toBeNull();
+
+      await answerHeld("GET /auth/passkeys");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+      offPending.unmount();
+
+      // 3. Failed GET /auth/passkeys -> shows two-factor-only banner.
+      requests = [];
+      held = new Map();
+      holding.clear();
+      passkeysFail = true;
+      const failedView = render("/");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+      await settle();
+      expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+      failedView.unmount();
+
+      // 4. Hung / timed-out GET /auth/passkeys -> never stays hidden; falls back to two-factor-only once the bound expires.
+      vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
-        // Pending -> two-factor-only until answer lands.
+        requests = [];
+        held = new Map();
+        passkeysFail = false;
         passkeysEnabled = true;
         holding.add("GET /auth/passkeys");
-        const pendingView = render(route);
-        await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+        const timedOutView = render("/");
         await sent("GET /auth/passkeys");
-        expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
-        expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+        expect(deadlineNote()).toBeNull();
 
-        await answerHeld("GET /auth/passkeys");
-        await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
-        pendingView.unmount();
-
-        // Failed -> stays two-factor-only.
-        passkeysFail = true;
-        const failedView = render(route);
-        await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
-        await settle();
+        await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
         expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
-        failedView.unmount();
+        timedOutView.unmount();
       } finally {
-        vi.unstubAllGlobals();
+        vi.useRealTimers();
       }
-    },
-  );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not wait on Account while Account's own GET /auth/passkeys read is pending or failed", async () => {
+    const when = inZone(status.requiredBy as string);
+    stubPublicKeyCredential(true);
+    try {
+      passkeysEnabled = true;
+      holding.add("GET /auth/passkeys");
+      const pendingView = render("/account");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+      await sent("GET /auth/passkeys");
+      expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+
+      await answerHeld("GET /auth/passkeys");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      pendingView.unmount();
+
+      passkeysFail = true;
+      const failedView = render("/account");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+      await settle();
+      expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+      failedView.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("reads GET /auth/passkeys once per sign-in across Dashboard <-> Water <-> Dashboard and Account -> Dashboard, and switches to two-factor-only after a live 404 Passkeys.Off", async () => {
     const when = inZone(status.requiredBy as string);
