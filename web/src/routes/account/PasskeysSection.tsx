@@ -69,10 +69,10 @@ export function PasskeysSection({ passkeys, passkeysOff = false, twoFactorStatus
         {keys.map((key) => (
           <li key={key.id}>
             <Row action={(
-              <Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap" }}>
-                {enabled && <Button disabled={busy} onClick={() => openRename(key)}>{t("renameButton")}</Button>}
+              <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 0.5, maxWidth: "100%" }}>
+                {enabled && <Button disabled={busy} sx={{ flexShrink: 0 }} onClick={() => openRename(key)}>{t("renameButton")}</Button>}
                 {lastFactorLocked
-                  ? <Typography variant="caption" color="text.secondary">{t(enabled ? "passkeyLastFactor" : "passkeyLastFactorOff")}</Typography>
+                  ? <Typography variant="caption" color="text.secondary" sx={{ minWidth: 0, overflowWrap: "break-word" }}>{t(enabled ? "passkeyLastFactor" : "passkeyLastFactorOff")}</Typography>
                   : <Button color="error" disabled={busy || lastFactorUnknown} onClick={() => openRemove(key)}>{t("removeButton")}</Button>}
               </Stack>
             )}>

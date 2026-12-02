@@ -99,11 +99,11 @@ export function SecurityPanel({ twoFactor, passkeysOff = false, passkeysUnknown 
 export function Row({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <Box sx={{
-      display: "flex", flexWrap: { xs: "wrap", md: "nowrap" }, alignItems: { md: "center" }, gap: 2,
+      display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2,
       py: 1.5, borderTop: "1px solid var(--rule)",
     }}>
       <Stack spacing={0.5} sx={{ flex: "1 1 14rem", minWidth: 0 }}>{children}</Stack>
-      {action && <Box sx={{ flexShrink: 0 }}>{action}</Box>}
+      {action && <Box sx={{ flexShrink: 1, maxWidth: "100%", minWidth: 0 }}>{action}</Box>}
     </Box>
   );
 }

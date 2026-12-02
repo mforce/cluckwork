@@ -1012,3 +1012,76 @@ test("a slow open from an order peek lands focus in the workspace", { tag: "@pho
   await expect(heading, "the order workspace never mounted, so there is no focus to judge").toBeVisible();
   await expect(heading).toBeFocused();
 });
+
+// #1443 — an Owner with one passkey and no authenticator app sees the
+// last-factor note beside or below Rename on Account -> Security. At 390px the
+// note must wrap inside the Security card instead of overflowing or clipping.
+test("Account Security passkey last-factor note fits inside its card at phone width", { tag: "@phone" }, async ({ page, signIn }) => {
+  await signIn(owner());
+  await page.route("**/api/v1/auth/two-factor", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      json: { enabled: false, recoveryCodesLeft: 0, requiredBy: "2099-01-01T00:00:00Z", passkeys: 1 },
+    });
+  });
+
+  for (const enabled of [true, false]) {
+    await page.unroute("**/api/v1/auth/passkeys").catch(() => undefined);
+    await page.route("**/api/v1/auth/passkeys", async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        json: {
+          enabled,
+          passkeys: [{
+            id: "00000000-0000-0000-0000-000000000001",
+            name: "Phone",
+            createdAt: "2026-12-01T00:00:00Z",
+            synced: false,
+            address: null,
+          }],
+        },
+      });
+    });
+
+    await page.goto("/account");
+    const section = page.locator('[aria-labelledby="passkeys-heading"]');
+    await expect(section).toBeVisible();
+    await expect(section.getByText(/Cannot remove your last factor/i)).toBeVisible();
+
+    const measured = await section.evaluate((el) => {
+      const card = el.closest(".MuiAccordion-root") ?? el;
+      const cardRect = card.getBoundingClientRect();
+      const offenders: Array<{ text: string; right: number; cardRight: number; scrollWidth: number; clientWidth: number }> = [];
+      for (const node of el.querySelectorAll("*")) {
+        const text = node.textContent?.trim() ?? "";
+        if (!text) continue;
+        const rect = node.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+        if (rect.right > cardRect.right + 1 || node.scrollWidth > node.clientWidth + 1) {
+          offenders.push({
+            text: text.slice(0, 60),
+            right: Math.round(rect.right),
+            cardRight: Math.round(cardRect.right),
+            scrollWidth: node.scrollWidth,
+            clientWidth: node.clientWidth,
+          });
+        }
+      }
+      return {
+        offenders,
+        documentWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+      };
+    });
+
+    expect(
+      measured.offenders,
+      `passkeys section (enabled=${enabled}) has text wider than its card: ${JSON.stringify(measured.offenders)}`,
+    ).toEqual([]);
+    expect(measured.documentWidth).toBeLessThanOrEqual(measured.viewportWidth);
+  }
+});
