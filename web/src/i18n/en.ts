@@ -346,7 +346,8 @@ export const en = {
     // #1281/#1443 — every Owner must set up a passkey or two-factor authentication:
     // the setup screen past the deadline, the deadline banner, and Turn off while required.
     ownerProtectHeading: "Protect your account",
-    requiredBody: "Every Owner must set up a passkey or two-factor authentication. Set one up now to keep using Cluckwork.",
+    requiredBody: "Every Owner must use two-factor authentication. Set it up now to keep using Cluckwork. You need your password and an authenticator app on your phone.",
+    requiredBodyWithPasskey: "Every Owner must set up a passkey or two-factor authentication. Set one up now to keep using Cluckwork.",
     ownerPasskeyHeading: "Passkey",
     ownerPasskeyHint: "Use your fingerprint, face or device PIN.",
     ownerSetUpPasskeyButton: "Set up a passkey",

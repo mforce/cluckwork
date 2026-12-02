@@ -285,7 +285,8 @@ export const tl = {
     // #1281/#1443 — every Owner must set up a passkey or two-factor authentication:
     // the setup screen past the deadline, the deadline banner, and Turn off while required.
     ownerProtectHeading: "Protektahan ang iyong account",
-    requiredBody: "Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner. Mag-set up ng isa ngayon para patuloy mong magamit ang Cluckwork.",
+    requiredBody: "Kailangang gumamit ng two-factor authentication ang bawat Owner. I-set up ito ngayon para patuloy mong magamit ang Cluckwork. Kailangan mo ang iyong password at isang authenticator app sa iyong phone.",
+    requiredBodyWithPasskey: "Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner. Mag-set up ng isa ngayon para patuloy mong magamit ang Cluckwork.",
     ownerPasskeyHeading: "Passkey",
     ownerPasskeyHint: "Gamitin ang iyong fingerprint, mukha o PIN ng device.",
     ownerSetUpPasskeyButton: "Mag-set up ng passkey",

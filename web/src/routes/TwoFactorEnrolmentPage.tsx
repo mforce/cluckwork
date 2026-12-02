@@ -78,7 +78,7 @@ export function TwoFactorEnrolmentPage() {
               <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 }, mt: 1 }}>
                 <Stack spacing={2}>
                   <Typography variant="h2" component="h1" ref={heading} tabIndex={-1}>{t("ownerProtectHeading")}</Typography>
-                  <Typography>{t("requiredBody")}</Typography>
+                  <Typography>{t(canUsePasskey ? "requiredBodyWithPasskey" : "requiredBody")}</Typography>
                   {status.error !== null && (
                     <Alert severity="error" action={<Button color="inherit" onClick={status.retry}>{t("statusRetry")}</Button>}>
                       {t("statusLoadFailed")}

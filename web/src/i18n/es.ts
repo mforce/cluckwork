@@ -276,7 +276,8 @@ export const es = {
     // #1281/#1443 — every Owner must set up a passkey or two-factor authentication:
     // the setup screen past the deadline, the deadline banner, and Turn off while required.
     ownerProtectHeading: "Proteger su cuenta",
-    requiredBody: "Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos. Configure una ahora para seguir usando Cluckwork.",
+    requiredBody: "Todo propietario debe usar la autenticación en dos pasos. Configúrela ahora para seguir usando Cluckwork. Necesita su contraseña y una aplicación de autenticación en su teléfono.",
+    requiredBodyWithPasskey: "Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos. Configure una ahora para seguir usando Cluckwork.",
     ownerPasskeyHeading: "Llave de acceso",
     ownerPasskeyHint: "Use su huella, su cara o el PIN del dispositivo.",
     ownerSetUpPasskeyButton: "Configurar una llave de acceso",
