@@ -114,9 +114,8 @@ function useStepUpProofCore({
   const canSubmit = state.kind !== "unavailable";
   const describedBy = state.kind === "unavailable" ? unavailableId : undefined;
 
-  async function assertPasskey(): Promise<PasskeyAnswer | null> {
+  async function runAssertPasskey(startedGen: number): Promise<PasskeyAnswer | null> {
     if (state.kind !== "passkey") return null;
-    const startedGen = proveGenRef.current;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -137,24 +136,29 @@ function useStepUpProofCore({
     }
   }
 
+  function assertPasskey(): Promise<PasskeyAnswer | null> {
+    if (state.kind !== "passkey") return Promise.resolve(null);
+    return runAssertPasskey(++proveGenRef.current);
+  }
+
   return {
     state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset,
-    assertPasskey, latchOff, proveGenRef,
+    runAssertPasskey, assertPasskey, latchOff, proveGenRef,
   };
 }
 
 export function useStepUpProof(options: StepUpProofOptions = {}): StepUpProofHandle {
   const {
     state, otherMethod, canSubmit, describedBy, setPassword, setCode, switchMethod, reset,
-    assertPasskey, latchOff, proveGenRef,
+    runAssertPasskey, latchOff, proveGenRef,
   } = useStepUpProofCore(options);
 
   async function prove(): Promise<string | null> {
     if (state.kind === "unavailable") return null;
-    const startedGen = proveGenRef.current;
+    const startedGen = ++proveGenRef.current;
     let input: StepUpInput;
     if (state.kind === "passkey") {
-      const answer = await assertPasskey();
+      const answer = await runAssertPasskey(startedGen);
       if (!answer || proveGenRef.current !== startedGen) return null;
       input = { passkey: answer };
     } else {

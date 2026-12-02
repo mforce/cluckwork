@@ -274,6 +274,54 @@ describe("useStepUpProof", () => {
     expect(result.current.state).toEqual({ kind: "unavailable", reason: "off" });
     expect(result.current.canSubmit).toBe(false);
   });
+
+  it("supersedes an earlier prove() or assertPasskey() when a second call overlaps", async () => {
+    auth.hasPasskey = true;
+    let resolveFirstStepUp!: (v: { token: string; expiresAt: string }) => void;
+    let resolveSecondStepUp!: (v: { token: string; expiresAt: string }) => void;
+    mockAssertPasskey
+      .mockResolvedValueOnce(passkeyAnswer())
+      .mockResolvedValueOnce(passkeyAnswer());
+    mockStepUp
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirstStepUp = r; }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveSecondStepUp = r; }));
+
+    const { result } = renderHook(() => useStepUpProof());
+    let p1!: Promise<string | null>;
+    let p2!: Promise<string | null>;
+    act(() => { p1 = result.current.prove(); });
+    await act(async () => { await Promise.resolve(); });
+
+    act(() => { p2 = result.current.prove(); });
+    await act(async () => { await Promise.resolve(); });
+
+    resolveFirstStepUp({ token: "grant-1", expiresAt: "2099-01-01T00:00:00Z" });
+    resolveSecondStepUp({ token: "grant-2", expiresAt: "2099-01-01T00:00:00Z" });
+    const [g1, g2] = await Promise.all([p1, p2]);
+    expect(g1).toBeNull();
+    expect(g2).toBe("grant-2");
+
+    // Overlapping assertPasskey() on useStepUpPasskey also supersedes the earlier call.
+    const ans1 = passkeyAnswer();
+    const ans2 = passkeyAnswer();
+    let resolveA1!: (v: ReturnType<typeof passkeyAnswer>) => void;
+    let resolveA2!: (v: ReturnType<typeof passkeyAnswer>) => void;
+    let sig1: AbortSignal | undefined;
+    mockAssertPasskey
+      .mockImplementationOnce((s) => { sig1 = s; return new Promise((r) => { resolveA1 = r; }); })
+      .mockImplementationOnce(() => new Promise((r) => { resolveA2 = r; }));
+
+    const pkView = renderHook(() => useStepUpPasskey());
+    let a1!: Promise<ReturnType<typeof passkeyAnswer> | null>;
+    let a2!: Promise<ReturnType<typeof passkeyAnswer> | null>;
+    act(() => { a1 = pkView.result.current.assertPasskey(); });
+    act(() => { a2 = pkView.result.current.assertPasskey(); });
+    expect(sig1?.aborted).toBe(true);
+    resolveA1(ans1);
+    resolveA2(ans2);
+    expect(await a1).toBeNull();
+    expect(await a2).toEqual(ans2);
+  });
 });
 
 describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
