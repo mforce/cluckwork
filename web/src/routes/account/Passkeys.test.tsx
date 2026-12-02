@@ -1092,7 +1092,6 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
 
     await press(t("turnOffButton"));
     await press(t("turnOffButton"), dialog());
-    await press(i18n.t("common:cancel"), dialog());
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();

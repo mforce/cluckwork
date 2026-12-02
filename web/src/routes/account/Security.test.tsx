@@ -621,16 +621,81 @@ describe("Turn off while two-factor is required", () => {
       expect(within(dialog()).getByText(t("turnOffBodyWithPasskeys"))).toBeInTheDocument();
       expect(within(dialog()).queryByText(t("turnOffBody"))).not.toBeInTheDocument();
 
-      // 3b. Live 404 Passkeys.Off during step-up hides Turn off on the page.
+      // 3b. Live 404 Passkeys.Off during step-up closes the open Turn off dialog,
+      // hides Turn off on the page, and never sends turn-off.
       vi.mocked(assertStepUpPasskey).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
       await press(t("turnOffButton"), dialog());
-      await waitFor(() => expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument());
-      await press(i18n.t("common:cancel"), dialog());
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+      expect(mockTurnOff).not.toHaveBeenCalled();
       vi.unstubAllGlobals();
       cleanup();
     }
+  });
+
+  it("closes an open Turn off dialog on live 404 Passkeys.Off for Owner under requirement, Owner outside it, and Manager, while keeping other ProofDialog actions working with password and code", async () => {
+    stubPublicKeyCredential(true);
+    for (const [, role, requiredBy] of [
+      ["Owner under requirement", "Admin", "2026-12-31T00:00:00Z"],
+      ["Owner outside requirement", "Admin", undefined],
+      ["Manager", "Manager", undefined],
+    ] as const) {
+      vi.mocked(listPasskeys).mockResolvedValueOnce({
+        enabled: true,
+        passkeys: [{ id: "pk-1", name: "Phone", createdAt: "2026-11-01T00:00:00Z", synced: false, address: null }],
+      });
+      mockTurnOff.mockResolvedValue(undefined);
+      await renderAccount({ ...ON, passkeys: 1, ...(requiredBy ? { requiredBy } : {}) }, { sub: "u1", role, two_factor: "true", passkey: "true" });
+
+      const pageTurnOff = screen.getByRole("button", { name: t("turnOffButton") });
+      await waitFor(() => expect(pageTurnOff).toBeEnabled());
+      await press(t("turnOffButton"));
+      expect(within(dialog()).getByText(t("turnOffBodyWithPasskeys"))).toBeInTheDocument();
+
+      vi.mocked(assertStepUpPasskey).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+      await press(t("turnOffButton"), dialog());
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+      expect(mockTurnOff).not.toHaveBeenCalled();
+      cleanup();
+    }
+
+    // Regenerate and Replace share ProofDialog and still work with password + code after live 404 Passkeys.Off.
+    vi.mocked(listPasskeys).mockResolvedValueOnce({
+      enabled: true,
+      passkeys: [{ id: "pk-1", name: "Phone", createdAt: "2026-11-01T00:00:00Z", synced: false, address: null }],
+    });
+    mockRegenerate.mockResolvedValueOnce({ recoveryCodes: freshCodes() });
+    await renderAccount({ ...ON, passkeys: 1, requiredBy: "2026-12-31T00:00:00Z" }, { sub: "u1", role: "Admin", two_factor: "true", passkey: "true" });
+
+    await press(t("regenerateButton"));
+    vi.mocked(assertStepUpPasskey).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+    await press(t("regenerateButton"), dialog());
+    await waitFor(() => expect(passwordField()).toBeInTheDocument());
+    prove(true);
+    await press(t("regenerateButton"), dialog());
+    await waitFor(() => expect(mockRegenerate).toHaveBeenCalledOnce());
+    cleanup();
+
+    // Replace also stays open and completes via password + code on live 404 Passkeys.Off.
+    vi.mocked(listPasskeys).mockResolvedValueOnce({
+      enabled: true,
+      passkeys: [{ id: "pk-1", name: "Phone", createdAt: "2026-11-01T00:00:00Z", synced: false, address: null }],
+    });
+    mockStart.mockResolvedValueOnce(enrolmentFor());
+    await renderAccount({ ...ON, passkeys: 1 }, { sub: "u1", role: "Manager", two_factor: "true", passkey: "true" });
+    await press(t("replaceButton"));
+    vi.mocked(assertStepUpPasskey).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+    await press(t("continueButton"), dialog());
+    await waitFor(() => expect(passwordField()).toBeInTheDocument());
+    prove(true);
+    await press(t("continueButton"), dialog());
+    await screen.findByRole("heading", { name: t("replaceHeading") });
+    expect(mockStart).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
   });
 
   it("disables Turn off and omits passkeys-available hint for an Owner under requirement while passkey list is loading", async () => {

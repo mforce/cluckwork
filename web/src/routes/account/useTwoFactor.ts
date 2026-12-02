@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { EnrolmentStart } from "../../api/cluckwork";
@@ -84,8 +84,22 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
     for (const scope of SCOPES) dismissDialog(scope);
   }, [isAuthenticated, dismissDialog]);
 
-  const { open } = stepUp;
+  const { open, close } = stepUp;
+  // #1443 — a stored passkey still counts as a second factor even where
+  // passkeys cannot run, so turn-off is blocked whenever passkeys are off for a
+  // user with stored passkeys: close any open Turn off dialog and never send.
+  const turnOffBlocked = passkeysOff && (status.data?.passkeys ?? 0) > 0;
+  const turnOffBlockedRef = useRef(turnOffBlocked);
+  turnOffBlockedRef.current = turnOffBlocked;
+
+  useEffect(() => {
+    if (!turnOffBlocked || active?.kind !== "turn-off") return;
+    close();
+    setBackToSummary((n) => n + 1);
+  }, [turnOffBlocked, active?.kind, close]);
+
   const openProof = useCallback((next: ProofAction) => {
+    if (next === "turn-off" && turnOffBlockedRef.current) return;
     open({ kind: next });
     setMessage(null);
   }, [open]);
@@ -100,6 +114,11 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
       openDialog("confirm");
       setFlow({ step: "scan", enrolment, replacing });
     } else {
+      if (turnOffBlockedRef.current) {
+        close();
+        setBackToSummary((n) => n + 1);
+        return;
+      }
       await turnOffTwoFactor(token).catch((err: unknown) => {
         if (!isProblem(err, 403, "Auth.OwnerCannotTurnOffTwoFactor")) throw err;
         throw new Error(i18n.t(passkeysOff || passkeysUnknown ? "account:turnOffRequiredNoPasskey" : "account:turnOffRequired"));
@@ -136,6 +155,11 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
     e.preventDefault();
     const next = active?.kind;
     if (!next || busy) return;
+    if (next === "turn-off" && turnOffBlockedRef.current) {
+      close();
+      setBackToSummary((n) => n + 1);
+      return;
+    }
     setMessage(null);
     await run(next, async (current) => {
       if (next !== "regenerate") {

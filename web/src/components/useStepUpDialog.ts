@@ -42,11 +42,11 @@ export function useStepUpDialog<T extends { kind: string }>({ openDialog, dismis
     setShown({ value, open: true });
   }, [openDialog, reset]);
 
-  function close() {
+  const close = useCallback(() => {
     reset();
     setShown((s) => s && { ...s, open: false });
     if (active) dismissDialog(active.kind);
-  }
+  }, [active, dismissDialog, reset]);
 
   const proofView: StepUpProofView = proof;
   return { active, shown: shown?.value ?? null, proof: proofView, open, close, prove: proof.prove };
