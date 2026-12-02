@@ -325,6 +325,7 @@ describe("UsersPage passkey step-up (#1443)", () => {
     expect(changeUserRole).not.toHaveBeenCalled();
   });
 
+  // Mounts 8 fresh UsersPage dialogs in one loop (measured 3,250–3,710 ms under full-suite V8 coverage); 20s gives headroom on slower CI runners.
   it("sends no write when prove() returns null on live 404 Passkeys.Off across every Users caller", async () => {
     const first = await renderUsers({ passkey: "true" });
 
@@ -373,7 +374,7 @@ describe("UsersPage passkey step-up (#1443)", () => {
       expect(check.fn).not.toHaveBeenCalled();
       view.unmount();
     }
-  });
+  }, 20_000);
 
   const dialogChecks = [
     ...cases.filter((c) => c.name !== "Enable user" && c.name !== "Remove passkeys"),
