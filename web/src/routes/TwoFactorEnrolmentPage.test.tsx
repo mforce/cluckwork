@@ -42,6 +42,7 @@ let gated: boolean;
 let enrolled: boolean;
 let passkeyCount: number;
 let passkeysEnabled: boolean;
+let passkeysOffOn: "options" | "register" | null;
 let requiredBy: string | undefined;
 let statusFails: boolean;
 let passkeysFail: boolean;
@@ -81,9 +82,11 @@ function answer(key: string): Response {
     return json({ enabled: passkeysEnabled, passkeys: [] });
   }
   if (key === "POST /auth/passkeys/options") {
+    if (passkeysOffOn === "options") return json({ title: "Passkeys.Off", detail: "Passkeys are off." }, 404);
     return json({ ceremony: crypto.randomUUID(), options: { challenge: crypto.randomUUID() } });
   }
   if (key === "POST /auth/passkeys") {
+    if (passkeysOffOn === "register") return json({ title: "Passkeys.Off", detail: "Passkeys are off." }, 404);
     passkeyCount += 1;
     gated = false;
     return pair(
@@ -218,6 +221,7 @@ beforeEach(() => {
   enrolled = false;
   passkeyCount = 0;
   passkeysEnabled = false;
+  passkeysOffOn = null;
   requiredBy = PAST;
   statusFails = false;
   passkeysFail = false;
@@ -688,4 +692,33 @@ describe("the forced two-factor setup screen", () => {
     await press(t("statusRetry"));
     expect(await screen.findByRole("button", { name: t("ownerSetUpPasskeyButton") })).toBeEnabled();
   });
+
+  it.each(["options", "register"] as const)(
+    "hides the passkey option on the setup screen after a live 404 Passkeys.Off from passkey %s",
+    async (stage) => {
+      passkeysEnabled = true;
+      passkeysOffOn = stage;
+      stubPublicKeyCredential(true, vi.fn((o: unknown) => o));
+      const credJson = { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" };
+      Object.defineProperty(navigator, "credentials", {
+        value: { create: vi.fn().mockResolvedValue({ toJSON: () => credJson }) },
+        configurable: true,
+      });
+
+      render("/reports");
+      await press(t("ownerSetUpPasskeyButton"), (await screen.findByRole("button", { name: t("ownerSetUpPasskeyButton") })).closest("main")!);
+      const proof = await screen.findByRole("dialog");
+      fireEvent.change(within(proof).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
+      await press(t("continueButton"), proof);
+      await screen.findByRole("heading", { name: t("createPasskeyHeading") });
+
+      await press(t("createPasskeyButton"));
+      expect(await screen.findByText(i18n.t("errors:Passkeys.Off"))).toBeInTheDocument();
+
+      await press(i18n.t("common:cancel"));
+      expect(screen.queryByRole("button", { name: t("ownerSetUpPasskeyButton") })).not.toBeInTheDocument();
+      expect(screen.queryByText(t("ownerEitherOptionCaption"))).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: t("ownerSetUpAppButton") })).toBeEnabled();
+    },
+  );
 });

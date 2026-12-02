@@ -149,8 +149,12 @@ export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
     const chosen = name.trim();
     if (!chosen) return;
     await run("create", async (current) => {
+      const notePasskeysOff = (err: unknown): never => {
+        if (isProblem(err, 404, "Passkeys.Off")) onPasskeysOff?.();
+        throw err;
+      };
       toPhase({ phase: "ready", grant });
-      const { ceremony, options } = await startPasskeyRegistration();
+      const { ceremony, options } = await startPasskeyRegistration().catch(notePasskeysOff);
       // A page the user has left opens no browser prompt and spends no grant.
       if (!current()) return;
       const credential = await createPasskey(options).catch((err: unknown) => {
@@ -164,7 +168,7 @@ export function usePasskeys({ passkeysOff = false, onPasskeysOff }: {
       toPhase({ phase: "spent" });
       const passkey = await registerPasskey(
         { ceremony, credential, name: chosen }, grant,
-      );
+      ).catch(notePasskeysOff);
       // #1443 — registering a first passkey beside an existing authenticator
       // app answers 201 with no token pair, so refresh once to pick up the new
       // "passkey" claim through AuthContext's onTokensChanged callback.

@@ -1100,4 +1100,35 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
     expect(within(section()).queryByRole("button", { name: t("renameButton") })).not.toBeInTheDocument();
     expect(within(section()).getByText(t("passkeysOffHint"))).toBeInTheDocument();
   });
+
+  it.each(["start", "register"] as const)(
+    "turns every passkey offer off on Account after a live 404 Passkeys.Off from %s registration",
+    async (stage) => {
+      vi.mocked(getTwoFactorStatus).mockResolvedValue({
+        enabled: true, recoveryCodesLeft: 5, passkeys: 1,
+      });
+      vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+      if (stage === "start") {
+        mockStart.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+      } else {
+        mockStart.mockResolvedValueOnce({ ceremony: crypto.randomUUID(), options: {} as PublicKeyCredentialCreationOptionsJSON });
+        create.mockResolvedValueOnce(credential().value);
+        mockRegister.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+      }
+
+      await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, { ...OWNER_PASSKEY, two_factor: "true" });
+      await press(t("addPasskeyButton"), section());
+      await press(t("continueButton"), dialog());
+      await screen.findByRole("heading", { name: t("createPasskeyHeading") });
+
+      await press(t("createPasskeyButton"));
+      expect(await screen.findByText(i18n.t("errors:Passkeys.Off"))).toBeInTheDocument();
+
+      await press(i18n.t("common:cancel"));
+      expect(within(section()).queryByRole("button", { name: t("addPasskeyButton") })).not.toBeInTheDocument();
+      expect(within(section()).queryByRole("button", { name: t("renameButton") })).not.toBeInTheDocument();
+      expect(within(section()).getByText(t("passkeysOffHint"))).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+    },
+  );
 });
