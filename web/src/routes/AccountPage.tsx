@@ -85,7 +85,7 @@ export function AccountPage() {
 
   // #1277 — enrolment takes the page while it runs. New recovery codes open in
   // the slot above the routes (account/recoveryCodes.tsx).
-  const dialogs = <><ProofDialog twoFactor={twoFactorSection} passkeysOff={passkeysOff || passkeysUnknown} /><PasskeyStepUpDialog passkeys={passkeys} /><RenamePasskeyDialog passkeys={passkeys} /></>;
+  const dialogs = <><ProofDialog twoFactor={twoFactorSection} /><PasskeyStepUpDialog passkeys={passkeys} /><RenamePasskeyDialog passkeys={passkeys} /></>;
   const { flow } = twoFactorSection;
   if (flow.step !== "summary") return <><TwoFactorFlow twoFactor={twoFactorSection} />{dialogs}</>;
   // #1284 — the passkey create step takes the page the same way.

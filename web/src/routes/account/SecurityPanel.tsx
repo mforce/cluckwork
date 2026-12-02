@@ -29,15 +29,14 @@ export function SecurityPanel({ twoFactor, passkeysOff = false, passkeysUnknown 
   const { busy: slotBusy } = useRecoveryCodesSlot();
   const busy = slotBusy || status.loading;
   const low = state?.enabled && state.recoveryCodesLeft <= LOW_RECOVERY_CODES;
-  // #1443 — under requiredBy, hide Turn off when the Owner has no passkey OR
-  // where the server says passkeys cannot be used at this web address
-  // (enabled: false, including an IP-address host), because the authenticator
-  // app is then the only usable second factor here.
-  // While the passkey list is loading or failed, disable Turn off and omit the
-  // "still available" line so a click before enabled:false arrives cannot leave
-  // an Owner with no usable factor.
-  const turnOffLocked = Boolean(state?.requiredBy) && (state?.passkeys === 0 || passkeysOff);
-  const turnOffPendingPasskeys = Boolean(state?.requiredBy) && (state?.passkeys ?? 0) > 0 && passkeysUnknown;
+  // #1443 — a stored passkey still counts as a second factor even where
+  // passkeys cannot be used, so anyone with a stored passkey has Turn off
+  // hidden when passkeys are off at this web address (and disabled while the
+  // passkey list is loading or failed, with no line promising passkeys work).
+  // Without a passkey, only an Owner under requiredBy has Turn off hidden.
+  const hasStoredPasskeys = (state?.passkeys ?? 0) > 0;
+  const turnOffLocked = hasStoredPasskeys ? passkeysOff : Boolean(state?.requiredBy);
+  const turnOffPendingPasskeys = hasStoredPasskeys && passkeysUnknown;
 
   return (
     <Accordion defaultExpanded disableGutters>
@@ -119,15 +118,12 @@ function copyFor(action: ProofAction, enrolled: boolean, hasPasskeys: boolean) {
 
 // The action's step-up. Start again opens it from the enrolment screen too,
 // so the page renders it outside both.
-export function ProofDialog({ twoFactor, passkeysOff = false }: {
-  twoFactor: TwoFactor;
-  passkeysOff?: boolean;
-}) {
+export function ProofDialog({ twoFactor }: { twoFactor: TwoFactor }) {
   const { twoFactor: enrolled } = useAuth();
   const { stepUp, onProof, dialog, status } = twoFactor;
-  const usablePasskeys = (status.data?.passkeys ?? 0) > 0 && !passkeysOff;
+  const hasPasskeys = (status.data?.passkeys ?? 0) > 0;
   return (
     <StepUpDialog stepUp={stepUp} dialog={dialog} danger={stepUp.shown?.kind === "turn-off"} onSubmit={onProof}
-      copy={(kind) => copyFor(kind, enrolled, usablePasskeys)} />
+      copy={(kind) => copyFor(kind, enrolled, hasPasskeys)} />
   );
 }

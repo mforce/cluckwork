@@ -528,17 +528,18 @@ describe("Turn off while two-factor is required", () => {
     expect(within(dialog()).queryByText(/passkey/i)).not.toBeInTheDocument();
     cleanup();
 
-    // Passkey step-up must stay usable while GET /auth/passkeys is still loading.
+    // Passkey step-up must stay usable while GET /auth/passkeys is still loading
+    // (Regenerate stays enabled while Turn off waits for passkeys to settle).
     stubPublicKeyCredential(true);
     vi.mocked(listPasskeys).mockImplementationOnce(() => new Promise(() => {}));
     vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
-    mockTurnOff.mockClear();
-    mockTurnOff.mockResolvedValueOnce(undefined);
+    mockRegenerate.mockClear();
+    mockRegenerate.mockResolvedValueOnce({ recoveryCodes: freshCodes() });
     await renderAccount({ ...ON, passkeys: 1 }, { ...ENROLLED, passkey: "true" });
-    await press(t("turnOffButton"));
-    await press(t("turnOffButton"), dialog());
+    await press(t("regenerateButton"));
+    await press(t("regenerateButton"), dialog());
     await waitFor(() => expect(assertStepUpPasskey).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(mockTurnOff).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockRegenerate).toHaveBeenCalledTimes(1));
   });
 
   // #1443 — an Owner who also has a passkey can turn off the authenticator app.
@@ -565,12 +566,11 @@ describe("Turn off while two-factor is required", () => {
     expect(screen.queryByText(t("twoFactorOffHint"))).not.toBeInTheDocument();
   });
 
-  // #1443 (the maintainer, 2026-12-01 & 2026-12-02) — one rule: wherever the
-  // server says passkeys cannot be used at this web address (enabled: false,
-  // including an IP-address host), hide Turn off and explain why for an Owner
-  // under the requirement even when old passkeys exist. Turn off stays shown
-  // when the requirement is off or when passkeys are enabled at this address
-  // (an unsupported browser included).
+  // #1443 (the maintainer, 2026-12-01 & 2026-12-02) — one rule for every user
+  // with a stored passkey, whatever their role and whether or not requiredBy is
+  // set: hide Turn off and explain why where passkeys cannot be used; disable
+  // Turn off while the passkey list is loading or failed; show Turn off with
+  // the passkeys-keep-working hint and dialog body where passkeys can be used.
   it("hides Turn off and explains why for an Owner under requirement where passkeys cannot be used at this address, including an IP host", async () => {
     vi.mocked(listPasskeys).mockResolvedValue({ enabled: false, passkeys: [] });
     await renderAccount({ ...REQUIRED, passkeys: 1 });
@@ -590,20 +590,60 @@ describe("Turn off while two-factor is required", () => {
     vi.unstubAllGlobals();
   });
 
-  it("keeps Turn off when passkeys are off without requiredBy, and omits the passkeys-available line and dialog body", async () => {
-    vi.mocked(listPasskeys).mockResolvedValue({ enabled: false, passkeys: [] });
-    await renderAccount({ ...ON, passkeys: 1 });
+  it("applies the same three Turn off states to a Manager and an Owner outside the requirement who have a stored passkey", async () => {
+    for (const role of ["Manager", "Admin"] as const) {
+      const token = { sub: "u1", role, two_factor: "true", passkey: "true" };
 
-    expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled();
-    expect(screen.getByText(t("turnOffHint"))).toBeInTheDocument();
-    expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
+      // 1. Passkeys off (enabled: false) -> Turn off hidden, reason shown (never 'password only').
+      vi.mocked(listPasskeys).mockResolvedValueOnce({ enabled: false, passkeys: [] });
+      await renderAccount({ ...ON, passkeys: 1 }, token);
+      expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+      expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument();
+      expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
+      cleanup();
 
-    await press(t("turnOffButton"));
-    expect(within(dialog()).getByText(t("turnOffBody"))).toBeInTheDocument();
-    expect(within(dialog()).queryByText(t("turnOffBodyWithPasskeys"))).not.toBeInTheDocument();
+      // 2. Passkey list loading -> Turn off disabled, no line promises passkeys.
+      let resolvePasskeys!: (v: { enabled: boolean; passkeys: [] }) => void;
+      vi.mocked(listPasskeys).mockImplementationOnce(() => new Promise((r) => { resolvePasskeys = r; }));
+      await renderAccount({ ...ON, passkeys: 1 }, token);
+      expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeDisabled();
+      expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
+      await act(async () => { resolvePasskeys({ enabled: false, passkeys: [] }); });
+      await waitFor(() => expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument());
+      expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument();
+      cleanup();
+
+      // 2b. Passkey list load failed -> Turn off disabled, retry recovers.
+      stubPublicKeyCredential(true);
+      vi.mocked(listPasskeys)
+        .mockRejectedValueOnce(new Error("network"))
+        .mockResolvedValueOnce({ enabled: true, passkeys: [] });
+      await renderAccount({ ...ON, passkeys: 1 }, token);
+      expect(await screen.findByText(t("passkeysLoadFailed"))).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeDisabled();
+      expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
+      await press(t("statusRetry"));
+      await waitFor(() => expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled());
+      expect(screen.getByText(t("turnOffHintWithPasskeys"))).toBeInTheDocument();
+
+      // 3. Passkeys on -> Turn off enabled with passkeys-keep-working hint and dialog body.
+      await press(t("turnOffButton"));
+      expect(within(dialog()).getByText(t("turnOffBodyWithPasskeys"))).toBeInTheDocument();
+      expect(within(dialog()).queryByText(t("turnOffBody"))).not.toBeInTheDocument();
+
+      // 3b. Live 404 Passkeys.Off during step-up hides Turn off on the page.
+      vi.mocked(assertStepUpPasskey).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+      await press(t("turnOffButton"), dialog());
+      await waitFor(() => expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument());
+      await press(i18n.t("common:cancel"), dialog());
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+      vi.unstubAllGlobals();
+      cleanup();
+    }
   });
 
-  it("disables Turn off and omits passkeys-available hint for an Owner under requirement while passkey list is loading, while keeping Turn off enabled with plain body outside the requirement", async () => {
+  it("disables Turn off and omits passkeys-available hint for an Owner under requirement while passkey list is loading", async () => {
     let resolvePasskeys!: (v: { enabled: boolean; passkeys: [] }) => void;
     vi.mocked(listPasskeys).mockImplementationOnce(() => new Promise((r) => { resolvePasskeys = r; }));
     await renderAccount({ ...REQUIRED, passkeys: 1 });
@@ -614,16 +654,6 @@ describe("Turn off while two-factor is required", () => {
 
     await act(async () => { resolvePasskeys({ enabled: false, passkeys: [] }); });
     await waitFor(() => expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument());
-    cleanup();
-
-    // Outside the requirement while the passkey list is unknown: Turn off stays
-    // enabled (D3) and its dialog uses the plain body until passkeys are known on (D2).
-    vi.mocked(listPasskeys).mockImplementationOnce(() => new Promise(() => {}));
-    await renderAccount({ ...ON, passkeys: 1 });
-    expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled();
-    await press(t("turnOffButton"));
-    expect(within(dialog()).getByText(t("turnOffBody"))).toBeInTheDocument();
-    expect(within(dialog()).queryByText(t("turnOffBodyWithPasskeys"))).not.toBeInTheDocument();
   });
 
   it("omits the passkey suggestion while the passkey list is loading or failed for an Owner with no passkey, and shows it once enabled: true arrives", async () => {

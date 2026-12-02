@@ -4248,7 +4248,9 @@ export const en = {
       + "<strong>Use password and authenticator code</strong> when you also have the app), your password and a "
       + "code when two-factor authentication is on without a passkey, or your password alone when you have "
       + "neither. Turning it on, replacing the app and turning it off sign out your "
-      + "other devices and connected apps.",
+      + "other devices and connected apps. If you have a passkey, <strong>Turn off</strong> is hidden where "
+      + "passkeys cannot be used at this web address, because your authenticator app is the only second factor "
+      + "that works here.",
     accountPasskeys:
       "<strong>Passkeys</strong>, in the same section, let you sign in with your fingerprint, face or device PIN "
       + "when passkeys are on at this web address. "
@@ -4274,8 +4276,8 @@ export const en = {
       + "two-factor authentication</strong> — until either is set up, then opens the page you asked for. Set it "
       + "up before the deadline: when the set-up screen opens, changes not yet saved on the screen you were on "
       + "are lost, and you enter them again after set-up. While the requirement is on, an Owner must keep at "
-      + "least one factor: <strong>Turn off</strong> is hidden when you have no passkey or where passkeys cannot "
-      + "be used at this web address (and stays available if you have a passkey where passkeys can be used here), and "
+      + "least one factor: <strong>Turn off</strong> is hidden when you have no passkey (and for anyone with "
+      + "a passkey, <strong>Turn off</strong> is also hidden where passkeys cannot be used at this web address), and "
       + "<strong>Remove</strong> is hidden on your last passkey if you have no "
       + "authenticator app. Another Owner can still remove an Owner's passkeys on the <strong>Users</strong> screen.",
 
@@ -4829,9 +4831,10 @@ export const en = {
     glossaryTurnOffTwoFactorDef:
       "Removing your own authenticator app, with Turn off in Account › Security. Your authenticator app and recovery "
       + "codes stop working, your other devices and connected apps are signed out, and you sign in with your "
-      + "password only unless you still have a passkey."
-      + " While the Owner requirement is on, an Owner without a passkey can't turn it off, and Turn off is also "
-      + "hidden where passkeys cannot be used at this web address; an Owner with a passkey can turn it off where passkeys can be used here.",
+      + "password only unless you still have a passkey. Anyone who has a passkey sees Turn off hidden where "
+      + "passkeys cannot be used at this web address, because the authenticator app is the only usable second factor "
+      + "here. While the Owner requirement is on, an Owner without a passkey can't turn it off; an Owner with a "
+      + "passkey can turn it off where passkeys can be used here.",
 
     // #1280/#1443
     glossaryPasskeyTerm: "Passkey",

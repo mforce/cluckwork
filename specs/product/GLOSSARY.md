@@ -1441,12 +1441,14 @@ every other session and connected app ends, this device stays signed in, and the
 next sign-in asks for the password only unless they still have a **passkey**
 (in which case their passkeys keep working). It is audited
 (`User.TwoFactorDisabled`). Removing another user's is **Reset two-factor
-authentication**. While the Owner requirement is on (#1281, #1443), an Owner
-with no passkey cannot turn it off: **Security** says why in place of
-**Turn off**. An Owner who has at least one **passkey** can turn the
-authenticator app off because their passkey still meets the requirement, except
-that where passkeys cannot be used at this web address **Security** hides **Turn off**
-and explains that the authenticator app is the only usable second factor here.
+authentication**. Anyone who has a **passkey** sees **Turn off** hidden at a
+web address where passkeys cannot be used (with an explanation that the
+authenticator app is the only usable second factor here, because a stored
+passkey still counts and password-only sign-in stays refused), and **Turn off**
+stays disabled while the passkey list is loading or failed. While the Owner
+requirement is on (#1281, #1443), an Owner with no passkey cannot turn it off:
+**Security** says why in place of **Turn off**; an Owner who has a **passkey**
+can turn the authenticator app off where passkeys can be used here.
 
 **Reset two-factor authentication (#1280, #1443)** — an Owner, or `recover-admin`,
 removes another user's authenticator app and recovery codes so they can enrol
