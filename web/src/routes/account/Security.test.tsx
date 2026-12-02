@@ -563,7 +563,7 @@ describe("Turn off while two-factor is required", () => {
     expect(within(dialog()).queryByText(t("turnOffBodyWithPasskeys"))).not.toBeInTheDocument();
   });
 
-  it("disables Turn off and omits passkeys-available hint for an Owner under requirement while passkey list is loading", async () => {
+  it("disables Turn off and omits passkeys-available hint for an Owner under requirement while passkey list is loading, while keeping Turn off enabled with plain body outside the requirement", async () => {
     let resolvePasskeys!: (v: { enabled: boolean; passkeys: [] }) => void;
     vi.mocked(listPasskeys).mockImplementationOnce(() => new Promise((r) => { resolvePasskeys = r; }));
     await renderAccount({ ...REQUIRED, passkeys: 1 });
@@ -574,6 +574,36 @@ describe("Turn off while two-factor is required", () => {
 
     await act(async () => { resolvePasskeys({ enabled: false, passkeys: [] }); });
     await waitFor(() => expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument());
+    cleanup();
+
+    // Outside the requirement while the passkey list is unknown: Turn off stays
+    // enabled (D3) and its dialog uses the plain body until passkeys are known on (D2).
+    vi.mocked(listPasskeys).mockImplementationOnce(() => new Promise(() => {}));
+    await renderAccount({ ...ON, passkeys: 1 });
+    expect(screen.getByRole("button", { name: t("turnOffButton") })).toBeEnabled();
+    await press(t("turnOffButton"));
+    expect(within(dialog()).getByText(t("turnOffBody"))).toBeInTheDocument();
+    expect(within(dialog()).queryByText(t("turnOffBodyWithPasskeys"))).not.toBeInTheDocument();
+  });
+
+  it("omits the passkey suggestion while the passkey list is loading or failed for an Owner with no passkey, and shows it once enabled: true arrives", async () => {
+    let resolvePasskeys!: (v: { enabled: boolean; passkeys: [] }) => void;
+    vi.mocked(listPasskeys).mockImplementationOnce(() => new Promise((r) => { resolvePasskeys = r; }));
+    await renderAccount(REQUIRED);
+
+    expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+    expect(screen.getByText(t("turnOffRequiredNoPasskey"))).toBeInTheDocument();
+    expect(screen.queryByText(t("turnOffRequired"))).not.toBeInTheDocument();
+
+    await act(async () => { resolvePasskeys({ enabled: true, passkeys: [] }); });
+    expect(await screen.findByText(t("turnOffRequired"))).toBeInTheDocument();
+    cleanup();
+
+    vi.mocked(listPasskeys).mockRejectedValueOnce(new Error("network"));
+    await renderAccount(REQUIRED);
+    expect(await screen.findByText(t("passkeysLoadFailed"))).toBeInTheDocument();
+    expect(screen.getByText(t("turnOffRequiredNoPasskey"))).toBeInTheDocument();
+    expect(screen.queryByText(t("turnOffRequired"))).not.toBeInTheDocument();
   });
 
   it("keeps Turn off disabled with retry when the passkey list fails to load for an Owner under requirement", async () => {

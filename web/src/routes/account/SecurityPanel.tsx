@@ -84,7 +84,7 @@ export function SecurityPanel({ twoFactor, passkeysOff = false, passkeysUnknown 
                   {t(turnOffLocked
                     ? (state.passkeys > 0
                       ? "turnOffRequiredPasskeysOff"
-                      : passkeysOff ? "turnOffRequiredNoPasskey" : "turnOffRequired")
+                      : passkeysOff || passkeysUnknown ? "turnOffRequiredNoPasskey" : "turnOffRequired")
                     : state.passkeys > 0 && !passkeysOff && !passkeysUnknown ? "turnOffHintWithPasskeys" : "turnOffHint")}
                 </Typography>
               </Row>
