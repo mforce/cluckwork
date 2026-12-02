@@ -316,19 +316,29 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
       // Wait for GET /api/v1/users to render the table before looking up rows.
       await expect(page.getByRole("button", { name: tEn("users:newUserButton") })).toBeVisible();
       await expect(page.getByRole("row", { name: new RegExp(escape(owner().email)) })).toBeVisible();
+      const failures: string[] = [];
       for (const email of [...createdEmails].reverse()) {
-        const row = page.getByRole("row", { name: new RegExp(escape(email)) });
-        await expect(row).toBeVisible();
-        await row.click();
-        await expect(inspector).toContainText(email);
-        const disableBtn = inspector.getByRole("button", { name: tEn("users:disableButton"), exact: true });
-        await expect(disableBtn).toBeVisible();
-        await disableBtn.click();
-        const dlg = page.getByRole("dialog", { name: tEn("users:disableStepUpTitle", { email }) });
-        await dlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(owner().password);
-        await dlg.getByRole("button", { name: tEn("users:disableSubmitButton") }).click();
-        await expect(dlg).toBeHidden();
-        await expect(inspector.getByRole("button", { name: tEn("users:enableButton"), exact: true })).toBeVisible();
+        try {
+          const row = page.getByRole("row", { name: new RegExp(escape(email)) });
+          await expect(row).toBeVisible();
+          await row.click();
+          await expect(inspector).toContainText(email);
+          const disableBtn = inspector.getByRole("button", { name: tEn("users:disableButton"), exact: true });
+          await expect(disableBtn).toBeVisible();
+          await disableBtn.click();
+          const dlg = page.getByRole("dialog", { name: tEn("users:disableStepUpTitle", { email }) });
+          await dlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(owner().password);
+          await dlg.getByRole("button", { name: tEn("users:disableSubmitButton") }).click();
+          await expect(dlg).toBeHidden();
+          await expect(inspector.getByRole("button", { name: tEn("users:enableButton"), exact: true })).toBeVisible();
+        } catch (err) {
+          // Dismiss any open dialog before moving on so the next user's row stays clickable.
+          await page.keyboard.press("Escape").catch(() => {});
+          failures.push(`${email}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (failures.length > 0) {
+        throw new Error(`afterAll cleanup failed for ${failures.length} user(s):\n${failures.join("\n")}`);
       }
     } finally {
       await context.close();
