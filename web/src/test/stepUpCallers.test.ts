@@ -263,7 +263,7 @@ describe("stepUpProofCallers", () => {
     expect(stepUpActions('export function f(p: any) { const m = "prove"; return p[m](); }', CALLER_FILE).violations.length).toBeGreaterThan(0);
     expect(stepUpActions('export function f(p: any) { const k = "prove"; const { [k]: fn } = p; return fn(); }', CALLER_FILE).violations.length).toBeGreaterThan(0);
 
-    // EXCLUDED subtracts listed unrelated sites and flags stale keys as violations.
+    // EXCLUDED subtracts at most one site per key and flags stale keys and blank reasons.
     const unrelated = stepUpActions(
       "export function checked(v: { prove: () => boolean }) { return v.prove(); }",
       resolve(process.cwd(), "src/lib/verifier.ts"),
@@ -277,6 +277,42 @@ describe("stepUpProofCallers", () => {
     expect(applyActionExclusions(unrelated, { "lib/gone.ts:old": "stale" }).violations).toEqual([
       "EXCLUDED:lib/gone.ts:old: stale exclusion (site not found by walk)",
     ]);
+    expect(applyActionExclusions(unrelated, { "lib/verifier.ts:checked": "" }).violations).toEqual([
+      "EXCLUDED:lib/verifier.ts:checked: exclusion requires a non-empty reason",
+    ]);
+    expect(applyActionExclusions(unrelated, { "lib/verifier.ts:checked": "   \t " }).violations).toEqual([
+      "EXCLUDED:lib/verifier.ts:checked: exclusion requires a non-empty reason",
+    ]);
+
+    const twoInOne = stepUpActions(
+      "export function checked(v: any, proof: any) { v.prove(); return proof.prove(); }",
+      resolve(process.cwd(), "src/lib/verifier.ts"),
+    );
+    expect(applyActionExclusions(twoInOne, { "lib/verifier.ts:checked": "unrelated v.prove()" })).toEqual({
+      sites: ["lib/verifier.ts:checked"],
+      assertPasskeySites: [],
+      violations: [],
+    });
+
+    const proveAndAssert = stepUpActions(
+      "export function checked(v: any, proof: any) { v.prove(); return proof.assertPasskey(); }",
+      resolve(process.cwd(), "src/lib/verifier.ts"),
+    );
+    expect(applyActionExclusions(proveAndAssert, { "lib/verifier.ts:checked": "unrelated v.prove()" })).toEqual({
+      sites: ["lib/verifier.ts:checked"],
+      assertPasskeySites: ["lib/verifier.ts:checked"],
+      violations: [],
+    });
+
+    const singleAssert = stepUpActions(
+      "export function checked(v: any) { return v.assertPasskey(); }",
+      resolve(process.cwd(), "src/lib/verifier.ts"),
+    );
+    expect(applyActionExclusions(singleAssert, { "lib/verifier.ts:checked": "unrelated v.assertPasskey()" })).toEqual({
+      sites: [],
+      assertPasskeySites: [],
+      violations: [],
+    });
 
     const prod = productionStepUpActions();
     expect(prod.violations).toEqual([]);

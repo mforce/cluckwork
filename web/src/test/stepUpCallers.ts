@@ -8,7 +8,9 @@ import { parse } from "@babel/parser";
 // useStepUpProof, useStepUpPasskey, useStepUpDialog) and requires each use
 // to be a direct call. `stepUpActions` walks every `.prove(` and
 // `.assertPasskey(` call across production source under web/src by name,
-// keyed by `relativePath:enclosingFunction`.
+// keyed by `relativePath:enclosingFunction`. Each `EXCLUDED` entry covers
+// one call at its key (a second call in the same function stays in the list)
+// and requires a non-empty reason.
 //
 // Known limits of this static AST walk (by design, without type info):
 // - No scope analysis: a local that shadows a tracked import is reported
@@ -46,9 +48,10 @@ const I18N_LOADER = resolve(SRC, "i18n/index.ts");
 const ACTION_NAMES = new Set(["prove", "assertPasskey"]);
 
 // Unrelated `.prove(` or `.assertPasskey(` sites under web/src, keyed by
-// `relativePath:enclosingFunction` with a reason. Subtracted from
-// productionStepUpActions(); any key that no longer matches a walked site is
-// reported as a violation so exclusions cannot go stale.
+// `relativePath:enclosingFunction` with a non-empty reason. Each entry
+// subtracts one call at that key from productionStepUpActions(), so a second
+// call in the same function stays in the list; a stale key or an empty/blank
+// reason is reported as a violation.
 export const EXCLUDED: Record<string, string> = {};
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
@@ -527,19 +530,50 @@ export const productionStepUpPasskeyCallers = () => productionUsesOf(PASSKEY_HOO
 // Every production useStepUpDialog() caller, and every other use as "file:line: what".
 export const productionStepUpDialogCallers = () => productionUsesOf(DIALOG_HOOK_TARGET);
 
-// Subtracts listed exclusions from a walk result and flags any exclusion key
-// that did not match a walked site so exclusions cannot go stale.
+// Subtracts at most one walked call per EXCLUDED key from a walk result,
+// leaving any second call in the same function in the list. Flags stale keys
+// and empty/whitespace reasons as violations.
 export function applyActionExclusions(walk: StepUpActionWalk, excluded: Record<string, string> = EXCLUDED): StepUpActionWalk {
+  const violations = [...walk.violations];
   const seen = new Set(walk.sites);
-  const excludedKeys = new Set(Object.keys(excluded));
-  const stale = [...excludedKeys]
-    .filter((key) => !seen.has(key))
-    .map((key) => `EXCLUDED:${key}: stale exclusion (site not found by walk)`);
-  return {
-    sites: walk.sites.filter((site) => !excludedKeys.has(site)),
-    assertPasskeySites: walk.assertPasskeySites.filter((site) => !excludedKeys.has(site)),
-    violations: [...walk.violations, ...stale],
-  };
+  const toDrop = new Set<string>();
+
+  for (const [key, reason] of Object.entries(excluded)) {
+    if (reason.trim().length === 0) {
+      violations.push(`EXCLUDED:${key}: exclusion requires a non-empty reason`);
+    }
+    if (!seen.has(key)) {
+      violations.push(`EXCLUDED:${key}: stale exclusion (site not found by walk)`);
+    } else {
+      toDrop.add(key);
+    }
+  }
+
+  const dropped = new Set<string>();
+  const sites: string[] = [];
+  for (const site of walk.sites) {
+    if (toDrop.has(site) && !dropped.has(site)) {
+      dropped.add(site);
+    } else {
+      sites.push(site);
+    }
+  }
+
+  // Keep every assertPasskey site that can still correspond to a remaining call
+  // at that key (drop one only when removing a call reduced the key's count below it).
+  const remainingByKey = new Map<string, number>();
+  for (const site of sites) remainingByKey.set(site, (remainingByKey.get(site) ?? 0) + 1);
+  const keptAssertByKey = new Map<string, number>();
+  const assertPasskeySites: string[] = [];
+  for (const site of walk.assertPasskeySites) {
+    const kept = keptAssertByKey.get(site) ?? 0;
+    if (kept < (remainingByKey.get(site) ?? 0)) {
+      keptAssertByKey.set(site, kept + 1);
+      assertPasskeySites.push(site);
+    }
+  }
+
+  return { sites, assertPasskeySites, violations };
 }
 
 // Every production `.prove(` and `.assertPasskey(` action site across web/src,
