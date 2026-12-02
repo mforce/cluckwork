@@ -10,7 +10,7 @@ import { MeContext } from "../../session/SessionContext";
 import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "./recoveryCodes";
 import { getTwoFactorStatus, listMyConnectedApps, listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration, turnOffTwoFactor } from "../../api/cluckwork";
 import type { Passkey, PasskeyList } from "../../api/cluckwork";
-import { ApiError, refreshTokens, stepUp } from "../../api/client";
+import { ApiError, changePassword, refreshTokens, stepUp } from "../../api/client";
 import { assertStepUpPasskey } from "../../auth/passkey";
 import { parseError } from "../../api/errors";
 import i18n from "../../i18n";
@@ -35,6 +35,7 @@ vi.mock("../../api/cluckwork", async (importOriginal) => ({
 }));
 vi.mock("../../api/client", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/client")>(),
+  changePassword: vi.fn(),
   stepUp: vi.fn(),
   refreshTokens: vi.fn(),
   logout: vi.fn(),
@@ -1154,5 +1155,33 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
     fireEvent.change(within(dialog()).getByLabelText(/Authenticator or recovery code/), { target: { value: freshCode() } });
     await press(t("removePasskeyButton"), dialog());
     await waitFor(() => expect(mockRemove).toHaveBeenCalledOnce());
+  });
+
+  it("latches Change password and the Security section off on Account when change-password hits live 404 Passkeys.Off", async () => {
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({
+      enabled: true, recoveryCodesLeft: 5, passkeys: 1, requiredBy: "2099-01-01T00:00:00Z",
+    });
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+    vi.mocked(changePassword).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, { ...OWNER_PASSKEY, two_factor: "true" });
+    expect(screen.getByText(t("changePasswordPasskeyHint"))).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Authenticator code or recovery code/)).not.toBeInTheDocument();
+
+    const next = freshPassword();
+    fireEvent.change(screen.getByLabelText(/Current password/), { target: { value: freshPassword() } });
+    fireEvent.change(screen.getByLabelText(/^New password/), { target: { value: next } });
+    fireEvent.change(screen.getByLabelText(/Confirm new password/), { target: { value: next } });
+    const submitButton = screen.getAllByRole("button", { name: t("changePasswordHeading") })
+      .find((b) => !b.hasAttribute("aria-expanded"))!;
+    await act(async () => { fireEvent.click(submitButton); });
+
+    await waitFor(() => expect(screen.queryByText(t("changePasswordPasskeyHint"))).not.toBeInTheDocument());
+    expect(screen.getByLabelText(/Authenticator code or recovery code/)).toBeInTheDocument();
+    expect(within(section()).queryByRole("button", { name: t("addPasskeyButton") })).not.toBeInTheDocument();
+    expect(within(section()).queryByRole("button", { name: t("renameButton") })).not.toBeInTheDocument();
+    expect(within(section()).getByText(t("passkeysOffHint"))).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+    expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument();
   });
 });
