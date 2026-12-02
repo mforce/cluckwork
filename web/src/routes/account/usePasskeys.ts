@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { isProblem, refreshTokens } from "../../api/client";
 import { listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
@@ -54,6 +54,9 @@ export function usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff }: {
     passkeysOff,
     onPasskeysOff,
   });
+  const { active: stepUpActive, close: closeStepUp } = stepUp;
+  const passkeysOffRef = useRef(passkeysOff);
+  passkeysOffRef.current = passkeysOff;
   const [flow, setFlow] = useState<PasskeyFlow>(LIST);
   const [renaming, setRenaming] = useState<Passkey | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -72,7 +75,25 @@ export function usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff }: {
     for (const scope of SCOPES) dismissDialog(scope);
   }, [isAuthenticated, dismissDialog]);
 
+  // #1443 — once passkeys are off at this web address, an open Add passkey
+  // dialog or create flow ends immediately (Remove and Rename keep working).
+  useEffect(() => {
+    if (!passkeysOff) return;
+    let ended = false;
+    if (stepUpActive?.kind === "add") {
+      closeStepUp();
+      ended = true;
+    }
+    if (flow.step === "create") {
+      dismissDialog("create");
+      setFlow(LIST);
+      ended = true;
+    }
+    if (ended) setBackToList((n) => n + 1);
+  }, [passkeysOff, stepUpActive?.kind, closeStepUp, flow.step, dismissDialog]);
+
   function openAdd() {
+    if (passkeysOffRef.current) return;
     setMessage(null);
     if (!passkeysSupported()) {
       setFlow({ step: "unsupported" });
@@ -101,11 +122,20 @@ export function usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff }: {
     e.preventDefault();
     const target = stepUp.active;
     if (!target || busy) return;
+    if (target.kind === "add" && passkeysOffRef.current) {
+      closeStepUp();
+      setBackToList((n) => n + 1);
+      return;
+    }
     await run(target.kind, async (current) => {
       const grant = await stepUp.prove();
       if (!grant || !current()) return;
       if (target.kind === "add") {
-        stepUp.close();
+        closeStepUp();
+        if (passkeysOffRef.current) {
+          setBackToList((n) => n + 1);
+          return;
+        }
         openDialog("create");
         setFlow({ step: "create", phase: "ready", grant });
         return;
@@ -141,6 +171,10 @@ export function usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff }: {
   async function onCreate(e: FormEvent, name: string) {
     e.preventDefault();
     if (flow.step !== "create" || busy) return;
+    if (passkeysOffRef.current) {
+      leaveFlow();
+      return;
+    }
     if (flow.phase === "spent") {
       openAdd();
       return;

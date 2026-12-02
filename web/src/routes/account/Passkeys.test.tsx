@@ -1101,7 +1101,7 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
   });
 
   it.each(["start", "register"] as const)(
-    "turns every passkey offer off on Account after a live 404 Passkeys.Off from %s registration",
+    "ends the passkey flow and turns every passkey offer off on Account after a live 404 Passkeys.Off from %s registration",
     async (stage) => {
       vi.mocked(getTwoFactorStatus).mockResolvedValue({
         enabled: true, recoveryCodesLeft: 5, passkeys: 1,
@@ -1121,13 +1121,38 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
       await screen.findByRole("heading", { name: t("createPasskeyHeading") });
 
       await press(t("createPasskeyButton"));
-      expect(await screen.findByText(i18n.t("errors:Passkeys.Off"))).toBeInTheDocument();
-
-      await press(i18n.t("common:cancel"));
+      await waitFor(() => expect(screen.queryByRole("heading", { name: t("createPasskeyHeading") })).not.toBeInTheDocument());
+      expect(screen.queryByRole("button", { name: t("startAgainButton") })).not.toBeInTheDocument();
       expect(within(section()).queryByRole("button", { name: t("addPasskeyButton") })).not.toBeInTheDocument();
       expect(within(section()).queryByRole("button", { name: t("renameButton") })).not.toBeInTheDocument();
       expect(within(section()).getByText(t("passkeysOffHint"))).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
     },
   );
+
+  it("closes an open Add passkey dialog on live 404 Passkeys.Off while keeping Remove working with password and code", async () => {
+    vi.mocked(getTwoFactorStatus).mockResolvedValue({
+      enabled: true, recoveryCodesLeft: 5, passkeys: 1,
+    });
+    vi.mocked(assertStepUpPasskey).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+
+    await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, { ...OWNER_PASSKEY, two_factor: "true" });
+    await press(t("addPasskeyButton"), section());
+    await press(t("continueButton"), dialog());
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("heading", { name: t("createPasskeyHeading") })).not.toBeInTheDocument();
+    expect(within(section()).queryByRole("button", { name: t("addPasskeyButton") })).not.toBeInTheDocument();
+    expect(within(section()).queryByRole("button", { name: t("renameButton") })).not.toBeInTheDocument();
+    expect(within(section()).getByText(t("passkeysOffHint"))).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
+
+    // Remove still works with password + code even when passkeys are off.
+    mockRemove.mockResolvedValueOnce(undefined);
+    await press(t("removeButton"), section());
+    fireEvent.change(within(dialog()).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
+    fireEvent.change(within(dialog()).getByLabelText(/Authenticator or recovery code/), { target: { value: freshCode() } });
+    await press(t("removePasskeyButton"), dialog());
+    await waitFor(() => expect(mockRemove).toHaveBeenCalledOnce());
+  });
 });

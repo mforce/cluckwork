@@ -79,7 +79,7 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
         {waiting && <Alert severity="info">{t("passkeyWaiting")}</Alert>}
         <DialogError errors={errors} scope="create" />
         <Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
-          <BusyButton variant="contained" type="submit" busy={waiting} disabled={busy || blank}>
+          <BusyButton variant="contained" type="submit" busy={waiting} disabled={busy || blank || passkeys.passkeysOff}>
             {t(CREATE_LABEL[flow.phase])}
           </BusyButton>
           <button type="button" className="link" onClick={leaveFlow} disabled={busy}>{tc("cancel")}</button>
