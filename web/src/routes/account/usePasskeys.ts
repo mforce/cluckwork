@@ -8,6 +8,7 @@ import type { Passkey } from "../../api/cluckwork";
 import { useAuth } from "../../auth/useAuth";
 import { useDialogAction } from "../../components/useDialogAction";
 import { useLatestLoad } from "../../components/useLatestLoad";
+import { usePasskeysAvailability } from "../../components/PasskeysAvailability";
 import i18n from "../../i18n";
 import { useStepUpDialog } from "../../components/useStepUpDialog";
 
@@ -45,9 +46,13 @@ export function usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff }: {
   onPasskeysOff: () => void;
 }) {
   const { isAuthenticated, twoFactor: enrolled, credentialKey } = useAuth();
+  const { recordEnabled } = usePasskeysAvailability();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const list = useLatestLoad([credentialKey], listPasskeys);
+  useEffect(() => {
+    if (list.data !== null) recordEnabled(list.data.enabled);
+  }, [list.data, recordEnabled]);
   const passkeysOff = runtimeOff || list.data?.enabled === false;
   const stepUp = useStepUpDialog<PasskeyStepUp>({
     ...dialog,

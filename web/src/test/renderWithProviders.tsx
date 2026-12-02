@@ -11,6 +11,7 @@ import { setStoredToken } from "./jwt";
 import { clearAccessToken } from "../auth/tokenStore";
 import { RecoveryCodesProvider } from "../routes/account/recoveryCodes";
 import { AppNoticeProvider } from "../components/AppNotice";
+import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 
 // The default signed-in user for screen tests that don't care who is logged
 // in. A test that DOES care passes `me: <fixture>`; one that cares the identity
@@ -66,9 +67,11 @@ export function renderWithProviders(
       <AuthProvider>
         <AppNoticeProvider>
         <RecoveryCodesProvider>
+        <PasskeysAvailabilityProvider>
         <LiveMe initial={opts.me === undefined ? DEFAULT_ME : opts.me}>
           <FarmContext.Provider value={farmValue}>{ui}</FarmContext.Provider>
         </LiveMe>
+        </PasskeysAvailabilityProvider>
         </RecoveryCodesProvider>
         </AppNoticeProvider>
       </AuthProvider>

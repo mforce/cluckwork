@@ -285,7 +285,8 @@ export const es = {
     ownerSetUpAppButton: "Configurar la autenticación en dos pasos",
     ownerEitherOptionCaption: "Cualquiera de las dos opciones cumple el requisito. Puede configurar ambas.",
     requiredSignOut: "Cerrar sesión",
-    deadlineBanner: "Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos. Configúrela a más tardar el {{deadline}}.",
+    deadlineBanner: "Todo propietario debe usar la autenticación en dos pasos. Configúrela a más tardar el {{deadline}}.",
+    deadlineBannerWithPasskey: "Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos. Configúrela a más tardar el {{deadline}}.",
     turnOffRequired: "No puede desactivar su último factor. Configure primero una llave de acceso.",
     turnOffRequiredNoPasskey: "Todo propietario debe mantener activada la autenticación en dos pasos, así que no puede desactivarla.",
     turnOffRequiredPasskeysOff: "No se pueden usar llaves de acceso en esta dirección web, por lo que la aplicación de autenticación es el único segundo factor que funciona aquí y no se puede desactivar.",
@@ -4190,7 +4191,7 @@ export const es = {
       "Iniciar sesión con su contraseña y una segunda prueba de su teléfono: un código de su aplicación de "
       + "autenticación, o un código de recuperación sin el teléfono. Actívela en Cuenta › Seguridad, con "
       + "Configurar. Al activarla se cierra la sesión en sus otros dispositivos y aplicaciones conectadas."
-      + " Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos antes de una fecha límite que muestran el Panel y la pantalla Cuenta (Configurar abre Cuenta › Seguridad cuando las llaves de acceso están activadas, o directamente la configuración de la aplicación cuando están desactivadas). Después, Cluckwork muestra solo la pantalla de configuración Proteger su cuenta hasta que alguna esté configurada.",
+      + " Todo propietario debe configurar una llave de acceso (cuando las llaves de acceso pueden usarse) o la autenticación en dos pasos antes de una fecha límite que muestran el Panel y la pantalla Cuenta (el aviso menciona una llave de acceso solo cuando puede usarse, y Configurar abre Cuenta › Seguridad cuando las llaves de acceso están activadas, o directamente la configuración de la aplicación cuando están desactivadas). Después, Cluckwork muestra solo la pantalla de configuración Proteger su cuenta hasta que alguna esté configurada.",
     glossaryAuthenticatorAppTerm: "Aplicación de autenticación",
     glossaryAuthenticatorAppDef:
       "La aplicación de su teléfono que muestra un código nuevo de 6 dígitos cada 30 segundos. Cluckwork aparece "

@@ -11,6 +11,7 @@ import { useConnectionFacts, useDisconnect } from "../components/ConnectedApps";
 import { EmptyState } from "../components/EmptyState";
 import { PhoneDetailsField } from "../components/PhoneLedger";
 import { usePasskeysOffLatch } from "../components/usePasskeysEnabled";
+import { usePasskeysAvailability } from "../components/PasskeysAvailability";
 import { useAuth } from "../auth/useAuth";
 import { LanguageSelector } from "../session/LanguageSelector";
 import { StepperUnitSelector } from "../session/StepperUnitSelector";
@@ -31,10 +32,15 @@ import { TwoFactorDeadlineBanner } from "./TwoFactorDeadlineBanner";
 export function AccountPage() {
   const { t } = useTranslation("account");
   const { role } = useAuth();
+  const { enabled: cachedPasskeysEnabled } = usePasskeysAvailability();
   const { runtimeOff, markPasskeysOff } = usePasskeysOffLatch();
   const passkeys = usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff: markPasskeysOff });
   const { passkeysOff } = passkeys;
   const passkeysUnknown = !runtimeOff && (passkeys.list.loading || passkeys.list.data === null || passkeys.list.error !== null);
+  const bannerPasskeysEnabled =
+    passkeysOff || passkeys.list.error !== null ? false
+    : passkeys.list.data !== null ? passkeys.list.data.enabled
+    : cachedPasskeysEnabled;
   const twoFactorSection = useTwoFactor({ passkeysOff, passkeysUnknown, onPasskeysOff: markPasskeysOff, passkeysSettled: passkeys.settled });
   const setUpRequest = useLocation().state as unknown;
   const { openProof, backToSummary } = twoFactorSection;
@@ -55,10 +61,10 @@ export function AccountPage() {
     }
   }, [passkeys.list.data?.enabled, runtimeOff, focusSecurity, openProof]);
 
-  // #1281/#1443 — Dashboard navigates here with a one-shot set-up intent
-  // without loading passkeys itself. Once Account's passkey list settles:
-  // with passkeys enabled, scroll and focus Security so the Owner chooses
-  // Add passkey or Set up; with passkeys off, open app set-up at once.
+  // #1281/#1443 — Dashboard navigates here with a one-shot set-up intent.
+  // Once Account's passkey list settles: with passkeys enabled, scroll and
+  // focus Security so the Owner chooses Add passkey or Set up; with passkeys
+  // off, open app set-up at once.
   useEffect(() => {
     if (takeSetUpRequest(setUpRequest)) pendingSetUpRef.current = true;
     if (!pendingSetUpRef.current) return;
@@ -109,7 +115,7 @@ export function AccountPage() {
 
   return (
     <Box component="section" sx={{ maxWidth: "760px" }}>
-      <TwoFactorDeadlineBanner status={twoFactorSection.status.data} onSetUp={onBannerSetUp} />
+      <TwoFactorDeadlineBanner status={twoFactorSection.status.data} onSetUp={onBannerSetUp} passkeysEnabled={bannerPasskeysEnabled} />
       <Typography variant="overline" color="text.secondary" component="p" sx={{ m: 0 }}>
         {t("eyebrow")}
       </Typography>

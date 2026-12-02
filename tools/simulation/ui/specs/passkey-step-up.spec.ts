@@ -42,7 +42,7 @@ interface VirtualAuth {
 }
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const [bannerBefore, bannerAfter] = tEn("account:deadlineBanner", { deadline: "\u0000" }).split("\u0000");
+const [bannerBefore, bannerAfter] = tEn("account:deadlineBannerWithPasskey", { deadline: "\u0000" }).split("\u0000");
 const deadlineBanner = (page: Page) =>
   page.getByRole("note").filter({ hasText: new RegExp(`^${escape(bannerBefore!)}.+${escape(bannerAfter!)}`) });
 const signedIn = (page: Page) => expect(page.locator("main#main-content")).toBeVisible();

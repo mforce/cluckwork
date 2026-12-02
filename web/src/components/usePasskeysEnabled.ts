@@ -2,16 +2,19 @@ import { useCallback, useState } from "react";
 import { listPasskeys } from "../api/cluckwork";
 import { useAuth } from "../auth/useAuth";
 import { useLatestLoad } from "./useLatestLoad";
+import { usePasskeysAvailability } from "./PasskeysAvailability";
 
 // #1443 — records a runtime 404 Passkeys.Off for the current credentialKey so
 // a server config flip mid-session takes effect immediately without another
 // read, and clears automatically on the next credential change.
 export function usePasskeysOffLatch() {
   const { credentialKey } = useAuth();
+  const { recordOff } = usePasskeysAvailability();
   const [offKey, setOffKey] = useState<string | null | undefined>(undefined);
   const markPasskeysOff = useCallback(() => {
     setOffKey(credentialKey);
-  }, [credentialKey]);
+    recordOff();
+  }, [credentialKey, recordOff]);
   return { runtimeOff: offKey === credentialKey, markPasskeysOff };
 }
 

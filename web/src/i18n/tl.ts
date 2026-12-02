@@ -294,7 +294,8 @@ export const tl = {
     ownerSetUpAppButton: "I-set up ang two-factor authentication",
     ownerEitherOptionCaption: "Alinman sa dalawang opsyon ay nakakatugon sa kinakailangan. Puwede mong i-set up pareho.",
     requiredSignOut: "Mag-sign out",
-    deadlineBanner: "Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner. I-set up ito hanggang {{deadline}}.",
+    deadlineBanner: "Kailangang gumamit ng two-factor authentication ang bawat Owner. I-set up ito hanggang {{deadline}}.",
+    deadlineBannerWithPasskey: "Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner. I-set up ito hanggang {{deadline}}.",
     turnOffRequired: "Hindi mo puwedeng i-off ang iyong huling factor. Mag-set up muna ng passkey.",
     turnOffRequiredNoPasskey: "Kailangang naka-on ang two-factor authentication ng bawat Owner, kaya hindi mo ito puwedeng i-off.",
     turnOffRequiredPasskeysOff: "Hindi magagamit ang mga passkey sa web address na ito, kaya ang authenticator app lang ang pangalawang hakbang na gumagana rito at hindi ito maaaring i-off.",
@@ -4309,7 +4310,7 @@ export const tl = {
       "Pag-sign in gamit ang iyong password at pangalawang patunay mula sa iyong phone: isang code mula sa "
       + "iyong authenticator app, o isang recovery code kung wala ang phone. I-on ito sa Account › Seguridad, "
       + "gamit ang I-set up. Kapag in-on ito, masa-sign out ang iba mo pang device at mga connected app."
-      + " Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner bago ang deadline na ipinapakita ng Dashboard at ng screen na Account (binubuksan ng I-set up ang Account › Seguridad kapag naka-on ang mga passkey, o ang setup ng app nang direkta kapag naka-off ang mga passkey). Pagkalipas nito, ang setup screen na Protektahan ang iyong account lang ang ipapakita ng Cluckwork hanggang ma-set up ang alinman.",
+      + " Kailangang mag-set up ng passkey (kapag magagamit ang mga passkey) o two-factor authentication ang bawat Owner bago ang deadline na ipinapakita ng Dashboard at ng screen na Account (binabanggit lang ng banner ang passkey kapag magagamit ito, at binubuksan ng I-set up ang Account › Seguridad kapag naka-on ang mga passkey, o ang setup ng app nang direkta kapag naka-off ang mga passkey). Pagkalipas nito, ang setup screen na Protektahan ang iyong account lang ang ipapakita ng Cluckwork hanggang ma-set up ang alinman.",
     glossaryAuthenticatorAppTerm: "Authenticator app",
     glossaryAuthenticatorAppDef:
       "Ang app sa iyong phone na nagpapakita ng bagong 6-digit na code bawat 30 segundo. Lumalabas dito ang "

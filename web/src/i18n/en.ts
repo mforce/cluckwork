@@ -355,7 +355,8 @@ export const en = {
     ownerSetUpAppButton: "Set up two-factor authentication",
     ownerEitherOptionCaption: "Either option meets the requirement. You can set up both.",
     requiredSignOut: "Sign out",
-    deadlineBanner: "Every Owner must set up a passkey or two-factor authentication. Set it up by {{deadline}}.",
+    deadlineBanner: "Every Owner must use two-factor authentication. Set it up by {{deadline}}.",
+    deadlineBannerWithPasskey: "Every Owner must set up a passkey or two-factor authentication. Set it up by {{deadline}}.",
     turnOffRequired: "You cannot turn off your last factor. Set up a passkey first.",
     turnOffRequiredNoPasskey: "Every Owner must keep two-factor authentication on, so you can't turn it off.",
     turnOffRequiredPasskeysOff: "Passkeys cannot be used at this web address, so the authenticator app is the only second factor that works here and cannot be turned off.",
@@ -4815,7 +4816,7 @@ export const en = {
       "Signing in with your password and a second proof from your phone: a code from your authenticator app, "
       + "or a recovery code without the phone. Turn it on in Account › Security, with Set up. Turning it on signs "
       + "out your other devices and connected apps."
-      + " Every Owner must set up a passkey or two-factor authentication by a deadline shown on the Dashboard and Account screen (Set up opens Account › Security when passkeys are on, or app set-up directly when passkeys are off). After it, Cluckwork shows only the Protect your account set-up screen until either is set up.",
+      + " Every Owner must set up a passkey (where passkeys can be used) or two-factor authentication by a deadline shown on the Dashboard and Account screen (the banner names a passkey only where passkeys can be used, and Set up opens Account › Security when passkeys are on, or app set-up directly when passkeys are off). After it, Cluckwork shows only the Protect your account set-up screen until either is set up.",
     glossaryAuthenticatorAppTerm: "Authenticator app",
     glossaryAuthenticatorAppDef:
       "The app on your phone that shows a new 6-digit code every 30 seconds. Cluckwork appears in it with your "

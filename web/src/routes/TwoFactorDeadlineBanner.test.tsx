@@ -12,6 +12,7 @@ import { freshCode } from "../test/codes";
 import { apiGet } from "../api/client";
 import i18n from "../i18n";
 import { freshPassword } from "../test/passwords";
+import { stubPublicKeyCredential } from "../test/passkeys";
 import { SECURITY_SUMMARY_ID } from "./account/recoveryCodes";
 
 // #1281 — the Owner's grace deadline, from requiredBy on the status route,
@@ -32,6 +33,8 @@ const inZone = (iso: string, language = "en") =>
 
 let status: Record<string, unknown>;
 let passkeysEnabled: boolean;
+let passkeysFail: boolean;
+let passkeysOffOnStart: boolean;
 let requests: string[];
 // Requests whose answers the test hands out itself, by key.
 let held: Map<string, ((res: Response) => void)[]>;
@@ -46,7 +49,14 @@ function answer(key: string): Response {
   }
   if (key === "POST /auth/refresh") return json({ accessToken: makeToken(OWNER), accessTokenExpiry: "2099-01-01T00:00:00Z" });
   if (key === "GET /auth/two-factor") return json(status);
-  if (key === "GET /auth/passkeys") return json({ enabled: passkeysEnabled, passkeys: [] });
+  if (key === "GET /auth/passkeys") {
+    return passkeysFail
+      ? json({ title: "Internal Error", status: 500 }, 500)
+      : json({ enabled: passkeysEnabled, passkeys: [] });
+  }
+  if (key === "POST /auth/passkeys/options" && passkeysOffOnStart) {
+    return json({ title: "Passkeys.Off", status: 404, detail: "Passkeys are off." }, 404);
+  }
   if (key.startsWith("GET /reports/production")) return json({ days: [], totalEggs: 0, totalSellable: 0, totalFromCounts: 0 });
   if (key === "POST /auth/step-up") return json({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" });
   if (key === "POST /auth/two-factor/start") {
@@ -72,6 +82,8 @@ function History() {
     <>
       <output data-testid="entry">{useLocation().key}</output>
       <button type="button" onClick={() => void navigate("/")}>go dashboard</button>
+      <button type="button" onClick={() => void navigate("/water")}>go water</button>
+      <button type="button" onClick={() => void navigate("/account")}>go account</button>
       <button type="button" onClick={() => void navigate(-1)}>back</button>
       <button type="button" onClick={() => void navigate(1)}>forward</button>
       <button type="button" onClick={() => void navigate("/account", { state: { setUpTwoFactor: crypto.randomUUID() } })}>
@@ -134,6 +146,8 @@ beforeEach(() => {
   holding = new Set();
   tokenExpired = false;
   passkeysEnabled = false;
+  passkeysFail = false;
+  passkeysOffOnStart = false;
   status = { enabled: false, recoveryCodesLeft: 0, passkeys: 0, requiredBy: new Date(Date.now() + 5 * DAY).toISOString() };
   vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit = {}) => {
     const key = `${init.method ?? "GET"} ${url.replace(/^\/api\/v1/, "")}`;
@@ -237,7 +251,7 @@ describe("the two-factor deadline banner", () => {
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
-  it("navigates from Dashboard without a Dashboard passkeys request and focuses Security with no dialog when passkeys are on", async () => {
+  it("navigates from Dashboard and focuses Security with no dialog when passkeys are on (skipping a Dashboard passkeys read when WebAuthn is unsupported)", async () => {
     passkeysEnabled = true;
     const scrollIntoView = vi.fn();
     const originalScroll = Element.prototype.scrollIntoView;
@@ -379,5 +393,190 @@ describe("the two-factor deadline banner", () => {
     await waitFor(() => expect(document.getElementById(SECURITY_SUMMARY_ID)).toHaveFocus());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(scrollSpy).toHaveBeenCalled();
+  });
+});
+
+describe("the two-factor deadline banner passkey wording (#1443)", () => {
+  const EXPECTED_TWO_FACTOR_ONLY = {
+    en: (d: string) => `Every Owner must use two-factor authentication. Set it up by ${d}.`,
+    es: (d: string) => `Todo propietario debe usar la autenticación en dos pasos. Configúrela a más tardar el ${d}.`,
+    tl: (d: string) => `Kailangang gumamit ng two-factor authentication ang bawat Owner. I-set up ito hanggang ${d}.`,
+  } as const;
+  const EXPECTED_WITH_PASSKEY = {
+    en: (d: string) => `Every Owner must set up a passkey or two-factor authentication. Set it up by ${d}.`,
+    es: (d: string) => `Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos. Configúrela a más tardar el ${d}.`,
+    tl: (d: string) => `Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner. I-set up ito hanggang ${d}.`,
+  } as const;
+
+  const deadlineNote = () =>
+    screen.queryAllByRole("note", { hidden: true }).find((n) => within(n).queryByRole("button") !== null) ?? null;
+
+  it.each([["Dashboard", "/"], ["Account", "/account"]])(
+    "shows two-factor-only on %s while passkeys are off, on an IP host, or in an unsupported browser, and names a passkey only when passkeys can be used",
+    async (_, route) => {
+      const when = inZone(status.requiredBy as string);
+      stubPublicKeyCredential(true);
+      try {
+        // 1. Server enabled: true + supported browser + non-IP host -> names a passkey.
+        passkeysEnabled = true;
+        const onView = render(route);
+        await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+        onView.unmount();
+
+        // 2. Server enabled: false on a normal host -> two-factor-only.
+        passkeysEnabled = false;
+        const offView = render(route);
+        await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+        await waitFor(() => expect(requests).toContain("GET /auth/passkeys"));
+        await settle();
+        expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+        offView.unmount();
+
+        // 3. IP host (even if server returned enabled: true) -> two-factor-only.
+        passkeysEnabled = true;
+        requests = [];
+        vi.stubGlobal("location", { hostname: "127.0.0.1" });
+        const ipView = render(route);
+        await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+        await settle();
+        expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+        if (route === "/") expect(requests).not.toContain("GET /auth/passkeys");
+        ipView.unmount();
+        vi.unstubAllGlobals();
+        // Re-install fetch stub after unstubAllGlobals.
+        vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit = {}) => {
+          const key = `${init.method ?? "GET"} ${url.replace(/^\/api\/v1/, "")}`;
+          requests.push(key);
+          return Promise.resolve(answer(key));
+        }));
+
+        // 4. Unsupported browser -> two-factor-only.
+        stubPublicKeyCredential(false);
+        passkeysEnabled = true;
+        requests = [];
+        const browserView = render(route);
+        await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+        await settle();
+        expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+        if (route === "/") expect(requests).not.toContain("GET /auth/passkeys");
+        browserView.unmount();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it.each([["Dashboard", "/"], ["Account", "/account"]])(
+    "shows two-factor-only on %s while GET /auth/passkeys is pending or failed, and upgrades when enabled: true lands",
+    async (_, route) => {
+      const when = inZone(status.requiredBy as string);
+      stubPublicKeyCredential(true);
+      try {
+        // Pending -> two-factor-only until answer lands.
+        passkeysEnabled = true;
+        holding.add("GET /auth/passkeys");
+        const pendingView = render(route);
+        await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+        await sent("GET /auth/passkeys");
+        expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+        expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+
+        await answerHeld("GET /auth/passkeys");
+        await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+        pendingView.unmount();
+
+        // Failed -> stays two-factor-only.
+        passkeysFail = true;
+        const failedView = render(route);
+        await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+        await settle();
+        expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when));
+        failedView.unmount();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it("reads GET /auth/passkeys once per sign-in across Dashboard <-> Water <-> Dashboard and Account -> Dashboard, and switches to two-factor-only after a live 404 Passkeys.Off", async () => {
+    const when = inZone(status.requiredBy as string);
+    stubPublicKeyCredential(true);
+    try {
+      passkeysEnabled = true;
+      const view = render("/");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+
+      // Navigating Dashboard -> Water -> Dashboard reuses the session cache (no second read).
+      await press("go water");
+      await screen.findByRole("heading", { name: i18n.t("water:title") });
+      await press("go dashboard");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      await settle();
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+
+      // Ordinary refresh keeps the same credentialKey and does not re-read passkeys.
+      tokenExpired = true;
+      await act(async () => { await apiGet("/flocks").catch(() => undefined); });
+      await settle();
+      expect(requests).toContain("POST /auth/refresh");
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+
+      // Go to Account and hit live 404 Passkeys.Off during Add passkey registration-options.
+      passkeysOffOnStart = true;
+      await press("go account");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      await press(t("addPasskeyButton"));
+      const stepUpDlg = await screen.findByRole("dialog");
+      fireEvent.change(within(stepUpDlg).getByLabelText(/Your current password/), { target: { value: freshPassword() } });
+      await press(t("continueButton"), stepUpDlg);
+      await screen.findByRole("heading", { name: t("createPasskeyHeading") });
+      fireEvent.change(screen.getByLabelText(new RegExp(t("passkeyNameLabel"))), { target: { value: "Laptop" } });
+      await press(t("createPasskeyButton"));
+
+      // Account banner and Dashboard banner both switch to two-factor-only with no extra passkeys read.
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+      const readsAfterOff = requests.filter((r) => r === "GET /auth/passkeys").length;
+      await press("go dashboard");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+      await settle();
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(readsAfterOff);
+      view.unmount();
+
+      // Visiting Account first primes the cache so Dashboard makes 0 extra GET /auth/passkeys calls.
+      requests = [];
+      passkeysOffOnStart = false;
+      passkeysEnabled = true;
+      const acctFirst = render("/account");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+      await press("go dashboard");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      await settle();
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+      acctFirst.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(["en", "es", "tl"] as const)("renders exact passkey-on and passkey-off banner strings in %s", async (lang) => {
+    const when = inZone(status.requiredBy as string, lang);
+    stubPublicKeyCredential(true);
+    await act(() => i18n.changeLanguage(lang));
+    try {
+      passkeysEnabled = false;
+      const offView = render("/");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY[lang](when)));
+      offView.unmount();
+
+      passkeysEnabled = true;
+      const onView = render("/");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY[lang](when)));
+      onView.unmount();
+    } finally {
+      await act(() => i18n.changeLanguage("en"));
+      vi.unstubAllGlobals();
+    }
   });
 });
