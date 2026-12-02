@@ -390,7 +390,7 @@ test("cold /account load waits while GET /api/v1/auth/passkeys is held 1.5 s, th
       }
     };
     const obs = new MutationObserver(record);
-    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    obs.observe(document, { childList: true, subtree: true, characterData: true });
     window.addEventListener("DOMContentLoaded", record);
   });
 
