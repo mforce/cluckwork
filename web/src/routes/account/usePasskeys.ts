@@ -51,7 +51,7 @@ export function usePasskeys({ passkeysOff: runtimeOff, onPasskeysOff }: {
   const { busy, run, openDialog, dismissDialog } = dialog;
   const list = useLatestLoad([credentialKey], listPasskeys);
   useEffect(() => {
-    if (list.data !== null) recordEnabled(list.data.enabled);
+    if (list.data != null) recordEnabled(list.data.enabled);
   }, [list.data, recordEnabled]);
   const passkeysOff = runtimeOff || list.data?.enabled === false;
   const stepUp = useStepUpDialog<PasskeyStepUp>({

@@ -39,7 +39,7 @@ export function AccountPage() {
   const passkeysUnknown = !runtimeOff && (passkeys.list.loading || passkeys.list.data === null || passkeys.list.error !== null);
   const bannerPasskeysEnabled =
     passkeysOff || passkeys.list.error !== null ? false
-    : passkeys.list.data !== null ? passkeys.list.data.enabled
+    : passkeys.list.data != null ? passkeys.list.data.enabled
     : cachedPasskeysEnabled;
   const twoFactorSection = useTwoFactor({ passkeysOff, passkeysUnknown, onPasskeysOff: markPasskeysOff, passkeysSettled: passkeys.settled });
   const setUpRequest = useLocation().state as unknown;
