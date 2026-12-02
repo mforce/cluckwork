@@ -90,8 +90,10 @@ async function attachAuthenticator(page: Page, preload: StoredCredential | null)
 }
 
 test.afterEach(async () => {
-  if (!activeAuth) return;
-  const { credentials } = await activeAuth.cdp.send("WebAuthn.getCredentials", { authenticatorId: activeAuth.id });
+  const auth = activeAuth;
+  activeAuth = null;
+  if (!auth) return;
+  const { credentials } = await auth.cdp.send("WebAuthn.getCredentials", { authenticatorId: auth.id });
   if (credentials.length > 0) {
     const latest = credentials[credentials.length - 1]!;
     savedCredential = {
@@ -103,7 +105,6 @@ test.afterEach(async () => {
       signCount: latest.signCount,
     };
   }
-  activeAuth = null;
 });
 
 async function signInWithPasskey(page: Page, auth: VirtualAuth) {
@@ -121,9 +122,12 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
   let createdEmails: string[] = [];
 
   test.beforeAll(() => {
-    runId = randomUUID().slice(0, 8);
-    ownerEmail = `e2e-pk-owner-${runId}@sim.local`;
-    workerEmail = `e2e-pk-worker-${runId}@sim.local`;
+    // Keep disposable email (23 chars) and name (13 chars) within the seeded
+    // default-farm maximums (24 chars / 16 chars) so disabled rows left behind
+    // never widen the Users table for users-actions-overflow.spec.ts.
+    runId = randomUUID().slice(0, 6);
+    ownerEmail = `e2e-p1-${runId}@sim.local`;
+    workerEmail = `e2e-p2-${runId}@sim.local`;
     ownerPassword = freshSecret();
     createdEmails = [];
     savedCredential = null;
@@ -137,7 +141,7 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     await page.getByRole("button", { name: tEn("users:newUserButton") }).click();
     const createDlg = page.getByRole("dialog", { name: tEn("users:newUserButton") });
     await createDlg.getByLabel(tEn("users:emailFieldLabel")).fill(ownerEmail);
-    await createDlg.getByLabel(tEn("users:nameFieldLabel")).fill(`E2E Passkey Owner ${runId}`);
+    await createDlg.getByLabel(tEn("users:nameFieldLabel")).fill(`E2E P1 ${runId}`);
     await createDlg.getByLabel(tEn("users:roleFieldLabel")).selectOption("Admin");
     await createDlg.getByLabel(tEn("users:passwordFieldLabel")).fill(ownerPassword);
     await createDlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(owner().password);
@@ -195,7 +199,7 @@ test.describe.serial("Passkey step-up and Owner factor rules (#1443)", () => {
     await expect(dlg.getByLabel(tEn("users:stepUpFieldLabel"))).toHaveCount(0);
 
     await dlg.getByLabel(tEn("users:emailFieldLabel")).fill(workerEmail);
-    await dlg.getByLabel(tEn("users:nameFieldLabel")).fill(`E2E Passkey Worker ${runId}`);
+    await dlg.getByLabel(tEn("users:nameFieldLabel")).fill(`E2E P2 ${runId}`);
     await dlg.getByLabel(tEn("users:roleFieldLabel")).selectOption("Worker");
     await dlg.getByLabel(tEn("users:passwordFieldLabel")).fill(freshSecret());
 
