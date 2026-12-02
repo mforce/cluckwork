@@ -398,9 +398,9 @@ export const tl = {
     passkeyUnsupportedHint: "Subukan ang suportadong browser o ibang device.",
     backToSecurityButton: "Bumalik sa Seguridad",
     passkeyLastFactor: "Hindi maalis ang iyong huling factor. Mag-set up muna ng isa pang passkey o ng authenticator app.",
-    passkeyLastFactorOff: "Hindi maalis ang iyong huling factor. Mag-set up muna ng authenticator app.",
+    passkeyLastFactorOff:
+      "Hindi maalis ang iyong huling factor dito. Buksan ang Cluckwork sa isang web address kung saan naka-on ang mga passkey, o hilingin sa ibang Owner na alisin ang iyong mga passkey.",
     passkeyBackupSuggestion: "Magdagdag ng pangalawang passkey o mag-set up ng authenticator app para may isa ka pang paraan sa pagpasok.",
-    passkeyBackupSuggestionOff: "Mag-set up ng authenticator app para may isa ka pang paraan sa pagpasok.",
   },
   // #799 — Connected apps: the Account panel and the Owner's farm-wide page.
   connectedApps: {
@@ -3682,8 +3682,8 @@ export const tl = {
       + "ang address ng farm, ipinapakita ng bawat passkey ang sarili nitong address. Habang naka-off ang mga "
       + "passkey sa address na ito, <strong>Alisin</strong> lang ang natitira sa listahan, at ang user na passkey "
       + "lang ang mayroon ay makakakita ng babala na naka-disable ang button ng kumpirmasyon kung saan hindi "
-      + "magagamit ang passkey. Makakakita ng mungkahi na magdagdag ng backup ang Owner na may iisang passkey at "
-      + "walang authenticator app.",
+      + "magagamit ang passkey. Kung saan naka-on ang mga passkey, makakakita ng mungkahi na magdagdag ng backup "
+      + "ang Owner na may iisang passkey at walang authenticator app.",
     // #1281/#1443 — every Owner must set up a passkey or two-factor authentication.
     accountOwnerTwoFactor:
       "Kailangang mag-set up ng passkey o two-factor authentication ang mga <strong>Owner</strong>. Hanggang sa "

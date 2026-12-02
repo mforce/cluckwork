@@ -1493,10 +1493,13 @@ whatever their role, may register up to five passkeys in all. A passkey saved in
 phone's or browser's password manager also works on that person's other
 devices. (#1444, planned) A user without a passkey whose browser can create one
 will see a one-time suggestion after a password sign-in, unless they are an
-Owner who already sees the Owner-requirement notice. An Owner who has exactly
-one passkey and no authenticator app sees a suggestion in **Account** → **Security** to add
-a backup (a second passkey or the authenticator app while passkeys are on, or
-the authenticator app while passkeys are off).
+Owner who already sees the Owner-requirement notice. Where passkeys are on, an
+Owner who has exactly one passkey and no authenticator app sees a suggestion in
+**Account** → **Security** to add a second passkey or the authenticator app;
+while passkeys are off at this web address, that suggestion is omitted (a
+passkey-only user cannot confirm either action there) and the last-factor
+explanation points to a web address where passkeys are on or to another Owner
+removing their passkeys.
 
 Registering a user's first passkey, when they have no authenticator app, ends
 every other session and connected app and keeps this device signed in, as

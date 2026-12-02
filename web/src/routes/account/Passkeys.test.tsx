@@ -919,12 +919,19 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
     expect(within(section()).getByRole("button", { name: t("renameButton") })).toBeEnabled();
   });
 
-  it("uses no second-passkey wording in the last-factor explanation when passkeys are off", async () => {
+  it("does not advise setting up the authenticator app at this address when passkeys are off for a passkey-only Owner", async () => {
     vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, requiredBy: DEADLINE, passkeys: 1 });
     await renderAccount({ enabled: false, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
 
     expect(within(section()).queryByRole("button", { name: t("removeButton") })).not.toBeInTheDocument();
     expect(within(section()).getByText(t("passkeyLastFactorOff"))).toBeInTheDocument();
+    expect(within(section()).queryByText(/set up the authenticator app/i)).not.toBeInTheDocument();
+    expect(within(section()).queryByRole("note")).not.toBeInTheDocument();
+
+    // Clicking Set up confirms step-up is unavailable at this address (button disabled).
+    await press(t("setUpButton"));
+    expect(within(dialog()).getByRole("note")).toHaveTextContent(i18n.t("auth:passkeyStepUpOff"));
+    expect(within(dialog()).getByRole("button", { name: t("continueButton") })).toBeDisabled();
   });
 
   it("keeps Remove available when the Owner has 2 passkeys, or has the app on, or when requiredBy is absent", async () => {
@@ -968,17 +975,18 @@ describe("Owner last passkey, one-passkey suggestion and passkey step-up (#1443)
 
     expect(await within(dialog()).findByText(t("passkeyLastFactorOff"))).toBeInTheDocument();
     expect(within(dialog()).queryByText(/another passkey/i)).not.toBeInTheDocument();
+    expect(within(dialog()).queryByText(/set up the authenticator app/i)).not.toBeInTheDocument();
   });
 
-  it("shows the backup suggestion for an Owner with 1 passkey and no app (even without requiredBy), without second-passkey wording when off", async () => {
+  it("shows the backup suggestion for an Owner with 1 passkey and no app when passkeys are on, and omits it when passkeys are off", async () => {
     vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, passkeys: 1 });
     await renderAccount({ enabled: true, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
     expect(within(section()).getByText(t("passkeyBackupSuggestion"))).toBeInTheDocument();
     cleanup();
 
     await renderAccount({ enabled: false, passkeys: [passkey({ name: "Phone" })] }, OWNER_PASSKEY);
-    expect(within(section()).getByText(t("passkeyBackupSuggestionOff"))).toBeInTheDocument();
     expect(within(section()).queryByText(t("passkeyBackupSuggestion"))).not.toBeInTheDocument();
+    expect(within(section()).queryByRole("note")).not.toBeInTheDocument();
     cleanup();
 
     // Not shown for a non-Owner (Manager or Worker)

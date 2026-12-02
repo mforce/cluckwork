@@ -389,9 +389,9 @@ export const es = {
     passkeyUnsupportedHint: "Pruebe con un navegador compatible u otro dispositivo.",
     backToSecurityButton: "Volver a Seguridad",
     passkeyLastFactor: "No puede quitar su último factor. Configure primero otra llave de acceso o la aplicación de autenticación.",
-    passkeyLastFactorOff: "No puede quitar su último factor. Configure primero la aplicación de autenticación.",
+    passkeyLastFactorOff:
+      "No puede quitar su último factor aquí. Abra Cluckwork en una dirección web donde las llaves de acceso estén activadas, o pida a otro propietario que quite sus llaves de acceso.",
     passkeyBackupSuggestion: "Agregue una segunda llave de acceso o configure la aplicación de autenticación para tener otra forma de entrar.",
-    passkeyBackupSuggestionOff: "Configure la aplicación de autenticación para tener otra forma de entrar.",
   },
   // #799 — Connected apps: the Account panel and the Owner's farm-wide page.
   connectedApps: {
@@ -3566,8 +3566,8 @@ export const es = {
       + "dirección web donde se creó, así que si la granja usa más de una dirección, cada llave de acceso muestra "
       + "la suya. Mientras las llaves de acceso están desactivadas en esta dirección, la lista conserva solo "
       + "<strong>Quitar</strong>, y un usuario que solo tiene llaves de acceso ve un aviso con el botón de "
-      + "confirmación deshabilitado donde no puede usar una llave de acceso. Un propietario con una sola llave de "
-      + "acceso y sin aplicación de autenticación ve una sugerencia para añadir un respaldo.",
+      + "confirmación deshabilitado donde no puede usar una llave de acceso. Donde las llaves de acceso están "
+      + "activadas, un propietario con una sola llave de acceso y sin aplicación de autenticación ve una sugerencia para añadir un respaldo.",
     // #1281/#1443 — every Owner must set up a passkey or two-factor authentication.
     accountOwnerTwoFactor:
       "Los <strong>propietarios</strong> deben configurar una llave de acceso o la autenticación en dos pasos. "

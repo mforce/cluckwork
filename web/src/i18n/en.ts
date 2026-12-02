@@ -460,9 +460,9 @@ export const en = {
     backToSecurityButton: "Back to Security",
     // #1443 — Owner last-factor lock and one-passkey backup suggestion.
     passkeyLastFactor: "Cannot remove your last factor. Set up another passkey or the authenticator app first.",
-    passkeyLastFactorOff: "Cannot remove your last factor. Set up the authenticator app first.",
+    passkeyLastFactorOff:
+      "Cannot remove your last factor here. Open Cluckwork at a web address where passkeys are on, or ask another Owner to remove your passkeys.",
     passkeyBackupSuggestion: "Add a second passkey or set up the authenticator app, so you have another way in.",
-    passkeyBackupSuggestionOff: "Set up the authenticator app, so you have another way in.",
   },
   // #799 — Connected apps: the Account panel and the Owner's farm-wide page.
   connectedApps: {
@@ -4262,8 +4262,8 @@ export const en = {
       + "other devices and connected apps; this device stays signed in. A passkey works only at the web address "
       + "where it was made, so where the farm uses more than one address each passkey shows its own. While "
       + "passkeys are off at this address, the list keeps only <strong>Remove</strong>, and a user who has only "
-      + "passkeys sees a warning with the confirmation button disabled where a passkey cannot be used. An Owner "
-      + "with one passkey and no authenticator app sees a suggestion to add a backup.",
+      + "passkeys sees a warning with the confirmation button disabled where a passkey cannot be used. Where "
+      + "passkeys are on, an Owner with one passkey and no authenticator app sees a suggestion to add a backup.",
     // #1281/#1443 — every Owner must set up a passkey or two-factor authentication.
     accountOwnerTwoFactor:
       "<strong>Owners</strong> must set up a passkey or two-factor authentication. Until your deadline, the "

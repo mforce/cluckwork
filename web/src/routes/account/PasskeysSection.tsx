@@ -45,8 +45,10 @@ export function PasskeysSection({ passkeys, passkeysOff = false, twoFactorStatus
   const lastFactorLocked = Boolean(twoFactorStatus?.requiredBy) && !twoFactorStatus?.enabled && keys.length === 1;
   const lastFactorUnknown = role === "Admin" && keys.length === 1 && (statusLoading || twoFactorStatus === null);
   // #1443 — backup suggestion for an Owner with exactly one passkey and no
-  // authenticator app, with no second-passkey wording while passkeys are off.
-  const showBackupSuggestion = role === "Admin" && twoFactorStatus !== null && !twoFactorStatus.enabled && keys.length === 1;
+  // authenticator app while passkeys can be used here; omitted while passkeys
+  // are off because a passkey-only user cannot confirm adding either factor at
+  // this address.
+  const showBackupSuggestion = enabled && role === "Admin" && twoFactorStatus !== null && !twoFactorStatus.enabled && keys.length === 1;
 
   return (
     <Box component="section" aria-labelledby="passkeys-heading">
@@ -86,7 +88,7 @@ export function PasskeysSection({ passkeys, passkeysOff = false, twoFactorStatus
       </Box>
       {showBackupSuggestion && (
         <Alert severity="warning" role="note" sx={{ mt: 1.5 }}>
-          {t(enabled ? "passkeyBackupSuggestion" : "passkeyBackupSuggestionOff")}
+          {t("passkeyBackupSuggestion")}
         </Alert>
       )}
     </Box>
