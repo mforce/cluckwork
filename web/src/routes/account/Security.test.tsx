@@ -634,6 +634,7 @@ describe("Turn off while two-factor is required", () => {
     }
   });
 
+  // Mounts five fresh AccountPage instances and opens eight MUI dialogs in one test (measured 5,058 ms under full-suite V8 coverage); 20s gives headroom on slower CI runners.
   it("closes an open Turn off dialog on live 404 Passkeys.Off for Owner under requirement, Owner outside it, and Manager, while keeping other ProofDialog actions working with password and code", async () => {
     stubPublicKeyCredential(true);
     for (const [, role, requiredBy] of [
@@ -703,7 +704,7 @@ describe("Turn off while two-factor is required", () => {
     await screen.findByRole("heading", { name: t("replaceHeading") });
     expect(mockStart).toHaveBeenCalledOnce();
     vi.unstubAllGlobals();
-  });
+  }, 20_000);
 
   it("disables Turn off and omits passkeys-available hint for an Owner under requirement while passkey list is loading", async () => {
     let resolvePasskeys!: (v: { enabled: boolean; passkeys: [] }) => void;
