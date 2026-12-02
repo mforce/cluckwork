@@ -1050,7 +1050,7 @@ test("Account Security passkey last-factor note fits inside its card at phone wi
     await page.goto("/account");
     const section = page.locator('[aria-labelledby="passkeys-heading"]');
     await expect(section).toBeVisible();
-    await expect(section.getByText(/Cannot remove your last factor/i)).toBeVisible();
+    await expect(section.getByText(tEn(enabled ? "account:passkeyLastFactor" : "account:passkeyLastFactorOff"))).toBeVisible();
 
     const measured = await section.evaluate((el) => {
       const card = el.closest(".MuiAccordion-root") ?? el;
