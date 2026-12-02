@@ -32,6 +32,7 @@ const json = (body: unknown, status = 200) =>
 const inZone = (iso: string, language = "en") =>
   new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short", timeZone: ZONE }).format(new Date(iso));
 
+let refreshClaimsOverride: Record<string, unknown> | null = null;
 let status: Record<string, unknown>;
 let passkeysEnabled: boolean;
 let passkeysFail: boolean;
@@ -48,7 +49,8 @@ function answer(key: string): Response {
     tokenExpired = false;
     return json({ title: "Unauthorized" }, 401);
   }
-  if (key === "POST /auth/refresh") return json({ accessToken: makeToken(OWNER), accessTokenExpiry: "2099-01-01T00:00:00Z" });
+  if (key === "POST /auth/refresh")
+    return json({ accessToken: makeToken(refreshClaimsOverride ? { ...OWNER, ...refreshClaimsOverride } : OWNER), accessTokenExpiry: "2099-01-01T00:00:00Z" });
   if (key === "GET /auth/two-factor") return json(status);
   if (key === "GET /auth/passkeys") {
     return passkeysFail
@@ -146,6 +148,7 @@ beforeEach(() => {
   held = new Map();
   holding = new Set();
   tokenExpired = false;
+  refreshClaimsOverride = null;
   passkeysEnabled = false;
   passkeysFail = false;
   passkeysOffOnStart = false;
@@ -609,6 +612,84 @@ describe("the two-factor deadline banner passkey wording (#1443)", () => {
       view.unmount();
     } finally {
       vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps the banner shown with its sentence across a credential change on Account without hiding or re-rendering", async () => {
+    const when = inZone(status.requiredBy as string);
+    stubPublicKeyCredential(true);
+    try {
+      passkeysEnabled = true;
+      const view = render("/account");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      await settle();
+
+      const timeline: string[] = [];
+      const snapshot = () => deadlineNote()?.textContent?.trim() ?? "hidden";
+      timeline.push(snapshot());
+      const obs = new MutationObserver(() => {
+        const next = snapshot();
+        if (timeline[timeline.length - 1] !== next) timeline.push(next);
+      });
+      obs.observe(document.body, { subtree: true, childList: true, characterData: true });
+
+      holding.add("GET /auth/passkeys");
+      holding.add("GET /auth/two-factor");
+      refreshClaimsOverride = { credential_epoch: "2" };
+      tokenExpired = true;
+      await act(async () => { await apiGet("/flocks").catch(() => undefined); });
+      await settle();
+      await settle();
+
+      if (held.has("GET /auth/passkeys")) await answerHeld("GET /auth/passkeys");
+      await settle();
+      if (held.has("GET /auth/two-factor")) await answerHeld("GET /auth/two-factor");
+      await settle();
+      obs.disconnect();
+
+      expect(timeline).toEqual([`${EXPECTED_WITH_PASSKEY.en(when)}${t("setUpButton")}`]);
+      view.unmount();
+    } finally {
+      refreshClaimsOverride = null;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shares one GET /auth/passkeys read across Account -> Dashboard and Dashboard -> Account while the read is in flight", async () => {
+    const when = inZone(status.requiredBy as string);
+    stubPublicKeyCredential(true);
+    try {
+      // Account -> Dashboard while Account's read is still pending: 1 read total.
+      passkeysEnabled = true;
+      holding.add("GET /auth/passkeys");
+      const fromAccount = render("/account");
+      await sent("GET /auth/passkeys");
+      await statusRead();
+      await press("go dashboard");
+      await settle();
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+      await answerHeld("GET /auth/passkeys");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+      fromAccount.unmount();
+
+      // Dashboard -> Account while Dashboard's read is still pending: 1 read total.
+      requests = [];
+      held.clear();
+      holding.add("GET /auth/passkeys");
+      const fromDashboard = render("/");
+      await sent("GET /auth/passkeys");
+      await statusRead();
+      await press("go account");
+      await settle();
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+      await answerHeld("GET /auth/passkeys");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      expect(screen.getByRole("button", { name: t("addPasskeyButton") })).toBeEnabled();
+      expect(requests.filter((r) => r === "GET /auth/passkeys")).toHaveLength(1);
+      fromDashboard.unmount();
+    } finally {
       vi.unstubAllGlobals();
     }
   });

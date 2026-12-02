@@ -29,22 +29,21 @@ export function TwoFactorDeadlineBanner({
   onSetUp?: () => void;
 }) {
   const { t, i18n } = useTranslation("account");
-  const { credentialKey, setMustEnrolTwoFactor } = useAuth();
+  const { setMustEnrolTwoFactor } = useAuth();
   const { enabled, settled, ensureChecked } = usePasskeysAvailability();
   const navigate = useNavigate();
-  const [shown, setShown] = useState<{ key: string | null; withPasskey: boolean } | null>(null);
+  const [shown, setShown] = useState<boolean | null>(null);
   const ms = status && !hasSecondFactor(status) && status.requiredBy ? Date.parse(status.requiredBy) : NaN;
   const passed = ms <= Date.now();
   const visible = !Number.isNaN(ms) && !passed;
   const passkeyClientSupported = passkeyBlockReason(false) === null;
   const needsCheck = visible && passkeyClientSupported;
   const waiting = needsCheck && !settled;
-  const rendering = visible && !waiting;
+  const rendering = visible && (!waiting || shown !== null);
   const canUsePasskey = enabled === true && passkeyClientSupported;
-  const activeShown = shown !== null && shown.key === credentialKey ? shown.withPasskey : null;
   // Keep the first rendered sentence for this mount so a late Account list
   // answer after the 3 s wait never swaps text; a live 404 still drops it.
-  const showPasskeyWording = activeShown === null ? canUsePasskey : (activeShown && canUsePasskey);
+  const showPasskeyWording = shown === null ? canUsePasskey : (shown && enabled !== false && passkeyClientSupported);
 
   useEffect(() => {
     if (passed) setMustEnrolTwoFactor(true);
@@ -55,9 +54,8 @@ export function TwoFactorDeadlineBanner({
   }, [needsCheck, ensureChecked]);
 
   useEffect(() => {
-    if (!rendering) return;
-    setShown((prev) => (prev !== null && prev.key === credentialKey ? prev : { key: credentialKey, withPasskey: canUsePasskey }));
-  }, [rendering, credentialKey, canUsePasskey]);
+    if (rendering && shown === null) setShown(canUsePasskey);
+  }, [rendering, shown, canUsePasskey]);
 
   if (!rendering) return null;
   const when = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(ms);

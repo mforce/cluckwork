@@ -46,7 +46,9 @@ export function usePasskeys() {
   const { enabled, loadList, recordOff } = usePasskeysAvailability();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
-  const list = useLatestLoad([credentialKey], loadList);
+  const list = useLatestLoad([isAuthenticated, credentialKey], (signal) =>
+    isAuthenticated ? loadList(signal) : Promise.resolve(null),
+  );
   const passkeysOff = enabled === false;
   const stepUp = useStepUpDialog<PasskeyStepUp>({
     ...dialog,

@@ -8,6 +8,7 @@ import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { FarmDate } from "../../components/FarmDate";
+import { usePasskeysAvailability } from "../../components/PasskeysAvailability";
 import { useFarm } from "../../farm/useFarm";
 import { farmDateOf } from "../../lib/relativeTime";
 import { Row } from "./SecurityPanel";
@@ -17,14 +18,14 @@ import type { Passkeys } from "./usePasskeys";
 // #1283 "Account / Security A": the passkeys under the app in the Security
 // accordion, each with its address under its name. While passkeys are off at
 // this address the list keeps Remove only (record 1282 "What a caller sees").
-export function PasskeysSection({ passkeys, passkeysOff = false, twoFactorStatus = null, statusLoading = false }: {
+export function PasskeysSection({ passkeys, twoFactorStatus = null, statusLoading = false }: {
   passkeys: Passkeys;
-  passkeysOff?: boolean;
   twoFactorStatus?: TwoFactorStatus | null;
   statusLoading?: boolean;
 }) {
   const { t } = useTranslation("account");
   const { role } = useAuth();
+  const { enabled: serverPasskeysEnabled } = usePasskeysAvailability();
   const { list, message, openAdd, openRemove, openRename, dialog: { busy } } = passkeys;
   const timeZone = useFarm().farm?.timeZoneId;
   if (list.error !== null) {
@@ -36,7 +37,7 @@ export function PasskeysSection({ passkeys, passkeysOff = false, twoFactorStatus
   }
   if (!list.data) return null;
   const { passkeys: keys } = list.data;
-  const enabled = list.data.enabled && !passkeysOff;
+  const enabled = serverPasskeysEnabled === true;
   if (!enabled && keys.length === 0) return null;
   const full = keys.length >= MAX_PASSKEYS;
   // #1443 — hide Remove on an Owner's last passkey while the requirement is on,

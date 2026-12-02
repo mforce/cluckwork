@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listPasskeys } from "../api/cluckwork";
+import type { PasskeyList } from "../api/cluckwork";
 import { resetAuthStub } from "../test/passkeys";
 import { PASSKEYS_CHECK_TIMEOUT_MS, PasskeysAvailabilityProvider, usePasskeysAvailability } from "./PasskeysAvailability";
 
@@ -9,6 +10,7 @@ const auth = vi.hoisted(() => ({
   isAuthenticated: true,
   twoFactor: false,
   hasPasskey: false,
+  userId: "u1" as string | null,
   credentialKey: "u1:1" as string | null,
 }));
 vi.mock("../auth/useAuth", () => ({ useAuth: () => auth }));
@@ -22,10 +24,11 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 beforeEach(() => {
   vi.resetAllMocks();
   resetAuthStub(auth);
+  auth.userId = "u1";
 });
 
 describe("PasskeysAvailabilityProvider", () => {
-  it("reads listPasskeys at most once per sign-in, resets on sign-out and credential change, and stays null on failure", async () => {
+  it("reads listPasskeys at most once per sign-in, keeps it across a credential change, resets on sign-out or user change, and stays null on failure", async () => {
     mockListPasskeys.mockResolvedValueOnce({ enabled: true, passkeys: [] });
     const view = renderHook(() => usePasskeysAvailability(), { wrapper });
     expect(view.result.current.enabled).toBeNull();
@@ -43,9 +46,18 @@ describe("PasskeysAvailabilityProvider", () => {
     await Promise.resolve();
     expect(mockListPasskeys).toHaveBeenCalledTimes(1);
 
-    // A credentialKey change drops the previous result until checked again.
-    mockListPasskeys.mockResolvedValueOnce({ enabled: false, passkeys: [] });
+    // A credential change for the same sign-in keeps the session's answer with no extra read.
     auth.credentialKey = "u1:2";
+    view.rerender();
+    expect(view.result.current.enabled).toBe(true);
+    act(() => view.result.current.ensureChecked());
+    await Promise.resolve();
+    expect(mockListPasskeys).toHaveBeenCalledTimes(1);
+
+    // A different user starts with no answer until checked again.
+    mockListPasskeys.mockResolvedValueOnce({ enabled: false, passkeys: [] });
+    auth.userId = "u2";
+    auth.credentialKey = "u2:1";
     view.rerender();
     expect(view.result.current.enabled).toBeNull();
     act(() => view.result.current.ensureChecked());
@@ -72,7 +84,7 @@ describe("PasskeysAvailabilityProvider", () => {
     expect(view.result.current.enabled).toBeNull();
   });
 
-  it("reuses loadList without fetching again, and recordOff overrides enabled: true until credentialKey changes", async () => {
+  it("reuses loadList without fetching again, and recordOff overrides enabled: true across credential changes until sign-out", async () => {
     mockListPasskeys.mockResolvedValue({ enabled: true, passkeys: [] });
     const view = renderHook(() => usePasskeysAvailability(), { wrapper });
 
@@ -93,16 +105,21 @@ describe("PasskeysAvailabilityProvider", () => {
     });
     expect(view.result.current.enabled).toBe(true);
 
-    // Runtime 404 Passkeys.Off wins even if a subsequent loadList answers enabled: true for the same session.
+    // Runtime 404 Passkeys.Off wins even if a subsequent loadList answers enabled: true or credentialKey changes.
     act(() => view.result.current.recordOff());
+    expect(view.result.current.enabled).toBe(false);
+    auth.credentialKey = "u1:2";
+    view.rerender();
     expect(view.result.current.enabled).toBe(false);
     await act(async () => {
       await view.result.current.loadList(new AbortController().signal);
     });
     expect(view.result.current.enabled).toBe(false);
 
-    // Next credential change clears the off latch.
-    auth.credentialKey = "u1:2";
+    // Sign-out and a new sign-in clears the off latch.
+    auth.isAuthenticated = false;
+    view.rerender();
+    auth.isAuthenticated = true;
     view.rerender();
     expect(view.result.current.enabled).toBeNull();
     await act(async () => {
@@ -180,19 +197,81 @@ describe("PasskeysAvailabilityProvider", () => {
       signedIn.unmount();
 
       auth.isAuthenticated = true;
-      let credSignal: AbortSignal | undefined;
+      let userSignal: AbortSignal | undefined;
       mockListPasskeys.mockImplementationOnce((signal) => {
-        credSignal = signal;
+        userSignal = signal;
         return new Promise(() => {});
       });
-      const credView = renderHook(() => usePasskeysAvailability(), { wrapper });
-      act(() => credView.result.current.ensureChecked());
+      const userView = renderHook(() => usePasskeysAvailability(), { wrapper });
+      act(() => userView.result.current.ensureChecked());
       expect(vi.getTimerCount()).toBe(1);
-      auth.credentialKey = "u1:2";
-      credView.rerender();
-      expect(credSignal?.aborted).toBe(true);
+      auth.userId = "u2";
+      userView.rerender();
+      expect(userSignal?.aborted).toBe(true);
       expect(vi.getTimerCount()).toBe(0);
-      credView.unmount();
+      userView.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("recordOff clears the 3 s check timer without aborting an in-flight list read, and aborting the last list waiter afterwards aborts immediately with 0 timers", async () => {
+    vi.useFakeTimers();
+    try {
+      // Part 1: recordOff while loadList + ensureChecked share an entry keeps list fetch alive and clears timer.
+      let resolveList!: (v: PasskeyList) => void;
+      let listSignal: AbortSignal | undefined;
+      mockListPasskeys.mockImplementationOnce((signal) => {
+        listSignal = signal;
+        return new Promise((r) => { resolveList = r; });
+      });
+      const view = renderHook(() => usePasskeysAvailability(), { wrapper });
+      const c1 = new AbortController();
+      let pendingList!: Promise<unknown>;
+      act(() => {
+        pendingList = view.result.current.loadList(c1.signal);
+        view.result.current.ensureChecked();
+      });
+      expect(vi.getTimerCount()).toBe(1);
+
+      act(() => view.result.current.recordOff());
+      expect(vi.getTimerCount()).toBe(0);
+      expect(listSignal?.aborted).toBe(false);
+
+      const pk = { id: "pk-1", name: "YubiKey", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null, synced: false, address: null };
+      await act(async () => {
+        resolveList({ enabled: true, passkeys: [pk] });
+        await expect(pendingList).resolves.toEqual({ enabled: true, passkeys: [pk] });
+      });
+      expect(view.result.current.enabled).toBe(false);
+      view.unmount();
+
+      // Part 2: after recordOff clears the check waiter, aborting the sole list waiter aborts the fetch immediately.
+      let unmountSignal: AbortSignal | undefined;
+      mockListPasskeys.mockImplementationOnce((signal) => {
+        unmountSignal = signal;
+        return new Promise(() => {});
+      });
+      const view2 = renderHook(() => usePasskeysAvailability(), { wrapper });
+      const c2 = new AbortController();
+      let abandoned!: Promise<unknown>;
+      act(() => {
+        abandoned = view2.result.current.loadList(c2.signal);
+        view2.result.current.ensureChecked();
+      });
+      expect(vi.getTimerCount()).toBe(1);
+
+      act(() => view2.result.current.recordOff());
+      expect(vi.getTimerCount()).toBe(0);
+      expect(unmountSignal?.aborted).toBe(false);
+
+      await act(async () => {
+        c2.abort();
+        await expect(abandoned).rejects.toThrow();
+      });
+      expect(unmountSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+      view2.unmount();
     } finally {
       vi.useRealTimers();
     }

@@ -141,7 +141,6 @@ export function AccountPage() {
       <SecurityPanel twoFactor={twoFactorSection} passkeysOff={passkeysOff} passkeysUnknown={passkeysUnknown}>
         <PasskeysSection
           passkeys={passkeys}
-          passkeysOff={passkeysOff}
           twoFactorStatus={twoFactorSection.status.data}
           statusLoading={twoFactorSection.status.loading}
         />

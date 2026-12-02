@@ -9,6 +9,7 @@ const auth = vi.hoisted(() => ({
   isAuthenticated: true,
   twoFactor: false,
   hasPasskey: false,
+  userId: "u1" as string | null,
   credentialKey: "u1:1" as string | null,
 }));
 vi.mock("../auth/useAuth", () => ({ useAuth: () => auth }));
@@ -20,6 +21,7 @@ const wrapper = PasskeysAvailabilityProvider;
 beforeEach(() => {
   vi.resetAllMocks();
   resetAuthStub(auth);
+  auth.userId = "u1";
 });
 
 describe("usePasskeysEnabled", () => {
@@ -33,29 +35,32 @@ describe("usePasskeysEnabled", () => {
     expect(view.result.current.passkeysOff).toBe(false);
   });
 
-  it("calls listPasskeys at most once per sign-in and once per credential change", async () => {
+  it("calls listPasskeys at most once per sign-in, keeps it across credential changes, and reads again for a new sign-in", async () => {
     auth.hasPasskey = true;
     mockListPasskeys.mockResolvedValue({ enabled: true, passkeys: [] });
 
     const view = renderHook(() => usePasskeysEnabled(), { wrapper });
     await waitFor(() => expect(mockListPasskeys).toHaveBeenCalledTimes(1));
 
-    // Re-renders on the same mount and credentialKey make no second request.
+    // Re-renders and credential changes within the same sign-in make no second request.
     view.rerender();
+    auth.credentialKey = "u1:2";
     view.rerender();
     await Promise.resolve();
     expect(mockListPasskeys).toHaveBeenCalledTimes(1);
     expect(view.result.current.passkeysOff).toBe(false);
 
-    // A credential change (new credentialKey) reads once again.
+    // A new sign-in reads once again.
     mockListPasskeys.mockResolvedValueOnce({ enabled: false, passkeys: [] });
-    auth.credentialKey = "u1:2";
+    auth.isAuthenticated = false;
+    view.rerender();
+    auth.isAuthenticated = true;
     view.rerender();
     await waitFor(() => expect(view.result.current.passkeysOff).toBe(true));
     expect(mockListPasskeys).toHaveBeenCalledTimes(2);
   });
 
-  it("records a runtime 404 Passkeys.Off until the next credential change", async () => {
+  it("keeps a runtime 404 Passkeys.Off across credential changes until the next sign-in", async () => {
     auth.hasPasskey = true;
     mockListPasskeys.mockResolvedValue({ enabled: true, passkeys: [] });
 
@@ -66,8 +71,17 @@ describe("usePasskeysEnabled", () => {
     act(() => view.result.current.markPasskeysOff());
     expect(view.result.current.passkeysOff).toBe(true);
 
-    // Next credential change clears the previous session's runtime-off mark.
+    // A credential change in the same sign-in keeps the runtime-off mark.
     auth.credentialKey = "u1:2";
+    view.rerender();
+    await Promise.resolve();
+    expect(view.result.current.passkeysOff).toBe(true);
+    expect(mockListPasskeys).toHaveBeenCalledTimes(1);
+
+    // Sign-out and a new sign-in clears the previous sign-in's runtime-off mark.
+    auth.isAuthenticated = false;
+    view.rerender();
+    auth.isAuthenticated = true;
     view.rerender();
     await waitFor(() => expect(mockListPasskeys).toHaveBeenCalledTimes(2));
     expect(view.result.current.passkeysOff).toBe(false);

@@ -24,13 +24,12 @@ interface InFlight {
 }
 
 // #1443 — single session owner for "can passkeys be used at this web address"
-// and the sole production caller of GET /api/v1/auth/passkeys (keyed by
-// sign-in generation and credentialKey, mounted above the routes alongside
-// RecoveryCodesProvider).
+// and the sole production caller of GET /api/v1/auth/passkeys (keyed by the
+// sign-in, mounted above the routes alongside RecoveryCodesProvider).
 //
-// Disagreement rule: within a session, a live 404 Passkeys.Off (recordOff) is
+// Disagreement rule: within a sign-in, a live 404 Passkeys.Off (recordOff) is
 // sticky and overrides every GET /api/v1/auth/passkeys answer (earlier,
-// in-flight, or later) until sign-out or a credential change; without one, the
+// in-flight, or later) until a reload or a new sign-in; without one, the
 // latest successful list enabled value wins, and a failed or timed-out read
 // keeps any already-known answer (or settles enabled: null).
 export interface PasskeysAvailability {
@@ -50,9 +49,9 @@ export function usePasskeysAvailability(): PasskeysAvailability {
 }
 
 export function PasskeysAvailabilityProvider({ children }: { children: ReactNode }) {
-  const { isAuthenticated, credentialKey } = useAuth();
+  const { isAuthenticated, userId } = useAuth();
   const [generation, setGeneration] = useState(0);
-  const sessionKey = isAuthenticated ? `${generation}:${credentialKey ?? ""}` : null;
+  const sessionKey = isAuthenticated ? `${generation}:${userId ?? ""}` : null;
   const [answer, setAnswer] = useState<{ key: string; enabled: boolean | null } | null>(null);
   const [offKey, setOffKey] = useState<string | null>(null);
 
@@ -73,17 +72,14 @@ export function PasskeysAvailabilityProvider({ children }: { children: ReactNode
 
   const settleAvailability = useCallback((key: string, outcome: { ok: true; list: PasskeyList | undefined } | { ok: false }) => {
     if (sessionKeyRef.current !== key) return;
-    if (outcome.ok && outcome.list != null) {
-      const next = { key, enabled: outcome.list.enabled };
-      answerRef.current = next;
-      setAnswer(next);
-      return;
-    }
-    setAnswer((prev) => {
-      const next = prev !== null && prev.key === key && prev.enabled !== null ? prev : { key, enabled: null };
-      answerRef.current = next;
-      return next;
-    });
+    const prev = answerRef.current;
+    const next = outcome.ok && outcome.list != null
+      ? { key, enabled: outcome.list.enabled }
+      : prev !== null && prev.key === key && prev.enabled !== null
+        ? prev
+        : { key, enabled: null };
+    answerRef.current = next;
+    setAnswer(next);
   }, []);
 
   const finishEntry = useCallback((entry: InFlight, outcome: { ok: true; list: PasskeyList } | { ok: false; err: unknown }) => {
@@ -191,8 +187,11 @@ export function PasskeysAvailabilityProvider({ children }: { children: ReactNode
     if (key === null) return;
     offKeyRef.current = key;
     setOffKey(key);
-    if (inFlightRef.current?.key === key && inFlightRef.current.waiters.size === 0) {
-      cancelEntry(inFlightRef.current);
+    const current = inFlightRef.current;
+    if (current?.key === key) {
+      current.hasCheckWaiter = false;
+      clearTimer(current);
+      if (current.waiters.size === 0) cancelEntry(current);
     }
   }, [cancelEntry]);
 

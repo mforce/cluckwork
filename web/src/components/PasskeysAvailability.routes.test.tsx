@@ -246,4 +246,72 @@ describe("PasskeysAvailability cross-route single-owner invariants (#1443)", () 
     expect(enabled).toBe(false);
     expect(passkeysOff).toBe(true);
   });
+
+  it("keeps Add passkey and Rename hidden through a credential change after a live 404 while Account's passkey list reloads, and starts fresh after sign-out/sign-in", async () => {
+    const pk1 = { id: "pk-1", name: "Laptop", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null, synced: false, address: null };
+    const pk2 = { id: "pk-2", name: "Phone", createdAt: "2026-01-02T00:00:00Z", lastUsedAt: null, synced: false, address: null };
+    mockStatus.mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 2 });
+    let resolveReload!: (v: PasskeyList) => void;
+    mockListPasskeys
+      .mockResolvedValueOnce({ enabled: true, passkeys: [pk1, pk2] })
+      .mockImplementationOnce(() => new Promise((r) => { resolveReload = r; }));
+
+    let triggerOff!: () => void;
+    function AccountWithTrigger() {
+      triggerOff = usePasskeysAvailability().recordOff;
+      return <AccountPage />;
+    }
+
+    const auth1 = makeAuthValue({ twoFactor: true, hasPasskey: true, userId: "u1", credentialKey: "u1:1" });
+    const view = render(<Providers auth={auth1}><AccountWithTrigger /></Providers>);
+    await screen.findByText("Laptop");
+    expect(screen.getByRole("button", { name: i18n.t("account:addPasskeyButton") })).toBeEnabled();
+
+    act(() => triggerOff());
+    expect(screen.queryByRole("button", { name: i18n.t("account:addPasskeyButton") })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: i18n.t("account:renameButton") })).not.toBeInTheDocument();
+    expect(screen.getByText(i18n.t("account:passkeysOffHint"))).toBeInTheDocument();
+
+    // Credential change (e.g. password change or passkey removal) reloads the list; PasskeysSection must stay off.
+    const auth2 = makeAuthValue({ twoFactor: true, hasPasskey: true, userId: "u1", credentialKey: "u1:2" });
+    view.rerender(<Providers auth={auth2}><AccountWithTrigger /></Providers>);
+    await waitFor(() => expect(mockListPasskeys).toHaveBeenCalledTimes(2));
+
+    expect(screen.queryByRole("button", { name: i18n.t("account:addPasskeyButton") })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: i18n.t("account:renameButton") })).not.toBeInTheDocument();
+    expect(screen.getByText(i18n.t("account:passkeysOffHint"))).toBeInTheDocument();
+
+    await act(async () => { resolveReload({ enabled: true, passkeys: [pk1] }); });
+    expect(screen.queryByRole("button", { name: i18n.t("account:addPasskeyButton") })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: i18n.t("account:renameButton") })).not.toBeInTheDocument();
+
+    // Sign-out and sign-in as another user starts with no kept 404.
+    mockListPasskeys.mockResolvedValueOnce({ enabled: true, passkeys: [] });
+    view.rerender(<Providers auth={makeAuthValue({ isAuthenticated: false, userId: null, credentialKey: null })}><AccountWithTrigger /></Providers>);
+    view.rerender(<Providers auth={makeAuthValue({ isAuthenticated: true, userId: "u2", credentialKey: "u2:1" })}><AccountWithTrigger /></Providers>);
+    await waitFor(() => expect(screen.getByRole("button", { name: i18n.t("account:addPasskeyButton") })).toBeEnabled());
+  });
+
+  it("keeps Add passkey and Rename visible without flicker across an ordinary credential change when passkeys are on", async () => {
+    const pk1 = { id: "pk-1", name: "Laptop", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null, synced: false, address: null };
+    mockStatus.mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 1 });
+    let resolveReload!: (v: PasskeyList) => void;
+    mockListPasskeys
+      .mockResolvedValueOnce({ enabled: true, passkeys: [pk1] })
+      .mockImplementationOnce(() => new Promise((r) => { resolveReload = r; }));
+
+    const view = render(<Providers auth={makeAuthValue({ twoFactor: true, hasPasskey: true, userId: "u1", credentialKey: "u1:1" })}><AccountPage /></Providers>);
+    await screen.findByText("Laptop");
+    expect(screen.getByRole("button", { name: i18n.t("account:addPasskeyButton") })).toBeEnabled();
+
+    view.rerender(<Providers auth={makeAuthValue({ twoFactor: true, hasPasskey: true, userId: "u1", credentialKey: "u1:2" })}><AccountPage /></Providers>);
+    await waitFor(() => expect(mockListPasskeys).toHaveBeenCalledTimes(2));
+
+    expect(screen.getByRole("button", { name: i18n.t("account:addPasskeyButton") })).toBeEnabled();
+    expect(screen.getByRole("button", { name: i18n.t("account:renameButton") })).toBeEnabled();
+    expect(screen.getByText(i18n.t("account:passkeysHint"))).toBeInTheDocument();
+
+    await act(async () => { resolveReload({ enabled: true, passkeys: [pk1] }); });
+    expect(screen.getByRole("button", { name: i18n.t("account:addPasskeyButton") })).toBeEnabled();
+  });
 });

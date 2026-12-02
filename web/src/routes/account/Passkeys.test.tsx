@@ -568,6 +568,7 @@ describe("the grant and the proof", () => {
     view.rerender(tree(false));
     expect(screen.queryByRole("heading", { name: t("createPasskeyHeading") })).not.toBeInTheDocument();
     view.rerender(tree(true));
+    await screen.findByRole("region", { name: t("passkeysHeading") });
     await press(t("addPasskeyButton"), section());
 
     expect(dialog()).toHaveTextContent(t("addPasskeyBody"));
@@ -584,6 +585,7 @@ describe("the grant and the proof", () => {
     view.rerender(tree(false));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     view.rerender(tree(true));
+    await screen.findByRole("region", { name: t("passkeysHeading") });
     await press(t("removeButton"), section());
 
     expect(passwordField()).toHaveValue("");
