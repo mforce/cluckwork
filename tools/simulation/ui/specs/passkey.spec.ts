@@ -193,9 +193,14 @@ test.describe("Passkey sign-in (#1285 G8.8)", () => {
 
     await setVisibility(page, "visible");
     await expect.poll(() => requests.length).toBe(2);
+    const response = await requests[1]!.response();
+    expect(response).not.toBeNull();
+    expect(response!.status()).toBe(200);
+    await response!.finished();
     await page.clock.runFor("00:30");
     await seenEveryRequest(page);
     expect(requests).toHaveLength(2);
+    await expect(passkeyButton(page)).toBeEnabled();
   });
 
   test("a 429 from the options route stops autofill and disables the button, and the password still works", async ({ page }) => {

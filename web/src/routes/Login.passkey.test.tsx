@@ -980,6 +980,175 @@ describe("Login passkey renewal that hangs (#1285)", () => {
   });
 });
 
+describe("Login passkey in-flight renewal (#1487)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  });
+
+  async function startReturnRenewal() {
+    await readyWithFakeTimers();
+    const renewal = Promise.withResolvers<PasskeyCeremony>();
+    mockStart.mockImplementationOnce(() => renewal.promise);
+    setVisibility("hidden");
+    await settle(4.5 * 60_000);
+    act(() => setVisibility("visible"));
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    return renewal;
+  }
+
+  async function resolveBeforeCleanup(renewal: PromiseWithResolvers<PasskeyCeremony>, expected = 2) {
+    await act(async () => {
+      renewal.resolve(ceremony(expected));
+      await Promise.resolve();
+      await Promise.resolve();
+      vi.advanceTimersByTime(0);
+    });
+    expect(mockStart).toHaveBeenCalledTimes(expected);
+    expect(passkeyButton()).toBeEnabled();
+    expect(live().map((c) => c.publicKey)).toEqual([{ parsed: ceremony(expected).options }]);
+  }
+
+  it("asks once when the old ceremony expires while its renewal is in flight", async () => {
+    const renewal = await startReturnRenewal();
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(passkeyButton()).toBeDisabled();
+    await resolveBeforeCleanup(renewal);
+  });
+
+  it("asks once when visibility toggles while a renewal is in flight", async () => {
+    const renewal = await startReturnRenewal();
+    act(() => { setVisibility("hidden"); setVisibility("visible"); });
+    await resolveBeforeCleanup(renewal);
+  });
+
+  it("asks once when visibility toggles before passive cleanup clears the renewal listener", async () => {
+    await readyWithFakeTimers();
+    const renewal = Promise.withResolvers<PasskeyCeremony>();
+    mockStart.mockImplementationOnce(() => renewal.promise);
+    setVisibility("hidden");
+    await settle(4.5 * 60_000);
+
+    await act(async () => {
+      setVisibility("visible");
+      vi.advanceTimersByTime(0);
+      expect(mockStart).toHaveBeenCalledTimes(2);
+      setVisibility("hidden");
+      setVisibility("visible");
+      renewal.resolve(ceremony(2));
+      await Promise.resolve();
+      await Promise.resolve();
+      vi.advanceTimersByTime(0);
+    });
+
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(passkeyButton()).toBeEnabled();
+    expect(live().map((c) => c.publicKey)).toEqual([{ parsed: ceremony(2).options }]);
+  });
+
+  it.each([false, true])(
+    "asks once when a sign-in is refused during a renewal (visibility bounce: %s)",
+    async (bounceVisibility) => {
+      const prompt = Promise.withResolvers<unknown>();
+      modal = () => prompt.promise;
+      mockPasskeyLogin.mockRejectedValueOnce(new ApiError(401, "Auth.PasskeyRefused", i18n.t("errors:Auth.PasskeyRefused")));
+      await readyWithFakeTimers();
+      const renewal = Promise.withResolvers<PasskeyCeremony>();
+      mockStart.mockImplementationOnce(() => renewal.promise);
+      await settle(RENEW_MS);
+      expect(mockStart).toHaveBeenCalledTimes(2);
+
+      await act(async () => fireEvent.click(passkeyButton()));
+      await act(async () => prompt.resolve(credential("modal-cred")));
+      if (bounceVisibility) {
+        await settle(10);
+        act(() => { setVisibility("hidden"); setVisibility("visible"); });
+      }
+      await resolveBeforeCleanup(renewal);
+    },
+  );
+
+  it.each(["loading", "limited", "waiting"] as const)(
+    "asks once when a password attempt settles while a %s options request is in flight",
+    async (from) => {
+      const pending = Promise.withResolvers<PasskeyCeremony>();
+      let expected = 1;
+      if (from === "loading") {
+        mockStart.mockImplementationOnce(() => pending.promise);
+        await bootWithFakeTimers();
+      } else if (from === "limited") {
+        mockStart
+          .mockRejectedValueOnce(new ApiError(429, "Too Many Requests", "Too many.", { retryAfterSeconds: 60 }))
+          .mockImplementationOnce(() => pending.promise);
+        await bootWithFakeTimers();
+        await settle(61_000);
+        expected = 2;
+      } else {
+        await readyWithFakeTimers();
+        mockStart.mockRejectedValueOnce(new ApiError(503, "Service Unavailable", "Down."));
+        await settle(RENEW_MS);
+        expect(passkeyButton()).toBeDisabled();
+        mockStart.mockImplementationOnce(() => pending.promise);
+        await settle(RETRY_MS);
+        expected = 3;
+      }
+      mockLogin.mockRejectedValueOnce(new ApiError(401, "Auth.InvalidCredentials", "Invalid."));
+      expect(mockStart).toHaveBeenCalledTimes(expected);
+
+      fireEvent.change(screen.getByLabelText(/Farm code/), { target: { value: "default-farm" } });
+      fireEvent.change(emailField(), { target: { value: "owner@farm.co" } });
+      fireEvent.change(screen.getByLabelText(/Password/), { target: { value: "wrong" } });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:signIn") })));
+
+      await resolveBeforeCleanup(pending, expected);
+    },
+  );
+
+  it("renews at 4 minutes of page time on a visible page even if the wall clock steps back", async () => {
+    await readyWithFakeTimers();
+    vi.setSystemTime(Date.now() - 2 * 60_000);
+    await settle(RENEW_MS);
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(passkeyButton()).toBeEnabled();
+  });
+
+  it("re-arms expiry when its timer wakes before expiresAt, and disables the button once time is reached", async () => {
+    await readyWithFakeTimers();
+    mockStart.mockImplementationOnce(() => new Promise(() => {}));
+    await settle(RENEW_MS);
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(passkeyButton()).toBeEnabled();
+
+    const realNow = Date.now.bind(Date);
+    let lag = 100;
+    vi.spyOn(Date, "now").mockImplementation(() => realNow() - lag);
+    await settle(60_000);
+    expect(passkeyButton()).toBeEnabled();
+
+    lag = 0;
+    await settle(100);
+    expect(passkeyButton()).toBeDisabled();
+    expect(live()).toHaveLength(0);
+  });
+
+  it("retries immediately after a 429 with Retry-After 0 in the same tick", async () => {
+    mockStart
+      .mockRejectedValueOnce(new ApiError(429, "Too Many Requests", "Too many.", { retryAfterSeconds: 60 }))
+      .mockRejectedValueOnce(new ApiError(429, "Too Many Requests", "Too many.", { retryAfterSeconds: 0 }));
+    await readyWithFakeTimers();
+
+    await act(async () => {
+      vi.advanceTimersToNextTimer();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockStart).toHaveBeenCalledTimes(2);
+
+    await settle(0);
+    expect(mockStart).toHaveBeenCalledTimes(3);
+  });
+});
+
 // Record 1282 decision 11: the farm code is the one in the field when the
 // answer is sent, however long the browser took to give it.
 describe("Login passkey farm code at the time of the answer (#1285)", () => {
@@ -1160,13 +1329,18 @@ describe("Login passkey renewal around a sign-in (#1285)", () => {
   // The clock moved past the ceremony with no timer run, as after a sleep.
   it("opens no prompt for a ceremony the clock has expired before the expiry timer ran", async () => {
     await readyWithFakeTimers();
-    mockStart.mockImplementationOnce(() => new Promise(() => {}));
+    const next = Promise.withResolvers<PasskeyCeremony>();
+    mockStart.mockImplementationOnce(() => next.promise);
     vi.setSystemTime(Date.now() + 6 * 60_000);
 
     await act(async () => fireEvent.click(passkeyButton()));
 
     expect(get.mock.calls.filter(([init]) => init.mediation !== "conditional")).toHaveLength(0);
     expect(passkeyButton()).toBeDisabled();
+    await settle(0);
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    await act(async () => next.resolve(ceremony(2)));
+    expect(passkeyButton()).toBeEnabled();
   });
 
   // An autofill answer and a press before React renders again.
@@ -1205,5 +1379,25 @@ describe("Login passkey renewal around a sign-in (#1285)", () => {
 
     expect(get).toHaveBeenCalledTimes(1);
     expect(passkeyButton()).toBeDisabled();
+    expect(passkeyButton()).toHaveAccessibleDescription(i18n.t("auth:passkeyFarmCodeOptional"));
+  });
+
+  it("does not expire the ceremony while a passkey sign-in is in flight", async () => {
+    const prompt = Promise.withResolvers<unknown>();
+    modal = () => prompt.promise;
+    await readyWithFakeTimers();
+
+    await act(async () => fireEvent.click(passkeyButton()));
+    await settle(5.5 * 60_000);
+
+    expect(passkeyButton()).toBeDisabled();
+    expect(passkeyButton()).toHaveAccessibleDescription(i18n.t("auth:passkeyFarmCodeOptional"));
+    expect(mockStart).toHaveBeenCalledTimes(1);
+
+    mockStart.mockImplementationOnce(() => new Promise(() => {}));
+    await act(async () => prompt.resolve(null));
+    await settle(0);
+    expect(passkeyButton()).toHaveAccessibleDescription(i18n.t("auth:passkeyRenewing"));
+    expect(mockStart).toHaveBeenCalledTimes(2);
   });
 });
