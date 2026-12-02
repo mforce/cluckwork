@@ -194,6 +194,7 @@ describe("UsersPage passkey step-up (#1443)", () => {
 
   // Tied to the same AST walk as UsersPage.test.tsx so every new step-up
   // action needs both a password+code case and a passkey case.
+  // Cold AST walk over 278 production files measured 1,248 ms under idle V8 coverage (3,197 ms under full-suite load); 20s gives headroom on slower CI runners.
   it("covers every Users step-up action found by the AST walk", () => {
     const expected = [
       ...new Set(cases.map((c) => c.site)),
@@ -210,7 +211,7 @@ describe("UsersPage passkey step-up (#1443)", () => {
 
     expect(violations).toEqual([]);
     expect([...sites].sort()).toEqual(expected);
-  });
+  }, 20_000);
 
   it.each(cases)("%s confirms in one step with a passkey and keeps its normal submit label", async ({ open, fill, submit, verifyWrite }) => {
     await renderUsers({ passkey: "true" });

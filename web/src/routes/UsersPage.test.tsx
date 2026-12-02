@@ -4333,6 +4333,7 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
   // 407 "walk everything": every step-up flows through the single production
   // stepUp() call site in useStepUpProof.prove, and every `.prove()` action in
   // the SPA matches the callers above plus /connect and Account Security.
+  // Cold AST walk over 278 production files measured 1,431 ms under idle V8 coverage (5,648 ms under full-suite load); 20s gives headroom on slower CI runners.
   it("covers exactly the SPA's stepUp() call site and step-up actions", () => {
     expect(productionStepUpCallSites()).toEqual(["useStepUpProof.prove"]);
 
@@ -4349,5 +4350,5 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
 
     expect(violations).toEqual([]);
     expect([...sites].sort()).toEqual(expected);
-  });
+  }, 20_000);
 });

@@ -126,12 +126,13 @@ describe("isProductionSource", () => {
 
 describe("productionStepUpUses", () => {
   // #1443 — one production stepUp() call site in the entire SPA.
+  // Cold AST walk over 278 production files measured 1,085 ms under idle V8 coverage (3,093 ms under full-suite load); 20s gives headroom on slower CI runners.
   it("has useStepUpProof.prove as the single production stepUp() call site and no violations", () => {
     const { sites: found, violations } = productionStepUpUses();
 
     expect(violations).toEqual([]);
     expect(found).toEqual(["useStepUpProof.prove"]);
-  });
+  }, 20_000);
 });
 
 describe("stepUpProofCallers", () => {
@@ -166,6 +167,7 @@ describe("stepUpProofCallers", () => {
     )).toEqual({ sites: ["sneak"], violations: [] });
   });
 
+  // Cold walk when run in isolation with -t; see productionStepUpUses timeout note above.
   it("pins every production step-up hook and low-level passkey caller with no violations", () => {
     const startPasskey = productionStartStepUpPasskeyCallers();
     expect(startPasskey.violations).toEqual([]);
@@ -216,8 +218,9 @@ describe("stepUpProofCallers", () => {
       'import { startStepUpPasskey } from "../api/cluckwork";\nexport function DirectStartPage() { return startStepUpPasskey(); }',
       resolve(process.cwd(), "src/routes/DirectStartPage.tsx"),
     )).toEqual({ sites: ["DirectStartPage"], violations: [] });
-  });
+  }, 20_000);
 
+  // Cold walk when run in isolation with -t; see productionStepUpUses timeout note above.
   it("walks every .prove( and .assertPasskey( action keyed by file:function, supports EXCLUDED, and pins the exact production list", () => {
     const relFake = "routes/users/useFake.ts";
     const propPassed = stepUpActions(
@@ -334,5 +337,5 @@ describe("stepUpProofCallers", () => {
     expect(prod.assertPasskeySites).toEqual([
       "routes/account/ChangePasswordSection.tsx:ChangePasswordSection.onSubmit",
     ]);
-  });
+  }, 20_000);
 });
