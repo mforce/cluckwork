@@ -416,4 +416,20 @@ describe("UsersPage passkey step-up (#1443)", () => {
     fireEvent.click(within(dlg).getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
     expect(within(dlg).queryByText(i18n.t("auth:passkeyStepUpCancelled"))).not.toBeInTheDocument();
   });
+
+  it("latches passkeys off across sibling Users dialogs without remounting after a live 404 Passkeys.Off", async () => {
+    await renderUsers({ passkey: "true" });
+    mockAssertPasskey.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+
+    openInspectorAction(/worker@farm.test/, /^role$/i);
+    await act(async () => { fireEvent.click(within(dialog()).getByRole("button", { name: "Change role" })); });
+    expect(within(dialog()).getByRole("button", { name: "Change role" })).toBeDisabled();
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    // Opening a different dialog on the same mounted page already shows the off warning with submit disabled.
+    openInspectorAction(/worker@farm.test/, /^password$/i);
+    expect(within(dialog()).getByRole("note")).toHaveTextContent(i18n.t("auth:passkeyStepUpOff"));
+    expect(within(dialog()).getByRole("button", { name: "Set password" })).toBeDisabled();
+  });
 });

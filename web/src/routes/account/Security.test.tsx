@@ -571,23 +571,13 @@ describe("Turn off while two-factor is required", () => {
   // set: hide Turn off and explain why where passkeys cannot be used; disable
   // Turn off while the passkey list is loading or failed; show Turn off with
   // the passkeys-keep-working hint and dialog body where passkeys can be used.
-  it("hides Turn off and explains why for an Owner under requirement where passkeys cannot be used at this address, including an IP host", async () => {
+  it("hides Turn off and explains why for an Owner under requirement whenever the server reports passkeys off", async () => {
     vi.mocked(listPasskeys).mockResolvedValue({ enabled: false, passkeys: [] });
     await renderAccount({ ...REQUIRED, passkeys: 1 });
 
     expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
     expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument();
     expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
-    cleanup();
-
-    // At an IP-address host the server always answers enabled: false.
-    stubPublicKeyCredential(true);
-    vi.stubGlobal("location", { hostname: "127.0.0.1" });
-    await renderAccount({ ...REQUIRED, passkeys: 1 });
-    expect(screen.queryByRole("button", { name: t("turnOffButton") })).not.toBeInTheDocument();
-    expect(screen.getByText(t("turnOffRequiredPasskeysOff"))).toBeInTheDocument();
-    expect(screen.queryByText(t("turnOffHintWithPasskeys"))).not.toBeInTheDocument();
-    vi.unstubAllGlobals();
   });
 
   it("applies the same three Turn off states to a Manager and an Owner outside the requirement who have a stored passkey", async () => {

@@ -4345,7 +4345,7 @@ export const tl = {
       + "makakakita ng babala na naka-disable ang button ng kumpirmasyon kung saan hindi magagamit ang passkey. "
       + "Habang naka-on ang kinakailangan para sa Owner, hindi puwedeng alisin ng Owner ang huli niyang passkey "
       + "kung wala siyang authenticator app; puwede pa ring alisin ng ibang Owner ang mga passkey ng isang Owner "
-      + "sa Users screen, hiwalay sa pag-reset ng two-factor authentication.",
+      + "sa screen na Mga User, hiwalay sa pag-reset ng two-factor authentication.",
     glossaryResetTwoFactorTerm: "Pag-reset ng two-factor authentication",
     glossaryResetTwoFactorDef:
       "Inaalis ng isang Owner ang two-factor authentication ng ibang user para ma-set up niya ito ulit, "

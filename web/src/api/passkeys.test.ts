@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiGet, changePassword, setOnTokensChanged, setOnUnauthenticated, STEP_UP_HEADER, stepUp } from "./client";
-import type { PasskeyAnswer } from "./client";
 import { registerPasskey, removePasskey, removeUserPasskeys, startStepUpPasskey } from "./cluckwork";
 import { clearAccessToken, clearBoundAccount, getAccessToken, setAccessToken } from "../auth/tokenStore";
 import { freshCode } from "../test/codes";
+import { passkeyAnswer } from "../test/passkeys";
 import i18n from "../i18n";
 
 // #1284 — registering and removing your own passkey (record 1282 decisions
@@ -129,10 +129,6 @@ it("words a read whose session really ended with the same catalog text", async (
 // #1443 — step-up and change-password passkey transport. Every refusal on these
 // routes is 400, 404 or 429 (never 401), so a refused passkey never triggers a
 // refresh-and-resend.
-const passkeyAnswer = (): PasskeyAnswer => ({
-  ceremony: crypto.randomUUID(),
-  credential: { id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" } as unknown as AuthenticationResponseJSON,
-});
 
 describe("startStepUpPasskey", () => {
   it("POSTs {} to /auth/step-up/passkey-options with the bearer and forwards the signal", async () => {

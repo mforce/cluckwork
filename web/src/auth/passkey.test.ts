@@ -62,7 +62,7 @@ describe("assertStepUpPasskey", () => {
     mockStartStepUpPasskey.mockResolvedValueOnce({ ceremony, options: rawOptions });
     const parse = vi.fn((o: unknown) => ({ parsed: o }));
     const get = vi.fn().mockResolvedValueOnce({ toJSON: () => credJson });
-    vi.stubGlobal("PublicKeyCredential", { parseRequestOptionsFromJSON: parse, parseCreationOptionsFromJSON: vi.fn() });
+    stubPublicKeyCredential(true, parse);
     Object.defineProperty(navigator, "credentials", { value: { get }, configurable: true });
     const controller = new AbortController();
 

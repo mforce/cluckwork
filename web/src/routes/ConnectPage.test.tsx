@@ -671,8 +671,15 @@ describe("ConnectPage passkey step-up (#1443)", () => {
     await show(REQUEST, "Manager", { passkey: "true", two_factor: "true" });
 
     fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
-    expect(screen.getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") })).toBeInTheDocument();
+    const backBtn = screen.getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") });
+    expect(backBtn).toBeInTheDocument();
 
+    // Switching back returns to the passkey step-up prompt.
+    fireEvent.click(backBtn);
+    expect(screen.getByText(i18n.t("auth:passkeyStepUpIntro"))).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Authenticator code or recovery code/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
     const code = freshCode();
     const pw = crypto.randomUUID();
     fireEvent.change(screen.getByLabelText(/Authenticator code or recovery code/), { target: { value: code } });

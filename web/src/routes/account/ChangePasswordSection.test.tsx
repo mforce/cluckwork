@@ -160,6 +160,21 @@ describe("ChangePasswordSection (#1443)", () => {
     expect(onPasskeysOff).toHaveBeenCalledTimes(1);
   });
 
+  it("calls onPasskeysOff and shows no generic error when changePassword itself answers 404 Passkeys.Off", async () => {
+    auth.hasPasskey = true;
+    const onPasskeysOff = vi.fn();
+    mockAssertPasskey.mockResolvedValueOnce(passkeyAnswer());
+    mockChangePassword.mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Off."));
+
+    render(<ChangePasswordSection passkeysOff={false} onPasskeysOff={onPasskeysOff} />);
+    fillPasswords();
+    await act(async () => { fireEvent.click(submitButton()); });
+
+    expect(mockChangePassword).toHaveBeenCalledTimes(1);
+    expect(onPasskeysOff).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("aborts in-flight passkey assertion on unmount and at sign-out", async () => {
     auth.hasPasskey = true;
     let signal: AbortSignal | undefined;
