@@ -1,16 +1,23 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  applyActionExclusions,
+  assertStepUpPasskeyCallers,
   isProductionSource,
+  productionAssertStepUpPasskeyCallers,
+  productionStartStepUpPasskeyCallers,
   productionStepUpActions,
   productionStepUpDialogCallers,
   productionStepUpPasskeyCallers,
   productionStepUpProofCallers,
+  productionStepUpProofCoreCallers,
   productionStepUpUses,
+  startStepUpPasskeyCallers,
   stepUpActions,
   stepUpDialogCallers,
   stepUpPasskeyCallers,
   stepUpProofCallers,
+  stepUpProofCoreCallers,
   stepUpUses,
 } from "./stepUpCallers";
 
@@ -108,7 +115,7 @@ describe("stepUpUses: every other use is a violation", () => {
 });
 
 describe("isProductionSource", () => {
-  it.each(["routes/a.ts", "routes/a.tsx", "routes/a.mts", "routes/a.cts", "routes/a.js", "routes/a.jsx", "vite-env.d.ts"])("reads %s", (path) => {
+  it.each(["routes/a.ts", "routes/a.tsx", "routes/a.mts", "routes/a.cts", "routes/a.js", "routes/a.jsx", "vite-env.d.ts", "routes/sneak.test.helpers.ts"])("reads %s", (path) => {
     expect(isProductionSource(path)).toBe(true);
   });
 
@@ -159,7 +166,19 @@ describe("stepUpProofCallers", () => {
     )).toEqual({ sites: ["sneak"], violations: [] });
   });
 
-  it("pins every production useStepUpProof, useStepUpPasskey, and useStepUpDialog caller with no violations", () => {
+  it("pins every production step-up hook and low-level passkey caller with no violations", () => {
+    const startPasskey = productionStartStepUpPasskeyCallers();
+    expect(startPasskey.violations).toEqual([]);
+    expect(startPasskey.sites).toEqual(["assertStepUpPasskey"]);
+
+    const assertPasskey = productionAssertStepUpPasskeyCallers();
+    expect(assertPasskey.violations).toEqual([]);
+    expect(assertPasskey.sites).toEqual(["useStepUpProofCore.assertPasskey"]);
+
+    const core = productionStepUpProofCoreCallers();
+    expect(core.violations).toEqual([]);
+    expect(core.sites.sort()).toEqual(["useStepUpPasskey", "useStepUpProof"]);
+
     const proof = productionStepUpProofCallers();
     expect(proof.violations).toEqual([]);
     expect(proof.sites.sort()).toEqual([
@@ -185,28 +204,41 @@ describe("stepUpProofCallers", () => {
       "export function useStepUpPasskey() { return {}; }\nexport function useBypass() { return useStepUpPasskey(); }",
       resolve(process.cwd(), "src/components/useStepUpProof.ts"),
     )).toEqual({ sites: ["useBypass"], violations: [] });
+    expect(stepUpProofCoreCallers(
+      "function useStepUpProofCore() { return {}; }\nexport function useSneak() { return useStepUpProofCore(); }",
+      resolve(process.cwd(), "src/components/useStepUpProof.ts"),
+    )).toEqual({ sites: ["useSneak"], violations: [] });
+    expect(assertStepUpPasskeyCallers(
+      'import { assertStepUpPasskey } from "../auth/passkey";\nexport function DirectAssertPage() { return assertStepUpPasskey(); }',
+      resolve(process.cwd(), "src/routes/DirectAssertPage.tsx"),
+    )).toEqual({ sites: ["DirectAssertPage"], violations: [] });
+    expect(startStepUpPasskeyCallers(
+      'import { startStepUpPasskey } from "../api/cluckwork";\nexport function DirectStartPage() { return startStepUpPasskey(); }',
+      resolve(process.cwd(), "src/routes/DirectStartPage.tsx"),
+    )).toEqual({ sites: ["DirectStartPage"], violations: [] });
   });
 
-  it("walks every .prove( and .assertPasskey( action by name regardless of receiver, and fails closed on aliases or computed accesses", () => {
+  it("walks every .prove( and .assertPasskey( action keyed by file:function, supports EXCLUDED, and pins the exact production list", () => {
+    const relFake = "routes/users/useFake.ts";
     const propPassed = stepUpActions(
       "export function CreateUserDialog({ proof }: { proof: any }) { async function onSneak() { await proof.prove(); } }",
       CALLER_FILE,
     );
-    expect(propPassed).toEqual({ sites: ["CreateUserDialog.onSneak"], assertPasskeySites: [], violations: [] });
+    expect(propPassed).toEqual({ sites: [`${relFake}:CreateUserDialog.onSneak`], assertPasskeySites: [], violations: [] });
 
     const returnedHandle = stepUpActions(
       "export function UsersPage() { return () => void create.proof.prove(); }",
       CALLER_FILE,
     );
-    expect(returnedHandle).toEqual({ sites: ["UsersPage"], assertPasskeySites: [], violations: [] });
+    expect(returnedHandle).toEqual({ sites: [`${relFake}:UsersPage`], assertPasskeySites: [], violations: [] });
 
     const assertCall = stepUpActions(
       "export function useChangeRole() { async function onSneak() { await proof.assertPasskey(); } }",
       CALLER_FILE,
     );
     expect(assertCall).toEqual({
-      sites: ["useChangeRole.onSneak"],
-      assertPasskeySites: ["useChangeRole.onSneak"],
+      sites: [`${relFake}:useChangeRole.onSneak`],
+      assertPasskeySites: [`${relFake}:useChangeRole.onSneak`],
       violations: [],
     });
 
@@ -214,15 +246,15 @@ describe("stepUpProofCallers", () => {
       "export function useFake() { const { prove: runProof } = d; async function onGo() { await runProof(); } }",
       CALLER_FILE,
     );
-    expect(destructured).toEqual({ sites: ["useFake.onGo"], assertPasskeySites: [], violations: [] });
+    expect(destructured).toEqual({ sites: [`${relFake}:useFake.onGo`], assertPasskeySites: [], violations: [] });
 
     const staticComputed = stepUpActions(
       'export function useFake() { async function onGo() { await p["prove"](); await p[`assertPasskey`](); } }',
       CALLER_FILE,
     );
     expect(staticComputed).toEqual({
-      sites: ["useFake.onGo", "useFake.onGo"],
-      assertPasskeySites: ["useFake.onGo"],
+      sites: [`${relFake}:useFake.onGo`, `${relFake}:useFake.onGo`],
+      assertPasskeySites: [`${relFake}:useFake.onGo`],
       violations: [],
     });
 
@@ -231,10 +263,40 @@ describe("stepUpProofCallers", () => {
     expect(stepUpActions('export function f(p: any) { const m = "prove"; return p[m](); }', CALLER_FILE).violations.length).toBeGreaterThan(0);
     expect(stepUpActions('export function f(p: any) { const k = "prove"; const { [k]: fn } = p; return fn(); }', CALLER_FILE).violations.length).toBeGreaterThan(0);
 
+    // EXCLUDED subtracts listed unrelated sites and flags stale keys as violations.
+    const unrelated = stepUpActions(
+      "export function checked(v: { prove: () => boolean }) { return v.prove(); }",
+      resolve(process.cwd(), "src/lib/verifier.ts"),
+    );
+    expect(unrelated.sites).toEqual(["lib/verifier.ts:checked"]);
+    expect(applyActionExclusions(unrelated, { "lib/verifier.ts:checked": "unrelated math helper" })).toEqual({
+      sites: [],
+      assertPasskeySites: [],
+      violations: [],
+    });
+    expect(applyActionExclusions(unrelated, { "lib/gone.ts:old": "stale" }).violations).toEqual([
+      "EXCLUDED:lib/gone.ts:old: stale exclusion (site not found by walk)",
+    ]);
+
     const prod = productionStepUpActions();
     expect(prod.violations).toEqual([]);
-    expect(prod.sites.length).toBeGreaterThanOrEqual(13);
-    expect(new Set(prod.sites).size).toBeGreaterThanOrEqual(12);
-    expect(prod.assertPasskeySites).toEqual(["ChangePasswordSection.onSubmit"]);
+    expect([...prod.sites].sort()).toEqual([
+      "routes/ConnectPage.tsx:ConnectPage.allow",
+      "routes/account/ChangePasswordSection.tsx:ChangePasswordSection.onSubmit",
+      "routes/account/usePasskeys.ts:usePasskeys.onStepUp",
+      "routes/account/useTwoFactor.ts:useTwoFactor.onProof",
+      "routes/account/useTwoFactor.ts:useTwoFactor.onProof",
+      "routes/users/useChangeEmail.ts:useChangeEmail.onChangeEmail",
+      "routes/users/useChangeRole.ts:useChangeRole.onChangeRole",
+      "routes/users/useCreateUser.ts:useCreateUser.onCreate",
+      "routes/users/useDisableEnable.ts:useDisableEnable.onSubmitStepUp",
+      "routes/users/useFactorReset.ts:useFactorReset.onReset",
+      "routes/users/useFlockAccess.ts:useFlockAccess.onAssign",
+      "routes/users/useFlockAccess.ts:useFlockAccess.onUnassign",
+      "routes/users/useSetPassword.ts:useSetPassword.onSetPassword",
+    ]);
+    expect(prod.assertPasskeySites).toEqual([
+      "routes/account/ChangePasswordSection.tsx:ChangePasswordSection.onSubmit",
+    ]);
   });
 });

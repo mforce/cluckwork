@@ -1,25 +1,39 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, extname, resolve, sep } from "node:path";
+import { dirname, extname, relative, resolve, sep } from "node:path";
 import { parse } from "@babel/parser";
 
-// #1279 — the walk behind the step-up caller guard in UsersPage.test.tsx.
-// It does not list the call shapes it accepts and trust the rest. It takes
-// every name bound by an import from an API module (stepUp by any alias, and
-// each namespace import) and requires each use of it to be a stepUp call.
-// Anything else is a violation, so a new shape fails instead of escaping.
+// #1279/#1443 — the AST walk behind the step-up caller guards.
+// `symbolUses` takes every name bound by an import from a tracked module
+// (stepUp, startStepUpPasskey, assertStepUpPasskey, useStepUpProofCore,
+// useStepUpProof, useStepUpPasskey, useStepUpDialog) and requires each use
+// to be a direct call. `stepUpActions` walks every `.prove(` and
+// `.assertPasskey(` call across production source under web/src by name,
+// keyed by `relativePath:enclosingFunction`.
 //
-// The walk has no scope analysis: a local that shadows one of those names is
-// reported too. That only ever fails closed.
+// Known limits of this static AST walk (by design, without type info):
+// - No scope analysis: a local that shadows a tracked import is reported
+//   (fails closed).
+// - Computed member calls (`obj[expr]()`) and computed destructuring
+//   (`const { [k]: fn } = obj`) fail closed, but a computed property read into
+//   a variable (`const fn = proof[k]; fn()`) or `Reflect.get(proof, "prove")`
+//   followed by a call is not seen (S8, S9, Gemini shape 1).
+// - The direct URL scan matches the literal `"/auth/step-up"` only, not
+//   concatenation (`"/auth/" + "step-up"`) or a trailing slash (S10, S11).
+// - Production code importing a helper under `web/src/test/` is not walked
+//   (Gemini P3-2).
 
 export const SRC = resolve(process.cwd(), "src");
 const API_DIR = resolve(SRC, "api") + sep;
 const API_MODULES = new Set([resolve(SRC, "api/client"), resolve(SRC, "api/session")]);
+const PASSKEY_API_MODULES = new Set([resolve(SRC, "api/cluckwork"), resolve(SRC, "api/cluckwork/passkeys")]);
+const PASSKEY_AUTH_MODULES = new Set([resolve(SRC, "auth/passkey")]);
 const PROOF_HOOK_MODULE = resolve(SRC, "components/useStepUpProof");
 const DIALOG_HOOK_MODULE = resolve(SRC, "components/useStepUpDialog");
 const PROOF_HOOK_MODULES = new Set([PROOF_HOOK_MODULE]);
 const DIALOG_HOOK_MODULES = new Set([DIALOG_HOOK_MODULE]);
-// The one module allowed to pass stepUp on: the API's public face.
+// Modules allowed to re-export tracked API functions as the API's public face.
 const REEXPORTER = resolve(SRC, "api/client.ts");
+const CLUCKWORK_REEXPORTER = resolve(SRC, "api/cluckwork.ts");
 // Defining file for prove() and assertPasskey(): only prove()'s own call to
 // assertPasskey() is excluded from action sites.
 const PROOF_HOOK_FILE = resolve(SRC, "components/useStepUpProof.ts");
@@ -31,7 +45,14 @@ const DIALOG_WRAPPER = resolve(SRC, "components/useStepUpDialog.ts");
 const I18N_LOADER = resolve(SRC, "i18n/index.ts");
 const ACTION_NAMES = new Set(["prove", "assertPasskey"]);
 
+// Unrelated `.prove(` or `.assertPasskey(` sites under web/src, keyed by
+// `relativePath:enclosingFunction` with a reason. Subtracted from
+// productionStepUpActions(); any key that no longer matches a walked site is
+// reported as a violation so exclusions cannot go stale.
+export const EXCLUDED: Record<string, string> = {};
+
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
+const TEST_FILE = /\.test\.tsx?$/;
 
 // The module an import or export names, with any .ts/.js-style ending
 // dropped, or null for a package import.
@@ -99,6 +120,27 @@ const STEP_UP_TARGET: WalkTarget = {
   symbol: "stepUp",
   reexporter: REEXPORTER,
   skipDynamicInDir: API_DIR,
+};
+
+const START_STEP_UP_PASSKEY_TARGET: WalkTarget = {
+  modules: PASSKEY_API_MODULES,
+  symbol: "startStepUpPasskey",
+  reexporter: CLUCKWORK_REEXPORTER,
+  skipDynamicInDir: API_DIR,
+};
+
+const ASSERT_STEP_UP_PASSKEY_TARGET: WalkTarget = {
+  modules: PASSKEY_AUTH_MODULES,
+  symbol: "assertStepUpPasskey",
+  reexporter: null,
+  skipDynamicInDir: null,
+};
+
+const CORE_HOOK_TARGET: WalkTarget = {
+  modules: PROOF_HOOK_MODULES,
+  symbol: "useStepUpProofCore",
+  reexporter: null,
+  skipDynamicInDir: null,
 };
 
 const PROOF_HOOK_TARGET: WalkTarget = {
@@ -307,11 +349,13 @@ function staticKeyName(key: Node | undefined, computed: boolean): string | null 
 
 // Plain name walk: finds every `.prove(` and `.assertPasskey(` call (including
 // destructured bindings and static computed literals) across production code,
-// whatever receiver it is called on, keyed by enclosing function. Fails closed
-// on non-call reads, unreadable computed calls, and computed destructuring.
+// whatever receiver it is called on, keyed by `relativePath:enclosingFunction`.
+// Fails closed on non-call reads, unreadable computed calls, and computed
+// destructuring (see header comment for known limits).
 export function stepUpActions(source: string, file: string): StepUpActionWalk {
   const { body } = parseModule(source, file);
   const at = (node: Node) => node.loc?.start.line ?? 0;
+  const rel = relative(SRC, file).replaceAll("\\", "/");
   const sites: string[] = [];
   const assertPasskeySites: string[] = [];
   const violations: string[] = [];
@@ -319,7 +363,7 @@ export function stepUpActions(source: string, file: string): StepUpActionWalk {
   const bindingNodes = new Set<Node>();
 
   const recordSite = (actionName: string, names: string[]) => {
-    const site = names.join(".") || "<top-level>";
+    const site = `${rel}:${names.join(".") || "<top-level>"}`;
     sites.push(site);
     if (actionName === "assertPasskey") assertPasskeySites.push(site);
   };
@@ -420,6 +464,15 @@ export function stepUpActions(source: string, file: string): StepUpActionWalk {
 export const stepUpUses = (source: string, file: string): StepUpUses =>
   symbolUses(source, file, STEP_UP_TARGET);
 
+export const startStepUpPasskeyCallers = (source: string, file: string): StepUpUses =>
+  symbolUses(source, file, START_STEP_UP_PASSKEY_TARGET);
+
+export const assertStepUpPasskeyCallers = (source: string, file: string): StepUpUses =>
+  symbolUses(source, file, ASSERT_STEP_UP_PASSKEY_TARGET);
+
+export const stepUpProofCoreCallers = (source: string, file: string): StepUpUses =>
+  symbolUses(source, file, CORE_HOOK_TARGET);
+
 export const stepUpProofCallers = (source: string, file: string): StepUpUses =>
   symbolUses(source, file, PROOF_HOOK_TARGET);
 
@@ -429,9 +482,10 @@ export const stepUpPasskeyCallers = (source: string, file: string): StepUpUses =
 export const stepUpDialogCallers = (source: string, file: string): StepUpUses =>
   symbolUses(source, file, DIALOG_HOOK_TARGET);
 
-// A path under src/ the walk reads: any .ts/.js-style module outside tests.
+// A path under src/ the walk reads: any .ts/.js-style module outside real
+// Vitest test files (*.test.ts, *.test.tsx) and the test/ helper folder.
 export const isProductionSource = (path: string) =>
-  SOURCE_FILE.test(path) && !path.includes(".test.") && !path.startsWith(`test${sep}`);
+  SOURCE_FILE.test(path) && !TEST_FILE.test(path) && !path.startsWith(`test${sep}`);
 
 export function productionSources(): string[] {
   return readdirSync(SRC, { recursive: true, encoding: "utf8" })
@@ -455,6 +509,15 @@ export const productionStepUpUses = () => productionUsesOf(STEP_UP_TARGET);
 
 export const productionStepUpCallSites = () => productionStepUpUses().sites;
 
+// Every production startStepUpPasskey() caller (pinned to auth/passkey.ts).
+export const productionStartStepUpPasskeyCallers = () => productionUsesOf(START_STEP_UP_PASSKEY_TARGET);
+
+// Every production assertStepUpPasskey() caller (pinned to useStepUpProofCore).
+export const productionAssertStepUpPasskeyCallers = () => productionUsesOf(ASSERT_STEP_UP_PASSKEY_TARGET);
+
+// Every production useStepUpProofCore() caller (pinned to useStepUpProof & useStepUpPasskey).
+export const productionStepUpProofCoreCallers = () => productionUsesOf(CORE_HOOK_TARGET);
+
 // Every production useStepUpProof() caller, and every other use as "file:line: what".
 export const productionStepUpProofCallers = () => productionUsesOf(PROOF_HOOK_TARGET);
 
@@ -464,8 +527,24 @@ export const productionStepUpPasskeyCallers = () => productionUsesOf(PASSKEY_HOO
 // Every production useStepUpDialog() caller, and every other use as "file:line: what".
 export const productionStepUpDialogCallers = () => productionUsesOf(DIALOG_HOOK_TARGET);
 
-// Every production `.prove(` and `.assertPasskey(` action site across web/src.
-export function productionStepUpActions(): StepUpActionWalk {
+// Subtracts listed exclusions from a walk result and flags any exclusion key
+// that did not match a walked site so exclusions cannot go stale.
+export function applyActionExclusions(walk: StepUpActionWalk, excluded: Record<string, string> = EXCLUDED): StepUpActionWalk {
+  const seen = new Set(walk.sites);
+  const excludedKeys = new Set(Object.keys(excluded));
+  const stale = [...excludedKeys]
+    .filter((key) => !seen.has(key))
+    .map((key) => `EXCLUDED:${key}: stale exclusion (site not found by walk)`);
+  return {
+    sites: walk.sites.filter((site) => !excludedKeys.has(site)),
+    assertPasskeySites: walk.assertPasskeySites.filter((site) => !excludedKeys.has(site)),
+    violations: [...walk.violations, ...stale],
+  };
+}
+
+// Every production `.prove(` and `.assertPasskey(` action site across web/src,
+// minus EXCLUDED (failing closed on any stale exclusion).
+export function productionStepUpActions(excluded: Record<string, string> = EXCLUDED): StepUpActionWalk {
   const all: StepUpActionWalk = { sites: [], assertPasskeySites: [], violations: [] };
   for (const file of productionSources()) {
     const { sites, assertPasskeySites, violations } = stepUpActions(readFileSync(file, "utf8"), file);
@@ -473,5 +552,5 @@ export function productionStepUpActions(): StepUpActionWalk {
     all.assertPasskeySites.push(...assertPasskeySites);
     all.violations.push(...violations.map((v) => `${file.slice(SRC.length + 1)}:${v}`));
   }
-  return all;
+  return applyActionExclusions(all, excluded);
 }

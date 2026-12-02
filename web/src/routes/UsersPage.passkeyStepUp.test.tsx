@@ -123,7 +123,7 @@ describe("UsersPage passkey step-up (#1443)", () => {
     verifyWrite: () => void;
   }[] = [
     {
-      site: "useCreateUser.onCreate",
+      site: "routes/users/useCreateUser.ts:useCreateUser.onCreate",
       name: "Create user",
       open: () => { fireEvent.click(screen.getByRole("button", { name: "New user" })); },
       fill: () => {
@@ -134,7 +134,7 @@ describe("UsersPage passkey step-up (#1443)", () => {
       verifyWrite: () => expect(createUser).toHaveBeenCalledTimes(1),
     },
     {
-      site: "useSetPassword.onSetPassword",
+      site: "routes/users/useSetPassword.ts:useSetPassword.onSetPassword",
       name: "Set password",
       open: () => openInspectorAction(/worker@farm.test/, /^password$/i),
       fill: () => {
@@ -146,14 +146,14 @@ describe("UsersPage passkey step-up (#1443)", () => {
       verifyWrite: () => expect(setUserPassword).toHaveBeenCalledTimes(1),
     },
     {
-      site: "useChangeRole.onChangeRole",
+      site: "routes/users/useChangeRole.ts:useChangeRole.onChangeRole",
       name: "Change role",
       open: () => openInspectorAction(/worker@farm.test/, /^role$/i),
       submit: "Change role",
       verifyWrite: () => expect(changeUserRole).toHaveBeenCalledTimes(1),
     },
     {
-      site: "useChangeEmail.onChangeEmail",
+      site: "routes/users/useChangeEmail.ts:useChangeEmail.onChangeEmail",
       name: "Change email",
       open: () => openInspectorAction(/worker@farm.test/, /change email/i),
       fill: () => {
@@ -163,28 +163,28 @@ describe("UsersPage passkey step-up (#1443)", () => {
       verifyWrite: () => expect(changeUserEmail).toHaveBeenCalledTimes(1),
     },
     {
-      site: "useDisableEnable.onSubmitStepUp",
+      site: "routes/users/useDisableEnable.ts:useDisableEnable.onSubmitStepUp",
       name: "Disable user",
       open: () => openInspectorAction(/worker@farm.test/, /^disable$/i),
       submit: "Disable",
       verifyWrite: () => expect(disableUser).toHaveBeenCalledTimes(1),
     },
     {
-      site: "useDisableEnable.onSubmitStepUp",
+      site: "routes/users/useDisableEnable.ts:useDisableEnable.onSubmitStepUp",
       name: "Enable user",
       open: () => openInspectorAction(/disabled@farm.test/, /^enable$/i),
       submit: "Enable",
       verifyWrite: () => expect(enableUser).toHaveBeenCalledTimes(1),
     },
     {
-      site: "useFactorReset.onReset",
+      site: "routes/users/useFactorReset.ts:useFactorReset.onReset",
       name: "Reset two-factor",
       open: () => openInspectorAction(/worker@farm.test/, /reset two-factor/i),
       submit: "Reset two-factor",
       verifyWrite: () => expect(resetUserTwoFactor).toHaveBeenCalledTimes(1),
     },
     {
-      site: "useFactorReset.onReset",
+      site: "routes/users/useFactorReset.ts:useFactorReset.onReset",
       name: "Remove passkeys",
       open: () => openInspectorAction(/worker@farm.test/, /remove passkeys/i),
       submit: "Remove passkeys",
@@ -195,21 +195,21 @@ describe("UsersPage passkey step-up (#1443)", () => {
   // Tied to the same AST walk as UsersPage.test.tsx so every new step-up
   // action needs both a password+code case and a passkey case.
   it("covers every Users step-up action found by the AST walk", () => {
-    const covered = new Set([
-      ...cases.map((c) => c.site),
-      "useFlockAccess.onAssign",
-      "useFlockAccess.onUnassign",
-      "ConnectPage.allow",
-      "ChangePasswordSection.onSubmit",
-      "useTwoFactor.onProof",
-      "usePasskeys.onStepUp",
-    ]);
+    const expected = [
+      ...new Set(cases.map((c) => c.site)),
+      "routes/users/useFlockAccess.ts:useFlockAccess.onAssign",
+      "routes/users/useFlockAccess.ts:useFlockAccess.onUnassign",
+      "routes/ConnectPage.tsx:ConnectPage.allow",
+      "routes/account/ChangePasswordSection.tsx:ChangePasswordSection.onSubmit",
+      "routes/account/usePasskeys.ts:usePasskeys.onStepUp",
+      // useTwoFactor.onProof calls prove() in both its start and regenerate/turn-off branches.
+      "routes/account/useTwoFactor.ts:useTwoFactor.onProof",
+      "routes/account/useTwoFactor.ts:useTwoFactor.onProof",
+    ].sort();
     const { sites, violations } = productionStepUpActions();
-    const found = new Set(sites);
 
     expect(violations).toEqual([]);
-    expect([...found].filter((site) => !covered.has(site))).toEqual([]);
-    expect([...covered].filter((site) => !found.has(site))).toEqual([]);
+    expect([...sites].sort()).toEqual(expected);
   });
 
   it.each(cases)("%s confirms in one step with a passkey and keeps its normal submit label", async ({ open, fill, submit, verifyWrite }) => {

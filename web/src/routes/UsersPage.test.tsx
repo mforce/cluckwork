@@ -4070,36 +4070,36 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
   // logout effect closes.
   type Caller = { site: string; open: () => Promise<void> | void; submit: string; closesOnLogout?: true };
   const callers: Caller[] = [
-    { site: "useCreateUser.onCreate", submit: "Create user", open: () => {
+    { site: "routes/users/useCreateUser.ts:useCreateUser.onCreate", submit: "Create user", open: () => {
       openCreate();
       fill("Email *", "new@farm.test");
       fireEvent.change(within(dialog()).getAllByLabelText(/Password/)[0]!, { target: { value: newPassword } });
     } },
-    { site: "useSetPassword.onSetPassword", submit: "Set password", open: () => {
+    { site: "routes/users/useSetPassword.ts:useSetPassword.onSetPassword", submit: "Set password", open: () => {
       inspector(/worker@farm.test/, "password");
       fill(/New password/, newPassword);
       fill(/Confirm new password/, newPassword);
     } },
-    { site: "useChangeRole.onChangeRole", submit: "Change role", open: () => {
+    { site: "routes/users/useChangeRole.ts:useChangeRole.onChangeRole", submit: "Change role", open: () => {
       fireEvent.click(within(screen.getByRole("row", { name: /worker@farm.test/, hidden: true }))
         .getByRole("button", { name: "role", hidden: true }));
       fill("Role", "Manager");
     } },
-    { site: "useChangeEmail.onChangeEmail", submit: "Change email", closesOnLogout: true, open: () => {
+    { site: "routes/users/useChangeEmail.ts:useChangeEmail.onChangeEmail", submit: "Change email", closesOnLogout: true, open: () => {
       inspector(/worker@farm.test/, "change email");
       fill("Login email", "moved@farm.test");
     } },
-    { site: "useDisableEnable.onSubmitStepUp", submit: "Disable", open: () => inspector(/worker@farm.test/, "disable") },
-    { site: "useDisableEnable.onSubmitStepUp", submit: "Enable", open: () => inspector(/disabled@farm.test/, "enable") },
-    { site: "useFactorReset.onReset", submit: "Reset two-factor", open: () => inspector(/enrolled@farm.test/, "reset two-factor") },
-    { site: "useFactorReset.onReset", submit: "Remove passkeys", open: () => inspector(/passkeys@farm.test/, "remove passkeys") },
-    { site: "useFlockAccess.onAssign", submit: "Assign flock", open: async () => {
+    { site: "routes/users/useDisableEnable.ts:useDisableEnable.onSubmitStepUp", submit: "Disable", open: () => inspector(/worker@farm.test/, "disable") },
+    { site: "routes/users/useDisableEnable.ts:useDisableEnable.onSubmitStepUp", submit: "Enable", open: () => inspector(/disabled@farm.test/, "enable") },
+    { site: "routes/users/useFactorReset.ts:useFactorReset.onReset", submit: "Reset two-factor", open: () => inspector(/enrolled@farm.test/, "reset two-factor") },
+    { site: "routes/users/useFactorReset.ts:useFactorReset.onReset", submit: "Remove passkeys", open: () => inspector(/passkeys@farm.test/, "remove passkeys") },
+    { site: "routes/users/useFlockAccess.ts:useFlockAccess.onAssign", submit: "Assign flock", open: async () => {
       setAssignmentsFor("u-w", []);
       await act(async () => { inspector(/worker@farm.test/, "flocks"); });
       await screen.findByText(/account-wide access/);
       await pickFlock("Coop B");
     } },
-    { site: "useFlockAccess.onUnassign", submit: "remove", open: async () => {
+    { site: "routes/users/useFlockAccess.ts:useFlockAccess.onUnassign", submit: "remove", open: async () => {
       await act(async () => { inspector(/worker@farm.test/, "flocks"); });
       await screen.findByRole("listitem");
     } },
@@ -4271,7 +4271,7 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
   // dialog with nothing above (Enable) opens without one.
   it("rules the proof off from the warning in Disable, and draws no rule under Enable's title", async () => {
     await renderReady(ADMIN);
-    await caller("useDisableEnable.onSubmitStepUp").open();
+    await caller("routes/users/useDisableEnable.ts:useDisableEnable.onSubmitStepUp").open();
     expect(within(dialog()).getByRole("separator")).toBeInTheDocument();
     fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
 
@@ -4304,7 +4304,7 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
       .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work.", { sentAuthenticatorCode: true }))
       .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work."));
     await renderReady({ ...ADMIN, two_factor: "true" });
-    await caller("useSetPassword.onSetPassword").open();
+    await caller("routes/users/useSetPassword.ts:useSetPassword.onSetPassword").open();
 
     proveEnrolled(freshCode());
     await press("Set password");
@@ -4322,7 +4322,7 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
     mockStepUp.mockRejectedValue(new ApiError(429, "Auth.SecondFactorThrottled", "Too many.", { retryAfterSeconds: 3 * 3600 }));
     await renderReady({ ...ADMIN, two_factor: "true" });
 
-    await caller("useSetPassword.onSetPassword").open();
+    await caller("routes/users/useSetPassword.ts:useSetPassword.onSetPassword").open();
     proveEnrolled(freshCode());
     await press("Set password");
 
@@ -4336,18 +4336,18 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
   it("covers exactly the SPA's stepUp() call site and step-up actions", () => {
     expect(productionStepUpCallSites()).toEqual(["useStepUpProof.prove"]);
 
-    const covered = new Set([
-      ...callers.map((c) => c.site),
-      "ConnectPage.allow",
-      "ChangePasswordSection.onSubmit",
-      "useTwoFactor.onProof",
-      "usePasskeys.onStepUp",
-    ]);
+    const expected = [
+      ...new Set(callers.map((c) => c.site)),
+      "routes/ConnectPage.tsx:ConnectPage.allow",
+      "routes/account/ChangePasswordSection.tsx:ChangePasswordSection.onSubmit",
+      "routes/account/usePasskeys.ts:usePasskeys.onStepUp",
+      // useTwoFactor.onProof calls prove() in both its start and regenerate/turn-off branches.
+      "routes/account/useTwoFactor.ts:useTwoFactor.onProof",
+      "routes/account/useTwoFactor.ts:useTwoFactor.onProof",
+    ].sort();
     const { sites, violations } = productionStepUpActions();
-    const found = new Set(sites);
 
     expect(violations).toEqual([]);
-    expect([...found].filter((site) => !covered.has(site))).toEqual([]);
-    expect([...covered].filter((site) => !found.has(site))).toEqual([]);
+    expect([...sites].sort()).toEqual(expected);
   });
 });
