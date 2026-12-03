@@ -9,12 +9,18 @@
 //
 // A conditional (autofill) request is answered only if the authenticator's
 // presence simulation is on when the request starts. So every case loads the
-// page with it off, and turns it on before the request it means to answer.
+// page with it off, waits for any initial conditional request it means to
+// ignore to start (usePasskeySignIn awaits isConditionalMediationAvailable
+// first), and only then turns presence on before the request it means to answer.
 //
 // Renewal: Playwright's page clock moves only the page, not the server, so the
 // cases count the options requests rather than wait out a real ceremony.
 
-import type { CDPSession, Page, Request } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Page, Request } from "@playwright/test";
 import { expect, submitSignIn, test } from "../src/fixtures";
 import { owner, twoFactorOwner } from "../src/cast";
 import { tEn } from "../src/i18n";
@@ -25,35 +31,80 @@ if (!PASSKEY_BASE_URL && process.env.CI)
 
 const OPTIONS = "/api/v1/auth/login/passkey/options";
 const SIGN_IN = "/api/v1/auth/login/passkey";
+const MAX_SIGN_COUNT = 0xffffffff;
+const OUT_DIR = fileURLToPath(new URL("../../out", import.meta.url));
+const SIGN_COUNT_FILE = join(OUT_DIR, "passkey-signcount.json");
 const toBase64 = (b64url: string) => Buffer.from(b64url, "base64url").toString("base64");
 
 test.use({ baseURL: PASSKEY_BASE_URL });
 test.skip(!PASSKEY_BASE_URL, "PASSKEY_BASE_URL is unset; start the TLS proxy (tools/verify/features/mcp.md).");
 
 interface Authenticator {
-  cdp: CDPSession;
-  id: string;
   presence: (on: boolean) => Promise<void>;
+  waitForAutofill: () => Promise<void>;
 }
 
 // The server refuses a sign count at or below the one it stored, as a cloned
-// authenticator (G8.6), and each test makes a new virtual authenticator. So
-// the count starts from the clock, above any earlier run's, and each test
-// carries its last count to the next.
-let signCount = Math.floor(Date.now() / 1000);
-let current: Authenticator | null = null;
+// authenticator (G8.6), and each test makes a new virtual authenticator. Each
+// --repeat-each iteration and each in-playwright-image.sh container run also
+// starts a fresh worker process, so the last count for this credential is
+// persisted in git-ignored tools/simulation/out/ alongside the clock floor.
+// reset.sh creates a new random credentialId, so a mismatch resets to 0.
+let signCount = 0;
 
-test.afterEach(async () => {
-  if (!current) return;
-  const { credentials } = await current.cdp.send("WebAuthn.getCredentials", { authenticatorId: current.id });
-  signCount = Math.max(signCount, ...credentials.map((c) => c.signCount));
-  current = null;
-});
+function readPersistedSignCount(credentialId: string): number {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(SIGN_COUNT_FILE, "utf8"));
+  } catch {
+    return 0;
+  }
+  if (typeof parsed !== "object" || parsed === null) return 0;
+  const id = Reflect.get(parsed, "credentialId");
+  const count = Reflect.get(parsed, "signCount");
+  return id === credentialId
+    && typeof count === "number"
+    && Number.isInteger(count)
+    && count > 0
+    && count <= MAX_SIGN_COUNT
+    ? count
+    : 0;
+}
+
+function advanceSignCount(credentialId: string, observed: number): void {
+  if (!Number.isInteger(observed) || observed <= signCount || observed > MAX_SIGN_COUNT) return;
+  mkdirSync(OUT_DIR, { recursive: true });
+  const tmp = `${SIGN_COUNT_FILE}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, `${JSON.stringify({ credentialId, signCount: observed })}\n`, "utf8");
+    renameSync(tmp, SIGN_COUNT_FILE);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+  signCount = observed;
+}
 
 // The virtual authenticator, holding twoFactorOwner()'s passkey, with presence off.
 async function authenticator(page: Page): Promise<Authenticator> {
   const passkey = twoFactorOwner().passkey;
   if (!passkey) throw new Error(".sim-cast.json has no twoFactorOwner.passkey. Re-run reset.sh with SIM_COMPOSE_OVERLAY set to the passkeys-e2e overlay.");
+  signCount = Math.max(signCount, readPersistedSignCount(passkey.credentialId), Math.floor(Date.now() / 1000));
+  let autofillStarted = false;
+  await page.exposeFunction("__e2eConditionalGet", () => { autofillStarted = true; });
+  await page.addInitScript(() => {
+    const container = navigator.credentials;
+    if (!container) return;
+    const orig = container.get.bind(container);
+    container.get = (options) => {
+      const pending = orig(options);
+      if (options?.mediation === "conditional") {
+        const notify = Reflect.get(window, "__e2eConditionalGet");
+        if (typeof notify === "function") Promise.resolve(notify()).catch(() => {});
+      }
+      return pending;
+    };
+  });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   const { authenticatorId: id } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
@@ -62,6 +113,9 @@ async function authenticator(page: Page): Promise<Authenticator> {
       isUserVerified: true, automaticPresenceSimulation: false,
     },
   });
+  cdp.on("WebAuthn.credentialAsserted", ({ authenticatorId, credential }) => {
+    if (authenticatorId === id) advanceSignCount(passkey.credentialId, credential.signCount);
+  });
   await cdp.send("WebAuthn.addCredential", {
     authenticatorId: id,
     credential: {
@@ -69,13 +123,14 @@ async function authenticator(page: Page): Promise<Authenticator> {
       privateKey: passkey.privateKey, userHandle: toBase64(passkey.userHandle), signCount,
     },
   });
-  current = {
-    cdp, id,
+  return {
     presence: async (enabled) => {
       await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: id, enabled });
     },
+    waitForAutofill: async () => {
+      await expect.poll(() => autofillStarted).toBe(true);
+    },
   };
-  return current;
 }
 
 // Every options request the page makes, in order.
@@ -111,6 +166,7 @@ test.describe("Passkey sign-in (#1285 G8.8)", () => {
     await page.goto("/reports");
     await expect(page).toHaveURL(/\/login$/);
     await expect(passkeyButton(page)).toBeEnabled();
+    await auth.waitForAutofill();
 
     await auth.presence(true);
     await passkeyButton(page).click();
@@ -125,6 +181,7 @@ test.describe("Passkey sign-in (#1285 G8.8)", () => {
     await page.goto("/connect?client_id=e2e-passkey-return&scope=farm%3Aread");
     await expect(page).toHaveURL(/\/login$/);
     await expect(passkeyButton(page)).toBeEnabled();
+    await auth.waitForAutofill();
 
     await auth.presence(true);
     await passkeyButton(page).click();
@@ -168,6 +225,7 @@ test.describe("Passkey sign-in (#1285 G8.8)", () => {
     await page.goto("/reports");
     await expect(passkeyButton(page)).toBeEnabled();
     expect(requests).toHaveLength(1);
+    await auth.waitForAutofill();
 
     await auth.presence(true);
     const posted = page.waitForRequest((r) => new URL(r.url()).pathname === SIGN_IN);
