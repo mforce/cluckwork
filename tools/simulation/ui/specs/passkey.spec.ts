@@ -16,7 +16,7 @@
 // Renewal: Playwright's page clock moves only the page, not the server, so the
 // cases count the options requests rather than wait out a real ceremony.
 
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,10 +49,10 @@ interface Authenticator {
 // --repeat-each iteration and each in-playwright-image.sh container run also
 // starts a fresh worker process, so the last count for this credential is
 // persisted in git-ignored tools/simulation/out/ alongside the clock floor.
-// reset.sh creates a new random credentialId, so a mismatched hash resets to 0.
+// reset.sh creates a new random credentialId, so a mismatch resets to 0.
 let signCount = 0;
 
-function readPersistedSignCount(credentialHash: string): number {
+function readPersistedSignCount(credentialId: string): number {
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(SIGN_COUNT_FILE, "utf8"));
@@ -60,9 +60,9 @@ function readPersistedSignCount(credentialHash: string): number {
     return 0;
   }
   if (typeof parsed !== "object" || parsed === null) return 0;
-  const hash = Reflect.get(parsed, "credentialHash");
+  const id = Reflect.get(parsed, "credentialId");
   const count = Reflect.get(parsed, "signCount");
-  return hash === credentialHash
+  return id === credentialId
     && typeof count === "number"
     && Number.isInteger(count)
     && count > 0
@@ -71,27 +71,25 @@ function readPersistedSignCount(credentialHash: string): number {
     : 0;
 }
 
-function advanceSignCount(credentialHash: string, observed: number): void {
+function advanceSignCount(credentialId: string, observed: number): void {
   if (!Number.isInteger(observed) || observed <= signCount || observed > MAX_SIGN_COUNT) return;
-  const next = Math.max(observed, readPersistedSignCount(credentialHash));
   mkdirSync(OUT_DIR, { recursive: true });
   const tmp = `${SIGN_COUNT_FILE}.${process.pid}.${randomUUID()}.tmp`;
   try {
-    writeFileSync(tmp, `${JSON.stringify({ credentialHash, signCount: next })}\n`, "utf8");
+    writeFileSync(tmp, `${JSON.stringify({ credentialId, signCount: observed })}\n`, "utf8");
     renameSync(tmp, SIGN_COUNT_FILE);
   } catch (err) {
     rmSync(tmp, { force: true });
     throw err;
   }
-  signCount = next;
+  signCount = observed;
 }
 
 // The virtual authenticator, holding twoFactorOwner()'s passkey, with presence off.
 async function authenticator(page: Page): Promise<Authenticator> {
   const passkey = twoFactorOwner().passkey;
   if (!passkey) throw new Error(".sim-cast.json has no twoFactorOwner.passkey. Re-run reset.sh with SIM_COMPOSE_OVERLAY set to the passkeys-e2e overlay.");
-  const credentialHash = createHash("sha256").update(passkey.credentialId).digest("hex").slice(0, 16);
-  signCount = Math.max(signCount, readPersistedSignCount(credentialHash), Math.floor(Date.now() / 1000));
+  signCount = Math.max(signCount, readPersistedSignCount(passkey.credentialId), Math.floor(Date.now() / 1000));
   let autofillStarted = false;
   await page.exposeFunction("__e2eConditionalGet", () => { autofillStarted = true; });
   await page.addInitScript(() => {
@@ -116,7 +114,7 @@ async function authenticator(page: Page): Promise<Authenticator> {
     },
   });
   cdp.on("WebAuthn.credentialAsserted", ({ authenticatorId, credential }) => {
-    if (authenticatorId === id) advanceSignCount(credentialHash, credential.signCount);
+    if (authenticatorId === id) advanceSignCount(passkey.credentialId, credential.signCount);
   });
   await cdp.send("WebAuthn.addCredential", {
     authenticatorId: id,
