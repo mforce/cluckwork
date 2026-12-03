@@ -91,7 +91,7 @@ public static partial class AuthEndpoints
         if (CredentialId(id) is not { } credentialId) return Results.NotFound();
 
         var result = await access.RemovePasskeyAsync(
-            tenant.AccountId, currentUser.UserId, epoch, stepUpToken, credentialId, keepLastFactor: KeepLastFactor(user, ownerGrace), ct);
+            tenant.AccountId, currentUser.UserId, epoch, stepUpToken, credentialId, keepLastFactor: OwnerRequirementApplies(user, ownerGrace), ct);
         if (!result.IsSuccess) return StepUpRouteProblem(result.Error);
 
         var pair = result.Value;

@@ -3,7 +3,6 @@ using Cluckwork.Api.Configuration;
 using Cluckwork.Api.Hosting;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
-using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.Extensions.Options;
 
@@ -37,9 +36,8 @@ public static class PasskeySuggestionEndpoints
     {
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
 
-        var ownerRequirementApplies = ownerGrace.Value.RequireForOwners && user.IsInRole(Roles.Owner);
         var suggest = await suggestion.ShouldSuggestAsync(
-            tenant.AccountId, currentUser.UserId, http.Host.Host, ownerRequirementApplies, ct);
+            tenant.AccountId, currentUser.UserId, http.Host.Host, AuthEndpoints.OwnerRequirementApplies(user, ownerGrace), ct);
         return Results.Ok(new PasskeySuggestionResponse(suggest));
     }
 

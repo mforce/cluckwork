@@ -24,7 +24,7 @@ public static partial class AuthEndpoints
         if (!currentUser.IsResolved || !tenant.IsResolved || ActingEpoch(user) is not { } epoch)
             return Results.Unauthorized();
         var result = await access.TurnOffTwoFactorAsync(
-            tenant.AccountId, currentUser.UserId, epoch, stepUpToken, keepLastFactor: KeepLastFactor(user, ownerGrace), ct);
+            tenant.AccountId, currentUser.UserId, epoch, stepUpToken, keepLastFactor: OwnerRequirementApplies(user, ownerGrace), ct);
         if (!result.IsSuccess) return StepUpRouteProblem(result.Error);
         if (result.Value is not { } pair) return Results.NoContent();
 
@@ -43,7 +43,7 @@ public static partial class AuthEndpoints
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
 
         var status = await access.GetTwoFactorStatusAsync(tenant.AccountId, currentUser.UserId, ct);
-        var requiredBy = ownerGrace.Value.RequireForOwners && user.IsInRole(Roles.Owner)
+        var requiredBy = OwnerRequirementApplies(user, ownerGrace)
             ? status.RequiredSince?.AddDays(ownerGrace.Value.OwnerGraceDays)
             : null;
         return Results.Ok(new TwoFactorStatusResponse(status.Enabled, status.RecoveryCodesLeft, requiredBy, status.Passkeys));
@@ -100,8 +100,8 @@ public static partial class AuthEndpoints
     }
 
     // True when the caller is an Owner and TwoFactor:RequireForOwners is on,
-    // so turn-off and passkey removal refuse to leave the Owner with no factor.
-    private static bool KeepLastFactor(ClaimsPrincipal user, IOptions<OwnerGraceOptions> ownerGrace) =>
+    // governing the Owner grace deadline, last-factor floor, and passkey suggestion.
+    internal static bool OwnerRequirementApplies(ClaimsPrincipal user, IOptions<OwnerGraceOptions> ownerGrace) =>
         ownerGrace.Value.RequireForOwners && user.IsInRole(Roles.Owner);
 
     private static int? ActingEpoch(ClaimsPrincipal user) =>
