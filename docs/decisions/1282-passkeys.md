@@ -7,7 +7,7 @@
 > [`1274-two-factor-authentication.md`](1274-two-factor-authentication.md) and
 > replaces none of it.
 
-**Status:** accepted design; #1284 built storage, registration, removal and recovery; #1285's backend built sign-in
+**Status:** accepted design; #1284, #1285 and #1443 landed; #1444's backend built one-time suggestion storage and routes
 **Date:** 2026-11-17
 
 ## What happened
@@ -539,7 +539,7 @@ Per AGENTS.md "Writing a guard". Each guard asserts the invariant, not a message
 
 ### #1444: the one-time suggestion
 
-- **G10.1** After a password sign-in, the suggestion shows once per user across devices, never after a passkey sign-in, never with passkeys off, never for an Owner who sees the Owner-requirement notice, and after the forced password change. Mutations: show it after a passkey sign-in; record it only on **Not now**.
+- **G10.1** After a password sign-in, the suggestion shows once per user across devices, never after a passkey sign-in, never with passkeys off, never for an Owner who sees the Owner-requirement notice, and after the forced password change. Mutations: show it after a passkey sign-in; record it only on **Not now**. *Backend settled 2026-12-03:* `PasskeySuggestionService` is the sole reader and writer of `AspNetUsers.PasskeySuggestedAt` (passkey registration does not stamp it; decided by the maintainer on 2026-12-03), `POST /api/v1/auth/passkeys/suggestion` answers 404 `Passkeys.Off` without writing while passkeys are off or on a mismatched host (decided by the maintainer on 2026-12-03), `GET /api/v1/auth/passkeys/suggestion` answers `200 { suggest }`, both routes stay off the forced-password-change and Owner-gate allow-lists, and neither removals nor recovery clear `PasskeySuggestedAt`.
 
 ## Correction to #1274's record
 
@@ -551,4 +551,4 @@ The glossary already holds every term this record uses: **Passkey** and its farm
 
 ## How it is enforced
 
-Each slice adds the guards listed for it above and the `src/AGENTS.md` line for the rules it lands. Since #1284, G7.1 to G7.13 hold storage, registration, removal and recovery: `PasskeyStorageModelTests`, `UserPasskeyTenantWriteTests`, `PasskeyOwnershipTests` (G7.6), the credential walk (G7.7), `SecondFactorLoginTests.Passkey*`, `PasskeysOffTests`, `ClearPasskeysCommandTests`, `RecoverAdminCommandTests`, and the `BypassAllowList` and `FilterFreeSetSites` rows. Since the #1465 follow-up, `PasskeyOwnershipTests` also owns the passkey entity and sees context-level writes, so it keeps `FindByPasskeyIdAsync` in `PasskeyCredentials` and `GlobalUserLookupGuardTests` no longer lists it. Since #1285's backend, G8.1 to G8.7 and G8.9 hold sign-in: `SecondFactorLoginTests.PasskeySignIn.cs`, `SecondFactorLoginTests.PasskeySecondStep.cs`, `PasskeysOffTests`, `PasskeyOptionsRateLimitTests`, `RateLimitingOptionsTests`, and the `PasskeyOwnershipTests` and `TwoFactorOwnershipTests` rows; G8.8 lands with its SPA. Step-up and the Owner requirement (#1443) and the suggestion (#1444) still rely on review until they land.
+Each slice adds the guards listed for it above and the `src/AGENTS.md` line for the rules it lands. Since #1284, G7.1 to G7.13 hold storage, registration, removal and recovery: `PasskeyStorageModelTests`, `UserPasskeyTenantWriteTests`, `PasskeyOwnershipTests` (G7.6), the credential walk (G7.7), `SecondFactorLoginTests.Passkey*`, `PasskeysOffTests`, `ClearPasskeysCommandTests`, `RecoverAdminCommandTests`, and the `BypassAllowList` and `FilterFreeSetSites` rows. Since the #1465 follow-up, `PasskeyOwnershipTests` also owns the passkey entity and sees context-level writes, so it keeps `FindByPasskeyIdAsync` in `PasskeyCredentials` and `GlobalUserLookupGuardTests` no longer lists it. Since #1285's backend, G8.1 to G8.7 and G8.9 hold sign-in: `SecondFactorLoginTests.PasskeySignIn.cs`, `SecondFactorLoginTests.PasskeySecondStep.cs`, `PasskeysOffTests`, `PasskeyOptionsRateLimitTests`, `RateLimitingOptionsTests`, and the `PasskeyOwnershipTests` and `TwoFactorOwnershipTests` rows; G8.8 lands with its SPA. Since #1443, G9.1 to G9.7 hold step-up, change-password, the Owner requirement and the session cap. Since #1444's backend, `PasskeySuggestionOwnershipTests`, `SecondFactorLoginTests.PasskeySuggestion.cs`, `PasskeysOffTests` and `PasskeyStorageModelTests` hold the server half of G10.1 (`AspNetUsers.PasskeySuggestedAt`, `IPasskeySuggestion`, and `GET`/`POST /api/v1/auth/passkeys/suggestion`); #1444's SPA half of G10.1 still lands with its SPA PR.
