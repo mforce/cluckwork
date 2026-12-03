@@ -96,8 +96,8 @@ export interface PhoneShell {
 
 /**
  * Fills the sign-in form and submits it, then completes the code step for a
- * member with a key (#1281). It asserts nothing about where the app lands, so
- * a spec that signs in from a redirect, such as /connect, can use it too.
+ * member with a key (#1281). On /connect the seeded Owner has a passkey, so
+ * the proxy spec switches to authenticator code between submitPassword and enterCode.
  */
 export async function submitSignIn(page: Page, member: CastMember): Promise<void> {
   await submitPassword(page, member);
