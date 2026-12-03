@@ -42,13 +42,19 @@ function browserError(err: unknown): Error {
 type PasskeyStepUp = { kind: "add" } | { kind: "remove"; passkey: Passkey };
 
 export function usePasskeys() {
-  const { isAuthenticated, twoFactor: enrolled, credentialKey } = useAuth();
+  const { isAuthenticated, userId, twoFactor: enrolled, credentialKey } = useAuth();
   const { enabled, loadList, recordOff } = usePasskeysAvailability();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
-  const list = useLatestLoad([isAuthenticated, credentialKey], (signal) =>
-    isAuthenticated ? loadList(signal) : Promise.resolve(null),
+  // #1443 — tag the loaded list with its user so an in-place user swap or
+  // synchronous sign-out/sign-in never shows one user's passkeys to another.
+  const rawList = useLatestLoad([isAuthenticated, userId, credentialKey], async (signal) =>
+    isAuthenticated ? { userId, data: await loadList(signal) } : null,
   );
+  const list = {
+    ...rawList,
+    data: isAuthenticated && rawList.data !== null && rawList.data.userId === userId ? rawList.data.data : null,
+  };
   const passkeysOff = enabled === false;
   const stepUp = useStepUpDialog<PasskeyStepUp>({
     ...dialog,

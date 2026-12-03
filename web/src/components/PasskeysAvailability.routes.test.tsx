@@ -314,4 +314,58 @@ describe("PasskeysAvailability cross-route single-owner invariants (#1443)", () 
     await act(async () => { resolveReload({ enabled: true, passkeys: [pk1] }); });
     expect(screen.getByRole("button", { name: i18n.t("account:addPasskeyButton") })).toBeEnabled();
   });
+
+  it("hides user one's passkey rows immediately during an in-place user change while user two's list loads", async () => {
+    const pkU1 = { id: "pk-u1", name: "Alice Laptop", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null, synced: false, address: null };
+    const pkU2 = { id: "pk-u2", name: "Bob Key", createdAt: "2026-01-02T00:00:00Z", lastUsedAt: null, synced: false, address: null };
+    mockStatus.mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 1 });
+    let resolveU2!: (v: PasskeyList) => void;
+    mockListPasskeys
+      .mockResolvedValueOnce({ enabled: true, passkeys: [pkU1] })
+      .mockImplementationOnce(() => new Promise((r) => { resolveU2 = r; }));
+
+    const view = render(<Providers auth={makeAuthValue({ twoFactor: true, hasPasskey: true, userId: "u1", credentialKey: "u1:1" })}><AccountPage /></Providers>);
+    await screen.findByText("Alice Laptop");
+    expect(screen.getByRole("button", { name: i18n.t("account:renameButton") })).toBeEnabled();
+    expect(screen.getByRole("button", { name: i18n.t("account:removeButton") })).toBeEnabled();
+
+    view.rerender(<Providers auth={makeAuthValue({ twoFactor: false, hasPasskey: false, userId: "u2", credentialKey: "u2:1" })}><AccountPage /></Providers>);
+    await waitFor(() => expect(mockListPasskeys).toHaveBeenCalledTimes(2));
+
+    expect(screen.queryByText("Alice Laptop")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: i18n.t("account:renameButton") })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: i18n.t("account:removeButton") })).not.toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("account:passkeysOffHint"))).not.toBeInTheDocument();
+
+    await act(async () => { resolveU2({ enabled: true, passkeys: [pkU2] }); });
+    await screen.findByText("Bob Key");
+    expect(screen.queryByText("Alice Laptop")).not.toBeInTheDocument();
+  });
+
+  it("hides user one's passkey rows immediately across a synchronous sign-out and sign-in as another user in one tick", async () => {
+    const pkU1 = { id: "pk-u1", name: "Alice Laptop", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: null, synced: false, address: null };
+    mockStatus.mockResolvedValue({ enabled: true, recoveryCodesLeft: 10, passkeys: 1 });
+    let resolveU2!: (v: PasskeyList) => void;
+    mockListPasskeys
+      .mockResolvedValueOnce({ enabled: true, passkeys: [pkU1] })
+      .mockImplementationOnce(() => new Promise((r) => { resolveU2 = r; }));
+
+    const view = render(<Providers auth={makeAuthValue({ twoFactor: true, hasPasskey: true, userId: "u1", credentialKey: "u1:1" })}><AccountPage /></Providers>);
+    await screen.findByText("Alice Laptop");
+
+    // Sign out without awaiting a microtask: user one's row must be gone on the signed-out render.
+    view.rerender(<Providers auth={makeAuthValue({ isAuthenticated: false, userId: null, credentialKey: null })}><AccountPage /></Providers>);
+    expect(screen.queryByText("Alice Laptop")).not.toBeInTheDocument();
+
+    // Immediately sign in as user two before any microtask settles: user one's row stays hidden while user two's list loads.
+    view.rerender(<Providers auth={makeAuthValue({ isAuthenticated: true, userId: "u2", credentialKey: "u2:1" })}><AccountPage /></Providers>);
+    await waitFor(() => expect(mockListPasskeys).toHaveBeenCalledTimes(2));
+
+    expect(screen.queryByText("Alice Laptop")).not.toBeInTheDocument();
+    expect(screen.queryByText(i18n.t("account:passkeysOffHint"))).not.toBeInTheDocument();
+
+    await act(async () => { resolveU2({ enabled: true, passkeys: [] }); });
+    await screen.findByText(i18n.t("account:passkeysEmpty"));
+    expect(screen.queryByText("Alice Laptop")).not.toBeInTheDocument();
+  });
 });

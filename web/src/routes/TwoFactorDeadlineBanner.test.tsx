@@ -656,6 +656,61 @@ describe("the two-factor deadline banner passkey wording (#1443)", () => {
     }
   });
 
+  it("restarts the banner wait on an in-place user change and never carries the previous user's latch", async () => {
+    const when = inZone(status.requiredBy as string);
+    stubPublicKeyCredential(true);
+    try {
+      // Half A: u1 saw passkey wording; u2 is adopted in place and u2's check is held then fails (500).
+      // Banner must hide while u2's read is pending and show two-factor-only (not passkey) on failure.
+      passkeysEnabled = true;
+      const viewA = render("/account");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      await settle();
+
+      holding.add("GET /auth/passkeys");
+      passkeysFail = true;
+      refreshClaimsOverride = { sub: "u2", credential_epoch: "7" };
+      tokenExpired = true;
+      await act(async () => { await apiGet("/flocks").catch(() => undefined); });
+      await sent("GET /auth/passkeys");
+      await settle();
+
+      expect(deadlineNote()).toBeNull();
+      await answerHeld("GET /auth/passkeys");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+      viewA.unmount();
+
+      // Half B: u1 saw two-factor-only (enabled: false); u2 is adopted in place and u2's check answers enabled: true.
+      // Banner must hide while u2's read is pending and show passkey wording once u2 settles.
+      requests = [];
+      held.clear();
+      holding.clear();
+      passkeysFail = false;
+      refreshClaimsOverride = null;
+      passkeysEnabled = false;
+      const viewB = render("/");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_TWO_FACTOR_ONLY.en(when)));
+      await settle();
+
+      holding.add("GET /auth/passkeys");
+      passkeysEnabled = true;
+      refreshClaimsOverride = { sub: "u2", credential_epoch: "7" };
+      tokenExpired = true;
+      await act(async () => { await apiGet("/flocks").catch(() => undefined); });
+      await sent("GET /auth/passkeys");
+      await settle();
+
+      expect(deadlineNote()).toBeNull();
+      await answerHeld("GET /auth/passkeys");
+      await waitFor(() => expect(deadlineNote()).toHaveTextContent(EXPECTED_WITH_PASSKEY.en(when)));
+      viewB.unmount();
+    } finally {
+      passkeysFail = false;
+      refreshClaimsOverride = null;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shares one GET /auth/passkeys read across Account -> Dashboard and Dashboard -> Account while the read is in flight", async () => {
     const when = inZone(status.requiredBy as string);
     stubPublicKeyCredential(true);
