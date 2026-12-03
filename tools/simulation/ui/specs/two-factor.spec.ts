@@ -2,9 +2,7 @@
 // through the SPA's code step and still reaches the page they asked for.
 //
 // The code step replaces the password form in place, so the return path has to
-// survive it. /connect relies on the same return path, but the stack serves
-// plain HTTP and the authorization server refuses that outside Development, so
-// the /connect half is the verify MCP client's (tools/verify/features/mcp.md).
+// survive it. connect-oauth.spec.ts covers the corresponding consent flow over HTTPS.
 //
 // The deadline banner, on the Dashboard and Account only: the main simulation
 // Owner stays unenrolled, and every reset.sh starts their grace afresh, so

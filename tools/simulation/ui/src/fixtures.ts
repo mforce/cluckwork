@@ -96,10 +96,15 @@ export interface PhoneShell {
 
 /**
  * Fills the sign-in form and submits it, then completes the code step for a
- * member with a key (#1281). It asserts nothing about where the app lands, so
- * a spec that signs in from a redirect, such as /connect, can use it too.
+ * member with a key (#1281). On /connect the seeded Owner has a passkey, so
+ * the proxy spec switches to authenticator code between submitPassword and enterCode.
  */
 export async function submitSignIn(page: Page, member: CastMember): Promise<void> {
+  await submitPassword(page, member);
+  if (member.totpKey) await enterCode(page, member.totpKey);
+}
+
+export async function submitPassword(page: Page, member: CastMember): Promise<void> {
   // Both fields are `<label>Text<input/></label>`, so the label text IS the
   // accessible name — getByLabel is the user-visible handle, not a structural one.
   //
@@ -112,11 +117,10 @@ export async function submitSignIn(page: Page, member: CastMember): Promise<void
   await page.getByLabel(tEn("auth:email")).fill(member.email);
   await page.getByLabel(tEn("auth:password")).fill(member.password);
   await page.getByRole("button", { name: tEn("auth:signIn"), exact: true }).click();
-  if (member.totpKey) await enterCode(page, member.totpKey);
 }
 
 // The SPA's code step, as a person types it, with codes from totp.ts.
-async function enterCode(page: Page, key: string): Promise<void> {
+export async function enterCode(page: Page, key: string): Promise<void> {
   await withCodes(key, async (code) => {
     await page.getByLabel(tEn("auth:secondFactorCode")).fill(code);
     const answered = page.waitForResponse(

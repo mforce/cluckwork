@@ -266,6 +266,8 @@ if not issuer:
 elif parsed.scheme != "https" or not parsed.netloc or "?" in issuer or "#" in issuer:
     fail.append(f"OAuth__Issuer={issuer!r} is not an absolute https URL without a query or fragment — "
                 "#798 fails the Production boot")
+elif parsed.path == "//":
+    fail.append("OAuth__Issuer has a double-slash path; set PASSKEY_BASE_URL without a trailing slash")
 else:
     ok.append(f"OAuth__Issuer OK ({issuer})")
 
@@ -276,11 +278,18 @@ origin = env.get("Passkeys__Origins__0")
 if origin is not None and not str(origin).strip():
     fail.append("Passkeys__Origins__0 resolves to an empty string — the passkey boot check fails; "
                 "leave it unset, or set it through the passkeys-e2e overlay")
-elif origin is not None:
-    ok.append(f"Passkeys__Origins__0 OK ({origin})")
-# The passkey specs browse PASSKEY_BASE_URL; the app must list that origin.
-base = os.environ.get("PASSKEY_BASE_URL", "").rstrip("/")
-if base and base != str(origin or "").rstrip("/"):
+base = os.environ.get("PASSKEY_BASE_URL")
+for name, value in (("Passkeys__Origins__0", origin), ("PASSKEY_BASE_URL", base)):
+    if not value:
+        continue
+    value_str = str(value)
+    if value_str != value_str.strip():
+        fail.append(f"{name} must not have leading or trailing whitespace (for example https://localhost:8495)")
+    elif urlsplit(value_str).path:
+        fail.append(f"{name} must be an origin with no path or trailing slash (for example https://localhost:8495)")
+    else:
+        ok.append(f"{name} OK ({value})")
+if base and base != origin:
     fail.append(f"PASSKEY_BASE_URL={base!r} is not the app's Passkeys__Origins__0 ({origin!r})")
 
 # --- #261/#262 TLS opt-out ----------------------------------------------

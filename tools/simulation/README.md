@@ -113,12 +113,12 @@ fresh step.
 Passkeys stay off on this stack unless `SIM_COMPOSE_OVERLAY` names a second
 compose file, which `reset.sh` and `verify-harness.sh` pass as a second `-f`.
 `e2e-smoke.yml` passes `docker-compose.passkeys-e2e.yml`, which turns passkeys on
-for `https://localhost:8495` behind the TLS proxy in `tools/verify/mcp/`. With
-passkeys on, `reset.sh` also registers a passkey for the two-factor Owner,
-made by `passkey.py`, and writes it as `twoFactorOwner.passkey` (`credentialId`,
-`rpId`, `userHandle`, `privateKey`). The Playwright passkey spec loads it into
-Chrome's virtual authenticator and browses `PASSKEY_BASE_URL`; every other spec
-keeps `BASE_URL`.
+behind the TLS proxy in `tools/verify/mcp/`. The passkey origin and `OAuth__Issuer`
+for `connect-oauth.spec.ts` both use `PASSKEY_BASE_URL` without a trailing slash
+(default `https://localhost:8495`). With passkeys on, `reset.sh` registers a passkey made
+by `passkey.py` for the two-factor Owner and writes it as `twoFactorOwner.passkey`
+(`credentialId`, `rpId`, `userHandle`, `privateKey`). The Playwright passkey spec loads it into
+Chrome's virtual authenticator.
 
 ## KEEPING THIS HARNESS ALIVE (read before changing a boot guard) — #370
 
