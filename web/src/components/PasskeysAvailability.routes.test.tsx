@@ -38,12 +38,14 @@ function makeAuthValue(overrides: Record<string, unknown> = {}) {
     credentialKey: "u1:1",
     mustChangePassword: false,
     mustEnrolTwoFactor: false,
+    passkeySuggestionPending: false,
     unauthenticatedReason: null,
     login: vi.fn(),
     completeSecondFactor: vi.fn(),
     passkeyLogin: vi.fn(),
     logout: vi.fn(),
     setMustEnrolTwoFactor: vi.fn(),
+    clearPasskeySuggestion: vi.fn(),
     ...overrides,
   } as React.ComponentProps<typeof AuthContext.Provider>["value"];
 }

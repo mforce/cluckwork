@@ -34,9 +34,14 @@ interface ServerState {
   passkeyCount: number;
   requiredBy?: string;
   loginNeedsSecondFactor: boolean;
+  secondFactors: ("authenticator" | "passkey")[];
   passkeyLoginClaims?: Record<string, unknown>;
+  secondFactorClaims?: Record<string, unknown>;
   restoreSucceeds: boolean;
   statusFails: boolean;
+  passkeysListFails: boolean;
+  registrationOptionsOff: boolean;
+  disablePasskeysAfterRegister: boolean;
   passkeysListCalls: number;
 }
 
@@ -90,7 +95,7 @@ function handleFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
         title: "Auth.SecondFactorRequired",
         challenge: "ch-1",
         challengeExpiresAt: "2099-01-01T00:00:00Z",
-        secondFactors: ["authenticator"],
+        secondFactors: server.secondFactors,
       }, 401));
     }
     return Promise.resolve(tokenPair({
@@ -101,13 +106,18 @@ function handleFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
       ...(server.passkeyCount > 0 ? { passkey: "true" } : {}),
     }));
   }
+  if (key === "POST /auth/login/second-factor/passkey-options") {
+    return Promise.resolve(json({ ceremony: "c-second", options: { challenge: "ch-2" } }));
+  }
   if (key === "POST /auth/login/second-factor") {
-    return Promise.resolve(tokenPair({
-      sub: server.userId,
-      role: server.role,
-      two_factor: "true",
-      ...(server.passkeyCount > 0 ? { passkey: "true" } : {}),
-    }));
+    return Promise.resolve(tokenPair(
+      server.secondFactorClaims ?? {
+        sub: server.userId,
+        role: server.role,
+        two_factor: "true",
+        ...(server.passkeyCount > 0 ? { passkey: "true" } : {}),
+      },
+    ));
   }
   if (key === "POST /auth/login/passkey/options") {
     if (!server.passkeysEnabled) return Promise.resolve(json({ title: "Passkeys.Off" }, 404));
@@ -135,6 +145,7 @@ function handleFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
   }
   if (key === "GET /auth/passkeys") {
     server.passkeysListCalls += 1;
+    if (server.passkeysListFails) return Promise.resolve(json({ title: "ServerError" }, 500));
     return Promise.resolve(json({
       enabled: server.passkeysEnabled,
       passkeys: Array.from({ length: server.passkeyCount }, (_, i) => ({
@@ -146,10 +157,14 @@ function handleFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
     return Promise.resolve(json({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" }));
   }
   if (key === "POST /auth/passkeys/options") {
+    if (server.registrationOptionsOff) {
+      return Promise.resolve(json({ title: "Passkeys.Off", detail: "Passkeys are off." }, 404));
+    }
     return Promise.resolve(json({ ceremony: crypto.randomUUID(), options: { challenge: crypto.randomUUID() } }));
   }
   if (key === "POST /auth/passkeys") {
     server.passkeyCount += 1;
+    if (server.disablePasskeysAfterRegister) server.passkeysEnabled = false;
     return Promise.resolve(tokenPair(
       { sub: server.userId, role: server.role, passkey: "true", credential_epoch: "2" },
       { passkey: { id: "pk-new", name: "Passkey", createdAt: "2026-12-03T00:00:00Z", synced: false, address: null } },
@@ -184,8 +199,12 @@ beforeEach(() => {
     passkeysEnabled: true,
     passkeyCount: 0,
     loginNeedsSecondFactor: false,
+    secondFactors: ["authenticator"],
     restoreSucceeds: false,
     statusFails: false,
+    passkeysListFails: false,
+    registrationOptionsOff: false,
+    disablePasskeysAfterRegister: false,
     passkeysListCalls: 0,
   };
   createMock = vi.fn(async () => ({
@@ -441,15 +460,19 @@ describe("PasskeySuggestionPage (#1444 G10.1)", () => {
     expect(await screen.findByText("destination /reports")).toBeInTheDocument();
   });
 
-  it("preserves the /connect return target and query string without mounting ConnectPage first", async () => {
+  it("preserves the /connect return target and query string without mounting ConnectPage first, focuses the heading, and restores document.title on exit", async () => {
+    document.title = "Cluckwork";
     renderWithProviders(appTree(), { route: "/connect?client_id=app-1&scope=farm%3Aread", token: null });
     await signInWithPassword();
 
-    expect(await screen.findByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") });
+    expect(heading).toHaveFocus();
+    expect(document.title).toBe(`${i18n.t("auth:passkeySuggestionTitle")}${i18n.t("nav:titleSuffix")}`);
     expect(connectMounts).toBe(0);
 
     fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySuggestionNotNow") }));
     expect(await screen.findByText("connect ?client_id=app-1&scope=farm%3Aread")).toBeInTheDocument();
+    expect(document.title).toBe("Cluckwork");
   });
 
   it("handles restricted localStorage safely without crashing and scopes dismissal per userId", async () => {
@@ -489,5 +512,81 @@ describe("PasskeySuggestionPage (#1444 G10.1)", () => {
     await signInWithPassword();
 
     expect(await screen.findByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).toBeInTheDocument();
+  });
+
+  it("exits cleanly to the destination when POST /auth/passkeys/options returns 404 Passkeys.Off mid-flow", async () => {
+    const password = freshPassword();
+    server.registrationOptionsOff = true;
+    renderWithProviders(appTree(), { route: "/reports", token: null });
+    await signInWithPassword(password);
+
+    expect(await screen.findByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySuggestionCreate") }));
+    await screen.findByRole("dialog", { name: i18n.t("account:addPasskeyTitle") });
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${i18n.t("users:stepUpFieldLabel")}`)), { target: { value: password } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: i18n.t("account:continueButton") }));
+    });
+    await screen.findByRole("heading", { name: i18n.t("account:createPasskeyHeading") });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: i18n.t("account:createPasskeyButton") }));
+    });
+    expect(await screen.findByText("destination /reports")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).not.toBeInTheDocument();
+  });
+
+  it("keeps Passkey created visible until Done even if passkeys turn off on post-registration list reload", async () => {
+    const password = freshPassword();
+    server.disablePasskeysAfterRegister = true;
+    renderWithProviders(appTree(), { route: "/reports", token: null });
+    await signInWithPassword(password);
+
+    expect(await screen.findByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySuggestionCreate") }));
+    await screen.findByRole("dialog", { name: i18n.t("account:addPasskeyTitle") });
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${i18n.t("users:stepUpFieldLabel")}`)), { target: { value: password } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: i18n.t("account:continueButton") }));
+    });
+    await screen.findByRole("heading", { name: i18n.t("account:createPasskeyHeading") });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: i18n.t("account:createPasskeyButton") }));
+    });
+    expect(await screen.findByRole("heading", { name: i18n.t("account:passkeyCreatedHeading") })).toBeInTheDocument();
+    await waitFor(() => expect(server.passkeysListCalls).toBeGreaterThanOrEqual(2));
+    expect(screen.getByRole("heading", { name: i18n.t("account:passkeyCreatedHeading") })).toBeInTheDocument();
+    expect(destinationMounts).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("account:doneButton") }));
+    expect(await screen.findByText("destination /reports")).toBeInTheDocument();
+  });
+
+  it("fails open to the destination without dismissing when GET /auth/passkeys returns 500", async () => {
+    server.passkeysListFails = true;
+    renderWithProviders(appTree(), { route: "/reports", token: null });
+    await signInWithPassword();
+
+    expect(await screen.findByText("destination /reports")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).not.toBeInTheDocument();
+    expect(localStorage.getItem(passkeySuggestionDismissedKey("u-manager"))).toBeNull();
+  });
+
+  it("never shows after password + passkey second-step sign-in even without a passkey claim", async () => {
+    server.loginNeedsSecondFactor = true;
+    server.secondFactors = ["passkey"];
+    server.secondFactorClaims = { sub: server.userId, role: server.role };
+    renderWithProviders(appTree(), { route: "/reports", token: null });
+    await signInWithPassword();
+
+    const usePasskeyBtn = await screen.findByRole("button", { name: i18n.t("auth:passkeySecondSubmit") });
+    await act(async () => {
+      fireEvent.click(usePasskeyBtn);
+    });
+
+    expect(await screen.findByText("destination /reports")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).not.toBeInTheDocument();
+    expect(localStorage.getItem(passkeySuggestionDismissedKey("u-manager"))).toBeNull();
   });
 });

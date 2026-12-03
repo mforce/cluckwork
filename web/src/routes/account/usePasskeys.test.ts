@@ -167,3 +167,12 @@ it("ends an open create flow and ignores a racing create submit when passkeys tu
   expect(startPasskeyRegistration).not.toHaveBeenCalled();
   expect(view.result.current.passkeys.stepUp.active).toBeNull();
 });
+
+it("surfaces a foreign AbortError (e.g. refresh lock timeout) from startPasskeyRegistration when the create flow was not aborted", async () => {
+  vi.mocked(startPasskeyRegistration).mockRejectedValueOnce(new DOMException("lock timeout", "AbortError"));
+  const view = await toCreateStep();
+
+  await act(async () => { await view.result.current.onCreate(event, "Passkey"); });
+
+  expect(view.result.current.dialog.errors.forDialog("create")).toBeTruthy();
+});

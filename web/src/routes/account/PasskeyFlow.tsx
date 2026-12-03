@@ -17,14 +17,12 @@ export function PasskeyFlow({
   passkeys,
   onSetUpApp,
   embedded = false,
-  onCancel,
-  onDone,
+  onLeave,
 }: {
   passkeys: Passkeys;
   onSetUpApp?: () => void;
   embedded?: boolean;
-  onCancel?: () => void;
-  onDone?: () => void;
+  onLeave?: () => void;
 }) {
   const { t } = useTranslation("account");
   const { t: tc } = useTranslation("common");
@@ -32,6 +30,7 @@ export function PasskeyFlow({
   const email = useMe()?.email;
   const farm = useFarm().farm?.name;
   const { flow, list, onCreate, leaveFlow, dialog: { busy, isPending, errors } } = passkeys;
+  const leave = onLeave ?? leaveFlow;
   // A first factor ends every other session (record 1282 decision 16). The
   // warning reads the session and the list as they are now, and shows while
   // the list is not known: an extra warning is the safe side.
@@ -54,7 +53,7 @@ export function PasskeyFlow({
         <Alert severity="success">{t("passkeyReady", { name: flow.name })}</Alert>
         <Typography>{t("passkeyReadyHint")}</Typography>
         <Typography color="text.secondary">{t("passkeyManageHint")}</Typography>
-        <Box><Button variant="contained" onClick={onDone ?? leaveFlow}>{t("doneButton")}</Button></Box>
+        <Box><Button variant="contained" onClick={leave}>{t("doneButton")}</Button></Box>
       </Stack>
     );
   } else if (flow.step === "unsupported") {
@@ -64,7 +63,7 @@ export function PasskeyFlow({
         <Alert severity="warning">{t("passkeyUnsupported")}</Alert>
         <Typography>{t("passkeyUnsupportedHint")}</Typography>
         <Stack direction="row" spacing={2} sx={{ flexWrap: "wrap", gap: 1 }}>
-          <Button variant="contained" onClick={onCancel ?? leaveFlow}>{t("backToSecurityButton")}</Button>
+          <Button variant="contained" onClick={leave}>{t("backToSecurityButton")}</Button>
           {!enrolled && onSetUpApp && (
             <Button variant="outlined" onClick={() => { leaveFlow(); onSetUpApp(); }}>{t("setUpTitle")}</Button>
           )}
@@ -94,7 +93,7 @@ export function PasskeyFlow({
           <BusyButton variant="contained" type="submit" busy={waiting} disabled={busy || blank || passkeys.passkeysOff}>
             {t(CREATE_LABEL[flow.phase])}
           </BusyButton>
-          <button type="button" className="link" onClick={onCancel ?? leaveFlow} disabled={busy}>{tc("cancel")}</button>
+          <button type="button" className="link" onClick={leave} disabled={busy}>{tc("cancel")}</button>
         </Stack>
       </Stack>
     );

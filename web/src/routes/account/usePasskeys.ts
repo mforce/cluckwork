@@ -233,7 +233,7 @@ export function usePasskeys() {
         dismissDialog("create");
         setFlow({ step: "created", name: passkey.name ?? chosen });
       } catch (err) {
-        if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+        if (controller.signal.aborted) return;
         throw err;
       } finally {
         if (createAbortRef.current === controller) createAbortRef.current = null;

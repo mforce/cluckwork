@@ -472,7 +472,7 @@ describe("the grant and the proof", () => {
     <MemoryRouter>
       <AuthContext.Provider value={{
         isAuthenticated, isLoading: false, isAdmin: false, role: "Worker", userId: "u1",
-        mustChangePassword: false, twoFactor, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey, unauthenticatedReason: null,
+        mustChangePassword: false, twoFactor, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {}, credentialKey, unauthenticatedReason: null,
         login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
       }}>
         <RecoveryCodesProvider>

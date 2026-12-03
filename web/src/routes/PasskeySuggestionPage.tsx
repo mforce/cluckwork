@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, Stack, Typography } from "@mui/material";
 import { getTwoFactorStatus, hasSecondFactor } from "../api/cluckwork";
@@ -33,89 +33,49 @@ function markPasskeySuggestionDismissed(userId: string): void {
   }
 }
 
-type GateState =
-  | { kind: "blocked" }
-  | { kind: "checking"; userId: string }
-  | { kind: "offer"; userId: string; twoFactorEnabled: boolean };
-
 // #1444 — one-time post-password-sign-in passkey suggestion (pick A, existing
 // auth card). Mounted by ProtectedRoute outside SessionProvider so neither
 // Dashboard nor /connect runs before eligibility settles or the user chooses.
 export function PasskeySuggestionPage() {
   const { userId, hasPasskey, clearPasskeySuggestion } = useAuth();
   const { enabled: passkeysEnabled } = usePasskeysAvailability();
-  const finish = useCallback(() => clearPasskeySuggestion?.(), [clearPasskeySuggestion]);
 
-  const [gate, setGate] = useState<GateState>(() => {
-    if (
+  const [blocked] = useState(
+    () =>
       userId === null
       || hasPasskey
       || passkeyBlockReason(passkeysEnabled === false) !== null
-      || isPasskeySuggestionDismissed(userId)
-    ) {
-      return { kind: "blocked" };
-    }
-    return { kind: "checking", userId };
-  });
+      || isPasskeySuggestionDismissed(userId),
+  );
 
-  const onEligible = useCallback((twoFactorEnabled: boolean) => {
-    setGate((current) => (current.kind === "checking" ? { kind: "offer", userId: current.userId, twoFactorEnabled } : current));
-  }, []);
+  // Checks GET /api/v1/auth/two-factor before mounting usePasskeys so ineligible
+  // users (e.g. Owners seeing the Owner-requirement notice) skip without calling
+  // GET /api/v1/auth/passkeys.
+  const status = useLatestLoad([userId, blocked], (signal) =>
+    blocked ? Promise.resolve(null) : getTwoFactorStatus(signal),
+  );
+
+  const eligible =
+    !blocked
+    && !status.loading
+    && status.error === null
+    && status.data !== null
+    && status.data.passkeys === 0
+    && !(Boolean(status.data.requiredBy) && !hasSecondFactor(status.data));
 
   useEffect(() => {
-    if (gate.kind === "blocked") finish();
-  }, [gate.kind, finish]);
+    if (blocked || (!status.loading && !eligible)) clearPasskeySuggestion();
+  }, [blocked, status.loading, eligible, clearPasskeySuggestion]);
 
-  if (gate.kind === "blocked") return null;
-
-  if (gate.kind === "checking") {
-    return (
-      <TwoFactorEligibilityGate
-        userId={gate.userId}
-        onEligible={onEligible}
-        onIneligible={finish}
-      />
-    );
-  }
+  if (!eligible || userId === null || status.data === null) return null;
 
   return (
     <PasskeySuggestionOffer
-      userId={gate.userId}
-      twoFactorEnabled={gate.twoFactorEnabled}
-      onFinish={finish}
+      userId={userId}
+      twoFactorEnabled={status.data.enabled}
+      onFinish={clearPasskeySuggestion}
     />
   );
-}
-
-// Checks GET /api/v1/auth/two-factor before mounting usePasskeys so ineligible
-// users (e.g. Owners seeing the Owner-requirement notice) skip without calling
-// GET /api/v1/auth/passkeys.
-function TwoFactorEligibilityGate({
-  userId,
-  onEligible,
-  onIneligible,
-}: {
-  userId: string;
-  onEligible: (twoFactorEnabled: boolean) => void;
-  onIneligible: () => void;
-}) {
-  const status = useLatestLoad([userId], getTwoFactorStatus);
-
-  useEffect(() => {
-    if (status.loading) return;
-    if (status.error !== null || status.data === null) {
-      onIneligible();
-      return;
-    }
-    const ownerSeesNotice = Boolean(status.data.requiredBy) && !hasSecondFactor(status.data);
-    if (status.data.passkeys > 0 || ownerSeesNotice) {
-      onIneligible();
-      return;
-    }
-    onEligible(status.data.enabled);
-  }, [status.loading, status.error, status.data, onEligible, onIneligible]);
-
-  return null;
 }
 
 type OfferStage = "checking" | "shown";
@@ -137,34 +97,41 @@ function PasskeySuggestionOffer({
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    if (stage === "checking") ensureChecked();
-  }, [stage, ensureChecked]);
+    ensureChecked();
+  }, [ensureChecked]);
 
   useEffect(() => {
-    if (stage !== "checking") return;
-    if (
-      passkeysEnabled === false
-      || passkeys.list.error !== null
-      || (passkeysSettled && passkeysEnabled !== true)
-      || (passkeys.list.data !== null && passkeys.list.data.passkeys.length > 0)
-    ) {
-      onFinish();
+    if (stage === "checking") {
+      if (
+        passkeysEnabled === false
+        || passkeys.list.error !== null
+        || (passkeysSettled && passkeysEnabled !== true)
+      ) {
+        onFinish();
+        return;
+      }
+      if (passkeysEnabled === true) {
+        markPasskeySuggestionDismissed(userId);
+        setStage("shown");
+      }
       return;
     }
-    if (passkeysEnabled === true && passkeys.list.data !== null && passkeys.list.data.passkeys.length === 0) {
-      markPasskeySuggestionDismissed(userId);
-      setStage("shown");
+    if (passkeysEnabled === false && passkeys.flow.step !== "created") {
+      onFinish();
     }
-  }, [stage, passkeysEnabled, passkeysSettled, passkeys.list.error, passkeys.list.data, userId, onFinish]);
+  }, [stage, passkeysEnabled, passkeysSettled, passkeys.list.error, passkeys.flow.step, userId, onFinish]);
 
   useEffect(() => {
-    if (stage === "shown" && passkeysEnabled === false) onFinish();
-  }, [stage, passkeysEnabled, onFinish]);
+    if (stage === "shown") headingRef.current?.focus();
+  }, [stage]);
 
   useEffect(() => {
     if (stage !== "shown") return;
-    headingRef.current?.focus();
+    const previous = document.title;
     document.title = `${t("passkeySuggestionTitle")}${tn("titleSuffix")}`;
+    return () => {
+      document.title = previous;
+    };
   }, [stage, t, tn]);
 
   if (stage !== "shown") return null;
@@ -181,8 +148,7 @@ function PasskeySuggestionOffer({
           <PasskeyFlow
             passkeys={passkeys}
             embedded
-            onCancel={exitFlow}
-            onDone={exitFlow}
+            onLeave={exitFlow}
           />
         ) : (
           <Stack spacing={2}>

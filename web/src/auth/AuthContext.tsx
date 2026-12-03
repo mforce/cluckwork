@@ -49,8 +49,8 @@ interface AuthState {
   // #1444 — true right after an interactive password sign-in (including password
   // + authenticator/recovery code) until the one-time passkey suggestion gate
   // settles. Never set on passkey sign-in or silent refresh.
-  passkeySuggestionPending?: boolean;
-  clearPasskeySuggestion?: () => void;
+  passkeySuggestionPending: boolean;
+  clearPasskeySuggestion: () => void;
   // #1281 — the token's subject and credential epoch (claims.ts), so a screen
   // can read again what a new user or new credentials may change. An
   // ordinary refresh leaves it as it was.
