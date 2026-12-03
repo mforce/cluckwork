@@ -358,7 +358,7 @@ test.describe("One-time passkey suggestion (#1444 G10.1)", () => {
     await page.getByRole("button", { name: tEn("nav:signOut") }).click();
     await expect(page).toHaveURL(/\/login$/);
     await submitSignIn(page, manager);
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(REPORTS);
     await signedIn(page);
     await expect(heading).toHaveCount(0);
   });
