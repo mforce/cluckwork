@@ -42,7 +42,7 @@ interface Authenticator {
   id: string;
   credentialId: string;
   presence: (on: boolean) => Promise<void>;
-  waitForAutofill: (count?: number) => Promise<void>;
+  waitForAutofill: () => Promise<void>;
 }
 
 // The server refuses a sign count at or below the one it stored, as a cloned
@@ -70,19 +70,14 @@ function readPersistedSignCount(credentialId: string): number {
   return Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= MAX_SIGN_COUNT ? parsed : 0;
 }
 
-function persistSignCount(credentialId: string, count: number): void {
-  if (!Number.isSafeInteger(count) || count < 0 || count > MAX_SIGN_COUNT) return;
-  const file = signCountFile(credentialId);
-  const next = Math.max(count, readPersistedSignCount(credentialId));
-  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  writeFileSync(tmp, `${next}\n`, "utf8");
-  renameSync(tmp, file);
-}
-
 function advanceSignCount(credentialId: string, observed: number): void {
   if (!Number.isSafeInteger(observed) || observed <= signCount || observed > MAX_SIGN_COUNT) return;
   signCount = observed;
-  persistSignCount(credentialId, signCount);
+  const file = signCountFile(credentialId);
+  const next = Math.max(signCount, readPersistedSignCount(credentialId));
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(tmp, `${next}\n`, "utf8");
+  renameSync(tmp, file);
 }
 
 test.afterEach(async () => {
@@ -141,8 +136,8 @@ async function authenticator(page: Page): Promise<Authenticator> {
     presence: async (enabled) => {
       await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: id, enabled });
     },
-    waitForAutofill: async (count = 1) => {
-      await expect.poll(() => conditionalGets).toBeGreaterThanOrEqual(count);
+    waitForAutofill: async () => {
+      await expect.poll(() => conditionalGets).toBeGreaterThanOrEqual(1);
     },
   };
   return current;
