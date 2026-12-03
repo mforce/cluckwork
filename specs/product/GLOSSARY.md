@@ -1494,10 +1494,13 @@ passkey works only at the web address where it was made, and **Account** →
 **Security** shows that address when there is more than one. Any user,
 whatever their role, may register up to five passkeys in all. A passkey saved in a
 phone's or browser's password manager also works on that person's other
-devices. (#1444, planned) A user without a passkey whose browser can create one
-will see a one-time suggestion after a password sign-in, unless they are an
-Owner who already sees the Owner-requirement notice. Where passkeys are on, an
-Owner who has exactly one passkey and no authenticator app sees a suggestion in
+devices. (#1444) When passkeys are on at this web address, a user without a
+passkey whose browser can create one sees a one-time suggestion in that browser
+after a password sign-in (following any forced password change), with **Create
+passkey** and **Not now**, unless they are an Owner who already sees the
+Owner-requirement notice. Showing the suggestion ends it for that user in that
+browser; anyone who skips it can still add a passkey in **Account** →
+**Security**. Where passkeys are on, an Owner who has exactly one passkey and no authenticator app sees a suggestion in
 **Account** → **Security** to add a second passkey or the authenticator app;
 while passkeys are off at this web address, that suggestion is omitted (a
 passkey-only user cannot confirm either action there) and the last-factor
