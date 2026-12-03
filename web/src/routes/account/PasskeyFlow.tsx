@@ -13,7 +13,19 @@ const CREATE_LABEL = { ready: "createPasskeyButton", cancelled: "tryAgainButton"
 
 // #1283 "Registration A": after the step-up, the create step takes the
 // Account page, as the app's enrolment does (TwoFactorFlow).
-export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSetUpApp: () => void }) {
+export function PasskeyFlow({
+  passkeys,
+  onSetUpApp,
+  embedded = false,
+  onCancel,
+  onDone,
+}: {
+  passkeys: Passkeys;
+  onSetUpApp?: () => void;
+  embedded?: boolean;
+  onCancel?: () => void;
+  onDone?: () => void;
+}) {
   const { t } = useTranslation("account");
   const { t: tc } = useTranslation("common");
   const { twoFactor: enrolled } = useAuth();
@@ -42,7 +54,7 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
         <Alert severity="success">{t("passkeyReady", { name: flow.name })}</Alert>
         <Typography>{t("passkeyReadyHint")}</Typography>
         <Typography color="text.secondary">{t("passkeyManageHint")}</Typography>
-        <Box><Button variant="contained" onClick={leaveFlow}>{t("doneButton")}</Button></Box>
+        <Box><Button variant="contained" onClick={onDone ?? leaveFlow}>{t("doneButton")}</Button></Box>
       </Stack>
     );
   } else if (flow.step === "unsupported") {
@@ -52,8 +64,8 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
         <Alert severity="warning">{t("passkeyUnsupported")}</Alert>
         <Typography>{t("passkeyUnsupportedHint")}</Typography>
         <Stack direction="row" spacing={2} sx={{ flexWrap: "wrap", gap: 1 }}>
-          <Button variant="contained" onClick={leaveFlow}>{t("backToSecurityButton")}</Button>
-          {!enrolled && (
+          <Button variant="contained" onClick={onCancel ?? leaveFlow}>{t("backToSecurityButton")}</Button>
+          {!enrolled && onSetUpApp && (
             <Button variant="outlined" onClick={() => { leaveFlow(); onSetUpApp(); }}>{t("setUpTitle")}</Button>
           )}
         </Stack>
@@ -82,11 +94,13 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
           <BusyButton variant="contained" type="submit" busy={waiting} disabled={busy || blank || passkeys.passkeysOff}>
             {t(CREATE_LABEL[flow.phase])}
           </BusyButton>
-          <button type="button" className="link" onClick={leaveFlow} disabled={busy}>{tc("cancel")}</button>
+          <button type="button" className="link" onClick={onCancel ?? leaveFlow} disabled={busy}>{tc("cancel")}</button>
         </Stack>
       </Stack>
     );
   }
+
+  if (embedded) return body ?? null;
 
   return (
     <Box component="section" sx={{ maxWidth: "760px" }}>

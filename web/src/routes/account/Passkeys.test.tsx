@@ -185,7 +185,7 @@ describe("adding a passkey", () => {
     await press(t("createPasskeyButton"));
 
     expect(parse).toHaveBeenCalledWith(options);
-    expect(create).toHaveBeenCalledWith({ publicKey: { parsed: options } });
+    expect(create).toHaveBeenCalledWith({ publicKey: { parsed: options }, signal: expect.any(AbortSignal) });
     expect(mockRegister).toHaveBeenCalledWith({ ceremony, credential: made.json, name: "Barn tablet" }, proof.token);
     expect(await screen.findByRole("heading", { name: t("passkeyCreatedHeading") })).toBeInTheDocument();
     expect(screen.getByText(t("passkeyReady", { name: "Barn tablet" }))).toBeInTheDocument();

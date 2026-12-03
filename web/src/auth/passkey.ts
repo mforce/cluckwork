@@ -76,17 +76,21 @@ export async function assertStepUpPasskey(signal?: AbortSignal): Promise<Passkey
   return getPasskey(ceremony, { signal, browserErrorKey: "passkeyStepUpBrowserFailed" });
 }
 
-// Null when the user cancels. Other errors are rethrown as the browser gave
-// them, because registration names InvalidStateError (a passkey already on
-// this device) apart.
-export async function createPasskey(options: PublicKeyCredentialCreationOptionsJSON): Promise<RegistrationResponseJSON | null> {
+// Null when the user cancels or the request is aborted. Other errors are
+// rethrown as the browser gave them, because registration names
+// InvalidStateError (a passkey already on this device) apart.
+export async function createPasskey(
+  options: PublicKeyCredentialCreationOptionsJSON,
+  signal?: AbortSignal,
+): Promise<RegistrationResponseJSON | null> {
   try {
     const credential = await navigator.credentials.create({
       publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(options),
+      ...(signal ? { signal } : {}),
     }) as PublicKeyCredential | null;
     return credential && credential.toJSON() as RegistrationResponseJSON;
   } catch (err) {
-    if (isDomError(err, "NotAllowedError")) return null;
+    if (isDomError(err, "NotAllowedError", "AbortError")) return null;
     throw err;
   }
 }

@@ -108,6 +108,14 @@ export const es = {
     passkeyStepUpCancelled: "Se canceló la comprobación con la llave de acceso. No se cambió nada.",
     passkeyStepUpOff:
       "Las llaves de acceso están desactivadas en esta dirección web y su cuenta no tiene aplicación de autenticación. Abra Cluckwork en una dirección web donde las llaves de acceso estén activadas, o pida a un Propietario que quite sus llaves de acceso.",
+    // #1444 — sugerencia única de llave de acceso después de iniciar sesión con contraseña.
+    passkeySuggestionTitle: "Inicie sesión más rápido con una llave de acceso",
+    passkeySuggestionBody: "Use su huella, su cara o el PIN del dispositivo en lugar de escribir su contraseña.",
+    passkeySuggestionFallback: "Aún puede usar su contraseña.",
+    passkeySuggestionFallbackWithApp: "Aún puede usar su contraseña con un código de autenticación.",
+    passkeySuggestionCreate: "Crear llave de acceso",
+    passkeySuggestionNotNow: "Ahora no",
+    passkeySuggestionShellFooter: "Puede añadir una llave de acceso en cualquier momento en Cuenta › Seguridad.",
     secondFactorIncorrect:
       "Ese código no funcionó. Si acaba de usarlo, espere al siguiente.",
     secondFactorClockHint:
@@ -2727,7 +2735,11 @@ export const es = {
       + "correcta es solo el primer paso: termine con <strong>Usar una llave de acceso</strong>, o con un código de "
       + "autenticación si también tiene la aplicación. Si llegan muchas solicitudes de llave de acceso desde su red "
       + "en poco tiempo, el botón de llave de acceso se desactiva unos minutos; su contraseña sigue funcionando. "
-      + "Donde las llaves de acceso están desactivadas en esta dirección web, la página de inicio de sesión no ofrece ninguna.",
+      + "Donde las llaves de acceso están desactivadas en esta dirección web, la página de inicio de sesión no ofrece ninguna. "
+      + "Cuando las llaves de acceso están activadas y su navegador puede crear una, un usuario sin llave de acceso "
+      + "ve una sugerencia única en este navegador tras iniciar sesión con contraseña (después de cualquier cambio "
+      + "de contraseña obligatorio, salvo los propietarios que ya ven el aviso del requisito para propietarios) con "
+      + "<strong>Crear llave de acceso</strong> y <strong>Ahora no</strong>.",
     signingInPersistence:
       "Su inicio de sesión se guarda de forma segura en su navegador y permanece activo mientras trabaja, "
       + "incluso al recargar y con la aplicación abierta en <strong>varias pestañas</strong> a la vez. "
@@ -3569,7 +3581,8 @@ export const es = {
       + "la suya. Mientras las llaves de acceso están desactivadas en esta dirección, la lista conserva solo "
       + "<strong>Quitar</strong>, y un usuario que solo tiene llaves de acceso ve un aviso con el botón de "
       + "confirmación deshabilitado donde no puede usar una llave de acceso. Donde las llaves de acceso están "
-      + "activadas, un propietario con una sola llave de acceso y sin aplicación de autenticación ve una sugerencia para añadir un respaldo.",
+      + "activadas, un propietario con una sola llave de acceso y sin aplicación de autenticación ve una sugerencia para añadir un respaldo. "
+      + "Quien omita la sugerencia única al iniciar sesión con <strong>Ahora no</strong> puede añadir una llave de acceso aquí en cualquier momento.",
     // #1281/#1443 — every Owner must set up a passkey or two-factor authentication.
     accountOwnerTwoFactor:
       "Los <strong>propietarios</strong> deben configurar una llave de acceso o la autenticación en dos pasos. "
@@ -4222,7 +4235,9 @@ export const es = {
       + "segundo factor y cumple el requisito para propietarios. Donde las llaves de acceso están activadas en esta "
       + "dirección web, una llave de acceso sola inicia su sesión con el código de granja en blanco, completa el "
       + "segundo paso después de su contraseña y confirma acciones reforzadas y cambios de contraseña. Añada hasta "
-      + "cinco en Cuenta › Seguridad. Una llave de acceso solo funciona en la dirección web donde se creó. Donde "
+      + "cinco en Cuenta › Seguridad, o desde la sugerencia única que se muestra en este navegador tras iniciar "
+      + "sesión con contraseña si no tiene llave de acceso (omitida para un propietario que ya ve el aviso del "
+      + "requisito para propietarios). Una llave de acceso solo funciona en la dirección web donde se creó. Donde "
       + "las llaves de acceso están desactivadas, Cuenta › Seguridad muestra las que tiene solo con Quitar, y un "
       + "usuario que solo tiene llaves de acceso ve un aviso con el botón de confirmación deshabilitado donde no "
       + "puede usarla. Mientras el requisito para propietarios está activado, un propietario no puede quitar su "

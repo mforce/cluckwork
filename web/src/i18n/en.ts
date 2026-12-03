@@ -148,6 +148,14 @@ export const en = {
     passkeyStepUpCancelled: "Passkey check was cancelled. Nothing changed.",
     passkeyStepUpOff:
       "Passkeys are off at this web address, and your account has no authenticator app. Open Cluckwork at a web address where passkeys are on, or ask an Owner to remove your passkeys.",
+    // #1444 — one-time passkey suggestion after a password sign-in (#1283 "pk-suggestion" pick A).
+    passkeySuggestionTitle: "Sign in faster with a passkey",
+    passkeySuggestionBody: "Use your fingerprint, face or device PIN instead of typing your password.",
+    passkeySuggestionFallback: "You can still use your password.",
+    passkeySuggestionFallbackWithApp: "You can still use your password with an authenticator code.",
+    passkeySuggestionCreate: "Create passkey",
+    passkeySuggestionNotNow: "Not now",
+    passkeySuggestionShellFooter: "You can add a passkey anytime in Account › Security.",
     secondFactorIncorrect:
       "That code did not work. If you just used it, wait for the next one.",
     secondFactorClockHint:
@@ -3474,7 +3482,10 @@ export const en = {
       + "farm. When you have a passkey, a correct password is only the first step: finish with <strong>Use a "
       + "passkey</strong>, or with an authenticator code if you also have the app. If many passkey requests come "
       + "from your network in a short time, the passkey button is off for a few minutes; your password still works. "
-      + "Where passkeys are off at this web address, the sign-in page offers none.",
+      + "Where passkeys are off at this web address, the sign-in page offers none. "
+      + "When passkeys are on and your browser can create one, a user with no passkey sees a one-time suggestion "
+      + "in this browser after a password sign-in (after any forced password change, unless they are an Owner who "
+      + "already sees the Owner-requirement notice) with <strong>Create passkey</strong> and <strong>Not now</strong>.",
     signingInPersistence:
       "Your sign-in is kept in your browser securely and stays active as you work, across reloads and "
       + "with the app open in <strong>several tabs</strong> at once. After the app is "
@@ -4265,7 +4276,9 @@ export const en = {
       + "where it was made, so where the farm uses more than one address each passkey shows its own. While "
       + "passkeys are off at this address, the list keeps only <strong>Remove</strong>, and a user who has only "
       + "passkeys sees a warning with the confirmation button disabled where a passkey cannot be used. Where "
-      + "passkeys are on, an Owner with one passkey and no authenticator app sees a suggestion to add a backup.",
+      + "passkeys are on, an Owner with one passkey and no authenticator app sees a suggestion to add a backup. "
+      + "Anyone who skips the one-time sign-in suggestion with <strong>Not now</strong> can still add a passkey here "
+      + "anytime.",
     // #1281/#1443 — every Owner must set up a passkey or two-factor authentication.
     accountOwnerTwoFactor:
       "<strong>Owners</strong> must set up a passkey or two-factor authentication. Until your deadline, the "
@@ -4845,7 +4858,9 @@ export const en = {
       + "it holds a key made for your account. Like the authenticator app, it is a second factor and meets the "
       + "Owner requirement. Where passkeys are on at this web address, a passkey alone signs you in with the "
       + "farm code blank, finishes the second step after your password, and confirms step-up actions and "
-      + "password changes. Add up to five in Account › Security. A passkey works only at the web address where "
+      + "password changes. Add up to five in Account › Security, or from the one-time suggestion shown in this "
+      + "browser after a password sign-in when you have no passkey (skipped for an Owner who already sees the "
+      + "Owner-requirement notice). A passkey works only at the web address where "
       + "it was made. Where passkeys are off, Account › Security lists the ones you have with Remove only, and "
       + "a passkey-only user sees a warning with the confirmation button disabled where a passkey cannot be "
       + "used. While the Owner requirement is on, an Owner cannot remove their last passkey if they have no "

@@ -46,6 +46,11 @@ interface AuthState {
   // not follow TwoFactor:RequireForOwners.
   mustEnrolTwoFactor: boolean;
   setMustEnrolTwoFactor: (required: boolean) => void;
+  // #1444 — true right after an interactive password sign-in (including password
+  // + authenticator/recovery code) until the one-time passkey suggestion gate
+  // settles. Never set on passkey sign-in or silent refresh.
+  passkeySuggestionPending?: boolean;
+  clearPasskeySuggestion?: () => void;
   // #1281 — the token's subject and credential epoch (claims.ts), so a screen
   // can read again what a new user or new credentials may change. An
   // ordinary refresh leaves it as it was.
@@ -75,6 +80,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [twoFactor, setTwoFactor] = useState(currentUserHasTwoFactor);
   const [hasPasskey, setHasPasskey] = useState(currentUserHasPasskey);
   const [mustEnrolTwoFactor, setMustEnrolTwoFactor] = useState(false);
+  const [passkeySuggestionPending, setPasskeySuggestionPending] = useState(false);
+  const clearPasskeySuggestion = useCallback(() => setPasskeySuggestionPending(false), []);
   const [credentialKey, setCredentialKey] = useState(currentCredentialKey);
   const [unauthenticatedReason, setUnauthenticatedReason] = useState<string | null>(null);
 
@@ -102,6 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearAccessToken();
       setIsAuthenticated(false);
       setMustEnrolTwoFactor(false);
+      setPasskeySuggestionPending(false);
       setUnauthenticatedReason(title ?? null);
     });
     setOnTokensChanged(refreshClaims);
@@ -144,7 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshClaims]);
 
-  const signedIn = useCallback(async (farmCode: string) => {
+  const signedIn = useCallback(async (farmCode: string, suggestPasskey: boolean) => {
     // #586 — bound BEFORE the rememberFarmCode await below, which acquires a
     // cross-tab Web Lock (farmCodeCache.ts:105) and can block behind another
     // tab's login. Nothing should sit between apiLogin's bindAccount
@@ -178,23 +186,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearSplashSeenMarker();
     setIsAuthenticated(true);
     setMustEnrolTwoFactor(false);
+    setPasskeySuggestionPending(suggestPasskey);
     setUnauthenticatedReason(null);
     refreshClaims();
   }, [refreshClaims]);
 
   const login = useCallback(async (farmCode: string, email: string, password: string) => {
     const outcome = await apiLogin({ farmCode, email, password });
-    if (outcome.kind === "signedIn") await signedIn(farmCode);
+    if (outcome.kind === "signedIn") await signedIn(farmCode, true);
     return outcome;
   }, [signedIn]);
 
   const completeSecondFactor = useCallback(async (farmCode: string, challenge: string, answer: string | PasskeyAnswer) => {
     await apiCompleteSecondFactor(challenge, answer);
-    await signedIn(farmCode);
+    await signedIn(farmCode, typeof answer === "string");
   }, [signedIn]);
 
   const passkeyLogin = useCallback(async (farmCode: string, answer: PasskeyAnswer) => {
-    await signedIn(await apiPasskeyLogin(farmCode, answer));
+    await signedIn(await apiPasskeyLogin(farmCode, answer), false);
   }, [signedIn]);
 
   const logout = useCallback(async () => {
@@ -214,6 +223,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setTwoFactor(false);
     setHasPasskey(false);
     setMustEnrolTwoFactor(false);
+    setPasskeySuggestionPending(false);
     setUserId(null);
     setUnauthenticatedReason(null);
     // #586 — attribution is gone, so the palette becomes what the DEVICE can
@@ -225,10 +235,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       isAuthenticated, isLoading, isAdmin, role, userId, mustChangePassword, twoFactor, hasPasskey, mustEnrolTwoFactor,
-      setMustEnrolTwoFactor, credentialKey, unauthenticatedReason, login, completeSecondFactor, passkeyLogin, logout,
+      setMustEnrolTwoFactor, passkeySuggestionPending, clearPasskeySuggestion, credentialKey, unauthenticatedReason,
+      login, completeSecondFactor, passkeyLogin, logout,
     }),
     [isAuthenticated, isLoading, isAdmin, role, userId, mustChangePassword, twoFactor, hasPasskey, mustEnrolTwoFactor,
-      credentialKey, unauthenticatedReason, login, completeSecondFactor, passkeyLogin, logout],
+      passkeySuggestionPending, clearPasskeySuggestion, credentialKey, unauthenticatedReason,
+      login, completeSecondFactor, passkeyLogin, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

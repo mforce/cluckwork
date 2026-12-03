@@ -69,7 +69,7 @@ it("opens no browser ceremony when the page unmounts while the options are pendi
   expect(create).not.toHaveBeenCalled();
 });
 
-it("sends no credential when the page unmounts while the browser is pending", async () => {
+it("sends no credential and aborts the WebAuthn signal when the page unmounts while the browser is pending", async () => {
   vi.mocked(startPasskeyRegistration).mockResolvedValueOnce(options());
   const waiting = deferred<ReturnType<typeof credential>>();
   create.mockReturnValueOnce(waiting.promise);
@@ -77,7 +77,30 @@ it("sends no credential when the page unmounts while the browser is pending", as
   let flight!: Promise<void>;
   act(() => { flight = view.result.current.onCreate(event, "Passkey"); });
   await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  const signal = (create.mock.calls[0]?.[0] as { signal?: AbortSignal } | undefined)?.signal;
+  expect(signal?.aborted).toBe(false);
   view.unmount();
+  expect(signal?.aborted).toBe(true);
+  await act(async () => { waiting.resolve(credential()); await flight; });
+
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("aborts a pending WebAuthn creation prompt when the user signs out", async () => {
+  vi.mocked(startPasskeyRegistration).mockResolvedValueOnce(options());
+  const waiting = deferred<ReturnType<typeof credential>>();
+  create.mockReturnValueOnce(waiting.promise);
+  const view = await toCreateStep();
+  let flight!: Promise<void>;
+  act(() => { flight = view.result.current.onCreate(event, "Passkey"); });
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  const signal = (create.mock.calls[0]?.[0] as { signal?: AbortSignal } | undefined)?.signal;
+  expect(signal?.aborted).toBe(false);
+  await act(async () => {
+    auth.isAuthenticated = false;
+    view.rerender();
+  });
+  expect(signal?.aborted).toBe(true);
   await act(async () => { waiting.resolve(credential()); await flight; });
 
   expect(fetchMock).not.toHaveBeenCalled();

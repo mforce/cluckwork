@@ -1,4 +1,4 @@
-import { adoptingWrite, apiFetch, apiGet, apiPost, STEP_UP_HEADER } from "../client";
+import { adoptingWrite, apiFetch, apiGet, STEP_UP_HEADER } from "../client";
 import type { AccessTokenResponse, PasskeyCeremony as PasskeyRequestCeremony } from "../client";
 
 // #1284 — the signed-in user's own passkeys (record 1282 "What a caller
@@ -36,7 +36,8 @@ export const PASSKEY_NAME_MAX = 64;
 
 export const listPasskeys = (signal?: AbortSignal) => apiGet<PasskeyList>("/auth/passkeys", signal);
 
-export const startPasskeyRegistration = () => apiPost<PasskeyCeremony>("/auth/passkeys/options");
+export const startPasskeyRegistration = (signal?: AbortSignal) =>
+  apiFetch<PasskeyCeremony>("/auth/passkeys/options", { method: "POST", signal });
 
 // #1443 — starts a StepUp passkey ceremony bound to the signed-in caller, used
 // by step-up dialogs and change-password.

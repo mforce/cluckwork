@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { isProblem, refreshTokens } from "../../api/client";
 import { registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
@@ -64,6 +64,11 @@ export function usePasskeys() {
   const { active: stepUpActive, close: closeStepUp } = stepUp;
   const passkeysOffRef = useRef(passkeysOff);
   passkeysOffRef.current = passkeysOff;
+  const createAbortRef = useRef<AbortController | null>(null);
+  const abortCreate = useCallback(() => {
+    createAbortRef.current?.abort();
+    createAbortRef.current = null;
+  }, []);
   const [flow, setFlow] = useState<PasskeyFlow>(LIST);
   const [renaming, setRenaming] = useState<Passkey | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -74,13 +79,16 @@ export function usePasskeys() {
   // status) reload the current passkey count (removal reloads via credentialKey).
   const [settled, setSettled] = useState(0);
 
+  useEffect(() => abortCreate, [abortCreate]);
+
   // #308 — a grant never outlives the session.
   useEffect(() => {
     if (isAuthenticated) return;
+    abortCreate();
     setFlow(LIST);
     setRenaming(null);
     for (const scope of SCOPES) dismissDialog(scope);
-  }, [isAuthenticated, dismissDialog]);
+  }, [isAuthenticated, abortCreate, dismissDialog]);
 
   // #1443 — once passkeys are off at this web address, an open Add passkey
   // dialog or create flow ends immediately (Remove and Rename keep working).
@@ -92,12 +100,13 @@ export function usePasskeys() {
       ended = true;
     }
     if (flow.step === "create") {
+      abortCreate();
       dismissDialog("create");
       setFlow(LIST);
       ended = true;
     }
     if (ended) setBackToList((n) => n + 1);
-  }, [passkeysOff, stepUpActive?.kind, closeStepUp, flow.step, dismissDialog]);
+  }, [passkeysOff, stepUpActive?.kind, closeStepUp, flow.step, abortCreate, dismissDialog]);
 
   function openAdd() {
     if (passkeysOffRef.current) return;
@@ -194,35 +203,46 @@ export function usePasskeys() {
         if (isProblem(err, 404, "Passkeys.Off")) recordOff();
         throw err;
       };
-      toPhase({ phase: "ready", grant });
-      const { ceremony, options } = await startPasskeyRegistration().catch(notePasskeysOff);
-      // A page the user has left opens no browser prompt and spends no grant.
-      if (!current()) return;
-      const credential = await createPasskey(options).catch((err: unknown) => {
-        throw browserError(err);
-      });
-      if (!current()) return;
-      if (credential === null) {
-        toPhase({ phase: "cancelled", grant });
-        return;
+      abortCreate();
+      const controller = new AbortController();
+      createAbortRef.current = controller;
+      try {
+        toPhase({ phase: "ready", grant });
+        const { ceremony, options } = await startPasskeyRegistration(controller.signal).catch(notePasskeysOff);
+        // A page the user has left opens no browser prompt and spends no grant.
+        if (!current() || controller.signal.aborted) return;
+        const credential = await createPasskey(options, controller.signal).catch((err: unknown) => {
+          throw browserError(err);
+        });
+        if (!current() || controller.signal.aborted) return;
+        if (credential === null) {
+          toPhase({ phase: "cancelled", grant });
+          return;
+        }
+        toPhase({ phase: "spent" });
+        const passkey = await registerPasskey(
+          { ceremony, credential, name: chosen }, grant,
+        ).catch(notePasskeysOff);
+        // #1443 — registering a first passkey beside an existing authenticator
+        // app answers 201 with no token pair, so refresh once to pick up the new
+        // "passkey" claim through AuthContext's onTokensChanged callback.
+        if (enrolled && !currentUserHasPasskey()) await refreshTokens().catch(() => undefined);
+        if (!current()) return;
+        list.retry();
+        setSettled((n) => n + 1);
+        dismissDialog("create");
+        setFlow({ step: "created", name: passkey.name ?? chosen });
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+        throw err;
+      } finally {
+        if (createAbortRef.current === controller) createAbortRef.current = null;
       }
-      toPhase({ phase: "spent" });
-      const passkey = await registerPasskey(
-        { ceremony, credential, name: chosen }, grant,
-      ).catch(notePasskeysOff);
-      // #1443 — registering a first passkey beside an existing authenticator
-      // app answers 201 with no token pair, so refresh once to pick up the new
-      // "passkey" claim through AuthContext's onTokensChanged callback.
-      if (enrolled && !currentUserHasPasskey()) await refreshTokens().catch(() => undefined);
-      if (!current()) return;
-      list.retry();
-      setSettled((n) => n + 1);
-      dismissDialog("create");
-      setFlow({ step: "created", name: passkey.name ?? chosen });
     });
   }
 
   function leaveFlow() {
+    abortCreate();
     dismissDialog("create");
     setFlow(LIST);
     setBackToList((n) => n + 1);
