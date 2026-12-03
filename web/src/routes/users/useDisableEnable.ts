@@ -2,41 +2,34 @@ import { useState } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { disableUser, enableUser, listUsers } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
-import { stepUp, NO_PROOF } from "../../api/client";
-import type { StepUpProof } from "../../api/client";
 import type { DialogAction } from "../../components/useDialogAction";
+import { useStepUpProof } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import i18n from "../../i18n";
 
 // The shared disable/enable dialog's state and handlers, moved out of
 // UsersPage (#1215). The flight guard, the message slots and the idempotency
-// keys stay on the page (#703) and are passed in, as is the step-up proof
-// the page clears on logout (#308).
+// keys stay on the page (#703) and are passed in.
 export function useDisableEnable({
   dialog,
   setUsers,
   keyFor,
   clearKey,
   setMessage,
-  stepUpProof,
-  setStepUpProof,
+  passkeysOff,
+  onPasskeysOff,
 }: {
   dialog: DialogAction<"disable-enable">;
   setUsers: Dispatch<SetStateAction<User[] | null>>;
   keyFor: (scope: string) => string;
   clearKey: (scope: string) => void;
   setMessage: Dispatch<SetStateAction<string | null>>;
-  stepUpProof: StepUpProof;
-  setStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
 }) {
-  const { busy, run, openDialog, dismissDialog } = dialog;
+  const { busy, errors, run, openDialog, dismissDialog } = dialog;
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("disable-enable") });
 
-  // #356 — disable/enable a user, both behind ONE dialog that is itself the
-  // confirmation: a destructive warning body, an OPTIONAL reason (disable
-  // only — the API's DisableUserCommand.Reason is nullable, capped at 200
-  // chars, and the product call was explicit that a mandatory reason just
-  // gets typed "x"), and the step-up proof DisableUser/EnableUser always
-  // require (#308) regardless of the target's role. "mode" picks which
-  // endpoint + copy applies.
   const [stepUpUser, setStepUpUser] = useState<User | null>(null);
   const [stepUpMode, setStepUpMode] = useState<"disable" | "enable" | null>(null);
 
@@ -56,14 +49,14 @@ export function useDisableEnable({
     // useDialogErrors) — a message about the wrong operation entirely.
     openDialog("disable-enable");
     setMessage(null);
-    setStepUpProof(NO_PROOF);
+    proof.reset();
     setDisableReason("");
     setStepUpMode(mode);
     setStepUpUser(u);
   }
 
   function closeStepUp() {
-    setStepUpProof(NO_PROOF); // #308 — never leave a typed proof behind
+    proof.reset(); // #308 — never leave a typed proof behind
     setDisableReason("");
     setStepUpMode(null);
     setStepUpUser(null);
@@ -78,33 +71,14 @@ export function useDisableEnable({
     setMessage(null);
     const scope = `${mode}:${target.id}`;
     await run(scope, async (current) => {
-      // #308 — read-then-clear-before-await, same pattern as every other
-      // step-up site on this screen: the proof never sits in state
-      // across the network call that consumes it.
-      const enteredProof = stepUpProof;
-      setStepUpProof(NO_PROOF);
-
-      // #356 — grouped here with the password for readability, NOT because
-      // reading it after the await would be a bug. An earlier revision of
-      // this comment claimed exactly that ("defence in depth" against a
-      // late read filing one dialog's reason against another user), and a
-      // review probe disproved it: `disableReason` is a `const` this
-      // closure captured at THIS render, not a live ref. Retyping the
-      // textarea triggers a new render with a new `onSubmitStepUp` closure
-      // over a new `disableReason` binding — it cannot reach back and
-      // mutate the one this already-running invocation holds. So a read
-      // before or after the await, within one invocation, is provably the
-      // same value; unlike the password above, there is no state-exposure
-      // reason to move it either, since a reason is not a secret.
-      //
       // Reason is optional: empty or whitespace sends null, never "".
       const enteredReason = disableReason.trim() || null;
-      const token = (await stepUp(enteredProof)).token;
+      const token = await proof.prove();
       // Dismissed while the grant was being issued: like every other step-up
       // write on this screen, the write is refused rather than made — the
       // grant is dropped unspent (#703 PR 4 review; pinned by `does not let a
       // dismissed disable continuation write`).
-      if (!current()) return;
+      if (!token || !current()) return;
 
       if (mode === "disable") {
         await disableUser(target.id, { reason: enteredReason }, keyFor(scope), token);
@@ -130,6 +104,6 @@ export function useDisableEnable({
     }, { dialog: "disable-enable" });
   }
 
-
-  return { stepUpUser, stepUpMode, disableReason, setDisableReason, openStepUp, closeStepUp, onSubmitStepUp };
+  const proofView: StepUpProofView = proof;
+  return { stepUpUser, stepUpMode, disableReason, setDisableReason, proof: proofView, openStepUp, closeStepUp, onSubmitStepUp };
 }

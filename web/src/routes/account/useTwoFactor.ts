@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { EnrolmentStart } from "../../api/cluckwork";
@@ -46,7 +46,12 @@ export function takeSetUpRequest(state: unknown): boolean {
   return true;
 }
 
-export function useTwoFactor() {
+export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysOff, passkeysSettled = 0 }: {
+  passkeysOff: boolean;
+  passkeysUnknown?: boolean;
+  onPasskeysOff: () => void;
+  passkeysSettled?: number;
+}) {
   // #1281 — credentialKey: a new user or new credentials (a role change)
   // can mean the gate no longer refuses this user, so the status is read
   // again. A refresh keeps it, so a refresh alone reads nothing.
@@ -54,17 +59,17 @@ export function useTwoFactor() {
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const [flow, setFlow] = useState<Flow>(SUMMARY);
-  const stepUp = useStepUpDialog<{ kind: ProofAction }>(dialog);
+  // passkeysUnknown stays out of useStepUpDialog so a passkey step-up is not
+  // blocked while GET /auth/passkeys is still loading.
+  const stepUp = useStepUpDialog<{ kind: ProofAction }>({ ...dialog, passkeysOff, onPasskeysOff });
   const { active, prove } = stepUp;
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const slot = useRecoveryCodesSlot();
-  // #1277 — reloaded each time a code-issuing request settles, and
-  // whenever the session's two_factor claim changes (a Turn off that
-  // answers after the user came back), so a page mounted since still shows
-  // what the server now holds. Both triggers stay: a Turn off is not a slot
-  // request, and a regenerate changes no claim.
-  const status = useLatestLoad([slot.settled, enrolled, credentialKey], getTwoFactorStatus);
+  // #1277/#1443 — reloaded each time a code-issuing request settles, when
+  // passkeys are added/removed, and whenever the session's two_factor claim
+  // changes.
+  const status = useLatestLoad([slot.settled, enrolled, credentialKey, passkeysSettled], getTwoFactorStatus);
   // #1281 — counts returns to the summary with no dialog to take focus (a
   // Cancel, or a Replace that issues no codes), so the screen can move focus
   // to where the user goes back to.
@@ -79,8 +84,22 @@ export function useTwoFactor() {
     for (const scope of SCOPES) dismissDialog(scope);
   }, [isAuthenticated, dismissDialog]);
 
-  const { open } = stepUp;
+  const { open, close } = stepUp;
+  // #1443 — a stored passkey still counts as a second factor even where
+  // passkeys cannot run, so turn-off is blocked whenever passkeys are off for a
+  // user with stored passkeys: close any open Turn off dialog and never send.
+  const turnOffBlocked = passkeysOff && (status.data?.passkeys ?? 0) > 0;
+  const turnOffBlockedRef = useRef(turnOffBlocked);
+  turnOffBlockedRef.current = turnOffBlocked;
+
+  useEffect(() => {
+    if (!turnOffBlocked || active?.kind !== "turn-off") return;
+    close();
+    setBackToSummary((n) => n + 1);
+  }, [turnOffBlocked, active?.kind, close]);
+
   const openProof = useCallback((next: ProofAction) => {
+    if (next === "turn-off" && turnOffBlockedRef.current) return;
     open({ kind: next });
     setMessage(null);
   }, [open]);
@@ -95,7 +114,15 @@ export function useTwoFactor() {
       openDialog("confirm");
       setFlow({ step: "scan", enrolment, replacing });
     } else {
-      await turnOffTwoFactor(token);
+      if (turnOffBlockedRef.current) {
+        close();
+        setBackToSummary((n) => n + 1);
+        return;
+      }
+      await turnOffTwoFactor(token).catch((err: unknown) => {
+        if (!isProblem(err, 403, "Auth.OwnerCannotTurnOffTwoFactor")) throw err;
+        throw new Error(i18n.t(passkeysOff || passkeysUnknown ? "account:turnOffRequiredNoPasskey" : "account:turnOffRequired"));
+      });
       // A 204 (two-factor was already off) rotates nothing, so neither the
       // claim nor a settle would reload the status; this does.
       status.retry();
@@ -128,11 +155,16 @@ export function useTwoFactor() {
     e.preventDefault();
     const next = active?.kind;
     if (!next || busy) return;
+    if (next === "turn-off" && turnOffBlockedRef.current) {
+      close();
+      setBackToSummary((n) => n + 1);
+      return;
+    }
     setMessage(null);
     await run(next, async (current) => {
       if (next !== "regenerate") {
         const token = await prove();
-        if (!current()) return;
+        if (!token || !current()) return;
         await send(next, token, current);
         return;
       }
@@ -144,7 +176,7 @@ export function useTwoFactor() {
         const token = await prove();
         // #1277 — a session that ended during the proof sends nothing: the
         // server would replace the set, and deliver would drop the only copy.
-        if (!current() || !delivery.live()) return;
+        if (!token || !current() || !delivery.live()) return;
         await regenerate(token, current, delivery);
       } finally {
         delivery.release();

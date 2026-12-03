@@ -140,6 +140,14 @@ export const en = {
     passkeyRenewing: "Getting a new passkey request…",
     passkeySecondUnsupported: "This browser cannot use passkeys. Use another browser or device.",
     passkeyBrowserFailed: "This browser or device could not use the passkey. Try again, or use another way to sign in.",
+    passkeyStepUpBrowserFailed: "This browser or device could not use the passkey. Try again.",
+    // #1443 — step-up confirmation with a passkey in dialogs and /connect.
+    passkeyStepUpIntro: "Use your passkey to confirm this action.",
+    passkeyStepUpUsePasswordCode: "Use password and authenticator code",
+    passkeyStepUpOnly: "No authenticator app is set up. Your password alone cannot confirm this action.",
+    passkeyStepUpCancelled: "Passkey check was cancelled. Nothing changed.",
+    passkeyStepUpOff:
+      "Passkeys are off at this web address, and your account has no authenticator app. Open Cluckwork at a web address where passkeys are on, or ask an Owner to remove your passkeys.",
     secondFactorIncorrect:
       "That code did not work. If you just used it, wait for the next one.",
     secondFactorClockHint:
@@ -312,6 +320,7 @@ export const en = {
     passwordMismatchError: "The new passwords don't match.",
     passwordTooShortError: "The new password must be at least {{min}} characters.",
     passwordChangedMessage: "Password changed. Any other devices have been signed out.",
+    changePasswordPasskeyHint: "You will confirm with your passkey.",
 
     // #1277 — the Security section: the user's own two-factor authentication.
     securityHeading: "Security",
@@ -334,12 +343,24 @@ export const en = {
     replaceButton: "Replace authenticator app",
     turnOffHint: "Remove the extra code at sign-in.",
     turnOffButton: "Turn off",
-    // #1281 — every Owner must use two-factor authentication: the setup screen
-    // past the deadline, the deadline banner, and Turn off while it is required.
+    // #1281/#1443 — every Owner must set up a passkey or two-factor authentication:
+    // the setup screen past the deadline, the deadline banner, and Turn off while required.
+    ownerProtectHeading: "Protect your account",
     requiredBody: "Every Owner must use two-factor authentication. Set it up now to keep using Cluckwork. You need your password and an authenticator app on your phone.",
+    requiredBodyWithPasskey: "Every Owner must set up a passkey or two-factor authentication. Set one up now to keep using Cluckwork.",
+    ownerPasskeyHeading: "Passkey",
+    ownerPasskeyHint: "Use your fingerprint, face or device PIN.",
+    ownerSetUpPasskeyButton: "Set up a passkey",
+    ownerAppHint: "Use codes from an authenticator app.",
+    ownerSetUpAppButton: "Set up two-factor authentication",
+    ownerEitherOptionCaption: "Either option meets the requirement. You can set up both.",
     requiredSignOut: "Sign out",
     deadlineBanner: "Every Owner must use two-factor authentication. Set it up by {{deadline}}.",
-    turnOffRequired: "Every Owner must keep two-factor authentication on, so you can't turn it off.",
+    deadlineBannerWithPasskey: "Every Owner must set up a passkey or two-factor authentication. Set it up by {{deadline}}.",
+    turnOffRequired: "You cannot turn off your last factor. Set up a passkey first.",
+    turnOffRequiredNoPasskey: "Every Owner must keep two-factor authentication on, so you can't turn it off.",
+    turnOffRequiredPasskeysOff: "Passkeys cannot be used at this web address, so the authenticator app is the only second factor that works here and cannot be turned off.",
+    turnOffHintWithPasskeys: "Your passkeys will still be available after you turn off two-factor authentication.",
     setUpTitle: "Set up two-factor authentication",
     setUpBody: "You add Cluckwork to an authenticator app on your phone, then confirm a code from it.",
     replaceTitle: "Replace your authenticator app?",
@@ -348,6 +369,7 @@ export const en = {
     regenerateBody: "The new set replaces every code you saved before. Save the new codes after this step.",
     turnOffTitle: "Turn off two-factor authentication?",
     turnOffBody: "You will sign in with your password only. Your other devices and connected apps will need to sign in again.",
+    turnOffBodyWithPasskeys: "Your passkeys will keep working, and you will no longer be asked for an authenticator code. Your other devices and connected apps will need to sign in again.",
     proofHintPassword: "Enter your password to confirm this change.",
     proofHint: "Enter your password and a code from your authenticator app, or a recovery code, to confirm this change.",
     continueButton: "Continue",
@@ -438,6 +460,11 @@ export const en = {
     passkeyUnsupported: "This browser or device does not support passkeys.",
     passkeyUnsupportedHint: "Try a supported browser or another device.",
     backToSecurityButton: "Back to Security",
+    // #1443 — Owner last-factor lock and one-passkey backup suggestion.
+    passkeyLastFactor: "Cannot remove your last factor. Set up another passkey or the authenticator app first.",
+    passkeyLastFactorOff:
+      "Cannot remove your last factor here. Open Cluckwork at a web address where passkeys are on, or ask another Owner to remove your passkeys.",
+    passkeyBackupSuggestion: "Add a second passkey or set up the authenticator app, so you have another way in.",
   },
   // #799 — Connected apps: the Account panel and the Owner's farm-wide page.
   connectedApps: {
@@ -483,10 +510,11 @@ export const en = {
   // (e.g. "Me.Language.Format"). With keySeparator:false (see init) these are
   // literal flat keys, not nested paths. Filled in Task 4.
   errors: {
-    "Auth.OwnerCannotTurnOffTwoFactor": "Every Owner must keep two-factor authentication on, so you can't turn it off.",
+    "Auth.OwnerCannotTurnOffTwoFactor": "Every Owner must keep a second factor on, so you can't turn this off.",
+    "Auth.LastFactor": "Every Owner must keep a second factor on, so you can't remove your last passkey.",
     // #1280 — step-up and Owner refusals shared by the Users routes, and the
     // two-factor reset's own self-target refusal.
-    "Identity.StepUpRequired": "Your confirmation is no longer valid. Enter your current password again, and a new code if you use two-factor authentication.",
+    "Identity.StepUpRequired": "Your confirmation is no longer valid. Confirm it's you again.",
     "Auth.Forbidden": "You do not have permission to do this.",
     "Users.CannotResetOwnTwoFactor": "You can't reset your own two-factor authentication. Ask another Owner.",
     // #1284 — the passkey routes' refusals (record 1282 "What a caller sees").
@@ -3475,19 +3503,20 @@ export const en = {
     // #308/#356/#360 — deliberately does NOT mention "grant"/"token" —
     // that's internal mechanism, not user-facing language.
     signingInStepUp:
-      "Some actions on the <strong>Users</strong> screen ask you to <strong>re-enter your current password</strong> "
-      + "right there in the dialog: creating any user, resetting any user's password, changing any user's role, "
+      "Some actions on the <strong>Users</strong> screen ask you to confirm it's you right there in the dialog: "
+      + "creating any user, resetting any user's password, changing any user's role, "
       + "changing a login email, disabling a user, re-enabling a user, resetting a user's two-factor authentication, removing a user's passkeys, "
       + "assigning a worker to a flock, and "
       + "removing a worker's flock assignment. This confirms it's really you before "
       + "handing out access or cutting someone else's off. Display-name changes do not ask again. "
-      + "When two-factor authentication is on for your account, these actions, <strong>Allow</strong> for a "
-      + "connected app and <strong>Change password</strong> also ask for an <strong>Authenticator code or recovery "
+      + "If you have a passkey and passkeys can be used at this web address, the dialog shows \"Use your passkey to confirm this action.\" above the action's button (and offers <strong>Use password and authenticator code</strong> if you also have an authenticator app). "
+      + "When two-factor authentication is on without a passkey, these actions, <strong>Allow</strong> for a "
+      + "connected app and <strong>Change password</strong> ask for your password and an <strong>Authenticator code or recovery "
       + "code</strong>. Each code works once, so for a second action straight after, wait for the next code. "
-      + "Under <strong>Account</strong> › <strong>Security</strong>, <strong>Set up</strong> asks for your password, and "
-      + "<strong>Replace authenticator app</strong>, <strong>Regenerate</strong> and <strong>Turn off</strong> ask "
-      + "for your password and a code. <strong>Add passkey</strong> and a passkey's <strong>Remove</strong> ask "
-      + "for your password, and a code too when two-factor authentication is on.",
+      + "With neither factor, they ask for your current password alone; where a passkey cannot be used, a passkey-only user sees a warning and the action button stays disabled. "
+      + "Under <strong>Account</strong> › <strong>Security</strong>, <strong>Set up</strong>, "
+      + "<strong>Replace authenticator app</strong>, <strong>Regenerate</strong>, <strong>Turn off</strong>, "
+      + "<strong>Add passkey</strong> and a passkey's <strong>Remove</strong> each use the same confirmation.",
     signingInAppAddress:
       "<strong>Connecting an AI app.</strong> To connect a compatible AI app, add Cluckwork in the app with "
       + "this address: <code>{{address}}</code>. The app opens Cluckwork in your browser; sign in if asked. "
@@ -3615,12 +3644,13 @@ export const en = {
       + "action, and the <strong>password</strong> action sets a forgotten password without needing the old "
       + "one. The <strong>role</strong> action promotes or demotes an existing user among the five roles — it "
       + "refuses targeting your own sign-in, and refuses demoting the account's last Admin (owner), so the farm "
-      + "can never lock itself out of user administration. Creating any sign-in, resetting any user's password, "
-      + "and changing any user's role asks the signed-in Admin (owner) to re-enter their current password. "
+      + "can never lock itself out of user administration. Gated user actions ask the signed-in Admin (owner) "
+      + "to confirm it's them — with a passkey when they have one and passkeys are on at this web address, "
+      + "password and a code when two-factor authentication is on, or current password alone when neither is set up. "
       + "A role change signs the affected sign-in out everywhere on its next request, the same way a "
       + "password reset does. Controls you can't use are hidden, and the server refuses them regardless. "
       + "Select another user's row to find <strong>password</strong>, <strong>change email</strong>, "
-      + "<strong>flocks</strong>, <strong>reset two-factor</strong>, and <strong>disable</strong> or <strong>enable</strong> in the panel below "
+      + "<strong>flocks</strong>, <strong>reset two-factor</strong>, <strong>remove passkeys</strong>, and <strong>disable</strong> or <strong>enable</strong> in the panel below "
       + "the table.",
     // #356 — disable/re-enable a colleague's sign-in.
     rolesDisableUser:
@@ -3649,6 +3679,11 @@ export const en = {
     ownPassword:
       "<strong>Your own password.</strong> Anyone, in any role, can change their own password on the "
       + "<strong>Account</strong> screen by entering the current one and a new one (at least 12 characters). "
+      + "If you have a passkey and passkeys can be used at this web address, <strong>Change password</strong> "
+      + "confirms with your passkey when you submit; if you also have an authenticator app, you can switch "
+      + "with <strong>Use an authenticator code</strong> (and back with <strong>Use a passkey</strong>). With "
+      + "only an authenticator app, the form asks for a code; if you have only passkeys where passkeys cannot "
+      + "be used, a warning explains why and <strong>Change password</strong> stays disabled. "
       + "Changing your own password keeps this device signed in with fresh credentials and ends every "
       + "<em>other</em> open session on its next request. If an admin sets your password instead, every one "
       + "of your open sessions ends on its next request.",
@@ -4189,8 +4224,11 @@ export const en = {
     // Account (#444) — the personal counterpart to Farm settings.
     accountHeading: "Your account",
     accountPassword:
-      "<strong>Change password</strong> needs your current one and signs your other devices out — every "
-      + "role can do this for themselves.",
+      "<strong>Change password</strong> needs your current password and signs your other devices out — every "
+      + "role can do this for themselves. If you have a passkey and passkeys can be used at this web address, "
+      + "<strong>Change password</strong> confirms with your passkey on submit (or use <strong>Use an "
+      + "authenticator code</strong> if you also have an authenticator app); with only an authenticator app, "
+      + "it asks for a code.",
     accountLanguage:
       "<strong>Language</strong> switches the interface just for you, immediately, on every device you "
       + "sign into. The first time you switch to a language on a device, you need an internet connection. "
@@ -4206,21 +4244,44 @@ export const en = {
       + "A sign-in or sign-out in another tab, or the end of your session, also removes them, and "
       + "<strong>Regenerate</strong> then gives you a new set. "
       + "Once it's on, <strong>Regenerate</strong> replaces your recovery codes, <strong>Replace authenticator "
-      + "app</strong> moves Cluckwork to a new phone, and <strong>Turn off</strong> removes it. Set up asks "
-      + "for your password first, and the other three for your password and a code. Turning it on, replacing the app and turning it off sign out your "
-      + "other devices and connected apps.",
+      + "app</strong> moves Cluckwork to a new phone, and <strong>Turn off</strong> removes it. Each action "
+      + "confirms it's you first: with your passkey when you have one and passkeys can be used at this web "
+      + "address (showing \"Use your passkey to confirm this action.\" above the action's button, with "
+      + "<strong>Use password and authenticator code</strong> when you also have the app), your password and a "
+      + "code when two-factor authentication is on without a passkey, or your password alone when you have "
+      + "neither. Turning it on, replacing the app and turning it off sign out your "
+      + "other devices and connected apps. If you have a passkey, <strong>Turn off</strong> is hidden where "
+      + "passkeys cannot be used at this web address, because your authenticator app is the only second factor "
+      + "that works here.",
     accountPasskeys:
-      "<strong>Passkeys</strong>, in the same section, let you sign in with your fingerprint, face or device PIN. "
-      + "<strong>Add passkey</strong> asks for your password, and a code too when two-factor authentication is on; "
-      + "you then name the passkey and your browser creates it. You can have up to five. "
-      + "<strong>Rename</strong> changes a name, and <strong>Remove</strong> asks for your password again. "
+      "<strong>Passkeys</strong>, in the same section, let you sign in with your fingerprint, face or device PIN "
+      + "when passkeys are on at this web address. "
+      + "<strong>Add passkey</strong> confirms it's you first — with an existing passkey if you have one, your "
+      + "password and a code when two-factor authentication is on, or your password alone — then you name the "
+      + "passkey and your browser creates it. You can have up to five. "
+      + "<strong>Rename</strong> changes a name, and <strong>Remove</strong> confirms it's you the same way. "
       + "Adding your first passkey while two-factor authentication is off, and removing a passkey, sign out your "
       + "other devices and connected apps; this device stays signed in. A passkey works only at the web address "
       + "where it was made, so where the farm uses more than one address each passkey shows its own. While "
-      + "passkeys are off at this address, the list keeps only <strong>Remove</strong>.",
-    // #1281 — every Owner must use two-factor authentication.
+      + "passkeys are off at this address, the list keeps only <strong>Remove</strong>, and a user who has only "
+      + "passkeys sees a warning with the confirmation button disabled where a passkey cannot be used. Where "
+      + "passkeys are on, an Owner with one passkey and no authenticator app sees a suggestion to add a backup.",
+    // #1281/#1443 — every Owner must set up a passkey or two-factor authentication.
     accountOwnerTwoFactor:
-      "<strong>Owners</strong> must use two-factor authentication. Until your deadline, the <strong>Dashboard</strong> and the <strong>Account</strong> screen show the date and time to set it up by, with <strong>Set up</strong>. After the deadline, Cluckwork shows only the set-up screen until two-factor authentication is on, then opens the page you asked for. Set it up before the deadline: when the set-up screen opens, changes not yet saved on the screen you were on are lost, and you enter them again after set-up. While it is required, <strong>Turn off</strong> is not offered.",
+      "<strong>Owners</strong> must set up a passkey or two-factor authentication. Until your deadline, the "
+      + "<strong>Dashboard</strong> and the <strong>Account</strong> screen show the date and time to set it up "
+      + "by, with <strong>Set up</strong>. When passkeys are on at this web address, <strong>Set up</strong> "
+      + "opens <strong>Account</strong> › <strong>Security</strong> so you can pick <strong>Add passkey</strong> "
+      + "or <strong>Set up</strong>; while passkeys are off, it opens the authenticator-app set-up directly. "
+      + "After the deadline, Cluckwork shows only the <strong>Protect your account</strong> set-up screen — "
+      + "offering <strong>Set up a passkey</strong> (when passkeys are on and supported here) and <strong>Set up "
+      + "two-factor authentication</strong> — until either is set up, then opens the page you asked for. Set it "
+      + "up before the deadline: when the set-up screen opens, changes not yet saved on the screen you were on "
+      + "are lost, and you enter them again after set-up. While the requirement is on, an Owner must keep at "
+      + "least one factor: <strong>Turn off</strong> is hidden when you have no passkey (and for anyone with "
+      + "a passkey, <strong>Turn off</strong> is also hidden where passkeys cannot be used at this web address), and "
+      + "<strong>Remove</strong> is hidden on your last passkey if you have no "
+      + "authenticator app. Another Owner can still remove an Owner's passkeys on the <strong>Users</strong> screen.",
 
     // Install on a phone
     installHeading: "Install on a phone",
@@ -4382,8 +4443,9 @@ export const en = {
       + "do not have to retype the code. Each remembered farm can be forgotten individually with its Forget "
       + "control, after a confirmation. That removes only that farm from this device, and clears nothing "
       + "else, not your language, your theme, or any other preference. A link such as /login?farm=<code> "
-      + "fills the code in for you and skips the list. If you do not know your farm's code, ask your "
-      + "administrator, who can look it up.",
+      + "fills the code in for you and skips the list. Signing in with a passkey, where passkeys are on at this "
+      + "web address, needs no farm code because the passkey names its farm. If you do not know your farm's "
+      + "code, ask your administrator, who can look it up.",
 
     glossaryLoginEmailTerm: "Login email",
     glossaryLoginEmailDef:
@@ -4421,23 +4483,23 @@ export const en = {
     glossaryAppConsentTerm: "Connecting an app",
     glossaryAppConsentDef:
       "Approving an outside app, such as an AI assistant, to act as you. You see what it asks for, untick what you "
-      + "don't want, and allow the rest with your current password; it can never do more than your role. Every "
-      + "connection asks for the password, and unticking everything is the same as <strong>Cancel</strong>. When Cluckwork could fetch the app's details from its own website, the "
+      + "don't want, and confirm with <strong>Allow</strong>; it can never do more than your role. Every "
+      + "connection asks for step-up confirmation, and unticking everything is the same as <strong>Cancel</strong>. When Cluckwork could fetch the app's details from its own website, the "
       + "screen shows <strong>Verified domain</strong> and that website's address; otherwise it says "
       + "<strong>Unverified app</strong>. Either way the app chose its own name. To give an app new permissions, connect it again and tick them: each new permission is marked <strong>New</strong>, and one your role cannot use is marked <strong>Not allowed for your role</strong> and cannot be ticked. To take a permission away, disconnect the app, then connect it again. "
-      + "With two-factor authentication on, the connection screen also asks for a code from your authenticator app or a recovery code.",
+      + "With a passkey (when passkeys can be used at this web address), the screen shows \"Use your passkey to confirm this action.\" above <strong>Allow</strong> (with <strong>Use password and authenticator code</strong> if you also have the app); with two-factor authentication alone, it asks for your password and a code; with neither, your password alone. For a passkey-only user where passkeys cannot be used, a warning explains why and <strong>Allow</strong> is disabled.",
     glossaryStepUpAuthTerm: "Step-up authentication",
     glossaryStepUpAuthDef:
       "An extra check on top of being signed in: before creating any user, resetting any user's password, "
       + "changing any user's role, changing a login email, disabling a user, re-enabling a user, resetting a "
       + "user's two-factor authentication, removing a user's passkeys, assigning a "
       + "worker to a flock, or removing a worker's flock assignment, the Users "
-      + "screen asks you to re-enter your current password right there in the dialog. It confirms it's really "
+      + "screen asks you to confirm it's you right there in the dialog. It confirms it's really "
       + "you before handing out — or taking away — access. Display-name changes do not ask again. "
-      + "With two-factor authentication on, the dialog also asks for a code from your authenticator app or a recovery code. "
-      + "Under Account › Security, Set up asks for your password, and Replace authenticator app, Regenerate and Turn off "
-      + "ask for your password and a code. Add passkey and a passkey's Remove ask for your password, and a code "
-      + "too when two-factor authentication is on.",
+      + "With a passkey (when passkeys can be used at this web address), the dialog shows \"Use your passkey to confirm this action.\" above the action's normal button, and offers Use password and authenticator code if you also have the app. "
+      + "With two-factor authentication on and no passkey, it asks for your password and an authenticator or recovery code; with neither, your password alone. "
+      + "Where a passkey cannot be used, a passkey-only user sees a warning and the action button stays disabled. "
+      + "Under Account › Security, Set up, Replace authenticator app, Regenerate, Turn off, Add passkey, and a passkey's Remove each use the same confirmation.",
     glossarySomethingWentWrongScreenTerm: "\"Something went wrong\" screen",
     glossarySomethingWentWrongScreenDef:
       "What a screen shows when it hits an error, instead of going blank. Saved data is safe — anything "
@@ -4754,7 +4816,7 @@ export const en = {
       "Signing in with your password and a second proof from your phone: a code from your authenticator app, "
       + "or a recovery code without the phone. Turn it on in Account › Security, with Set up. Turning it on signs "
       + "out your other devices and connected apps."
-      + " Every Owner must turn it on by a deadline, which the Dashboard and the Account screen show. After it, Cluckwork shows only the set-up screen until it is on.",
+      + " Every Owner must set up a passkey (where passkeys can be used) or two-factor authentication by a deadline shown on the Dashboard and Account screen (the banner names a passkey only where passkeys can be used, and Set up opens Account › Security when passkeys are on, or app set-up directly when passkeys are off). After it, Cluckwork shows only the Protect your account set-up screen until either is set up.",
     glossaryAuthenticatorAppTerm: "Authenticator app",
     glossaryAuthenticatorAppDef:
       "The app on your phone that shows a new 6-digit code every 30 seconds. Cluckwork appears in it with your "
@@ -4769,26 +4831,32 @@ export const en = {
       + "phone. Each works once. Account › Security shows how many are left, and Regenerate replaces the set.",
     glossaryTurnOffTwoFactorTerm: "Turn off two-factor authentication",
     glossaryTurnOffTwoFactorDef:
-      "Removing your own second factor, with Turn off in Account › Security. Your authenticator app and recovery "
+      "Removing your own authenticator app, with Turn off in Account › Security. Your authenticator app and recovery "
       + "codes stop working, your other devices and connected apps are signed out, and you sign in with your "
-      + "password only."
-      + " An Owner can't turn it off while two-factor authentication is required.",
+      + "password only unless you still have a passkey. Anyone who has a passkey sees Turn off hidden where "
+      + "passkeys cannot be used at this web address, because the authenticator app is the only usable second factor "
+      + "here. While the Owner requirement is on, an Owner without a passkey can't turn it off; an Owner with a "
+      + "passkey can turn it off where passkeys can be used here.",
 
-    // #1280
+    // #1280/#1443
     glossaryPasskeyTerm: "Passkey",
     glossaryPasskeyDef:
       "A way to prove it's you with your phone or computer: it checks your fingerprint, face or PIN, then proves "
-      + "it holds a key made for your account. Like the authenticator app, it is a second factor. A passkey alone "
-      + "signs you in, with the farm code blank, and after your password it finishes the second step. Add up to five in "
-      + "Account › Security. A passkey works only at the web address where it was made. Where passkeys are off, "
-      + "Account › Security lists the ones you have with Remove only. Removing another user's "
-      + "passkeys is an Owner's action on the Users screen, separate from resetting two-factor authentication.",
+      + "it holds a key made for your account. Like the authenticator app, it is a second factor and meets the "
+      + "Owner requirement. Where passkeys are on at this web address, a passkey alone signs you in with the "
+      + "farm code blank, finishes the second step after your password, and confirms step-up actions and "
+      + "password changes. Add up to five in Account › Security. A passkey works only at the web address where "
+      + "it was made. Where passkeys are off, Account › Security lists the ones you have with Remove only, and "
+      + "a passkey-only user sees a warning with the confirmation button disabled where a passkey cannot be "
+      + "used. While the Owner requirement is on, an Owner cannot remove their last passkey if they have no "
+      + "authenticator app; another Owner can still remove an Owner's passkeys on the Users screen, separate "
+      + "from resetting two-factor authentication.",
     glossaryResetTwoFactorTerm: "Reset two-factor authentication",
     glossaryResetTwoFactorDef:
       "An Owner removes another user's two-factor authentication so they can set it up again, for example "
       + "after losing their phone. Their authenticator app and recovery codes stop working, and every session "
-      + "and connected app they had ends. Their next sign-in asks for the password only. Nobody can reset "
-      + "their own.",
+      + "and connected app they had ends. Their next sign-in asks for the password only unless they still have "
+      + "a passkey (removing passkeys is a separate action). Nobody can reset their own.",
 
     glossaryRepoNote:
       "Full spec-language definitions live in the repository's <code>specs/product/GLOSSARY.md</code>.",

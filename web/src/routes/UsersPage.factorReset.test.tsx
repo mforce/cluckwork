@@ -10,6 +10,7 @@ import { ApiError, login, logout, stepUp } from "../api/client";
 import { parseError } from "../api/errors";
 import i18n from "../i18n";
 import { AuthContext } from "../auth/AuthContext";
+import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 import { FarmContext } from "../farm/FarmContext";
 import { MeContext } from "../session/SessionContext";
 import { farmState } from "../test/fixtures";
@@ -257,16 +258,18 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
   describe("when the session ends", () => {
     const auth = (isAuthenticated: boolean) => ({
       isAuthenticated, isLoading: false, isAdmin: true, role: "Admin" as const, userId: "u1",
-      mustChangePassword: false, twoFactor: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {},
+      mustChangePassword: false, twoFactor: false, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {},
       credentialKey: null, unauthenticatedReason: null,
       login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
     });
     const tree = (isAuthenticated: boolean) => (
       <MemoryRouter>
         <AuthContext.Provider value={auth(isAuthenticated)}>
-          <MeContext.Provider value={OWNER_ME}>
-            <FarmContext.Provider value={farmState({ farm: null })}><UsersPage /></FarmContext.Provider>
-          </MeContext.Provider>
+          <PasskeysAvailabilityProvider>
+            <MeContext.Provider value={OWNER_ME}>
+              <FarmContext.Provider value={farmState({ farm: null })}><UsersPage /></FarmContext.Provider>
+            </MeContext.Provider>
+          </PasskeysAvailabilityProvider>
         </AuthContext.Provider>
       </MemoryRouter>
     );
@@ -323,14 +326,16 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
       const routed = (isAuthenticated: boolean) => (
         <MemoryRouter initialEntries={["/users"]}>
           <AuthContext.Provider value={auth(isAuthenticated)}>
-            <MeContext.Provider value={OWNER_ME}>
-              <FarmContext.Provider value={farmState({ farm: null })}>
-                <Routes>
-                  <Route element={<ProtectedRoute />}><Route path="users" element={<UsersPage />} /></Route>
-                  <Route path="login" element={<p>login page</p>} />
-                </Routes>
-              </FarmContext.Provider>
-            </MeContext.Provider>
+            <PasskeysAvailabilityProvider>
+              <MeContext.Provider value={OWNER_ME}>
+                <FarmContext.Provider value={farmState({ farm: null })}>
+                  <Routes>
+                    <Route element={<ProtectedRoute />}><Route path="users" element={<UsersPage />} /></Route>
+                    <Route path="login" element={<p>login page</p>} />
+                  </Routes>
+                </FarmContext.Provider>
+              </MeContext.Provider>
+            </PasskeysAvailabilityProvider>
           </AuthContext.Provider>
         </MemoryRouter>
       );

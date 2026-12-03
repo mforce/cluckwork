@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { NO_PROOF } from "../../api/client";
-import type { StepUpProof } from "../../api/client";
 import type { User } from "../../api/cluckwork";
 import { clearAccessToken, clearBoundAccount, setAccessToken } from "../../auth/tokenStore";
 import { useDialogAction } from "../../components/useDialogAction";
 import i18n from "../../i18n";
 import { useChangeEmail } from "./useChangeEmail";
+
+vi.mock("../../auth/useAuth", () => ({
+  useAuth: () => ({ isAuthenticated: true, twoFactor: false, hasPasskey: false, credentialKey: "self:1" }),
+}));
 
 // #1284 (r2, Opus and Fable) — the change-email write carries a step-up grant,
 // so a 401 Auth.CredentialsSuperseded on it comes back unsent again
@@ -48,15 +50,14 @@ function render() {
     const dialog = useDialogAction(["change-email"]);
     const [emailUser, setEmailUser] = useState<User | null>(null);
     const [emailValue, setEmailValue] = useState("");
-    const [proof, setProof] = useState<StepUpProof>(NO_PROOF);
     const [, setFieldError] = useState<string | null>(null);
     const [message, setMessage] = useState<string | null>(null);
     const h = useChangeEmail({
       dialog, setUsers: vi.fn(), keyFor: () => "key-1", clearKey: vi.fn(), setMessage, myId: "self",
-      emailUser, setEmailUser, emailValue, setEmailValue,
-      emailStepUpProof: proof, setEmailStepUpProof: setProof, setEmailFieldError: setFieldError,
+      emailUser, setEmailUser, emailValue, setEmailValue, setEmailFieldError: setFieldError,
+      passkeysOff: false, onPasskeysOff: vi.fn(),
     });
-    return { h, dialog, emailUser, message, setEmailValue, setProof };
+    return { h, dialog, emailUser, message, setEmailValue };
   });
 }
 
@@ -67,7 +68,7 @@ it("says why nothing changed when the actor's own email change is refused as sup
   const { result } = render();
   act(() => result.current.h.openEmail(SELF));
   act(() => result.current.setEmailValue("new-self@farm.test"));
-  act(() => result.current.setProof({ password: crypto.randomUUID() }));
+  act(() => result.current.h.proof.setPassword(crypto.randomUUID()));
   await act(async () => { await result.current.h.onChangeEmail({ preventDefault() {} } as never); });
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -81,7 +82,7 @@ async function changeOwnEmail() {
   const view = render();
   act(() => view.result.current.h.openEmail(SELF));
   act(() => view.result.current.setEmailValue("new-self@farm.test"));
-  act(() => view.result.current.setProof({ password: crypto.randomUUID() }));
+  act(() => view.result.current.h.proof.setPassword(crypto.randomUUID()));
   await act(async () => { await view.result.current.h.onChangeEmail({ preventDefault() {} } as never); });
   return view.result;
 }
@@ -107,4 +108,14 @@ it("neither reports success nor closes the dialog when the read after an own cha
   expect(result.current.message).toBeNull();
   expect(result.current.emailUser).not.toBeNull();
   expect(result.current.dialog.errors.forDialog("change-email")).toBeUndefined();
+});
+
+it("clears the step-up proof immediately when closeEmail runs", () => {
+  const { result } = render();
+  act(() => result.current.h.openEmail(SELF));
+  act(() => result.current.h.proof.setPassword(crypto.randomUUID()));
+  expect(result.current.h.proof.state.kind === "password" && result.current.h.proof.state.password).not.toBe("");
+
+  act(() => result.current.h.closeEmail());
+  expect(result.current.h.proof.state).toEqual({ kind: "password", password: "", code: "", needsCode: false });
 });

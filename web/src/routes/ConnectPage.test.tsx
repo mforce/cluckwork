@@ -5,11 +5,14 @@ import { ConnectPage } from "./ConnectPage";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { account } from "../test/fixtures";
 import { ApiError, logout, stepUp } from "../api/client";
+import { listPasskeys } from "../api/cluckwork";
 import { approveConsent, askConsent, declineConsent } from "../api/oauth";
 import type { ConsentRequest } from "../api/oauth";
+import { assertStepUpPasskey } from "../auth/passkey";
 import i18n from "../i18n";
 import { freshCode } from "../test/codes";
 import { cssVar } from "../test/cssVar";
+import { passkeyAnswer, stubPublicKeyCredential } from "../test/passkeys";
 
 vi.mock("../api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/client")>()),
@@ -17,6 +20,14 @@ vi.mock("../api/client", async (importOriginal) => ({
   logout: vi.fn(),
   setOnTokensChanged: vi.fn(),
   setOnUnauthenticated: vi.fn(),
+}));
+vi.mock("../api/cluckwork", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/cluckwork")>()),
+  listPasskeys: vi.fn(),
+}));
+vi.mock("../auth/passkey", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../auth/passkey")>()),
+  assertStepUpPasskey: vi.fn(),
 }));
 vi.mock("../api/oauth", () => ({
   askConsent: vi.fn(),
@@ -36,10 +47,13 @@ const originalLocation = window.location;
 
 beforeEach(() => {
   Object.defineProperty(window, "location", { configurable: true, value: { ...originalLocation, assign } });
+  stubPublicKeyCredential(true);
+  vi.mocked(listPasskeys).mockResolvedValue({ enabled: true, passkeys: [] });
 });
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   Object.defineProperty(window, "location", { configurable: true, value: originalLocation });
 });
 
@@ -624,5 +638,193 @@ describe("ConnectPage with two-factor authentication (#1279)", () => {
     await allowWith("pw");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("auth:secondFactorThrottledMinutes", { count: 45 }));
+  });
+});
+
+describe("ConnectPage passkey step-up (#1443)", () => {
+  it("does not call listPasskeys when the user has no passkey claim", async () => {
+    await show(REQUEST, "Manager", {});
+    expect(listPasskeys).not.toHaveBeenCalled();
+  });
+
+  it("approves with a passkey in one step while keeping the Allow button label", async () => {
+    const answer = passkeyAnswer();
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(answer);
+    vi.mocked(stepUp).mockResolvedValueOnce({ token: "grant-pk", expiresAt: "" });
+    vi.mocked(approveConsent).mockResolvedValueOnce({ redirectUri: "http://127.0.0.1:5000/cb?code=ok" });
+    await show(REQUEST, "Manager", { passkey: "true" });
+
+    expect(screen.getByText(i18n.t("auth:passkeyStepUpIntro"))).toBeInTheDocument();
+    const allowBtn = screen.getByRole("button", { name: "Allow" });
+    expect(allowBtn).toBeEnabled();
+
+    await act(async () => { fireEvent.click(allowBtn); });
+
+    expect(assertStepUpPasskey).toHaveBeenCalledTimes(1);
+    expect(stepUp).toHaveBeenCalledWith({ passkey: answer });
+    expect(approveConsent).toHaveBeenCalledWith(SEARCH, "grant-pk", ["farm:read", "daily-entries:write"]);
+  });
+
+  it("lets a passkey + app user switch to password + code and back", async () => {
+    vi.mocked(stepUp).mockResolvedValueOnce({ token: "grant-pw", expiresAt: "" });
+    vi.mocked(approveConsent).mockResolvedValueOnce({ redirectUri: "http://127.0.0.1:5000/cb?code=ok" });
+    await show(REQUEST, "Manager", { passkey: "true", two_factor: "true" });
+
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
+    const backBtn = screen.getByRole("button", { name: i18n.t("auth:passkeySecondSubmit") });
+    expect(backBtn).toBeInTheDocument();
+
+    // Switching back returns to the passkey step-up prompt.
+    fireEvent.click(backBtn);
+    expect(screen.getByText(i18n.t("auth:passkeyStepUpIntro"))).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Authenticator code or recovery code/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") }));
+    const code = freshCode();
+    const pw = crypto.randomUUID();
+    fireEvent.change(screen.getByLabelText(/Authenticator code or recovery code/), { target: { value: code } });
+    await allowWith(pw);
+
+    expect(stepUp).toHaveBeenCalledWith({ password: pw, code });
+    expect(assertStepUpPasskey).not.toHaveBeenCalled();
+  });
+
+  it("disables Allow and shows warning for a passkey-only user when passkeys are off", async () => {
+    vi.mocked(listPasskeys).mockResolvedValueOnce({ enabled: false, passkeys: [] });
+    await show(REQUEST, "Manager", { passkey: "true" });
+
+    const note = await screen.findByRole("note");
+    expect(note).toHaveTextContent(i18n.t("auth:passkeyStepUpOff"));
+    const allowBtn = screen.getByRole("button", { name: "Allow" });
+    expect(allowBtn).toBeDisabled();
+    expect(allowBtn).toHaveAttribute("aria-describedby", note.id);
+  });
+
+  it("shows password + code with no passkey wording for a passkey + app user when passkeys are off", async () => {
+    vi.mocked(listPasskeys).mockResolvedValueOnce({ enabled: false, passkeys: [] });
+    await show(REQUEST, "Manager", { passkey: "true", two_factor: "true" });
+
+    expect(await screen.findByLabelText(/Your current password/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Authenticator code or recovery code/)).toBeInTheDocument();
+    expect(screen.queryByText(/passkey/i)).not.toBeInTheDocument();
+  });
+
+  it("shows passkey cancellation and Auth.PasskeyRefused without calling approveConsent", async () => {
+    await show(REQUEST, "Manager", { passkey: "true" });
+
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(null);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Allow" })); });
+    expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("auth:passkeyStepUpCancelled"));
+    expect(approveConsent).not.toHaveBeenCalled();
+
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+    vi.mocked(stepUp).mockRejectedValueOnce(new ApiError(400, "Auth.PasskeyRefused", "Refused."));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Allow" })); });
+    expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("errors:Auth.PasskeyRefused"));
+    expect(approveConsent).not.toHaveBeenCalled();
+  });
+
+  it("does not approve or redirect when stepUp resolves after unmount or returns null on 404 Passkeys.Off", async () => {
+    vi.mocked(askConsent).mockResolvedValue(REQUEST);
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+    let resolveStepUp!: (value: { token: string; expiresAt: string }) => void;
+    vi.mocked(stepUp).mockImplementationOnce(() => new Promise((r) => { resolveStepUp = r; }));
+    vi.mocked(approveConsent).mockResolvedValue({ redirectUri: "http://127.0.0.1:5000/cb?code=late" });
+
+    const view = renderWithProviders(<ConnectPage />, {
+      route: `/connect${SEARCH}`,
+      token: { sub: "u1", role: "Manager", passkey: "true" },
+      me: { id: "u1", email: "m@farm.test", name: null, role: "Manager", language: null, preferredStepperUnit: null },
+      farm: account(),
+    });
+    const allowBtn = await screen.findByRole("button", { name: "Allow" });
+    expect(allowBtn).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(allowBtn);
+    await waitFor(() => expect(stepUp).toHaveBeenCalledTimes(1));
+
+    view.unmount();
+    await act(async () => { resolveStepUp({ token: "late-grant", expiresAt: "2099-01-01T00:00:00Z" }); });
+    expect(approveConsent).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+
+    // Null grant on live 404 Passkeys.Off sends no approveConsent write.
+    vi.mocked(assertStepUpPasskey).mockRejectedValueOnce(new ApiError(404, "Passkeys.Off", "Passkeys are off."));
+    await show(REQUEST, "Manager", { passkey: "true" });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Allow" })); });
+    expect(approveConsent).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
+  });
+
+  it("aborts in-flight passkey prompt, clears prior error, and ignores late approval when search changes", async () => {
+    const reqA: ConsentRequest = { ...REQUEST, clientId: "appA", clientName: "App A" };
+    const reqB: ConsentRequest = { ...REQUEST, clientId: "appB", clientName: "App B" };
+    vi.mocked(askConsent).mockImplementation(async (s) => (s.includes("appB") ? reqB : reqA));
+    let signalA: AbortSignal | undefined;
+    vi.mocked(assertStepUpPasskey)
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce((s) => {
+        signalA = s;
+        return new Promise((resolve) => { s?.addEventListener("abort", () => resolve(null), { once: true }); });
+      });
+
+    renderWithProviders(
+      <>
+        <Link to="/connect?client_id=appB">Switch consent</Link>
+        <Routes><Route path="/connect" element={<ConnectPage />} /></Routes>
+      </>,
+      {
+        route: "/connect?client_id=appA",
+        token: { sub: "u1", role: "Manager", passkey: "true" },
+        me: { id: "u1", email: "m@farm.test", name: null, role: "Manager", language: null, preferredStepperUnit: null },
+        farm: account(),
+      },
+    );
+    expect(await screen.findByRole("heading", { name: /App A/ })).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Allow" })); });
+    expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("auth:passkeyStepUpCancelled"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(signalA?.aborted).toBe(false));
+
+    fireEvent.click(screen.getByRole("link", { name: "Switch consent" }));
+    expect(await screen.findByRole("heading", { name: /App B/ })).toBeInTheDocument();
+    expect(signalA?.aborted).toBe(true);
+    expect(screen.queryByText(i18n.t("auth:passkeyStepUpCancelled"))).not.toBeInTheDocument();
+
+    // Also prove a late approveConsent resolution for App B after switching back never redirects.
+    let resolveApprove!: (v: { redirectUri: string }) => void;
+    vi.mocked(assertStepUpPasskey).mockResolvedValueOnce(passkeyAnswer());
+    vi.mocked(stepUp).mockResolvedValueOnce({ token: "g-b", expiresAt: "2099-01-01T00:00:00Z" });
+    vi.mocked(approveConsent).mockImplementationOnce(() => new Promise((r) => { resolveApprove = r; }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(approveConsent).toHaveBeenCalledTimes(1));
+
+    cleanup();
+    await act(async () => { resolveApprove({ redirectUri: "http://127.0.0.1:5000/cb?code=stale" }); });
+    expect(assign).not.toHaveBeenCalled();
+
+    // And a late declineConsent for App A settling after switching to App B never redirects.
+    let resolveDecline!: (v: { redirectUri: string }) => void;
+    vi.mocked(declineConsent).mockImplementationOnce(() => new Promise((r) => { resolveDecline = r; }));
+    renderWithProviders(
+      <>
+        <Link to="/connect?client_id=appB">Switch consent</Link>
+        <Routes><Route path="/connect" element={<ConnectPage />} /></Routes>
+      </>,
+      {
+        route: "/connect?client_id=appA",
+        token: { sub: "u1", role: "Manager", passkey: "true" },
+        me: { id: "u1", email: "m@farm.test", name: null, role: "Manager", language: null, preferredStepperUnit: null },
+        farm: account(),
+      },
+    );
+    expect(await screen.findByRole("heading", { name: /App A/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(declineConsent).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("link", { name: "Switch consent" }));
+    expect(await screen.findByRole("heading", { name: /App B/ })).toBeInTheDocument();
+    await act(async () => { resolveDecline({ redirectUri: "http://127.0.0.1:5000/cb?error=stale_decline" }); });
+    expect(assign).not.toHaveBeenCalled();
   });
 });

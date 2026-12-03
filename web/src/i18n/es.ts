@@ -101,6 +101,13 @@ export const es = {
     passkeyRenewing: "Obteniendo una nueva solicitud de llave de acceso…",
     passkeySecondUnsupported: "Este navegador no puede usar llaves de acceso. Use otro navegador o dispositivo.",
     passkeyBrowserFailed: "Este navegador o dispositivo no pudo usar la llave de acceso. Inténtelo de nuevo o use otra forma de iniciar sesión.",
+    passkeyStepUpBrowserFailed: "Este navegador o dispositivo no pudo usar la llave de acceso. Inténtelo de nuevo.",
+    passkeyStepUpIntro: "Use su llave de acceso para confirmar esta acción.",
+    passkeyStepUpUsePasswordCode: "Usar contraseña y código de autenticación",
+    passkeyStepUpOnly: "No tiene una aplicación de autenticación configurada. Su contraseña sola no puede confirmar esta acción.",
+    passkeyStepUpCancelled: "Se canceló la comprobación con la llave de acceso. No se cambió nada.",
+    passkeyStepUpOff:
+      "Las llaves de acceso están desactivadas en esta dirección web y su cuenta no tiene aplicación de autenticación. Abra Cluckwork en una dirección web donde las llaves de acceso estén activadas, o pida a un Propietario que quite sus llaves de acceso.",
     secondFactorIncorrect:
       "Ese código no funcionó. Si acaba de usarlo, espere al siguiente.",
     secondFactorClockHint:
@@ -243,6 +250,7 @@ export const es = {
     passwordMismatchError: "Las nuevas contraseñas no coinciden.",
     passwordTooShortError: "La nueva contraseña debe tener al menos {{min}} caracteres.",
     passwordChangedMessage: "Contraseña cambiada. Se cerró la sesión en los demás dispositivos.",
+    changePasswordPasskeyHint: "Confirmará con su llave de acceso.",
 
     // #1277 — la sección Seguridad: la autenticación en dos pasos del usuario.
     securityHeading: "Seguridad",
@@ -265,12 +273,24 @@ export const es = {
     replaceButton: "Reemplazar aplicación de autenticación",
     turnOffHint: "Quite el código adicional al iniciar sesión.",
     turnOffButton: "Desactivar",
-    // #1281 — every Owner must use two-factor authentication: the setup screen
-    // past the deadline, the deadline banner, and Turn off while it is required.
+    // #1281/#1443 — every Owner must set up a passkey or two-factor authentication:
+    // the setup screen past the deadline, the deadline banner, and Turn off while required.
+    ownerProtectHeading: "Proteger su cuenta",
     requiredBody: "Todo propietario debe usar la autenticación en dos pasos. Configúrela ahora para seguir usando Cluckwork. Necesita su contraseña y una aplicación de autenticación en su teléfono.",
+    requiredBodyWithPasskey: "Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos. Configure una ahora para seguir usando Cluckwork.",
+    ownerPasskeyHeading: "Llave de acceso",
+    ownerPasskeyHint: "Use su huella, su cara o el PIN del dispositivo.",
+    ownerSetUpPasskeyButton: "Configurar una llave de acceso",
+    ownerAppHint: "Use códigos de una aplicación de autenticación.",
+    ownerSetUpAppButton: "Configurar la autenticación en dos pasos",
+    ownerEitherOptionCaption: "Cualquiera de las dos opciones cumple el requisito. Puede configurar ambas.",
     requiredSignOut: "Cerrar sesión",
     deadlineBanner: "Todo propietario debe usar la autenticación en dos pasos. Configúrela a más tardar el {{deadline}}.",
-    turnOffRequired: "Todo propietario debe mantener activada la autenticación en dos pasos, así que no puede desactivarla.",
+    deadlineBannerWithPasskey: "Todo propietario debe configurar una llave de acceso o la autenticación en dos pasos. Configúrela a más tardar el {{deadline}}.",
+    turnOffRequired: "No puede desactivar su último factor. Configure primero una llave de acceso.",
+    turnOffRequiredNoPasskey: "Todo propietario debe mantener activada la autenticación en dos pasos, así que no puede desactivarla.",
+    turnOffRequiredPasskeysOff: "No se pueden usar llaves de acceso en esta dirección web, por lo que la aplicación de autenticación es el único segundo factor que funciona aquí y no se puede desactivar.",
+    turnOffHintWithPasskeys: "Sus llaves de acceso seguirán disponibles después de desactivar la autenticación en dos pasos.",
     setUpTitle: "Configurar la autenticación en dos pasos",
     setUpBody: "Agregará Cluckwork a una aplicación de autenticación en su teléfono y luego confirmará un código de ella.",
     replaceTitle: "¿Reemplazar su aplicación de autenticación?",
@@ -279,6 +299,7 @@ export const es = {
     regenerateBody: "El nuevo juego reemplaza todos los códigos que guardó antes. Guarde los nuevos códigos después de este paso.",
     turnOffTitle: "¿Desactivar la autenticación en dos pasos?",
     turnOffBody: "Iniciará sesión solo con su contraseña. Sus otros dispositivos y aplicaciones conectadas tendrán que iniciar sesión de nuevo.",
+    turnOffBodyWithPasskeys: "Sus llaves de acceso seguirán funcionando y ya no se le pedirá un código de autenticación. Sus otros dispositivos y aplicaciones conectadas tendrán que iniciar sesión de nuevo.",
     proofHintPassword: "Ingrese su contraseña para confirmar este cambio.",
     proofHint: "Ingrese su contraseña y un código de su aplicación de autenticación, o un código de recuperación, para confirmar este cambio.",
     continueButton: "Continuar",
@@ -369,6 +390,10 @@ export const es = {
     passkeyUnsupported: "Este navegador o dispositivo no admite llaves de acceso.",
     passkeyUnsupportedHint: "Pruebe con un navegador compatible u otro dispositivo.",
     backToSecurityButton: "Volver a Seguridad",
+    passkeyLastFactor: "No puede quitar su último factor. Configure primero otra llave de acceso o la aplicación de autenticación.",
+    passkeyLastFactorOff:
+      "No puede quitar su último factor aquí. Abra Cluckwork en una dirección web donde las llaves de acceso estén activadas, o pida a otro propietario que quite sus llaves de acceso.",
+    passkeyBackupSuggestion: "Agregue una segunda llave de acceso o configure la aplicación de autenticación para tener otra forma de entrar.",
   },
   // #799 — Connected apps: the Account panel and the Owner's farm-wide page.
   connectedApps: {
@@ -411,8 +436,9 @@ export const es = {
     farmEmpty: "Nadie de esta granja ha conectado una aplicación.",
   },
   errors: {
-    "Auth.OwnerCannotTurnOffTwoFactor": "Todo propietario debe mantener activada la autenticación en dos pasos, así que no puede desactivarla.",
-    "Identity.StepUpRequired": "Su confirmación ya no es válida. Vuelva a ingresar su contraseña actual y, si usa la autenticación en dos pasos, un código nuevo.",
+    "Auth.OwnerCannotTurnOffTwoFactor": "Todo propietario debe mantener un segundo factor activado, así que no puede desactivarlo.",
+    "Auth.LastFactor": "Todo propietario debe mantener un segundo factor activado, así que no puede quitar su última llave de acceso.",
+    "Identity.StepUpRequired": "Su confirmación ya no es válida. Confirme nuevamente que es usted.",
     "Auth.Forbidden": "No tiene permiso para hacer esto.",
     "Users.CannotResetOwnTwoFactor": "No puede restablecer su propia autenticación en dos pasos. Pida a otro propietario.",
     // #1284 — the passkey routes' refusals (record 1282 "What a caller sees").
@@ -2729,22 +2755,23 @@ export const es = {
       + "incorrectos.",
     // #308/#356/#360 (machine-drafted, pending native review)
     signingInStepUp:
-      "Algunas acciones en la pantalla <strong>Usuarios</strong> le piden <strong>volver a ingresar su contraseña "
-      + "actual</strong> directamente en el diálogo: crear cualquier usuario, restablecer la contraseña de cualquier "
+      "Algunas acciones en la pantalla <strong>Usuarios</strong> le piden confirmar que es usted "
+      + "directamente en el diálogo: crear cualquier usuario, restablecer la contraseña de cualquier "
       + "usuario, cambiar el rol de cualquier usuario, cambiar un correo de inicio de sesión, deshabilitar un usuario, "
       + "volver a habilitar un usuario, restablecer la autenticación en dos pasos de un usuario, quitar las llaves de acceso de un usuario, asignar un "
       + "trabajador a un lote, y quitarle a un trabajador la asignación "
       + "de un lote. Esto confirma que realmente es usted antes de otorgar acceso o retirárselo "
       + "a otra persona. Los cambios de nombre para mostrar no vuelven a pedirla. "
-      + "Cuando la autenticación en dos pasos está activada en su cuenta, estas acciones, <strong>Permitir</strong> "
-      + "para una aplicación conectada y <strong>Cambiar contraseña</strong> piden también un <strong>Código de "
+      + "Si tiene una llave de acceso y las llaves de acceso pueden usarse en esta dirección web, el diálogo muestra \"Use su llave de acceso para confirmar esta acción.\" sobre el botón de la acción (y ofrece <strong>Usar contraseña y código de autenticación</strong> si también tiene una aplicación de autenticación). "
+      + "Cuando la autenticación en dos pasos está activada sin llave de acceso, estas acciones, <strong>Permitir</strong> "
+      + "para una aplicación conectada y <strong>Cambiar contraseña</strong> piden su contraseña y un <strong>Código de "
       + "autenticación o código de recuperación</strong>. Cada código funciona una vez, así que para una segunda "
       + "acción justo después, espere el siguiente código. "
-      + "En <strong>Cuenta</strong> › <strong>Seguridad</strong>, <strong>Configurar</strong> pide su contraseña, y "
-      + "<strong>Reemplazar aplicación de autenticación</strong>, <strong>Regenerar</strong> y "
-      + "<strong>Desactivar</strong> piden su contraseña y un código. <strong>Añadir llave de acceso</strong> y "
-      + "<strong>Quitar</strong> en una llave de acceso piden su contraseña, y también un código si la "
-      + "autenticación en dos pasos está activada.",
+      + "Sin ninguno de los dos factores, piden solo su contraseña actual; donde no puede usarse una llave de acceso, un usuario que solo tiene llaves de acceso ve un aviso y el botón de acción queda deshabilitado. "
+      + "En <strong>Cuenta</strong> › <strong>Seguridad</strong>, <strong>Configurar</strong>, "
+      + "<strong>Reemplazar aplicación de autenticación</strong>, <strong>Regenerar</strong>, "
+      + "<strong>Desactivar</strong>, <strong>Añadir llave de acceso</strong> y "
+      + "<strong>Quitar</strong> en una llave de acceso usan la misma confirmación.",
     signingInAppAddress:
       "<strong>Conectar una aplicación de IA.</strong> Para conectar una aplicación de IA compatible, "
       + "agregue Cluckwork en la aplicación con esta dirección: <code>{{address}}</code>. La aplicación abre "
@@ -2890,14 +2917,16 @@ export const es = {
       + "<strong>contraseña</strong> establece una contraseña olvidada sin necesitar la anterior. La acción "
       + "<strong>rol</strong> asciende o desciende a un usuario existente entre los cinco roles — rechaza "
       + "dirigirse a su propio inicio de sesión, y rechaza degradar al último Administrador (propietario) "
-      + "de la cuenta, para que la granja nunca pueda quedarse sin administración de usuarios. Crear cualquier "
-      + "inicio de sesión, restablecer la contraseña de cualquier usuario y cambiar el rol de cualquier usuario "
-      + "pide al Administrador (propietario) que ha iniciado sesión que vuelva a ingresar su contraseña actual. "
+      + "de la cuenta, para que la granja nunca pueda quedarse sin administración de usuarios. Las acciones "
+      + "protegidas sobre usuarios piden al Administrador (propietario) confirmar su identidad: con una llave "
+      + "de acceso cuando tiene una y las llaves de acceso están activadas en esta dirección web, con contraseña "
+      + "y código cuando la autenticación en dos pasos está activada, o solo con la contraseña actual cuando no "
+      + "tiene ninguna configurada. "
       + "Un cambio de rol cierra la sesión afectada en todas partes en su siguiente solicitud, igual que un "
       + "restablecimiento de contraseña. Los controles que no puede usar "
       + "están ocultos, y el servidor los rechaza de todos modos. "
       + "Seleccione la fila de otro usuario para encontrar <strong>contraseña</strong>, <strong>cambiar "
-      + "correo</strong>, <strong>lotes</strong>, <strong>restablecer dos pasos</strong> y <strong>deshabilitar</strong> o <strong>habilitar</strong> "
+      + "correo</strong>, <strong>lotes</strong>, <strong>restablecer dos pasos</strong>, <strong>quitar llaves de acceso</strong> y <strong>deshabilitar</strong> o <strong>habilitar</strong> "
       + "en el panel debajo de la tabla.",
     // #356 (machine-drafted, pending native review)
     rolesDisableUser:
@@ -2930,9 +2959,15 @@ export const es = {
     ownPassword:
       "<strong>Su propia contraseña.</strong> Cualquiera, en cualquier rol, puede cambiar su propia "
       + "contraseña en la pantalla <strong>Cuenta</strong> ingresando la actual y una nueva (al menos 12 "
-      + "caracteres). Cambiar su propia contraseña mantiene este dispositivo conectado con credenciales "
-      + "nuevas y termina cada <em>otra</em> sesión abierta en su siguiente solicitud. Si un administrador le "
-      + "establece la contraseña, todas sus sesiones abiertas terminan en su siguiente solicitud.",
+      + "caracteres). Si tiene una llave de acceso y las llaves de acceso pueden usarse en esta dirección web, "
+      + "<strong>Cambiar contraseña</strong> confirma con su llave de acceso al enviar; si también tiene una "
+      + "aplicación de autenticación, puede cambiar con <strong>Usar un código de autenticación</strong> (y "
+      + "volver con <strong>Usar una llave de acceso</strong>). Si solo tiene aplicación de autenticación, el "
+      + "formulario pide un código; si solo tiene llaves de acceso donde no pueden usarse, un aviso explica por "
+      + "qué y <strong>Cambiar contraseña</strong> queda deshabilitado. Cambiar su propia contraseña mantiene "
+      + "este dispositivo conectado con credenciales nuevas y termina cada <em>otra</em> sesión abierta en su "
+      + "siguiente solicitud. Si un administrador le establece la contraseña, todas sus sesiones abiertas "
+      + "terminan en su siguiente solicitud.",
 
     dialogsHeading: "Agregar y corregir",
     dialogsPopup:
@@ -3489,8 +3524,11 @@ export const es = {
 
     accountHeading: "Su cuenta",
     accountPassword:
-      "<strong>Cambiar contraseña</strong> requiere la actual y cierra la sesión en sus otros dispositivos "
-      + "— todos los roles pueden hacerlo por sí mismos.",
+      "<strong>Cambiar contraseña</strong> requiere su contraseña actual y cierra la sesión en sus otros "
+      + "dispositivos — todos los roles pueden hacerlo por sí mismos. Si tiene una llave de acceso y puede "
+      + "usarse en esta dirección web, <strong>Cambiar contraseña</strong> confirma con su llave de acceso al "
+      + "enviar (o use <strong>Usar un código de autenticación</strong> si también tiene una aplicación de "
+      + "autenticación); si solo tiene la aplicación, pide un código.",
     accountLanguage:
       "<strong>Idioma</strong> cambia la interfaz solo para usted, de inmediato, en cada dispositivo donde "
       + "inicie sesión. La primera vez que cambia a un idioma en un dispositivo, necesita conexión a "
@@ -3508,22 +3546,49 @@ export const es = {
       + "También se quitan si inicia o cierra sesión en otra pestaña, o si termina su sesión, y entonces "
       + "<strong>Regenerar</strong> le da un juego nuevo. Una vez activada, <strong>Regenerar</strong> reemplaza sus "
       + "códigos de recuperación, <strong>Reemplazar aplicación de autenticación</strong> pasa Cluckwork a un "
-      + "teléfono nuevo y <strong>Desactivar</strong> la quita. Configurar pide antes su contraseña, y los otros tres su contraseña y un código. "
+      + "teléfono nuevo y <strong>Desactivar</strong> la quita. Cada acción confirma primero que es usted: con su "
+      + "llave de acceso si tiene una y las llaves de acceso pueden usarse en esta dirección web (mostrando "
+      + "\"Use su llave de acceso para confirmar esta acción.\" sobre el botón de la acción, con <strong>Usar "
+      + "contraseña y código de autenticación</strong> si también tiene la aplicación), con su contraseña y un "
+      + "código si solo tiene autenticación en dos pasos, o solo con su contraseña si no tiene ninguna. "
       + "Activarla, reemplazar la aplicación y desactivarla cierran la sesión en sus otros dispositivos y "
-      + "aplicaciones conectadas.",
+      + "aplicaciones conectadas. Si tiene una llave de acceso, <strong>Desactivar</strong> se oculta donde no se "
+      + "pueden usar llaves de acceso en esta dirección web, porque su aplicación de autenticación es el único "
+      + "segundo factor que funciona aquí.",
     accountPasskeys:
       "Las <strong>Llaves de acceso</strong>, en la misma sección, le permiten iniciar sesión con su huella, su cara "
-      + "o el PIN del dispositivo. <strong>Añadir llave de acceso</strong> pide su contraseña, y también un código si "
-      + "la autenticación en dos pasos está activada; después usted nombra la llave de acceso y su navegador la crea. "
-      + "Puede tener hasta cinco. <strong>Renombrar</strong> cambia un nombre, y <strong>Quitar</strong> vuelve a "
-      + "pedir su contraseña. Añadir su primera llave de acceso con la autenticación en dos pasos desactivada, y "
-      + "quitar una llave de acceso, cierran la sesión en sus otros dispositivos y aplicaciones conectadas; este "
-      + "dispositivo sigue con la sesión iniciada. Una llave de acceso solo funciona en la dirección web donde se "
-      + "creó, así que si la granja usa más de una dirección, cada llave de acceso muestra la suya. Mientras las "
-      + "llaves de acceso están desactivadas en esta dirección, la lista conserva solo <strong>Quitar</strong>.",
-    // #1281 — every Owner must use two-factor authentication.
+      + "o el PIN del dispositivo cuando las llaves de acceso están activadas en esta dirección web. "
+      + "<strong>Añadir llave de acceso</strong> confirma primero que es usted — con una llave de acceso existente "
+      + "si tiene una, con su contraseña y un código si la autenticación en dos pasos está activada, o solo con su "
+      + "contraseña — y después usted nombra la llave de acceso y su navegador la crea. "
+      + "Puede tener hasta cinco. <strong>Renombrar</strong> cambia un nombre, y <strong>Quitar</strong> confirma "
+      + "que es usted de la misma manera. Añadir su primera llave de acceso con la autenticación en dos pasos "
+      + "desactivada, y quitar una llave de acceso, cierran la sesión en sus otros dispositivos y aplicaciones "
+      + "conectadas; este dispositivo sigue con la sesión iniciada. Una llave de acceso solo funciona en la "
+      + "dirección web donde se creó, así que si la granja usa más de una dirección, cada llave de acceso muestra "
+      + "la suya. Mientras las llaves de acceso están desactivadas en esta dirección, la lista conserva solo "
+      + "<strong>Quitar</strong>, y un usuario que solo tiene llaves de acceso ve un aviso con el botón de "
+      + "confirmación deshabilitado donde no puede usar una llave de acceso. Donde las llaves de acceso están "
+      + "activadas, un propietario con una sola llave de acceso y sin aplicación de autenticación ve una sugerencia para añadir un respaldo.",
+    // #1281/#1443 — every Owner must set up a passkey or two-factor authentication.
     accountOwnerTwoFactor:
-      "Los <strong>propietarios</strong> deben usar la autenticación en dos pasos. Hasta su fecha límite, el <strong>Panel</strong> y la pantalla <strong>Cuenta</strong> muestran la fecha y la hora para configurarla, con <strong>Configurar</strong>. Después de la fecha límite, Cluckwork muestra solo la pantalla de configuración hasta que la autenticación en dos pasos esté activada, y luego abre la página que pidió. Configúrela antes de la fecha límite: cuando se abre la pantalla de configuración, se pierden los cambios aún no guardados en la pantalla donde estaba, y debe ingresarlos de nuevo después de la configuración. Mientras sea obligatoria, no se ofrece <strong>Desactivar</strong>.",
+      "Los <strong>propietarios</strong> deben configurar una llave de acceso o la autenticación en dos pasos. "
+      + "Hasta su fecha límite, el <strong>Panel</strong> y la pantalla <strong>Cuenta</strong> muestran la fecha "
+      + "y la hora para configurarla, con <strong>Configurar</strong>. Cuando las llaves de acceso están activadas "
+      + "en esta dirección web, <strong>Configurar</strong> abre <strong>Cuenta</strong> › <strong>Seguridad</strong> "
+      + "para que pueda elegir <strong>Añadir llave de acceso</strong> o <strong>Configurar</strong>; mientras "
+      + "están desactivadas, abre directamente la configuración de la aplicación de autenticación. Después de la "
+      + "fecha límite, Cluckwork muestra solo la pantalla de configuración <strong>Proteger su cuenta</strong> — "
+      + "que ofrece <strong>Configurar una llave de acceso</strong> (cuando las llaves de acceso están activadas y "
+      + "son compatibles aquí) y <strong>Configurar la autenticación en dos pasos</strong> — hasta que alguna "
+      + "esté configurada, y luego abre la página que pidió. Configúrela antes de la fecha límite: cuando se abre "
+      + "la pantalla de configuración, se pierden los cambios aún no guardados en la pantalla donde estaba, y debe "
+      + "ingresarlos de nuevo después de la configuración. Mientras sea obligatoria, un propietario debe mantener al "
+      + "menos un factor: <strong>Desactivar</strong> se oculta si no tiene ninguna llave de acceso (y para "
+      + "cualquier usuario con una llave de acceso, <strong>Desactivar</strong> también se oculta donde no se "
+      + "pueden usar llaves de acceso en esta dirección web), y <strong>Quitar</strong> se oculta en su última llave de acceso "
+      + "si no tiene aplicación de autenticación. Otro propietario aún puede quitar las llaves de acceso de un "
+      + "propietario en la pantalla <strong>Usuarios</strong>.",
 
     installHeading: "Instalar en un teléfono",
     installIntro:
@@ -3703,8 +3768,10 @@ export const es = {
       + "que normalmente no tenga que volver a escribir el código. Cada granja recordada puede olvidarse "
       + "individualmente con su control Olvidar, tras una confirmación. Eso elimina solo esa granja de este "
       + "dispositivo y no borra nada más, ni su idioma, ni su tema, ni ninguna otra preferencia. Un enlace "
-      + "como /login?farm=<code> rellena el código por usted y omite la lista. Si no sabe el código de su "
-      + "granja, pregunte a su administrador, que puede consultarlo.",
+      + "como /login?farm=<code> rellena el código por usted y omite la lista. Iniciar sesión con una llave de "
+      + "acceso, donde las llaves de acceso están activadas en esta dirección web, no necesita código de granja "
+      + "porque la llave indica su granja. Si no sabe el código de su granja, pregunte a su administrador, que "
+      + "puede consultarlo.",
 
     glossaryLoginEmailTerm: "Correo de inicio de sesión",
     glossaryLoginEmailDef:
@@ -3739,29 +3806,32 @@ export const es = {
     glossaryAppConsentTerm: "Conectar una aplicación",
     glossaryAppConsentDef:
       "Aprobar que una aplicación externa, como un asistente de IA, actúe como usted. Ve lo que pide, "
-      + "desmarca lo que no quiere y permite el resto con su contraseña actual; nunca puede hacer más que su "
-      + "rol. Cada conexión pide la contraseña, y desmarcarlo todo es lo mismo que <strong>Cancelar</strong>. "
+      + "desmarca lo que no quiere y confirma con <strong>Permitir</strong>; nunca puede hacer más que su "
+      + "rol. Cada conexión pide confirmación reforzada, y desmarcarlo todo es lo mismo que <strong>Cancelar</strong>. "
       + "Si Cluckwork pudo obtener los datos de la aplicación de su propio sitio web, la pantalla muestra "
       + "<strong>Dominio verificado</strong> y la dirección de ese sitio; si no, dice <strong>Aplicación no "
       + "verificada</strong>. En ambos casos, la aplicación eligió su propio nombre. Para dar nuevos permisos "
       + "a una aplicación, vuelva a conectarla y márquelos: cada permiso nuevo aparece marcado como "
       + "<strong>Nuevo</strong>, y uno que su rol no puede usar, como <strong>Su rol no lo permite</strong>, "
-      + "sin casilla. Para quitar un permiso, desconecte la aplicación y vuelva a conectarla. Con la "
-      + "autenticación en dos pasos activada, la pantalla de conexión también pide un código de su aplicación "
-      + "de autenticación o un código de recuperación.",
+      + "sin casilla. Para quitar un permiso, desconecte la aplicación y vuelva a conectarla. Con una llave de "
+      + "acceso (cuando pueden usarse en esta dirección web), la pantalla muestra \"Use su llave de acceso para "
+      + "confirmar esta acción.\" sobre <strong>Permitir</strong> (con <strong>Usar contraseña y código de "
+      + "autenticación</strong> si también tiene la aplicación); si solo tiene autenticación en dos pasos, pide "
+      + "su contraseña y un código; si no tiene ninguna, solo su contraseña. Para un usuario que solo tiene llaves "
+      + "de acceso donde no pueden usarse, un aviso explica por qué y <strong>Permitir</strong> queda deshabilitado.",
     glossaryStepUpAuthTerm: "Autenticación reforzada (step-up)",
     glossaryStepUpAuthDef:
       "Una comprobación adicional además de haber iniciado sesión: antes de crear cualquier usuario, "
       + "restablecer la contraseña de cualquier usuario, cambiar el rol de cualquier usuario, cambiar un correo "
       + "de inicio de sesión, deshabilitar un usuario, volver a habilitarlo, restablecer su autenticación en dos "
       + "pasos, quitar sus llaves de acceso, asignar un trabajador a un lote, o "
-      + "quitarle a un trabajador la asignación de un lote, la pantalla Usuarios le pide volver "
-      + "a ingresar su contraseña actual directamente en el diálogo. Esto confirma que realmente es usted antes "
+      + "quitarle a un trabajador la asignación de un lote, la pantalla Usuarios le pide confirmar que es usted "
+      + "directamente en el diálogo. Esto confirma que realmente es usted antes "
       + "de otorgar — o retirar — acceso. Los cambios de nombre para mostrar no vuelven a pedirla. "
-      + "Con la autenticación en dos pasos activada, el diálogo también pide un código de su aplicación de autenticación o un código de recuperación. "
-      + "En Cuenta › Seguridad, Configurar pide su contraseña, y Reemplazar aplicación de autenticación, Regenerar y "
-      + "Desactivar piden su contraseña y un código. Añadir llave de acceso y Quitar en una llave de acceso piden "
-      + "su contraseña, y también un código si la autenticación en dos pasos está activada.",
+      + "Con una llave de acceso (cuando pueden usarse en esta dirección web), el diálogo muestra \"Use su llave de acceso para confirmar esta acción.\" sobre el botón normal de la acción, y ofrece Usar contraseña y código de autenticación si también tiene la aplicación. "
+      + "Con la autenticación en dos pasos activada y sin llave de acceso, pide su contraseña y un código de autenticación o de recuperación; sin ninguna, solo su contraseña. "
+      + "Donde no puede usarse una llave de acceso, un usuario que solo tiene llaves de acceso ve un aviso y el botón de acción queda deshabilitado. "
+      + "En Cuenta › Seguridad, Configurar, Reemplazar aplicación de autenticación, Regenerar, Desactivar, Añadir llave de acceso y Quitar en una llave de acceso usan la misma confirmación.",
     glossarySomethingWentWrongScreenTerm: "Pantalla \"Algo salió mal\"",
     glossarySomethingWentWrongScreenDef:
       "Lo que muestra una pantalla cuando encuentra un error, en lugar de quedar en blanco. Los datos "
@@ -4121,7 +4191,7 @@ export const es = {
       "Iniciar sesión con su contraseña y una segunda prueba de su teléfono: un código de su aplicación de "
       + "autenticación, o un código de recuperación sin el teléfono. Actívela en Cuenta › Seguridad, con "
       + "Configurar. Al activarla se cierra la sesión en sus otros dispositivos y aplicaciones conectadas."
-      + " Todo propietario debe activarla antes de una fecha límite, que el Panel y la pantalla Cuenta muestran. Después, Cluckwork muestra solo la pantalla de configuración hasta que esté activada.",
+      + " Todo propietario debe configurar una llave de acceso (cuando las llaves de acceso pueden usarse) o la autenticación en dos pasos antes de una fecha límite que muestran el Panel y la pantalla Cuenta (el aviso menciona una llave de acceso solo cuando puede usarse, y Configurar abre Cuenta › Seguridad cuando las llaves de acceso están activadas, o directamente la configuración de la aplicación cuando están desactivadas). Después, Cluckwork muestra solo la pantalla de configuración Proteger su cuenta hasta que alguna esté configurada.",
     glossaryAuthenticatorAppTerm: "Aplicación de autenticación",
     glossaryAuthenticatorAppDef:
       "La aplicación de su teléfono que muestra un código nuevo de 6 dígitos cada 30 segundos. Cluckwork aparece "
@@ -4137,26 +4207,34 @@ export const es = {
       + "reemplaza el juego.",
     glossaryTurnOffTwoFactorTerm: "Desactivar la autenticación en dos pasos",
     glossaryTurnOffTwoFactorDef:
-      "Quitar su propio segundo factor, con Desactivar en Cuenta › Seguridad. Su aplicación de autenticación y "
-      + "sus códigos de recuperación dejan de funcionar, se cierra la sesión en sus otros dispositivos y "
-      + "aplicaciones conectadas, e inicia sesión solo con su contraseña."
-      + " Un propietario no puede desactivarla mientras la autenticación en dos pasos sea obligatoria.",
+      "Quitar su propia aplicación de autenticación, con Desactivar en Cuenta › Seguridad. Su aplicación de "
+      + "autenticación y sus códigos de recuperación dejan de funcionar, se cierra la sesión en sus otros "
+      + "dispositivos y aplicaciones conectadas, e inicia sesión solo con su contraseña salvo que aún tenga una "
+      + "llave de acceso. Cualquier persona con una llave de acceso ve Desactivar oculto donde no se pueden usar "
+      + "llaves de acceso en esta dirección web, porque la aplicación de autenticación es el único segundo factor "
+      + "que funciona aquí. Mientras el requisito para propietarios está activado, un propietario sin llave de "
+      + "acceso no puede desactivarla; uno que tiene una llave de acceso puede desactivarla donde pueden usarse aquí.",
 
     glossaryPasskeyTerm: "Llave de acceso",
     glossaryPasskeyDef:
       "Una forma de demostrar que es usted con su teléfono o computadora: comprueba su huella, su cara o su PIN, y "
       + "luego demuestra que guarda una clave creada para su cuenta. Como la aplicación de autenticación, es un "
-      + "segundo factor. Una llave de acceso sola inicia su sesión, con el código de granja en blanco, y después de "
-      + "su contraseña completa el segundo paso. Añada hasta cinco en Cuenta › Seguridad. Una llave de acceso solo funciona en la dirección "
-      + "web donde se creó. Donde las llaves de acceso están desactivadas, Cuenta › Seguridad muestra las que tiene "
-      + "solo con Quitar. Quitar las llaves de acceso de otro usuario es una acción del propietario en la pantalla "
-      + "Usuarios, aparte de restablecer la autenticación en dos pasos.",
+      + "segundo factor y cumple el requisito para propietarios. Donde las llaves de acceso están activadas en esta "
+      + "dirección web, una llave de acceso sola inicia su sesión con el código de granja en blanco, completa el "
+      + "segundo paso después de su contraseña y confirma acciones reforzadas y cambios de contraseña. Añada hasta "
+      + "cinco en Cuenta › Seguridad. Una llave de acceso solo funciona en la dirección web donde se creó. Donde "
+      + "las llaves de acceso están desactivadas, Cuenta › Seguridad muestra las que tiene solo con Quitar, y un "
+      + "usuario que solo tiene llaves de acceso ve un aviso con el botón de confirmación deshabilitado donde no "
+      + "puede usarla. Mientras el requisito para propietarios está activado, un propietario no puede quitar su "
+      + "última llave de acceso si no tiene aplicación de autenticación; otro propietario aún puede quitar las "
+      + "llaves de acceso de un propietario en la pantalla Usuarios, aparte de restablecer la autenticación en dos pasos.",
     glossaryResetTwoFactorTerm: "Restablecer la autenticación en dos pasos",
     glossaryResetTwoFactorDef:
       "Un propietario quita la autenticación en dos pasos de otro usuario para que pueda volver a "
       + "configurarla, por ejemplo después de perder su teléfono. Su aplicación de autenticación y sus códigos "
       + "de recuperación dejan de funcionar, y terminan todas sus sesiones y aplicaciones conectadas. Su "
-      + "próximo inicio de sesión pide solo la contraseña. Nadie puede restablecer la suya propia.",
+      + "próximo inicio de sesión pide solo la contraseña salvo que aún tenga una llave de acceso (quitar llaves "
+      + "de acceso es una acción aparte). Nadie puede restablecer la suya propia.",
 
     glossaryRepoNote:
       "Las definiciones completas en lenguaje de especificación viven en "

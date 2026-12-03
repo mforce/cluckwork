@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setOnTokensChanged, STEP_UP_HEADER } from "./client";
-import { registerPasskey, removePasskey, removeUserPasskeys } from "./cluckwork";
+import { apiGet, changePassword, setOnTokensChanged, setOnUnauthenticated, STEP_UP_HEADER, stepUp } from "./client";
+import { registerPasskey, removePasskey, removeUserPasskeys, startStepUpPasskey } from "./cluckwork";
 import { clearAccessToken, clearBoundAccount, getAccessToken, setAccessToken } from "../auth/tokenStore";
-import { apiGet, setOnUnauthenticated } from "./client";
+import { freshCode } from "../test/codes";
+import { passkeyAnswer } from "../test/passkeys";
 import i18n from "../i18n";
 
 // #1284 — registering and removing your own passkey (record 1282 decisions
@@ -123,4 +124,138 @@ it("words a read whose session really ended with the same catalog text", async (
   await expect(apiGet("/stock")).rejects.toMatchObject({ message: i18n.t("errors:Auth.CredentialsSuperseded") });
   expect(onUnauth).toHaveBeenCalledWith("Auth.CredentialsSuperseded");
   setOnUnauthenticated(null);
+});
+
+// #1443 — step-up and change-password passkey transport. Every refusal on these
+// routes is 400, 404 or 429 (never 401), so a refused passkey never triggers a
+// refresh-and-resend.
+
+describe("startStepUpPasskey", () => {
+  it("POSTs {} to /auth/step-up/passkey-options with the bearer and forwards the signal", async () => {
+    const ceremony = { ceremony: crypto.randomUUID(), options: { challenge: crypto.randomUUID() } };
+    fetchMock.mockResolvedValueOnce(json(ceremony));
+    const controller = new AbortController();
+
+    await expect(startStepUpPasskey(controller.signal)).resolves.toEqual(ceremony);
+
+    expect(call()[0]).toMatch(/\/auth\/step-up\/passkey-options$/);
+    expect(call()[1].method).toBe("POST");
+    expect(new Headers(call()[1].headers).get("Authorization")).toBe("Bearer at1");
+    expect(call()[1].body).toBe("{}");
+    expect(call()[1].signal).toBe(controller.signal);
+  });
+
+  it("refreshes and retries once on a genuine 401", async () => {
+    const refreshed = token();
+    const ceremony = { ceremony: crypto.randomUUID(), options: { challenge: crypto.randomUUID() } };
+    fetchMock
+      .mockResolvedValueOnce(json({ title: "Unauthorized" }, 401))
+      .mockResolvedValueOnce(json({ accessToken: refreshed, accessTokenExpiry: "2099-01-01T00:00:00Z" }))
+      .mockResolvedValueOnce(json(ceremony));
+
+    await expect(startStepUpPasskey()).resolves.toEqual(ceremony);
+
+    expect(fetchMock.mock.calls.map(([u]) => u)).toEqual([
+      "/api/v1/auth/step-up/passkey-options",
+      "/api/v1/auth/refresh",
+      "/api/v1/auth/step-up/passkey-options",
+    ]);
+    expect(getAccessToken()).toBe(refreshed);
+  });
+
+  it.each([
+    [400, "Auth.PasskeyRefused"],
+    [404, "Passkeys.Off"],
+    [429, "TooManyRequests"],
+  ] as const)("sends once with no refresh on %i %s", async (status, title) => {
+    fetchMock.mockResolvedValueOnce(json({ title }, status));
+
+    await expect(startStepUpPasskey()).rejects.toMatchObject({ status, title });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getAccessToken()).toBe("at1");
+  });
+});
+
+describe("stepUp with a passkey", () => {
+  it("POSTs { passkey } with no password or code keys and returns the grant", async () => {
+    const grant = { token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" };
+    const passkey = passkeyAnswer();
+    fetchMock.mockResolvedValueOnce(json(grant));
+
+    await expect(stepUp({ passkey })).resolves.toEqual(grant);
+
+    expect(call()[0]).toMatch(/\/auth\/step-up$/);
+    expect(call()[1].method).toBe("POST");
+    expect(new Headers(call()[1].headers).get("Authorization")).toBe("Bearer at1");
+    expect(JSON.parse(String(call()[1].body))).toEqual({ passkey });
+  });
+
+  it.each([
+    [400, "Auth.PasskeyRefused"],
+    [400, "Auth.SecondFactorRequired"],
+    [404, "Passkeys.Off"],
+    [429, "TooManyRequests"],
+  ] as const)("sends once with no refresh and no code mark on %i %s", async (status, title) => {
+    fetchMock.mockResolvedValueOnce(json({ title }, status));
+
+    await expect(stepUp({ passkey: passkeyAnswer() }))
+      .rejects.toMatchObject({ status, title, sentAuthenticatorCode: false });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes and retries once on a genuine 401", async () => {
+    const refreshed = token();
+    const grant = { token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" };
+    fetchMock
+      .mockResolvedValueOnce(json({ title: "Unauthorized" }, 401))
+      .mockResolvedValueOnce(json({ accessToken: refreshed, accessTokenExpiry: "2099-01-01T00:00:00Z" }))
+      .mockResolvedValueOnce(json(grant));
+
+    await expect(stepUp({ passkey: passkeyAnswer() })).resolves.toEqual(grant);
+
+    expect(fetchMock.mock.calls.map(([u]) => u)).toEqual([
+      "/api/v1/auth/step-up",
+      "/api/v1/auth/refresh",
+      "/api/v1/auth/step-up",
+    ]);
+  });
+});
+
+describe("changePassword with a passkey", () => {
+  it("POSTs currentPassword, newPassword and passkey (omitting code) and adopts the fresh pair", async () => {
+    const fresh = token();
+    const currentPassword = crypto.randomUUID();
+    const newPassword = crypto.randomUUID();
+    const passkey = passkeyAnswer();
+    fetchMock.mockResolvedValueOnce(json({ accessToken: fresh, accessTokenExpiry: "2099-01-01T00:00:00Z" }));
+
+    await changePassword({ currentPassword, newPassword, passkey });
+
+    expect(call()[0]).toMatch(/\/auth\/change-password$/);
+    expect(call()[1].method).toBe("POST");
+    expect(JSON.parse(String(call()[1].body))).toEqual({ currentPassword, newPassword, passkey });
+    expect(getAccessToken()).toBe(fresh);
+    expect(onTokens).toHaveBeenCalled();
+  });
+
+  it.each([
+    [400, "Auth.PasskeyRefused"],
+    [400, "Auth.SecondFactorRequired"],
+    [404, "Passkeys.Off"],
+    [429, "TooManyRequests"],
+  ] as const)("sends once with no refresh and no code mark on %i %s", async (status, title) => {
+    fetchMock.mockResolvedValueOnce(json({ title }, status));
+
+    await expect(changePassword({
+      currentPassword: crypto.randomUUID(),
+      newPassword: crypto.randomUUID(),
+      code: freshCode(),
+      passkey: passkeyAnswer(),
+    })).rejects.toMatchObject({ status, title, sentAuthenticatorCode: false });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(call()[1].body))).not.toHaveProperty("code");
+  });
 });

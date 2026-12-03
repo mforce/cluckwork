@@ -1,9 +1,10 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { changeUserEmail, listUsers } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
-import { ApiError, isCredentialsSuperseded, stepUp, NO_PROOF } from "../../api/client";
-import type { StepUpProof } from "../../api/client";
+import { ApiError, isCredentialsSuperseded } from "../../api/client";
 import type { DialogAction } from "../../components/useDialogAction";
+import { useStepUpProof } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import { errText } from "../../lib/errText";
 import i18n from "../../i18n";
 
@@ -22,9 +23,9 @@ export function useChangeEmail({
   setEmailUser,
   emailValue,
   setEmailValue,
-  emailStepUpProof,
-  setEmailStepUpProof,
   setEmailFieldError,
+  passkeysOff,
+  onPasskeysOff,
 }: {
   dialog: DialogAction<"change-email">;
   setUsers: Dispatch<SetStateAction<User[] | null>>;
@@ -36,11 +37,12 @@ export function useChangeEmail({
   setEmailUser: Dispatch<SetStateAction<User | null>>;
   emailValue: string;
   setEmailValue: Dispatch<SetStateAction<string>>;
-  emailStepUpProof: StepUpProof;
-  setEmailStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
   setEmailFieldError: Dispatch<SetStateAction<string | null>>;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
 }) {
   const { busy, errors, run, openDialog, dismissDialog } = dialog;
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("change-email") });
 
   function openEmail(u: User) {
     // A displaced user's key is spent with their session; the same user's is
@@ -49,7 +51,7 @@ export function useChangeEmail({
     openDialog("change-email");
     setMessage(null);
     setEmailValue(u.email);
-    setEmailStepUpProof(NO_PROOF);
+    proof.reset();
     setEmailFieldError(null);
     setEmailUser(u);
   }
@@ -57,7 +59,7 @@ export function useChangeEmail({
   function closeEmail() {
     if (emailUser !== null) clearKey(`change-email:${emailUser.id}`);
     setEmailValue("");
-    setEmailStepUpProof(NO_PROOF);
+    proof.reset();
     setEmailFieldError(null);
     setEmailUser(null);
     dismissDialog("change-email");
@@ -78,12 +80,10 @@ export function useChangeEmail({
       // the key clears and the list refreshes) is this dialog's own and is
       // kept as is (#703 PR 4, owner decision 2026-09-07).
       try {
-        const entered = emailStepUpProof;
-        setEmailStepUpProof(NO_PROOF);
-        const grant = await stepUp(entered);
-        if (!current()) return;
+        const token = await proof.prove();
+        if (!token || !current()) return;
         const trimmedEmail = emailValue.trim();
-        await changeUserEmail(targetId, { email: trimmedEmail }, keyFor(scope), grant.token);
+        await changeUserEmail(targetId, { email: trimmedEmail }, keyFor(scope), token);
         if (!current()) return;
         clearKey(scope);
         // The actor's own change ended their sessions, so this read can be
@@ -109,6 +109,6 @@ export function useChangeEmail({
     }, { dialog: "change-email" });
   }
 
-
-  return { openEmail, closeEmail, onChangeEmail };
+  const proofView: StepUpProofView = proof;
+  return { openEmail, closeEmail, onChangeEmail, proof: proofView };
 }

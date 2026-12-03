@@ -1,7 +1,7 @@
+import { useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
-import { DialogActions, Stack } from "@mui/material";
-import type { StepUpProof } from "../../api/client";
+import { DialogActions, Divider, Stack } from "@mui/material";
 import type { Flock, FlockAssignment, User } from "../../api/cluckwork";
 import { BusyButton } from "../../components/BusyButton";
 import { CONSOLE_LINK_SX } from "../../components/FieldConsole";
@@ -9,14 +9,11 @@ import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { FlockPicker } from "../../components/FlockPicker";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
-import { useAuth } from "../../auth/useAuth";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import type { PickerSnapshot } from "../../components/NamedEntityPicker";
 import type { DialogErrors } from "../../components/useDialogErrors";
 
 // The flock-access dialog (#103/#606/#612), moved out of UsersPage (#1215).
-// It renders at the page's old position, unconditionally; all state and
-// handlers stay on the page and arrive as props, including the controlled
-// picker state and the shared step-up proof.
 export function FlockAccessDialog({
   openUser,
   users,
@@ -36,8 +33,7 @@ export function FlockAccessDialog({
   setAssignFlockSnapshot,
   assignPickerOpen,
   setAssignPickerOpen,
-  flockStepUpProof,
-  setFlockStepUpProof,
+  proof,
 }: {
   openUser: string | null;
   users: User[];
@@ -57,13 +53,13 @@ export function FlockAccessDialog({
   setAssignFlockSnapshot: Dispatch<SetStateAction<PickerSnapshot<Flock>>>;
   assignPickerOpen: boolean;
   setAssignPickerOpen: Dispatch<SetStateAction<boolean>>;
-  flockStepUpProof: StepUpProof;
-  setFlockStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  proof: StepUpProofView;
 }) {
   const { t } = useTranslation("users");
+  const assignBtnRef = useRef<HTMLButtonElement | null>(null);
   // These buttons are not the form's submit, so `required` does not hold them.
-  const { twoFactor } = useAuth();
-  const proofMissing = !flockStepUpProof.password || (twoFactor && !flockStepUpProof.code?.trim());
+  const proofMissing = !proof.canSubmit
+    || (proof.state.kind === "password" && (!proof.state.password || (proof.state.needsCode && !proof.state.code.trim())));
 
   // #612 — only a plain Worker is ever narrowed by flock assignments; the
   // flock-access dialog reads this to disable adding a new one and to mark
@@ -103,6 +99,15 @@ export function FlockAccessDialog({
       )}
     >
       <Stack spacing={2}>
+        {/* #1443 — "Confirm it's you" comes first so the proof prompt or
+            unavailable warning always precedes the Assign and remove buttons.
+            Nothing to assign or remove means nothing to confirm. */}
+        {(openUserIsWorker || assignments.length > 0) && (
+          <>
+            <ConfirmItsYou proof={proof} disabled={busy} ruled={false} primaryActionRef={assignBtnRef} />
+            <Divider />
+          </>
+        )}
         <p className="muted">
           {t("flockAccessHint")}
         </p>
@@ -120,7 +125,7 @@ export function FlockAccessDialog({
               <li key={a.id}>
                 {flockName(a)}
                 {!openUserIsWorker && <span className="muted"> ({t("inactiveAssignmentLabel")})</span>}{" "}
-                <BusyButton variant="text" sx={CONSOLE_LINK_SX} disabled={busy || proofMissing}
+                <BusyButton variant="text" sx={CONSOLE_LINK_SX} disabled={busy || proofMissing} aria-describedby={proof.describedBy}
                   busy={openUser !== null && isPending(`unassign:${openUser}:${a.flockId}`)}
                   onClick={() => void onUnassign(a)}>
                   {t("removeAssignmentButton")}
@@ -174,7 +179,7 @@ export function FlockAccessDialog({
                 </button>
               }
             />
-            <BusyButton variant="contained" disabled={busy || !assignFlock || !assignFlockSnapshot.canSubmit || proofMissing}
+            <BusyButton ref={assignBtnRef} variant="contained" disabled={busy || !assignFlock || !assignFlockSnapshot.canSubmit || proofMissing} aria-describedby={proof.describedBy}
               busy={openUser !== null && isPending(`assign:${openUser}:${assignFlock?.id ?? ""}`)}
               onClick={() => void onAssign()}>
               {t("assignFlockButton")}
@@ -182,10 +187,6 @@ export function FlockAccessDialog({
           </Stack>
         ) : (
           <p className="hint">{t("assignmentsWorkerOnlyHint")}</p>
-        )}
-        {/* Nothing to assign or remove means nothing to confirm. */}
-        {(openUserIsWorker || assignments.length > 0) && (
-          <ConfirmItsYou value={flockStepUpProof} onChange={setFlockStepUpProof} />
         )}
         <DialogError errors={errors} scope="flock-access" />
       </Stack>

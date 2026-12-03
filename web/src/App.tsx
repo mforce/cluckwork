@@ -10,6 +10,7 @@ import { AppLayout } from "./routes/AppLayout";
 import { Login } from "./routes/Login";
 import { RecoveryCodesProvider } from "./routes/account/recoveryCodes";
 import { AppNoticeProvider } from "./components/AppNotice";
+import { PasskeysAvailabilityProvider } from "./components/PasskeysAvailability";
 
 // Under <BrowserRouter>, navigate() returns nothing; only a data router
 // (<RouterProvider>) returns a Promise. React Router types the union and
@@ -66,6 +67,7 @@ export function App() {
         {/* #1277 — above every route, so no navigation drops recovery
             codes that are not saved yet; it clears when the session ends. */}
         <RecoveryCodesProvider>
+        <PasskeysAvailabilityProvider>
         <BrowserRouter>
           <Routes>
             <Route path="/login" element={<Login />} />
@@ -107,6 +109,7 @@ export function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
+        </PasskeysAvailabilityProvider>
         </RecoveryCodesProvider>
         </AppNoticeProvider>
       </AuthProvider>

@@ -1,6 +1,27 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isProductionSource, productionStepUpUses, stepUpUses } from "./stepUpCallers";
+import {
+  applyActionExclusions,
+  assertStepUpPasskeyCallers,
+  isProductionSource,
+  listPasskeysCallers,
+  productionAssertStepUpPasskeyCallers,
+  productionListPasskeysCallers,
+  productionStartStepUpPasskeyCallers,
+  productionStepUpActions,
+  productionStepUpDialogCallers,
+  productionStepUpPasskeyCallers,
+  productionStepUpProofCallers,
+  productionStepUpProofCoreCallers,
+  productionStepUpUses,
+  startStepUpPasskeyCallers,
+  stepUpActions,
+  stepUpDialogCallers,
+  stepUpPasskeyCallers,
+  stepUpProofCallers,
+  stepUpProofCoreCallers,
+  stepUpUses,
+} from "./stepUpCallers";
 
 // #1279 — the walk's own behaviour, pinned against synthetic sources, so a
 // caller written in a shape the real tree lacks today is still found, and any
@@ -68,6 +89,8 @@ describe("stepUpUses: every other use is a violation", () => {
     ["a dynamic import with a cast specifier", 'export async function f() { await import(("../../api/client" as string)); }'],
     ["a dynamic import with a variable specifier", 'const where = "../../api/client";\nexport async function f() { await import(where); }'],
     ["a dynamic import of the API through a plain template", "export async function f() { await import(`../../api/client`); }"],
+    ["a raw /auth/step-up URL bypassing stepUp()", 'import { apiPost } from "../../api/client";\nexport async function f() { await apiPost("/auth/step-up", { password: "" }); }'],
+    ["a raw /auth/step-up/passkey-options URL bypassing startStepUpPasskey()", 'import { apiFetch } from "../../api/client";\nexport async function f() { await apiFetch("/auth/step-up/passkey-options", { method: "POST", body: "{}" }); }'],
   ])("reports %s", (_, source) => {
     expect(flagged(source)).toBeGreaterThan(0);
   });
@@ -95,7 +118,7 @@ describe("stepUpUses: every other use is a violation", () => {
 });
 
 describe("isProductionSource", () => {
-  it.each(["routes/a.ts", "routes/a.tsx", "routes/a.mts", "routes/a.cts", "routes/a.js", "routes/a.jsx", "vite-env.d.ts"])("reads %s", (path) => {
+  it.each(["routes/a.ts", "routes/a.tsx", "routes/a.mts", "routes/a.cts", "routes/a.js", "routes/a.jsx", "vite-env.d.ts", "routes/sneak.test.helpers.ts"])("reads %s", (path) => {
     expect(isProductionSource(path)).toBe(true);
   });
 
@@ -105,15 +128,233 @@ describe("isProductionSource", () => {
 });
 
 describe("productionStepUpUses", () => {
-  // Nine: seven in the Users hooks (disable and enable share one, and flock
-  // access has two, assign and unassign), /connect's, and the shared step-up
-  // dialog's, which the Account page and the Users page's factor resets send
-  // through.
-  it("finds every call site in the SPA, each under its own name, and no other use", () => {
+  // #1443 — one production stepUp() call site in the entire SPA.
+  // Cold AST walk over 278 production files measured 1,085 ms under idle V8 coverage (3,093 ms under full-suite load); 20s gives headroom on slower CI runners.
+  it("has useStepUpProof.prove as the single production stepUp() call site and no violations", () => {
     const { sites: found, violations } = productionStepUpUses();
 
     expect(violations).toEqual([]);
-    expect(found.length).toBeGreaterThanOrEqual(9);
-    expect(new Set(found).size).toBe(found.length);
+    expect(found).toEqual(["useStepUpProof.prove"]);
+  }, 20_000);
+});
+
+describe("stepUpProofCallers", () => {
+  const CALLER_FILE = resolve(process.cwd(), "src/routes/users/useFake.ts");
+
+  it("finds direct and aliased calls to useStepUpProof", () => {
+    expect(stepUpProofCallers(
+      'import { useStepUpProof as useProof } from "../../components/useStepUpProof";\nexport function useFake() { return useProof(); }',
+      CALLER_FILE,
+    )).toEqual({ sites: ["useFake"], violations: [] });
   });
+
+  it("reports re-exporting or passing useStepUpProof as a value", () => {
+    expect(stepUpProofCallers(
+      'import { useStepUpProof } from "../../components/useStepUpProof";\nexport const p = useStepUpProof;',
+      CALLER_FILE,
+    ).violations).toHaveLength(1);
+  });
+
+  it("catches an intra-module wrapper inside useStepUpProof.ts, useStepUpDialog.ts, or session.ts", () => {
+    expect(stepUpProofCallers(
+      "export function useStepUpProof() { return {}; }\nexport function useBypass() { return useStepUpProof(); }",
+      resolve(process.cwd(), "src/components/useStepUpProof.ts"),
+    )).toEqual({ sites: ["useBypass"], violations: [] });
+    expect(stepUpDialogCallers(
+      "export function useStepUpDialog() { return {}; }\nexport function useBypass() { return useStepUpDialog(); }",
+      resolve(process.cwd(), "src/components/useStepUpDialog.ts"),
+    )).toEqual({ sites: ["useBypass"], violations: [] });
+    expect(stepUpUses(
+      "export function stepUp() {}\nexport function sneak() { return stepUp(); }",
+      resolve(process.cwd(), "src/api/session.ts"),
+    )).toEqual({ sites: ["sneak"], violations: [] });
+  });
+
+  // Cold walk when run in isolation with -t; see productionStepUpUses timeout note above.
+  it("pins every production step-up hook and low-level passkey caller with no violations", () => {
+    const startPasskey = productionStartStepUpPasskeyCallers();
+    expect(startPasskey.violations).toEqual([]);
+    expect(startPasskey.sites).toEqual(["assertStepUpPasskey"]);
+
+    const assertPasskey = productionAssertStepUpPasskeyCallers();
+    expect(assertPasskey.violations).toEqual([]);
+    expect(assertPasskey.sites).toEqual(["useStepUpProofCore.runAssertPasskey"]);
+
+    const core = productionStepUpProofCoreCallers();
+    expect(core.violations).toEqual([]);
+    expect(core.sites.sort()).toEqual(["useStepUpPasskey", "useStepUpProof"]);
+
+    const proof = productionStepUpProofCallers();
+    expect(proof.violations).toEqual([]);
+    expect(proof.sites.sort()).toEqual([
+      "ConnectPage",
+      "useChangeEmail",
+      "useChangeRole",
+      "useCreateUser",
+      "useDisableEnable",
+      "useFlockAccess",
+      "useSetPassword",
+      "useStepUpDialog",
+    ]);
+
+    const passkey = productionStepUpPasskeyCallers();
+    expect(passkey.violations).toEqual([]);
+    expect(passkey.sites).toEqual(["ChangePasswordSection"]);
+
+    const dialogs = productionStepUpDialogCallers();
+    expect(dialogs.violations).toEqual([]);
+    expect(dialogs.sites.sort()).toEqual(["useFactorReset", "usePasskeys", "useTwoFactor"]);
+
+    expect(stepUpPasskeyCallers(
+      "export function useStepUpPasskey() { return {}; }\nexport function useBypass() { return useStepUpPasskey(); }",
+      resolve(process.cwd(), "src/components/useStepUpProof.ts"),
+    )).toEqual({ sites: ["useBypass"], violations: [] });
+    expect(stepUpProofCoreCallers(
+      "function useStepUpProofCore() { return {}; }\nexport function useSneak() { return useStepUpProofCore(); }",
+      resolve(process.cwd(), "src/components/useStepUpProof.ts"),
+    )).toEqual({ sites: ["useSneak"], violations: [] });
+    expect(assertStepUpPasskeyCallers(
+      'import { assertStepUpPasskey } from "../auth/passkey";\nexport function DirectAssertPage() { return assertStepUpPasskey(); }',
+      resolve(process.cwd(), "src/routes/DirectAssertPage.tsx"),
+    )).toEqual({ sites: ["DirectAssertPage"], violations: [] });
+    expect(startStepUpPasskeyCallers(
+      'import { startStepUpPasskey } from "../api/cluckwork";\nexport function DirectStartPage() { return startStepUpPasskey(); }',
+      resolve(process.cwd(), "src/routes/DirectStartPage.tsx"),
+    )).toEqual({ sites: ["DirectStartPage"], violations: [] });
+  }, 20_000);
+
+  // Cold walk when run in isolation with -t; see productionStepUpUses timeout note above.
+  it("walks every .prove( and .assertPasskey( action keyed by file:function, supports EXCLUDED, and pins the exact production list", () => {
+    const relFake = "routes/users/useFake.ts";
+    const propPassed = stepUpActions(
+      "export function CreateUserDialog({ proof }: { proof: any }) { async function onSneak() { await proof.prove(); } }",
+      CALLER_FILE,
+    );
+    expect(propPassed).toEqual({ sites: [`${relFake}:CreateUserDialog.onSneak`], assertPasskeySites: [], violations: [] });
+
+    const returnedHandle = stepUpActions(
+      "export function UsersPage() { return () => void create.proof.prove(); }",
+      CALLER_FILE,
+    );
+    expect(returnedHandle).toEqual({ sites: [`${relFake}:UsersPage`], assertPasskeySites: [], violations: [] });
+
+    const assertCall = stepUpActions(
+      "export function useChangeRole() { async function onSneak() { await proof.assertPasskey(); } }",
+      CALLER_FILE,
+    );
+    expect(assertCall).toEqual({
+      sites: [`${relFake}:useChangeRole.onSneak`],
+      assertPasskeySites: [`${relFake}:useChangeRole.onSneak`],
+      violations: [],
+    });
+
+    const destructured = stepUpActions(
+      "export function useFake() { const { prove: runProof } = d; async function onGo() { await runProof(); } }",
+      CALLER_FILE,
+    );
+    expect(destructured).toEqual({ sites: [`${relFake}:useFake.onGo`], assertPasskeySites: [], violations: [] });
+
+    const staticComputed = stepUpActions(
+      'export function useFake() { async function onGo() { await p["prove"](); await p[`assertPasskey`](); } }',
+      CALLER_FILE,
+    );
+    expect(staticComputed).toEqual({
+      sites: [`${relFake}:useFake.onGo`, `${relFake}:useFake.onGo`],
+      assertPasskeySites: [`${relFake}:useFake.onGo`],
+      violations: [],
+    });
+
+    // Aliased read, dynamic computed call, and computed destructuring all fail closed.
+    expect(stepUpActions("export function f(p: any) { const fn = p.prove; return fn(); }", CALLER_FILE).violations.length).toBeGreaterThan(0);
+    expect(stepUpActions('export function f(p: any) { const m = "prove"; return p[m](); }', CALLER_FILE).violations.length).toBeGreaterThan(0);
+    expect(stepUpActions('export function f(p: any) { const k = "prove"; const { [k]: fn } = p; return fn(); }', CALLER_FILE).violations.length).toBeGreaterThan(0);
+
+    // EXCLUDED subtracts at most one site per key and flags stale keys and blank reasons.
+    const unrelated = stepUpActions(
+      "export function checked(v: { prove: () => boolean }) { return v.prove(); }",
+      resolve(process.cwd(), "src/lib/verifier.ts"),
+    );
+    expect(unrelated.sites).toEqual(["lib/verifier.ts:checked"]);
+    expect(applyActionExclusions(unrelated, { "lib/verifier.ts:checked": "unrelated math helper" })).toEqual({
+      sites: [],
+      assertPasskeySites: [],
+      violations: [],
+    });
+    expect(applyActionExclusions(unrelated, { "lib/gone.ts:old": "stale" }).violations).toEqual([
+      "EXCLUDED:lib/gone.ts:old: stale exclusion (site not found by walk)",
+    ]);
+    expect(applyActionExclusions(unrelated, { "lib/verifier.ts:checked": "" }).violations).toEqual([
+      "EXCLUDED:lib/verifier.ts:checked: exclusion requires a non-empty reason",
+    ]);
+    expect(applyActionExclusions(unrelated, { "lib/verifier.ts:checked": "   \t " }).violations).toEqual([
+      "EXCLUDED:lib/verifier.ts:checked: exclusion requires a non-empty reason",
+    ]);
+
+    const twoInOne = stepUpActions(
+      "export function checked(v: any, proof: any) { v.prove(); return proof.prove(); }",
+      resolve(process.cwd(), "src/lib/verifier.ts"),
+    );
+    expect(applyActionExclusions(twoInOne, { "lib/verifier.ts:checked": "unrelated v.prove()" })).toEqual({
+      sites: ["lib/verifier.ts:checked"],
+      assertPasskeySites: [],
+      violations: [],
+    });
+
+    const proveAndAssert = stepUpActions(
+      "export function checked(v: any, proof: any) { v.prove(); return proof.assertPasskey(); }",
+      resolve(process.cwd(), "src/lib/verifier.ts"),
+    );
+    expect(applyActionExclusions(proveAndAssert, { "lib/verifier.ts:checked": "unrelated v.prove()" })).toEqual({
+      sites: ["lib/verifier.ts:checked"],
+      assertPasskeySites: ["lib/verifier.ts:checked"],
+      violations: [],
+    });
+
+    const singleAssert = stepUpActions(
+      "export function checked(v: any) { return v.assertPasskey(); }",
+      resolve(process.cwd(), "src/lib/verifier.ts"),
+    );
+    expect(applyActionExclusions(singleAssert, { "lib/verifier.ts:checked": "unrelated v.assertPasskey()" })).toEqual({
+      sites: [],
+      assertPasskeySites: [],
+      violations: [],
+    });
+
+    const prod = productionStepUpActions();
+    expect(prod.violations).toEqual([]);
+    expect([...prod.sites].sort()).toEqual([
+      "routes/ConnectPage.tsx:ConnectPage.allow",
+      "routes/account/ChangePasswordSection.tsx:ChangePasswordSection.onSubmit",
+      "routes/account/usePasskeys.ts:usePasskeys.onStepUp",
+      "routes/account/useTwoFactor.ts:useTwoFactor.onProof",
+      "routes/account/useTwoFactor.ts:useTwoFactor.onProof",
+      "routes/users/useChangeEmail.ts:useChangeEmail.onChangeEmail",
+      "routes/users/useChangeRole.ts:useChangeRole.onChangeRole",
+      "routes/users/useCreateUser.ts:useCreateUser.onCreate",
+      "routes/users/useDisableEnable.ts:useDisableEnable.onSubmitStepUp",
+      "routes/users/useFactorReset.ts:useFactorReset.onReset",
+      "routes/users/useFlockAccess.ts:useFlockAccess.onAssign",
+      "routes/users/useFlockAccess.ts:useFlockAccess.onUnassign",
+      "routes/users/useSetPassword.ts:useSetPassword.onSetPassword",
+    ]);
+    expect(prod.assertPasskeySites).toEqual([
+      "routes/account/ChangePasswordSection.tsx:ChangePasswordSection.onSubmit",
+    ]);
+  }, 20_000);
+
+  // #1443 — one production reader of GET /api/v1/auth/passkeys in the entire SPA.
+  it("pins listPasskeys to PasskeysAvailabilityProvider with no second reader or raw URL bypass", () => {
+    const prod = productionListPasskeysCallers();
+    expect(prod.violations).toEqual([]);
+    expect(prod.sites).toEqual(["PasskeysAvailabilityProvider.startEntry"]);
+
+    expect(listPasskeysCallers(
+      'import { listPasskeys } from "../api/cluckwork";\nexport function SneakPage() { return listPasskeys(); }',
+      resolve(process.cwd(), "src/routes/SneakPage.tsx"),
+    )).toEqual({ sites: ["SneakPage"], violations: [] });
+    expect(listPasskeysCallers(
+      'import { apiGet } from "../api/client";\nexport function SneakPage() { return apiGet("/auth/passkeys"); }',
+      resolve(process.cwd(), "src/routes/SneakPage.tsx"),
+    ).violations).toHaveLength(1);
+  }, 20_000);
 });

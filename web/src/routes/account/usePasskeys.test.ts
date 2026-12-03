@@ -1,9 +1,11 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FormEvent } from "react";
+import { PasskeysAvailabilityProvider, usePasskeysAvailability } from "../../components/PasskeysAvailability";
 import { usePasskeys } from "./usePasskeys";
 import { clearAccessToken, setAccessToken } from "../../auth/tokenStore";
 import { startPasskeyRegistration } from "../../api/cluckwork";
+import { stepUp } from "../../api/client";
 
 // #1284 (r1, Codex) — a create step the user has left starts no browser
 // ceremony and sends no credential: the page's session is checked after the
@@ -47,7 +49,7 @@ afterEach(() => {
 });
 
 async function toCreateStep() {
-  const view = renderHook(() => usePasskeys());
+  const view = renderHook(() => usePasskeys(), { wrapper: PasskeysAvailabilityProvider });
   await waitFor(() => expect(view.result.current.list.data).not.toBeNull());
   act(() => view.result.current.openAdd());
   await act(async () => { await view.result.current.onStepUp(event); });
@@ -95,4 +97,50 @@ it("opens no browser ceremony after a logout while the options are pending", asy
   await act(async () => { waiting.resolve(options()); await flight; });
 
   expect(create).not.toHaveBeenCalled();
+});
+
+it("refuses to open Add passkey when passkeys are already off", async () => {
+  const view = renderHook(() => ({ passkeys: usePasskeys(), avail: usePasskeysAvailability() }), { wrapper: PasskeysAvailabilityProvider });
+  await waitFor(() => expect(view.result.current.passkeys.list.data).not.toBeNull());
+  act(() => view.result.current.avail.recordOff());
+
+  act(() => view.result.current.passkeys.openAdd());
+  expect(view.result.current.passkeys.stepUp.active).toBeNull();
+  expect(view.result.current.passkeys.stepUp.shown).toBeNull();
+  expect(view.result.current.passkeys.flow.step).toBe("list");
+  expect(view.result.current.passkeys.backToList).toBe(0);
+});
+
+it("closes an open Add passkey dialog and ignores a racing submit when passkeys turn off", async () => {
+  const view = renderHook(() => ({ passkeys: usePasskeys(), avail: usePasskeysAvailability() }), { wrapper: PasskeysAvailabilityProvider });
+  await waitFor(() => expect(view.result.current.passkeys.list.data).not.toBeNull());
+
+  act(() => view.result.current.passkeys.openAdd());
+  expect(view.result.current.passkeys.stepUp.active).toEqual({ kind: "add" });
+  const submitBeforeClose = view.result.current.passkeys.onStepUp;
+
+  act(() => view.result.current.avail.recordOff());
+  expect(view.result.current.passkeys.stepUp.active).toBeNull();
+  expect(view.result.current.passkeys.backToList).toBe(1);
+
+  await act(async () => { await submitBeforeClose(event); });
+  expect(stepUp).not.toHaveBeenCalled();
+  expect(view.result.current.passkeys.flow.step).toBe("list");
+});
+
+it("ends an open create flow and ignores a racing create submit when passkeys turn off", async () => {
+  const view = renderHook(() => ({ passkeys: usePasskeys(), avail: usePasskeysAvailability() }), { wrapper: PasskeysAvailabilityProvider });
+  await waitFor(() => expect(view.result.current.passkeys.list.data).not.toBeNull());
+  act(() => view.result.current.passkeys.openAdd());
+  await act(async () => { await view.result.current.passkeys.onStepUp(event); });
+  expect(view.result.current.passkeys.flow.step).toBe("create");
+  const createBeforeClose = view.result.current.passkeys.onCreate;
+
+  act(() => view.result.current.avail.recordOff());
+  expect(view.result.current.passkeys.flow.step).toBe("list");
+  expect(view.result.current.passkeys.backToList).toBe(1);
+
+  await act(async () => { await createBeforeClose(event, "Passkey"); });
+  expect(startPasskeyRegistration).not.toHaveBeenCalled();
+  expect(view.result.current.passkeys.stepUp.active).toBeNull();
 });

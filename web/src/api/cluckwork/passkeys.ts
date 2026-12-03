@@ -1,5 +1,5 @@
 import { adoptingWrite, apiFetch, apiGet, apiPost, STEP_UP_HEADER } from "../client";
-import type { AccessTokenResponse } from "../client";
+import type { AccessTokenResponse, PasskeyCeremony as PasskeyRequestCeremony } from "../client";
 
 // #1284 — the signed-in user's own passkeys (record 1282 "What a caller
 // sees"). Registration and removal can rotate the session, so they write
@@ -37,6 +37,11 @@ export const PASSKEY_NAME_MAX = 64;
 export const listPasskeys = (signal?: AbortSignal) => apiGet<PasskeyList>("/auth/passkeys", signal);
 
 export const startPasskeyRegistration = () => apiPost<PasskeyCeremony>("/auth/passkeys/options");
+
+// #1443 — starts a StepUp passkey ceremony bound to the signed-in caller, used
+// by step-up dialogs and change-password.
+export const startStepUpPasskey = (signal?: AbortSignal) =>
+  apiFetch<PasskeyRequestCeremony>("/auth/step-up/passkey-options", { method: "POST", body: "{}", signal });
 
 export const renamePasskey = (id: string, name: string) =>
   apiFetch<void>(`/auth/passkeys/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ name }) });

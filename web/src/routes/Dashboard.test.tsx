@@ -8,6 +8,7 @@ import { Dashboard } from "./Dashboard";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { AuthContext } from "../auth/AuthContext";
 import { RecoveryCodesProvider } from "./account/recoveryCodes";
+import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 import type { Role } from "../auth/claims";
 import {
   getProductionReport, getStock, listDailyEntries, listFlocks, listOrders,
@@ -30,11 +31,13 @@ function AuthOverride({ role, children }: { role: Role; children: ReactNode }) {
     <AuthContext.Provider value={{
       isAuthenticated: true, isLoading: false,
       isAdmin: role === "Admin" || role === "Manager",
-      role, userId: "u1", mustChangePassword: false, twoFactor: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey: null, unauthenticatedReason: null,
+      role, userId: "u1", mustChangePassword: false, twoFactor: false, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey: null, unauthenticatedReason: null,
       login: async () => ({ kind: "signedIn" as const }), completeSecondFactor: async () => {}, passkeyLogin: async () => {}, logout: async () => {},
     }}>
       {/* As in App: the slot sits above every route, and the Dashboard's status read follows it (#1281). */}
-      <RecoveryCodesProvider>{children}</RecoveryCodesProvider>
+      <RecoveryCodesProvider>
+        <PasskeysAvailabilityProvider>{children}</PasskeysAvailabilityProvider>
+      </RecoveryCodesProvider>
     </AuthContext.Provider>
   );
 }

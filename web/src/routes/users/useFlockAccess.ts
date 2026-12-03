@@ -2,18 +2,17 @@ import { useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { assignFlock as apiAssignFlock, listFlockAssignments, unassignFlock } from "../../api/cluckwork";
 import type { Flock, FlockAssignment } from "../../api/cluckwork";
-import { stepUp, NO_PROOF } from "../../api/client";
-import type { StepUpProof } from "../../api/client";
 import type { PickerSnapshot } from "../../components/NamedEntityPicker";
 import type { DialogAction } from "../../components/useDialogAction";
+import { useStepUpProof } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import { errText } from "../../lib/errText";
 
 // The flock-access dialog's state and handlers, moved out of UsersPage
 // (#1215): the per-worker open/close edges and the step-up-guarded
 // assign/remove. The flight guard, the message slots and the idempotency
-// keys stay on the page (#703) and are passed in, as do the controlled
-// picker state (the page's load effect seeds it) and the step-up proof the
-// page clears on logout (#308).
+// keys stay on the page (#703) and are passed in, as does the controlled
+// picker state (the page's load effect seeds it).
 export function useFlockAccess({
   dialog,
   keyFor,
@@ -23,8 +22,8 @@ export function useFlockAccess({
   setAssignFlockGen,
   assignFlockSnapshot,
   setAssignPickerOpen,
-  flockStepUpProof,
-  setFlockStepUpProof,
+  passkeysOff,
+  onPasskeysOff,
 }: {
   dialog: DialogAction<"flock-access">;
   keyFor: (scope: string) => string;
@@ -34,14 +33,14 @@ export function useFlockAccess({
   setAssignFlockGen: Dispatch<SetStateAction<number>>;
   assignFlockSnapshot: PickerSnapshot<Flock>;
   setAssignPickerOpen: Dispatch<SetStateAction<boolean>>;
-  flockStepUpProof: StepUpProof;
-  setFlockStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
 }) {
   const { busy, errors, run, startLoad, openDialog, dismissDialog } = dialog;
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("flock-access") });
 
   const [openUser, setOpenUser] = useState<string | null>(null);
   const [assignments, setAssignments] = useState<FlockAssignment[]>([]);
-
   // #609 review — narrower than `busy`: true only while the actual
   // assign/unassign request and its post-write refresh are in flight, NOT
   // during the earlier step-up issuance wait (closing/reopening THEN is
@@ -72,16 +71,9 @@ export function useFlockAccess({
     }
     if (!current()) return; // superseded by another open/close
     setAssignments(list);
-    // Start every worker's dialog on a FRESH controlled generation, never
-    // retaining the previous open's exploration or selection — open A, pick
-    // fl2, close, open B, and B would otherwise still show fl2, so a
-    // distracted admin could assign the wrong flock. The default is the
-    // first active flock when one is loaded; until the load resolves (or
-    // the account has none) it is a fresh BLANK (account-wide) — the
-    // optional picker admits the blank, so Assign is only ever armed once
-    // a real default exists.
-    // #646 — blank, for the reason above: a role grant should not carry a
-    // flock the admin never picked.
+    // #646 — start every worker's dialog on a FRESH controlled generation,
+    // seeded blank: a role grant should not carry a flock the admin never
+    // picked, and a reopen must never retain a prior open's selection.
     setAssignFlock(null);
     setAssignFlockGen((g) => g + 1);
     // The SLOT's edge (the mute and the clear that `openDialog` carries)
@@ -96,12 +88,12 @@ export function useFlockAccess({
     // this screen (#703).
     openDialog("flock-access");
     setOpenUser(userId);
-    setFlockStepUpProof(NO_PROOF); // fresh re-entry per open, including same-worker reopen
+    proof.reset(); // fresh re-entry per open, including same-worker reopen
   }
 
   function closeAssignments() {
     setOpenUser(null);
-    setFlockStepUpProof(NO_PROOF); // #308 — never leave a typed proof behind
+    proof.reset(); // #308 — never leave a typed proof behind
     // A closed dialog must not keep a picker armed for a write that no dialog
     // can present: the next open issues its own fresh generation (above), but
     // until then the engine would still report canSubmit for whatever the
@@ -125,12 +117,9 @@ export function useFlockAccess({
     // slot and the session (#703).
     const scope = `assign:${target}:${selectedFlock.id}`;
     await run(scope, async (current) => {
-      // #606/#308 — read then clear before awaiting issuance; the grant is
-      // spent on this write only, never cached across assign/remove.
-      const enteredProof = flockStepUpProof;
-      setFlockStepUpProof(NO_PROOF);
-      const stepUpToken = (await stepUp(enteredProof)).token;
-      if (!current()) return;
+      // #606/#308 — each write mints its own grant; never cached across assign/remove.
+      const stepUpToken = await proof.prove();
+      if (!stepUpToken || !current()) return;
 
       setFlockWriteInFlight(true);
       try {
@@ -152,10 +141,8 @@ export function useFlockAccess({
     // what the admin sees themselves removing.
     const keyScope = `unassign:${a.id}`;
     await run(`unassign:${target}:${a.flockId}`, async (current) => {
-      const enteredProof = flockStepUpProof;
-      setFlockStepUpProof(NO_PROOF);
-      const stepUpToken = (await stepUp(enteredProof)).token;
-      if (!current()) return;
+      const stepUpToken = await proof.prove();
+      if (!stepUpToken || !current()) return;
 
       setFlockWriteInFlight(true);
       try {
@@ -169,9 +156,9 @@ export function useFlockAccess({
     }, { dialog: "flock-access" });
   }
 
-
+  const proofView: StepUpProofView = proof;
   return {
-    openUser, assignments, flockWriteInFlight,
+    openUser, assignments, flockWriteInFlight, proof: proofView,
     openAssignments, closeAssignments, onAssign, onUnassign,
   };
 }

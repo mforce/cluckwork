@@ -8,14 +8,14 @@ import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
 import type { DialogAction } from "../../components/useDialogAction";
 import type { en } from "../../i18n/en";
-import type { StepUpDialogState } from "../../components/useStepUpDialog";
+import type { StepUpDialogView } from "../../components/useStepUpDialog";
 
 type AccountKey = keyof typeof en.account;
 
 // The lab's proof() block in a dialog (#1275): what the action is about
 // (target), what it does, anything it adds (children), then the step-up proof.
 export function StepUpDialog<T extends { kind: string }>({ stepUp, dialog, copy, danger = false, onSubmit, target, children }: {
-  stepUp: StepUpDialogState<T>;
+  stepUp: StepUpDialogView<T>;
   dialog: Pick<DialogAction<T["kind"]>, "busy" | "isPending" | "errors">;
   // The account catalog's keys for the open action's words.
   copy: (kind: T["kind"]) => { title: AccountKey; body: AccountKey; submit: AccountKey };
@@ -27,7 +27,7 @@ export function StepUpDialog<T extends { kind: string }>({ stepUp, dialog, copy,
   const bodyId = useId();
   const { t } = useTranslation("account");
   const { t: tc } = useTranslation("common");
-  const { active, shown, proof, setProof, close } = stepUp;
+  const { active, shown, proof, close } = stepUp;
   const words = shown && copy(shown.kind);
   const { busy, isPending, errors } = dialog;
   return (
@@ -40,7 +40,8 @@ export function StepUpDialog<T extends { kind: string }>({ stepUp, dialog, copy,
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={close} disabled={busy}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" color={danger ? "error" : "primary"} disabled={busy}
+          <BusyButton variant="contained" type="submit" color={danger ? "error" : "primary"} disabled={busy || !proof.canSubmit}
+            aria-describedby={proof.describedBy}
             busy={active !== null && isPending(active.kind)}>
             {words && t(words.submit)}
           </BusyButton>
@@ -52,7 +53,7 @@ export function StepUpDialog<T extends { kind: string }>({ stepUp, dialog, copy,
         {target && <Typography sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>{target}</Typography>}
         <Typography id={bodyId} sx={{ lineHeight: 1.55 }}>{words && t(words.body)}</Typography>
         {children}
-        <ConfirmItsYou value={proof} onChange={setProof} disabled={busy} />
+        <ConfirmItsYou proof={proof} disabled={busy} />
         {shown && <DialogError errors={errors} scope={shown.kind} />}
       </Stack>
     </Dialog>

@@ -93,6 +93,7 @@ playwright.canary.config.ts   canary: 1–2 workers, generous timeouts
 specs/                        the smoke specs
   phone.spec.ts                 the @phone ones: tab bar, More sheet, overflow
   passkey.spec.ts               passkey sign-in at PASSKEY_BASE_URL (#1285)
+  passkey-step-up.spec.ts       passkey step-up, change-password and Owner last-factor rules at PASSKEY_BASE_URL (#1443)
 specs-canary/                 the canary
 src/
   browser.ts     which Chromium, and why there are two right answers

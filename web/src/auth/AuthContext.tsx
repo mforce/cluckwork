@@ -6,7 +6,7 @@ import {
   setOnTokensChanged, setOnTwoFactorEnrolmentRequired, setOnUnauthenticated,
 } from "../api/client";
 import type { LoginOutcome, PasskeyAnswer } from "../api/client";
-import { currentCredentialKey, currentUserHasTwoFactor, currentUserId, currentUserIsAdmin, currentUserMustChangePassword, currentUserRole } from "./claims";
+import { currentCredentialKey, currentUserHasPasskey, currentUserHasTwoFactor, currentUserId, currentUserIsAdmin, currentUserMustChangePassword, currentUserRole } from "./claims";
 import type { Role } from "./claims";
 import { bindFarm, clearAccessToken, getAccessToken, getBoundAccountId, purgeLegacyTokens } from "./tokenStore";
 import { clearSplashSeenMarker } from "../session/SessionContext";
@@ -36,6 +36,9 @@ interface AuthState {
   mustChangePassword: boolean;
   // #1279 — two-factor authentication is on, so step-up asks for a code too.
   twoFactor: boolean;
+  // #1443 — at least one passkey is registered, so step-up and change-password
+  // can offer a passkey proof.
+  hasPasskey: boolean;
   // #1281 — the API refused a request with 403 Auth.TwoFactorEnrolmentRequired,
   // or the status route put the deadline in the past: ProtectedRoute shows the
   // setup screen until the status route reads two-factor on or sends no
@@ -70,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [userId, setUserId] = useState<string | null>(currentUserId);
   const [mustChangePassword, setMustChangePassword] = useState(currentUserMustChangePassword);
   const [twoFactor, setTwoFactor] = useState(currentUserHasTwoFactor);
+  const [hasPasskey, setHasPasskey] = useState(currentUserHasPasskey);
   const [mustEnrolTwoFactor, setMustEnrolTwoFactor] = useState(false);
   const [credentialKey, setCredentialKey] = useState(currentCredentialKey);
   const [unauthenticatedReason, setUnauthenticatedReason] = useState<string | null>(null);
@@ -84,6 +88,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRole(currentUserRole());
     setMustChangePassword(currentUserMustChangePassword());
     setTwoFactor(currentUserHasTwoFactor());
+    setHasPasskey(currentUserHasPasskey());
     setUserId(currentUserId());
     setCredentialKey(currentCredentialKey());
   }, []);
@@ -207,6 +212,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRole("Worker");
     setMustChangePassword(false);
     setTwoFactor(false);
+    setHasPasskey(false);
     setMustEnrolTwoFactor(false);
     setUserId(null);
     setUnauthenticatedReason(null);
@@ -218,10 +224,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      isAuthenticated, isLoading, isAdmin, role, userId, mustChangePassword, twoFactor, mustEnrolTwoFactor,
+      isAuthenticated, isLoading, isAdmin, role, userId, mustChangePassword, twoFactor, hasPasskey, mustEnrolTwoFactor,
       setMustEnrolTwoFactor, credentialKey, unauthenticatedReason, login, completeSecondFactor, passkeyLogin, logout,
     }),
-    [isAuthenticated, isLoading, isAdmin, role, userId, mustChangePassword, twoFactor, mustEnrolTwoFactor,
+    [isAuthenticated, isLoading, isAdmin, role, userId, mustChangePassword, twoFactor, hasPasskey, mustEnrolTwoFactor,
       credentialKey, unauthenticatedReason, login, completeSecondFactor, passkeyLogin, logout],
   );
 

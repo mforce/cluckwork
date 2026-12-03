@@ -9,6 +9,7 @@ import { AccountPage } from "../routes/AccountPage";
 import { AppLayout } from "../routes/AppLayout";
 import { ProtectedRoute } from "../routes/ProtectedRoute";
 import { RecoveryCodesProvider } from "../routes/account/recoveryCodes";
+import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 import { AppNoticeProvider } from "../components/AppNotice";
 import { farmState } from "./fixtures";
 import { freshCode } from "./codes";
@@ -68,6 +69,7 @@ export function renderApp(path: string, enrolled: boolean) {
     <AuthProvider>
       <AppNoticeProvider>
       <RecoveryCodesProvider>
+      <PasskeysAvailabilityProvider>
         <BrowserRouter>
           <MeContext.Provider value={{ id: "u1", email: EMAIL, name: null, role: "Worker", language: null, preferredStepperUnit: null }}>
             <FarmContext.Provider value={farmState({ farm: null })}>
@@ -85,6 +87,7 @@ export function renderApp(path: string, enrolled: boolean) {
             </FarmContext.Provider>
           </MeContext.Provider>
         </BrowserRouter>
+      </PasskeysAvailabilityProvider>
       </RecoveryCodesProvider>
       </AppNoticeProvider>
     </AuthProvider>,
@@ -130,7 +133,7 @@ export async function confirmPending() {
 
 // A regenerate whose step-up, or whose answer, the test settles by hand.
 export async function regenerateOpen() {
-  vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 1 });
+  vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 1, passkeys: 0 });
   renderApp("/account", true);
   const regenerate = await screen.findByRole("button", { name: t("regenerateButton") }, { timeout: 3000 });
   await act(async () => { fireEvent.click(regenerate); });
@@ -204,7 +207,7 @@ export function setUpRecoveryCodesApp() {
     ? new Response(JSON.stringify({ accessToken: makeToken({ sub: "u1", role: "Worker", account_id: "acct-1" }), accessTokenExpiry: "2099-01-01T00:00:00Z" }), { status: 200, headers: { "Content-Type": "application/json" } })
     : new Response(null, { status: 204 }))));
   vi.mocked(listMyConnectedApps).mockResolvedValue([]);
-  vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0 });
+  vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: false, recoveryCodesLeft: 0, passkeys: 0 });
   vi.mocked(stepUp).mockImplementation(async () => ({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" }));
   const key = freshKey();
   vi.mocked(startTwoFactor).mockResolvedValue({ key, otpauthUri: `otpauth://totp/Cluckwork:${EMAIL}?secret=${key}` });

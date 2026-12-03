@@ -5,7 +5,8 @@ import { useAuth } from "./useAuth";
 import { setStoredToken } from "../test/jwt";
 import { bindAccount, bindFarm, clearAccessToken, clearBoundAccount, farmBindingToken, getBoundFarmCode } from "./tokenStore";
 import {
-  completeSecondFactor as apiCompleteSecondFactor, login as apiLogin, logout as apiLogout, restoreSession, setOnTokensChanged,
+  completeSecondFactor as apiCompleteSecondFactor, login as apiLogin, logout as apiLogout, passkeyLogin as apiPasskeyLogin,
+  restoreSession, setOnTokensChanged,
   setOnUnauthenticated,
   setOnTwoFactorEnrolmentRequired,
 } from "../api/client";
@@ -18,6 +19,7 @@ import { cacheBannerBytes, readCachedBannerBlob } from "../lib/bannerCache";
 vi.mock("../api/client", () => ({
   login: vi.fn(),
   completeSecondFactor: vi.fn(),
+  passkeyLogin: vi.fn(),
   logout: vi.fn(),
   restoreSession: vi.fn().mockResolvedValue(false),
   setOnTokensChanged: vi.fn(),
@@ -29,6 +31,7 @@ vi.mock("../api/client", () => ({
 const PASSWORD = crypto.randomUUID();
 const mockApiLogin = vi.mocked(apiLogin);
 const mockApiCompleteSecondFactor = vi.mocked(apiCompleteSecondFactor);
+const mockApiPasskeyLogin = vi.mocked(apiPasskeyLogin);
 const mockApiLogout = vi.mocked(apiLogout);
 const mockSetOnTokensChanged = vi.mocked(setOnTokensChanged);
 const mockSetOnUnauthenticated = vi.mocked(setOnUnauthenticated);
@@ -36,7 +39,7 @@ const mockRestoreSession = vi.mocked(restoreSession);
 const mockSetOnEnrolmentRequired = vi.mocked(setOnTwoFactorEnrolmentRequired);
 
 function Probe() {
-  const { role, isAdmin, isAuthenticated, mustChangePassword, twoFactor, mustEnrolTwoFactor, userId, login, completeSecondFactor, logout } = useAuth();
+  const { role, isAdmin, isAuthenticated, mustChangePassword, twoFactor, hasPasskey, mustEnrolTwoFactor, userId, login, completeSecondFactor, passkeyLogin, logout } = useAuth();
   return (
     <div>
       <span data-testid="role">{role}</span>
@@ -44,10 +47,12 @@ function Probe() {
       <span data-testid="auth">{String(isAuthenticated)}</span>
       <span data-testid="pending-pw">{String(mustChangePassword)}</span>
       <span data-testid="two-factor">{String(twoFactor)}</span>
+      <span data-testid="has-passkey">{String(hasPasskey)}</span>
       <span data-testid="must-enrol">{String(mustEnrolTwoFactor)}</span>
       <span data-testid="user-id">{userId ?? "null"}</span>
       <button onClick={() => void login("default-farm", "a@b.co", PASSWORD)}>login</button>
       <button onClick={() => void completeSecondFactor("default-farm", "challenge", "code")}>second factor</button>
+      <button onClick={() => void passkeyLogin("default-farm", { ceremony: "c1", credential: {} as unknown as AuthenticationResponseJSON })}>passkey login</button>
       <button onClick={() => void logout()}>logout</button>
     </div>
   );
@@ -426,6 +431,56 @@ describe("AuthProvider lifecycle", () => {
     await act(async () => { fireEvent.click(screen.getByText("logout")); });
 
     expect(screen.getByTestId("two-factor")).toHaveTextContent("false");
+  });
+
+  // #1443 — hasPasskey follows the token's "passkey" claim through the same
+  // refreshClaims path (mount, passkey login, refresh, logout).
+  it("derives hasPasskey=true once passkeyLogin adopts a session carrying passkey", async () => {
+    mockApiPasskeyLogin.mockImplementation(async () => {
+      setStoredToken({ sub: "u1", role: "Admin", passkey: "true" });
+      return "default-farm";
+    });
+    await act(async () => { renderAuth(); });
+    expect(screen.getByTestId("has-passkey")).toHaveTextContent("false");
+
+    await act(async () => { fireEvent.click(screen.getByText("passkey login")); });
+
+    expect(screen.getByTestId("has-passkey")).toHaveTextContent("true");
+  });
+
+  it("sets hasPasskey when a refreshed token gains the claim", async () => {
+    setStoredToken({ sub: "u1", role: "Admin" });
+    renderAuth();
+    expect(screen.getByTestId("has-passkey")).toHaveTextContent("false");
+
+    const onTokensChanged = mockSetOnTokensChanged.mock.calls[0][0];
+    setStoredToken({ sub: "u1", role: "Admin", passkey: "true" });
+    await act(async () => onTokensChanged!());
+
+    expect(screen.getByTestId("has-passkey")).toHaveTextContent("true");
+  });
+
+  it("clears hasPasskey when a refreshed token no longer carries the claim", async () => {
+    setStoredToken({ sub: "u1", role: "Admin", passkey: "true" });
+    renderAuth();
+    expect(screen.getByTestId("has-passkey")).toHaveTextContent("true");
+
+    const onTokensChanged = mockSetOnTokensChanged.mock.calls[0][0];
+    setStoredToken({ sub: "u1", role: "Admin" });
+    await act(async () => onTokensChanged!());
+
+    expect(screen.getByTestId("has-passkey")).toHaveTextContent("false");
+  });
+
+  it("logout clears hasPasskey back to false", async () => {
+    setStoredToken({ sub: "u1", role: "Admin", passkey: "true" });
+    mockApiLogout.mockImplementation(async () => clearAccessToken());
+    renderAuth();
+    expect(screen.getByTestId("has-passkey")).toHaveTextContent("true");
+
+    await act(async () => { fireEvent.click(screen.getByText("logout")); });
+
+    expect(screen.getByTestId("has-passkey")).toHaveTextContent("false");
   });
 
   // Codex review of #496: an unscoped sessionStorage marker dismissing the

@@ -40,4 +40,4 @@ references:
 
 # A person changes their own password; an Owner or an operator resets someone else's
 
-Self-service needs the current password. An Owner sets any other person's password, and an operator's break-glass reset recovers a locked-out Owner.
+Self-service needs the current password, plus a passkey (confirmed on submit when passkeys can run at the address) or an authenticator or recovery code when the person has a second factor. A person with only passkeys where passkeys cannot run cannot finish a self-service password change. An Owner sets any other person's password after step-up confirmation, and an operator's break-glass reset recovers a locked-out Owner.

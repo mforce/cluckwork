@@ -107,6 +107,13 @@ export const tl = {
     passkeyRenewing: "Kumukuha ng bagong hiling ng passkey…",
     passkeySecondUnsupported: "Hindi makagamit ng passkey ang browser na ito. Gumamit ng ibang browser o device.",
     passkeyBrowserFailed: "Hindi nagamit ng browser o device na ito ang passkey. Subukan ulit, o gumamit ng ibang paraan para mag-sign in.",
+    passkeyStepUpBrowserFailed: "Hindi nagamit ng browser o device na ito ang passkey. Subukan ulit.",
+    passkeyStepUpIntro: "Gamitin ang iyong passkey para kumpirmahin ang aksyong ito.",
+    passkeyStepUpUsePasswordCode: "Gumamit ng password at authenticator code",
+    passkeyStepUpOnly: "Walang naka-set up na authenticator app. Hindi makukumpirma ng password lang ang aksyong ito.",
+    passkeyStepUpCancelled: "Kinansela ang pagsuri gamit ang passkey. Walang nabago.",
+    passkeyStepUpOff:
+      "Naka-off ang mga passkey sa web address na ito, at walang authenticator app ang iyong account. Buksan ang Cluckwork sa isang web address kung saan naka-on ang mga passkey, o hilingin sa isang Owner na alisin ang iyong mga passkey.",
     secondFactorIncorrect:
       "Hindi gumana ang code na iyon. Kung kagagamit mo lang nito, hintayin ang susunod.",
     secondFactorClockHint:
@@ -252,6 +259,7 @@ export const tl = {
     passwordMismatchError: "Hindi magkatugma ang mga bagong password.",
     passwordTooShortError: "Dapat hindi bababa sa {{min}} na karakter ang bagong password.",
     passwordChangedMessage: "Napalitan ang password. Na-sign out na ang ibang mga device.",
+    changePasswordPasskeyHint: "Kukumpirmahin mo gamit ang iyong passkey.",
 
     // #1277 — ang Security section: ang sariling two-factor authentication ng user.
     securityHeading: "Seguridad",
@@ -274,12 +282,24 @@ export const tl = {
     replaceButton: "Palitan ang authenticator app",
     turnOffHint: "Alisin ang dagdag na code sa pag-sign in.",
     turnOffButton: "I-off",
-    // #1281 — every Owner must use two-factor authentication: the setup screen
-    // past the deadline, the deadline banner, and Turn off while it is required.
+    // #1281/#1443 — every Owner must set up a passkey or two-factor authentication:
+    // the setup screen past the deadline, the deadline banner, and Turn off while required.
+    ownerProtectHeading: "Protektahan ang iyong account",
     requiredBody: "Kailangang gumamit ng two-factor authentication ang bawat Owner. I-set up ito ngayon para patuloy mong magamit ang Cluckwork. Kailangan mo ang iyong password at isang authenticator app sa iyong phone.",
+    requiredBodyWithPasskey: "Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner. Mag-set up ng isa ngayon para patuloy mong magamit ang Cluckwork.",
+    ownerPasskeyHeading: "Passkey",
+    ownerPasskeyHint: "Gamitin ang iyong fingerprint, mukha o PIN ng device.",
+    ownerSetUpPasskeyButton: "Mag-set up ng passkey",
+    ownerAppHint: "Gumamit ng mga code mula sa isang authenticator app.",
+    ownerSetUpAppButton: "I-set up ang two-factor authentication",
+    ownerEitherOptionCaption: "Alinman sa dalawang opsyon ay nakakatugon sa kinakailangan. Puwede mong i-set up pareho.",
     requiredSignOut: "Mag-sign out",
     deadlineBanner: "Kailangang gumamit ng two-factor authentication ang bawat Owner. I-set up ito hanggang {{deadline}}.",
-    turnOffRequired: "Kailangang naka-on ang two-factor authentication ng bawat Owner, kaya hindi mo ito puwedeng i-off.",
+    deadlineBannerWithPasskey: "Kailangang mag-set up ng passkey o two-factor authentication ang bawat Owner. I-set up ito hanggang {{deadline}}.",
+    turnOffRequired: "Hindi mo puwedeng i-off ang iyong huling factor. Mag-set up muna ng passkey.",
+    turnOffRequiredNoPasskey: "Kailangang naka-on ang two-factor authentication ng bawat Owner, kaya hindi mo ito puwedeng i-off.",
+    turnOffRequiredPasskeysOff: "Hindi magagamit ang mga passkey sa web address na ito, kaya ang authenticator app lang ang pangalawang hakbang na gumagana rito at hindi ito maaaring i-off.",
+    turnOffHintWithPasskeys: "Magagamit pa rin ang iyong mga passkey pagkatapos mong i-off ang two-factor authentication.",
     setUpTitle: "I-set up ang two-factor authentication",
     setUpBody: "Idaragdag mo ang Cluckwork sa isang authenticator app sa iyong phone, tapos kukumpirmahin mo ang isang code mula rito.",
     replaceTitle: "Palitan ang iyong authenticator app?",
@@ -288,6 +308,7 @@ export const tl = {
     regenerateBody: "Papalitan ng bagong set ang lahat ng code na na-save mo dati. I-save ang mga bagong code pagkatapos ng hakbang na ito.",
     turnOffTitle: "I-off ang two-factor authentication?",
     turnOffBody: "Password lang ang gagamitin mo sa pag-sign in. Kailangang mag-sign in ulit ng iba mo pang device at mga connected app.",
+    turnOffBodyWithPasskeys: "Gagana pa rin ang iyong mga passkey, at hindi ka na hihingan ng authenticator code. Kailangang mag-sign in ulit ng iba mo pang device at mga connected app.",
     proofHintPassword: "Ilagay ang iyong password para kumpirmahin ang pagbabagong ito.",
     proofHint: "Ilagay ang iyong password at isang code mula sa iyong authenticator app, o isang recovery code, para kumpirmahin ang pagbabagong ito.",
     continueButton: "Magpatuloy",
@@ -378,6 +399,10 @@ export const tl = {
     passkeyUnsupported: "Hindi sinusuportahan ng browser o device na ito ang mga passkey.",
     passkeyUnsupportedHint: "Subukan ang suportadong browser o ibang device.",
     backToSecurityButton: "Bumalik sa Seguridad",
+    passkeyLastFactor: "Hindi maalis ang iyong huling factor. Mag-set up muna ng isa pang passkey o ng authenticator app.",
+    passkeyLastFactorOff:
+      "Hindi maalis ang iyong huling factor dito. Buksan ang Cluckwork sa isang web address kung saan naka-on ang mga passkey, o hilingin sa ibang Owner na alisin ang iyong mga passkey.",
+    passkeyBackupSuggestion: "Magdagdag ng pangalawang passkey o mag-set up ng authenticator app para may isa ka pang paraan sa pagpasok.",
   },
   // #799 — Connected apps: the Account panel and the Owner's farm-wide page.
   connectedApps: {
@@ -420,8 +445,9 @@ export const tl = {
     farmEmpty: "Wala pang nagkonekta ng app sa bukid na ito.",
   },
   errors: {
-    "Auth.OwnerCannotTurnOffTwoFactor": "Kailangang naka-on ang two-factor authentication ng bawat Owner, kaya hindi mo ito puwedeng i-off.",
-    "Identity.StepUpRequired": "Hindi na valid ang iyong kumpirmasyon. Ilagay ulit ang kasalukuyan mong password, at isang bagong code kung gumagamit ka ng two-factor authentication.",
+    "Auth.OwnerCannotTurnOffTwoFactor": "Kailangang may naka-on na pangalawang factor ang bawat Owner, kaya hindi mo ito puwedeng i-off.",
+    "Auth.LastFactor": "Kailangang may naka-on na pangalawang factor ang bawat Owner, kaya hindi mo puwedeng alisin ang huli mong passkey.",
+    "Identity.StepUpRequired": "Hindi na valid ang iyong kumpirmasyon. Kumpirmahin ulit na ikaw ito.",
     "Auth.Forbidden": "Wala kang pahintulot na gawin ito.",
     "Users.CannotResetOwnTwoFactor": "Hindi mo puwedeng i-reset ang sarili mong two-factor authentication. Humingi ng tulong sa ibang Owner.",
     // #1284 — the passkey routes' refusals (record 1282 "What a caller sees").
@@ -2821,22 +2847,23 @@ export const tl = {
       + "na sabihing mali ang iyong mga detalye.",
     // #308/#356/#360 (machine-drafted, pending native review)
     signingInStepUp:
-      "May mga aksyon sa <strong>Users</strong> screen na humihiling sa iyong <strong>muling ilagay ang "
-      + "kasalukuyan mong password</strong> mismo sa dialog: ang paggawa ng kahit anong user, ang pag-reset ng "
+      "May mga aksyon sa <strong>Users</strong> screen na humihiling sa iyong kumpirmahing ikaw ito "
+      + "mismo sa dialog: ang paggawa ng kahit anong user, ang pag-reset ng "
       + "password ng kahit sinong user, ang pagpapalit ng tungkulin ng kahit sinong user, ang pagpapalit ng email "
       + "sa pag-sign in, ang pag-disable ng user, ang muling pag-enable ng user, ang pag-reset ng two-factor "
       + "authentication ng user, ang pag-alis ng mga passkey ng user, ang pag-assign ng manggagawa sa "
       + "isang kawan, at ang pag-alis ng assignment ng manggagawa sa isang kawan. Kinukumpirma nito na ikaw "
       + "talaga bago magbigay o mag-alis ng access. Hindi muling hinihingi ito sa mga pagbabago ng display name. "
-      + "Kapag naka-on ang two-factor authentication sa iyong account, ang mga aksyong ito, ang <strong>Payagan</strong> "
-      + "para sa isang connected app at ang <strong>Palitan ang password</strong> ay humihingi rin ng <strong>Authenticator "
+      + "Kung may passkey ka at magagamit ang mga passkey sa web address na ito, ipinapakita ng dialog ang \"Gamitin ang iyong passkey para kumpirmahin ang aksyong ito.\" sa itaas ng button ng aksyon (at inaalok ang <strong>Gumamit ng password at authenticator code</strong> kung may authenticator app ka rin). "
+      + "Kapag naka-on ang two-factor authentication nang walang passkey, ang mga aksyong ito, ang <strong>Payagan</strong> "
+      + "para sa isang connected app at ang <strong>Palitan ang password</strong> ay humihingi ng iyong password at isang <strong>Authenticator "
       + "code o recovery code</strong>. Isang beses lang gumagana ang bawat code, kaya para sa pangalawang aksyon "
       + "kaagad pagkatapos, hintayin ang susunod na code. "
-      + "Sa <strong>Account</strong> › <strong>Seguridad</strong>, hinihingi ng <strong>I-set up</strong> ang iyong "
-      + "password, at hinihingi ng <strong>Palitan ang authenticator app</strong>, <strong>Gumawa ulit</strong> at "
-      + "<strong>I-off</strong> ang iyong password at isang code. Hinihingi ng <strong>Magdagdag ng passkey</strong> "
-      + "at ng <strong>Alisin</strong> sa isang passkey ang iyong password, at isang code rin kapag naka-on ang "
-      + "two-factor authentication.",
+      + "Kung wala sa dalawa, kasalukuyang password lang ang hinihingi; kung saan hindi magagamit ang passkey, ang user na passkey lang ang mayroon ay makakakita ng babala at naka-disable ang button ng aksyon. "
+      + "Sa <strong>Account</strong> › <strong>Seguridad</strong>, pareho ang kumpirmasyong ginagamit ng <strong>I-set up</strong>, "
+      + "<strong>Palitan ang authenticator app</strong>, <strong>Gumawa ulit</strong>, "
+      + "<strong>I-off</strong>, <strong>Magdagdag ng passkey</strong> "
+      + "at ng <strong>Alisin</strong> sa isang passkey.",
     signingInAppAddress:
       "<strong>Pagkonekta ng AI app.</strong> Para ikonekta ang isang compatible na AI app, idagdag ang Cluckwork "
       + "sa app gamit ang address na ito: <code>{{address}}</code>. Bubuksan ng app ang Cluckwork sa iyong "
@@ -2982,14 +3009,15 @@ export const tl = {
       + "password nang hindi kailangan ang luma. Ang aksyong <strong>tungkulin</strong> ay nag-a-promote o "
       + "nag-de-demote ng isang existing na user sa isa sa limang tungkulin — tinatanggihan ang pagtarget "
       + "sa sarili mong sign-in, at tinatanggihan ang pag-demote sa huling Admin (may-ari) ng account, para "
-      + "hindi kailanman maiwan ang farm na walang pamamahala ng user. Ang paggawa ng kahit anong sign-in, "
-      + "pag-reset ng password ng kahit sinong user, at pagpapalit ng tungkulin ng kahit sinong user ay "
-      + "humihiling sa naka-sign-in na Admin (may-ari) na muling ilagay ang kasalukuyan niyang password. Ang "
+      + "hindi kailanman maiwan ang farm na walang pamamahala ng user. Hinihiling ng mga protektadong aksyon "
+      + "sa user na kumpirmahin ng naka-sign-in na Admin (may-ari) na siya ito — gamit ang passkey kapag mayroon "
+      + "siya at naka-on ang mga passkey sa web address na ito, password at code kapag naka-on ang two-factor "
+      + "authentication, o kasalukuyang password lang kapag wala sa dalawa. Ang "
       + "pagbabago ng tungkulin ay nag-si-sign out sa apektadong sign-in kahit saan sa susunod nitong "
       + "request, gaya ng pag-reset ng password. Nakatago ang mga control na hindi mo puwedeng gamitin, at "
       + "tinatanggihan pa rin ito ng server. "
       + "Pumili ng row ng ibang user para makita ang <strong>password</strong>, <strong>palitan ang email</strong>, "
-      + "<strong>mga kawan</strong>, <strong>i-reset ang two-factor</strong>, at <strong>i-disable</strong> o <strong>i-enable</strong> sa panel sa "
+      + "<strong>mga kawan</strong>, <strong>i-reset ang two-factor</strong>, <strong>alisin ang mga passkey</strong>, at <strong>i-disable</strong> o <strong>i-enable</strong> sa panel sa "
       + "ilalim ng table.",
     // #356 (machine-drafted, pending native review)
     rolesDisableUser:
@@ -3021,7 +3049,13 @@ export const tl = {
     ownPassword:
       "<strong>Ang sarili mong password.</strong> Kahit sino, sa kahit anong tungkulin, ay puwedeng "
       + "magpalit ng sariling password sa screen na <strong>Account</strong> sa pamamagitan ng pag-enter ng "
-      + "kasalukuyan at bagong password (hindi bababa sa 12 karakter). Ang pagpapalit ng sarili mong password "
+      + "kasalukuyan at bagong password (hindi bababa sa 12 karakter). Kung may passkey ka at magagamit ang mga "
+      + "passkey sa web address na ito, kukumpirmahin ng <strong>Palitan ang password</strong> gamit ang iyong "
+      + "passkey kapag nag-submit ka; kung may authenticator app ka rin, puwede kang lumipat gamit ang "
+      + "<strong>Gumamit ng authenticator code</strong> (at bumalik gamit ang <strong>Gumamit ng passkey</strong>). "
+      + "Kung authenticator app lang ang mayroon ka, hihingi ang form ng code; kung passkey lang ang mayroon ka "
+      + "kung saan hindi magagamit ang mga passkey, magpapakita ng babala kung bakit at mananatiling naka-disable "
+      + "ang <strong>Palitan ang password</strong>. Ang pagpapalit ng sarili mong password "
       + "ay nagpapanatiling naka-sign in sa device na ito gamit ang bagong credentials at nagpapatigil sa bawat "
       + "<em>ibang</em> bukas na session sa susunod nitong request. Kung admin ang magse-set ng password mo, "
       + "titigil ang lahat ng bukas mong session sa susunod nitong request.",
@@ -3605,8 +3639,11 @@ export const tl = {
 
     accountHeading: "Ang Iyong Account",
     accountPassword:
-      "Ang <strong>Palitan ang password</strong> ay nangangailangan ng kasalukuyan mo at nagsa-sign out sa "
-      + "iba mong device — magagawa ito ng bawat role para sa sarili nila.",
+      "Ang <strong>Palitan ang password</strong> ay nangangailangan ng kasalukuyan mong password at nagsa-sign out "
+      + "sa iba mong device — magagawa ito ng bawat role para sa sarili nila. Kung may passkey ka at magagamit ito "
+      + "sa web address na ito, kukumpirmahin ng <strong>Palitan ang password</strong> gamit ang passkey mo sa "
+      + "pag-submit (o gamitin ang <strong>Gumamit ng authenticator code</strong> kung may authenticator app ka "
+      + "rin); kung authenticator app lang, hihingi ito ng code.",
     accountLanguage:
       "Ang <strong>Wika</strong> ay nagpapalit ng interface para lang sa iyo, agad-agad, sa bawat device "
       + "na pinag-sign in mo. Sa unang pagpalit mo sa isang wika sa isang device, kailangan mo ng koneksyon "
@@ -3625,23 +3662,48 @@ export const tl = {
       + "natapos ang iyong session, at bibigyan ka ng <strong>Gumawa ulit</strong> ng bagong set. "
       + "Kapag naka-on na, pinapalitan ng <strong>Gumawa "
       + "ulit</strong> ang iyong mga recovery code, inililipat ng <strong>Palitan ang authenticator app</strong> "
-      + "ang Cluckwork sa bagong phone, at inaalis ito ng <strong>I-off</strong>. Hinihingi muna ng I-set up "
-      + "ang iyong password, at ng tatlo pa ang iyong password at isang code. Ang pag-on, pagpapalit ng app at pag-off ay nagsa-sign out sa iba "
-      + "mo pang device at mga connected app.",
+      + "ang Cluckwork sa bagong phone, at inaalis ito ng <strong>I-off</strong>. Kinukumpirma muna ng bawat "
+      + "aksyon na ikaw ito: gamit ang iyong passkey kapag mayroon ka at magagamit ang mga passkey sa web address "
+      + "na ito (ipinapakita ang \"Gamitin ang iyong passkey para kumpirmahin ang aksyong ito.\" sa itaas ng button "
+      + "ng aksyon, na may <strong>Gumamit ng password at authenticator code</strong> kapag may app ka rin), "
+      + "password at code kapag naka-on ang two-factor authentication nang walang passkey, o password lang kapag "
+      + "wala sa dalawa. Ang pag-on, pagpapalit ng app at pag-off ay nagsa-sign out sa iba "
+      + "mo pang device at mga connected app. Kung may passkey ka, nakatago ang <strong>I-off</strong> kung saan "
+      + "hindi magagamit ang mga passkey sa web address na ito, dahil ang authenticator app lang ang pangalawang "
+      + "hakbang na gumagana rito.",
     accountPasskeys:
       "Ang <strong>Mga passkey</strong>, sa parehong section, ay nagpapahintulot na mag-sign in ka gamit ang iyong "
-      + "fingerprint, mukha o PIN ng device. Hinihingi ng <strong>Magdagdag ng passkey</strong> ang iyong password, "
-      + "at isang code rin kapag naka-on ang two-factor authentication; pagkatapos ay papangalanan mo ang passkey at "
-      + "gagawin ito ng iyong browser. Hanggang lima ang puwede mong magkaroon. Pinapalitan ng "
-      + "<strong>Palitan ang pangalan</strong> ang isang pangalan, at hinihingi ulit ng <strong>Alisin</strong> ang "
-      + "iyong password. Ang pagdagdag ng una mong passkey habang naka-off ang two-factor authentication, at ang "
+      + "fingerprint, mukha o PIN ng device kapag naka-on ang mga passkey sa web address na ito. Kinukumpirma muna "
+      + "ng <strong>Magdagdag ng passkey</strong> na ikaw ito — gamit ang umiiral na passkey kung mayroon ka, "
+      + "password at code kapag naka-on ang two-factor authentication, o password lang — pagkatapos ay papangalanan "
+      + "mo ang passkey at gagawin ito ng iyong browser. Hanggang lima ang puwede mong magkaroon. Pinapalitan ng "
+      + "<strong>Palitan ang pangalan</strong> ang isang pangalan, at gayundin kinukumpirma ng <strong>Alisin</strong> "
+      + "na ikaw ito. Ang pagdagdag ng una mong passkey habang naka-off ang two-factor authentication, at ang "
       + "pag-alis ng passkey, ay nagsa-sign out sa iba mo pang device at mga connected app; mananatiling naka-sign in "
       + "ang device na ito. Gumagana lang ang passkey sa web address kung saan ito ginawa, kaya kapag higit sa isa "
       + "ang address ng farm, ipinapakita ng bawat passkey ang sarili nitong address. Habang naka-off ang mga "
-      + "passkey sa address na ito, <strong>Alisin</strong> lang ang natitira sa listahan.",
-    // #1281 — every Owner must use two-factor authentication.
+      + "passkey sa address na ito, <strong>Alisin</strong> lang ang natitira sa listahan, at ang user na passkey "
+      + "lang ang mayroon ay makakakita ng babala na naka-disable ang button ng kumpirmasyon kung saan hindi "
+      + "magagamit ang passkey. Kung saan naka-on ang mga passkey, makakakita ng mungkahi na magdagdag ng backup "
+      + "ang Owner na may iisang passkey at walang authenticator app.",
+    // #1281/#1443 — every Owner must set up a passkey or two-factor authentication.
     accountOwnerTwoFactor:
-      "Kailangang gumamit ng two-factor authentication ang mga <strong>Owner</strong>. Hanggang sa iyong deadline, ipinapakita ng <strong>Dashboard</strong> at ng screen na <strong>Account</strong> ang petsa at oras kung kailan ito dapat i-set up, kasama ang <strong>I-set up</strong>. Pagkalipas ng deadline, ang setup screen lang ang ipapakita ng Cluckwork hanggang naka-on ang two-factor authentication, tapos bubuksan nito ang page na hiningi mo. I-set up ito bago ang deadline: kapag bumukas ang setup screen, mawawala ang mga pagbabagong hindi pa naka-save sa screen na kinaroroonan mo, at kailangan mo itong ilagay ulit pagkatapos ng setup. Habang kailangan ito, hindi iniaalok ang <strong>I-off</strong>.",
+      "Kailangang mag-set up ng passkey o two-factor authentication ang mga <strong>Owner</strong>. Hanggang sa "
+      + "iyong deadline, ipinapakita ng <strong>Dashboard</strong> at ng screen na <strong>Account</strong> ang "
+      + "petsa at oras kung kailan ito dapat i-set up, kasama ang <strong>I-set up</strong>. Kapag naka-on ang mga "
+      + "passkey sa web address na ito, binubuksan ng <strong>I-set up</strong> ang <strong>Account</strong> › "
+      + "<strong>Seguridad</strong> para makapili ka ng <strong>Magdagdag ng passkey</strong> o <strong>I-set up</strong>; "
+      + "habang naka-off ang mga passkey, direkta nitong binubuksan ang setup ng authenticator app. Pagkalipas ng "
+      + "deadline, ang setup screen na <strong>Protektahan ang iyong account</strong> lang ang ipapakita ng Cluckwork "
+      + "— na nag-aalok ng <strong>Mag-set up ng passkey</strong> (kapag naka-on at suportado rito ang mga passkey) "
+      + "at <strong>I-set up ang two-factor authentication</strong> — hanggang ma-set up ang alinman, tapos bubuksan "
+      + "nito ang page na hiningi mo. I-set up ito bago ang deadline: kapag bumukas ang setup screen, mawawala ang "
+      + "mga pagbabagong hindi pa naka-save sa screen na kinaroroonan mo, at kailangan mo itong ilagay ulit "
+      + "pagkatapos ng setup. Habang kailangan ito, dapat magpanatili ang Owner ng kahit isang factor: nakatago ang "
+      + "<strong>I-off</strong> kapag wala kang passkey (at para sa sinumang may passkey, nakatago rin ang "
+      + "<strong>I-off</strong> kung saan hindi magagamit ang mga passkey sa web address na ito), at "
+      + "nakatago ang <strong>Alisin</strong> sa huli mong passkey kung wala kang authenticator app. Puwede pa ring "
+      + "alisin ng ibang Owner ang mga passkey ng isang Owner sa screen na <strong>Mga User</strong>.",
 
     installHeading: "Pag-install sa Telepono",
     installIntro:
@@ -3827,7 +3889,9 @@ export const tl = {
       + "nang hiwalay gamit ang kontrol nitong Kalimutan, pagkatapos ng isang kumpirmasyon. Ang aalis ay "
       + "ang bukid na iyon lamang sa device na ito, at wala nang ibang binubura, hindi ang iyong wika, ang "
       + "iyong theme, o anumang ibang preference. Ang link tulad ng /login?farm=<code> ang pumupuno ng code "
-      + "para sa iyo at nilalaktawan ang listahan. Kung hindi mo alam ang code ng bukid mo, tanungin ang "
+      + "para sa iyo at nilalaktawan ang listahan. Kapag nag-sign in gamit ang passkey, kung saan naka-on ang mga "
+      + "passkey sa web address na ito, hindi kailangan ang code ng bukid dahil pinapangalanan ng passkey ang bukid "
+      + "nito. Kung hindi mo alam ang code ng bukid mo, tanungin ang "
       + "iyong administrator, na maaaring hanapin ito para sa iyo.",
 
     glossaryLoginEmailTerm: "Email sa pag-sign in",
@@ -3864,27 +3928,27 @@ export const tl = {
     glossaryAppConsentTerm: "Pagkonekta ng app",
     glossaryAppConsentDef:
       "Pag-apruba sa isang panlabas na app, gaya ng AI assistant, na kumilos bilang ikaw. Makikita mo ang hinihingi "
-      + "nito, aalisin mo ang tsek sa ayaw mo, at papayagan mo ang iba gamit ang kasalukuyan mong password; hindi ito "
-      + "makakagawa ng higit sa role mo. Hihingin ang password sa bawat koneksyon, at kapareho ng "
+      + "nito, aalisin mo ang tsek sa ayaw mo, at kukumpirmahin mo gamit ang <strong>Payagan</strong>; hindi ito "
+      + "makakagawa ng higit sa role mo. Humihingi ng step-up na kumpirmasyon ang bawat koneksyon, at kapareho ng "
       + "<strong>Kanselahin</strong> ang pag-alis ng lahat ng tsek. Kapag nakuha ng Cluckwork ang mga "
       + "detalye ng app mula sa sarili nitong website, ipinapakita ng screen ang <strong>Beripikadong domain</strong> "
       + "at ang address ng website na iyon; kung hindi, <strong>Hindi beripikadong app</strong> ang nakasulat. Alinman "
       + "dito, ang app ang pumili ng sarili nitong pangalan. Para bigyan ang app ng mga bagong pahintulot, ikonekta itong muli at lagyan ng tsek ang mga ito: may markang "
       + "<strong>Bago</strong> ang bawat bagong pahintulot, at <strong>Hindi pinapayagan ng role mo</strong>, na walang checkbox, ang hindi magagamit ng role mo. Para mag-alis ng pahintulot, idiskonekta ang app, saka ikonekta ito ulit. "
-      + "Kapag naka-on ang two-factor authentication, humihingi rin ang screen ng koneksyon ng code mula sa iyong authenticator app o isang recovery code.",
+      + "Kapag may passkey ka (at magagamit ang mga passkey sa web address na ito), ipinapakita ng screen ang \"Gamitin ang iyong passkey para kumpirmahin ang aksyong ito.\" sa itaas ng <strong>Payagan</strong> (na may <strong>Gumamit ng password at authenticator code</strong> kung may app ka rin); kapag two-factor authentication lang, humihingi ito ng password at code; kapag wala sa dalawa, password lang. Para sa user na passkey lang ang mayroon kung saan hindi magagamit ang passkey, may babala at naka-disable ang <strong>Payagan</strong>.",
     glossaryStepUpAuthTerm: "Karagdagang pagpapatunay (step-up)",
     glossaryStepUpAuthDef:
       "Isang karagdagang tsek bukod sa pagiging naka-sign in: bago gumawa ng kahit anong user, mag-reset ng "
       + "password ng kahit sinong user, magpalit ng tungkulin ng kahit sinong user, magpalit ng email sa pag-sign in, "
       + "mag-disable ng user, muling mag-enable ng user, mag-reset ng two-factor authentication ng user, mag-alis ng mga passkey ng user, "
       + "mag-assign ng manggagawa sa isang kawan, o mag-alis ng "
-      + "assignment ng manggagawa sa isang kawan, hinihiling ng Users screen na muling ilagay ang kasalukuyan "
-      + "mong password mismo sa dialog. Kinukumpirma nito na ikaw talaga bago magbigay — o mag-alis — ng access. "
+      + "assignment ng manggagawa sa isang kawan, hinihiling ng Users screen na kumpirmahing ikaw ito "
+      + "mismo sa dialog. Kinukumpirma nito na ikaw talaga bago magbigay — o mag-alis — ng access. "
       + "Hindi muling hinihingi ito sa mga pagbabago ng display name. "
-      + "Kapag naka-on ang two-factor authentication, humihingi rin ang dialog ng code mula sa iyong authenticator app o isang recovery code. "
-      + "Sa Account › Seguridad, hinihingi ng I-set up ang iyong password, at hinihingi ng Palitan ang authenticator app, "
-      + "Gumawa ulit at I-off ang iyong password at isang code. Hinihingi ng Magdagdag ng passkey at ng Alisin sa "
-      + "isang passkey ang iyong password, at isang code rin kapag naka-on ang two-factor authentication.",
+      + "Kapag may passkey ka (at magagamit ang mga passkey sa web address na ito), ipinapakita ng dialog ang \"Gamitin ang iyong passkey para kumpirmahin ang aksyong ito.\" sa itaas ng karaniwang button ng aksyon, at inaalok ang Gumamit ng password at authenticator code kung may app ka rin. "
+      + "Kapag naka-on ang two-factor authentication nang walang passkey, humihingi ito ng password at authenticator o recovery code; kapag wala sa dalawa, password lang. "
+      + "Kung saan hindi magagamit ang passkey, ang user na passkey lang ang mayroon ay makakakita ng babala at naka-disable ang button ng aksyon. "
+      + "Sa Account › Seguridad, pareho ang kumpirmasyong ginagamit ng I-set up, Palitan ang authenticator app, Gumawa ulit, I-off, Magdagdag ng passkey, at ng Alisin sa isang passkey.",
     glossarySomethingWentWrongScreenTerm: "Screen na \"Something went wrong\"",
     glossarySomethingWentWrongScreenDef:
       "Ipinapakita ito ng isang screen kapag may error, sa halip na maging blangko. Ligtas ang naka-save "
@@ -4246,7 +4310,7 @@ export const tl = {
       "Pag-sign in gamit ang iyong password at pangalawang patunay mula sa iyong phone: isang code mula sa "
       + "iyong authenticator app, o isang recovery code kung wala ang phone. I-on ito sa Account › Seguridad, "
       + "gamit ang I-set up. Kapag in-on ito, masa-sign out ang iba mo pang device at mga connected app."
-      + " Kailangan itong i-on ng bawat Owner bago ang isang deadline, na ipinapakita ng Dashboard at ng screen na Account. Pagkalipas nito, ang setup screen lang ang ipapakita ng Cluckwork hanggang naka-on ito.",
+      + " Kailangang mag-set up ng passkey (kapag magagamit ang mga passkey) o two-factor authentication ang bawat Owner bago ang deadline na ipinapakita ng Dashboard at ng screen na Account (binabanggit lang ng banner ang passkey kapag magagamit ito, at binubuksan ng I-set up ang Account › Seguridad kapag naka-on ang mga passkey, o ang setup ng app nang direkta kapag naka-off ang mga passkey). Pagkalipas nito, ang setup screen na Protektahan ang iyong account lang ang ipapakita ng Cluckwork hanggang ma-set up ang alinman.",
     glossaryAuthenticatorAppTerm: "Authenticator app",
     glossaryAuthenticatorAppDef:
       "Ang app sa iyong phone na nagpapakita ng bagong 6-digit na code bawat 30 segundo. Lumalabas dito ang "
@@ -4262,26 +4326,35 @@ export const tl = {
       + "Seguridad kung ilan ang natitira, at pinapalitan ng Gumawa ulit ang buong set.",
     glossaryTurnOffTwoFactorTerm: "I-off ang two-factor authentication",
     glossaryTurnOffTwoFactorDef:
-      "Pag-alis ng sarili mong pangalawang factor, gamit ang I-off sa Account › Seguridad. Hihinto sa paggana "
+      "Pag-alis ng sarili mong authenticator app, gamit ang I-off sa Account › Seguridad. Hihinto sa paggana "
       + "ang iyong authenticator app at mga recovery code, masa-sign out ang iba mo pang device at mga connected "
-      + "app, at password lang ang gagamitin mo sa pag-sign in."
-      + " Hindi ito puwedeng i-off ng isang Owner habang kailangan ang two-factor authentication.",
+      + "app, at password lang ang gagamitin mo sa pag-sign in maliban kung may passkey ka pa. Para sa sinumang "
+      + "may passkey, nakatago ang I-off kung saan hindi magagamit ang mga passkey sa web address na ito, dahil "
+      + "ang authenticator app lang ang pangalawang hakbang na gumagana rito. Habang naka-on ang kinakailangan "
+      + "para sa Owner, hindi ito puwedeng i-off ng Owner na walang passkey; puwede itong i-off ng Owner na may "
+      + "passkey kung saan magagamit ang mga ito rito.",
 
     glossaryPasskeyTerm: "Passkey",
     glossaryPasskeyDef:
       "Isang paraan para patunayang ikaw ito gamit ang iyong phone o computer: sinusuri nito ang iyong fingerprint, "
       + "mukha o PIN, tapos pinapatunayan na hawak nito ang key na ginawa para sa iyong account. Tulad ng "
-      + "authenticator app, isa itong second factor. Ang passkey lang ay sapat para mag-sign in, kahit blangko ang "
-      + "code ng bukid, at pagkatapos ng password ay tinatapos nito ang ikalawang hakbang. Magdagdag ng hanggang lima sa Account › Seguridad. Gumagana "
+      + "authenticator app, isa itong second factor at nakakatugon sa kinakailangan para sa Owner. Kung saan "
+      + "naka-on ang mga passkey sa web address na ito, sapat ang passkey lang para mag-sign in kahit blangko ang "
+      + "code ng bukid, tinatapos nito ang ikalawang hakbang pagkatapos ng password, at kinukumpirma nito ang mga "
+      + "step-up na aksyon at pagpapalit ng password. Magdagdag ng hanggang lima sa Account › Seguridad. Gumagana "
       + "lang ang passkey sa web address kung saan ito ginawa. Kung saan naka-off ang mga passkey, ipinapakita ng "
-      + "Account › Seguridad ang mga passkey mo na may Alisin lang. Aksyon ng Owner sa Users screen ang pag-alis ng mga "
-      + "passkey ng ibang user, hiwalay sa pag-reset ng two-factor authentication.",
+      + "Account › Seguridad ang mga passkey mo na may Alisin lang, at ang user na passkey lang ang mayroon ay "
+      + "makakakita ng babala na naka-disable ang button ng kumpirmasyon kung saan hindi magagamit ang passkey. "
+      + "Habang naka-on ang kinakailangan para sa Owner, hindi puwedeng alisin ng Owner ang huli niyang passkey "
+      + "kung wala siyang authenticator app; puwede pa ring alisin ng ibang Owner ang mga passkey ng isang Owner "
+      + "sa screen na Mga User, hiwalay sa pag-reset ng two-factor authentication.",
     glossaryResetTwoFactorTerm: "Pag-reset ng two-factor authentication",
     glossaryResetTwoFactorDef:
       "Inaalis ng isang Owner ang two-factor authentication ng ibang user para ma-set up niya ito ulit, "
       + "halimbawa pagkatapos mawala ang kanyang telepono. Hihinto sa paggana ang kanyang authenticator app at "
       + "mga recovery code, at matatapos ang lahat ng kanyang session at nakakonektang app. Password lang ang "
-      + "hihingin sa susunod niyang pag-sign in. Walang puwedeng mag-reset ng sa kanya mismo.",
+      + "hihingin sa susunod niyang pag-sign in maliban kung may passkey pa siya (hiwalay na aksyon ang pag-alis "
+      + "ng mga passkey). Walang puwedeng mag-reset ng sa kanya mismo.",
 
     glossaryRepoNote:
       "Nasa <code>specs/product/GLOSSARY.md</code> ng repository ang kumpletong mga depinisyon sa "

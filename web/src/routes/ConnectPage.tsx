@@ -4,15 +4,17 @@ import { useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Eye, Laptop, PenLine, UserRound } from "lucide-react";
 import { Alert, Box, Button, Checkbox, Paper, Stack, Typography } from "@mui/material";
-import { ApiError, NO_PROOF, stepUp } from "../api/client";
-import type { StepUpProof } from "../api/client";
+import { ApiError } from "../api/client";
 import { approveConsent, askConsent, declineConsent } from "../api/oauth";
 import type { AuthorizeAnswer, ConsentRequest } from "../api/oauth";
 import { useAuth } from "../auth/useAuth";
 import { currentUserRole } from "../auth/claims";
 import { READ_SCOPE, scopeEntry, scopeRank } from "../auth/oauthScopes";
+import { PasskeyBrowserError, PasskeyCancelledError } from "../auth/passkey";
 import { BusyButton } from "../components/BusyButton";
 import { StepUpProofFields } from "../components/StepUpProofFields";
+import { usePasskeysEnabled } from "../components/usePasskeysEnabled";
+import { useStepUpProof } from "../components/useStepUpProof";
 import { secondFactorMessage } from "../lib/secondFactorMessage";
 import { usePendingAction } from "../components/usePendingAction";
 import { useLatestLoad } from "../components/useLatestLoad";
@@ -54,12 +56,26 @@ export function ConnectPage() {
     : !loaded ? { kind: "loading" }
     : "redirectUri" in loaded ? { kind: "leaving" }
     : { kind: "ask", request: loaded, selected: choice?.request === loaded ? choice.selected : initialSelection(loaded) };
-  const [proof, setProof] = useState<StepUpProof>(NO_PROOF);
   const [error, setError] = useState<string | null>(null);
+  const { passkeysOff, markPasskeysOff } = usePasskeysEnabled();
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff: markPasskeysOff, onSwitch: () => setError(null) });
+  const { reset: resetProof } = proof;
+  const activeSearchRef = useRef<string | null>(search);
   const { busy, run } = usePendingAction();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const wrongPassword = error === t("wrongPassword");
+
+  // A new OAuth request or leaving the screen discards any pending proof or
+  // prior error so one app's ceremony never approves or redirects for another.
+  useEffect(() => {
+    activeSearchRef.current = search;
+    resetProof();
+    setError(null);
+    return () => {
+      activeSearchRef.current = null;
+    };
+  }, [search, resetProof]);
 
   // A screen reader starts at the request, and a phone keeps its keyboard closed until
   // the user reaches the password. Only a wrong password sends focus back to the field.
@@ -83,8 +99,9 @@ export function ConnectPage() {
     }
   }
 
-  // A second-factor answer first, so a wrong code is not called a wrong password.
+  // A second-factor or passkey answer first, so a wrong code is not called a wrong password.
   function stepUpMessage(err: unknown): string {
+    if (err instanceof PasskeyCancelledError || err instanceof PasskeyBrowserError) return err.message;
     if (!(err instanceof ApiError)) return t("failed");
     const secondFactor = secondFactorMessage(err);
     if (secondFactor !== null) return secondFactor;
@@ -103,18 +120,21 @@ export function ConnectPage() {
     if (selected.length === 0) return cancel();
     await run("allow", async () => {
       setError(null);
-      const entered = proof;
-      setProof(NO_PROOF);
-      let grant: string;
+      let grant: string | null;
       try {
-        grant = (await stepUp(entered)).token;
+        grant = await proof.prove();
       } catch (err) {
+        if (activeSearchRef.current !== asked) return;
         setError(stepUpMessage(err));
         return;
       }
+      if (!grant || activeSearchRef.current !== asked) return;
       try {
-        follow(await approveConsent(asked, grant, selected), read);
+        const answer = await approveConsent(asked, grant, selected);
+        if (activeSearchRef.current !== asked) return;
+        follow(answer, read);
       } catch (err) {
+        if (activeSearchRef.current !== asked) return;
         if (isOff(err)) setOutcome({ read, kind: "off" });
         else setError(t("failed"));
       }
@@ -122,11 +142,16 @@ export function ConnectPage() {
   }
 
   async function cancel() {
+    const asked = search;
+    const read = ask.data;
     await run("cancel", async () => {
       setError(null);
       try {
-        follow(await declineConsent(search), ask.data);
+        const answer = await declineConsent(asked);
+        if (activeSearchRef.current !== asked) return;
+        follow(answer, read);
       } catch {
+        if (activeSearchRef.current !== asked) return;
         setError(t("failed"));
       }
     });
@@ -134,7 +159,7 @@ export function ConnectPage() {
 
   function choose(selected: readonly string[]) {
     if (view.kind !== "ask") return;
-    if (selected.length === 0) setProof(NO_PROOF);
+    if (selected.length === 0) proof.reset();
     setChoice({ request: view.request, selected });
   }
 
@@ -176,12 +201,12 @@ export function ConnectPage() {
               <Permissions request={view.request} selected={view.selected} disabled={busy} onChange={choose} />
               {/* Nothing ticked is Cancel, which needs no password (#1326). */}
               {view.selected.length > 0
-                ? <StepUpProofFields label={t("password")} value={proof} onChange={setProof} inputRef={passwordRef} disabled={busy} />
+                ? <StepUpProofFields label={t("password")} proof={proof} inputRef={passwordRef} disabled={busy} />
                 : <Typography variant="body2">{t("noSelection", { cancel: t("cancel") })}</Typography>}
               <Box aria-live="assertive">{error && <Alert severity="error" role="alert">{error}</Alert>}</Box>
               <Stack direction="row" spacing={1}>
                 {view.selected.length > 0 && (
-                  <BusyButton variant="contained" type="submit" busy={busy} sx={{ flex: 1 }}>{t("allow")}</BusyButton>
+                  <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit} aria-describedby={proof.describedBy} busy={busy} sx={{ flex: 1 }}>{t("allow")}</BusyButton>
                 )}
                 <Button variant="outlined" onClick={() => void cancel()} disabled={busy} sx={{ flex: 1 }}>{t("cancel")}</Button>
               </Stack>

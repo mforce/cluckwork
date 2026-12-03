@@ -40,7 +40,7 @@ vi.mock("./api/client", async (importOriginal) => ({
 const t = (key: string): string => i18n.t(`account:${key}` as "account:heading");
 
 beforeEach(() => {
-  vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 1 });
+  vi.mocked(getTwoFactorStatus).mockResolvedValue({ enabled: true, recoveryCodesLeft: 1, passkeys: 0 });
   vi.mocked(listMyConnectedApps).mockResolvedValue([]);
   vi.mocked(listPasskeys).mockResolvedValue({ enabled: true, passkeys: [] });
   vi.mocked(stepUp).mockResolvedValue({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" });

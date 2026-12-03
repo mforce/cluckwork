@@ -274,12 +274,12 @@ async function performLogin<T extends AccessTokenResponse>(path: string, body: u
 
 // #1279 — the step-up request body. `code` is the authenticator or recovery
 // code, present only for a user with two-factor authentication on.
-export interface StepUpProof {
+interface StepUpProof {
   password: string;
   code?: string;
 }
 
-export const NO_PROOF: Readonly<StepUpProof> = Object.freeze({ password: "" });
+export type StepUpInput = StepUpProof | { passkey: PasskeyAnswer };
 
 // The clock hint helps only an authenticator code, not a recovery code
 // (maintainer, #1278; at step-up and change-password too, 2026-11-02).
@@ -304,13 +304,14 @@ const withCode = <T extends object>(body: T, code: string | undefined): T & { co
 //
 // #1279 — an enrolled user also sends a code, with step-up's answers.
 export async function changePassword(
-  { code, ...passwords }: { currentPassword: string; newPassword: string; code?: string },
+  { code, passkey, ...passwords }: { currentPassword: string; newPassword: string; code?: string; passkey?: PasskeyAnswer },
 ): Promise<void> {
+  const body = passkey ? { ...passwords, passkey } : withCode(passwords, code);
   await noteCode(adoptingWrite<AccessTokenResponse>("/auth/change-password", {
     method: "POST",
     headers: { "Idempotency-Key": newId() },
-    body: JSON.stringify(withCode(passwords, code)),
-  }), code);
+    body: JSON.stringify(body),
+  }), passkey ? undefined : code);
 }
 
 // A write whose answer rotates this farm's refresh cookie and hands this tab a
@@ -391,7 +392,8 @@ export async function adoptingWrite<T extends Partial<AccessTokenResponse>>(
 // #1279 — an enrolled user proves the password AND a code (#1274 decision 11).
 // A wrong code is 400 Auth.SecondFactorIncorrect, never 401, for the same
 // reason. An empty code is not sent, so an unenrolled user's body is unchanged.
-export async function stepUp(proof: StepUpProof): Promise<{ token: string; expiresAt: string }> {
+export async function stepUp(proof: StepUpInput): Promise<{ token: string; expiresAt: string }> {
+  if ("passkey" in proof) return apiPost<{ token: string; expiresAt: string }>("/auth/step-up", { passkey: proof.passkey });
   const body = withCode({ password: proof.password }, proof.code);
   return noteCode(apiPost<{ token: string; expiresAt: string }>("/auth/step-up", body), proof.code);
 }

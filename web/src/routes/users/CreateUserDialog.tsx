@@ -1,17 +1,15 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions, Stack, TextField } from "@mui/material";
-import type { StepUpProof } from "../../api/client";
 import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 import { ROLE_VALUES, roleLabel } from "../../i18n/enums";
 
-// The create-user dialog, moved out of UsersPage (#1215). It renders at the
-// page's old position, unconditionally; all state and handlers stay on the
-// page and arrive as props, and the step-up proof is the page's own (#308).
+// The create-user dialog, moved out of UsersPage (#1215).
 export function CreateUserDialog({
   creating,
   closeCreate,
@@ -27,8 +25,7 @@ export function CreateUserDialog({
   setName,
   role,
   setRole,
-  createStepUpProof,
-  setCreateStepUpProof,
+  proof,
 }: {
   creating: boolean;
   closeCreate: () => void;
@@ -44,8 +41,7 @@ export function CreateUserDialog({
   setName: Dispatch<SetStateAction<string>>;
   role: string;
   setRole: Dispatch<SetStateAction<string>>;
-  createStepUpProof: StepUpProof;
-  setCreateStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  proof: StepUpProofView;
 }) {
   const { t } = useTranslation("users");
   const { t: tc } = useTranslation("common");
@@ -54,7 +50,7 @@ export function CreateUserDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeCreate}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" disabled={busy} busy={isPending("create")}>{t("createUserButton")}</BusyButton>
+          <BusyButton variant="contained" type="submit" disabled={busy || !proof.canSubmit} aria-describedby={proof.describedBy} busy={isPending("create")}>{t("createUserButton")}</BusyButton>
         </DialogActions>
       )}
       formProps={{ onSubmit: onCreate }}
@@ -94,7 +90,7 @@ export function CreateUserDialog({
             </option>
           ))}
         </TextField>
-        <ConfirmItsYou value={createStepUpProof} onChange={setCreateStepUpProof} />
+        <ConfirmItsYou proof={proof} disabled={busy} />
         <DialogError errors={errors} scope="create" />
       </Stack>
     </Dialog>

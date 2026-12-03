@@ -15,21 +15,35 @@ for (const language of LANGUAGES) {
   test(`Users table fits every supported viewport and theme in ${language}`, async ({ page, signIn }) => {
     const member = owner();
     await signIn(member);
-    // Every seeded name is short. Add the second Owner that #1281 seeds to the
-    // real list, so every stack measures the table with a longer name in it.
+    // Every seeded name is short and every seeded user is active. Add the
+    // second Owner that #1281 seeds plus a disabled user with a 40-character
+    // email and 30-character display name (#1443), so every stack measures the
+    // table with active and disabled rows and long user-supplied text.
     await page.route("**/api/v1/users", async (route) => {
       if (route.request().method() !== "GET") return route.continue();
       const response = await route.fetch();
       const users = await response.json();
-      users.push({
-        ...users[0],
-        id: crypto.randomUUID(),
-        email: `sim-owner-2fa@${member.email.split("@")[1]}`,
-        displayName: "Two-factor Owner",
-        role: "Admin",
-        disabledAt: null,
-        twoFactorEnabled: true,
-      });
+      users.push(
+        {
+          ...users[0],
+          id: crypto.randomUUID(),
+          email: `sim-owner-2fa@${member.email.split("@")[1]}`,
+          displayName: "Two-factor Owner",
+          role: "Admin",
+          disabledAt: null,
+          twoFactorEnabled: true,
+        },
+        {
+          ...users[0],
+          id: crypto.randomUUID(),
+          email: "long.disabled.user.address.40ch@sim.test",
+          displayName: "Long Disabled Display Name 30c",
+          role: "Worker",
+          disabledAt: "2026-12-01T12:00:00Z",
+          twoFactorEnabled: false,
+          passkeyCount: 0,
+        },
+      );
       await route.fulfill({ response, json: users });
     });
     await page.goto("/account");
@@ -61,14 +75,22 @@ for (const language of LANGUAGES) {
           const geometry = await table.evaluate((element) => {
             const container = element.parentElement;
             if (!container) throw new Error("Users table has no container");
+            const containerRight = container.getBoundingClientRect().right;
+            const clippedActions = [...element.querySelectorAll("tbody tr td:last-child button")]
+              .filter((btn) => btn.getBoundingClientRect().right > containerRight + 1)
+              .length;
             return {
               clientWidth: container.clientWidth,
               scrollWidth: container.scrollWidth,
+              clippedActions,
               documentWidth: document.documentElement.scrollWidth,
             };
           });
           console.log(JSON.stringify({ width, language, theme, ...geometry }));
-          if (width !== 390) expect.soft(geometry.scrollWidth - geometry.clientWidth).toBeLessThanOrEqual(1);
+          if (width !== 390) {
+            expect.soft(geometry.scrollWidth - geometry.clientWidth).toBeLessThanOrEqual(1);
+            expect.soft(geometry.clippedActions).toBe(0);
+          }
           expect.soft(geometry.documentWidth).toBe(width);
         });
       }

@@ -1,13 +1,13 @@
 import { useId } from "react";
-import type { Dispatch, FormEvent, SetStateAction } from "react";
+import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions, Stack, Typography } from "@mui/material";
-import type { StepUpProof } from "../../api/client";
 import type { User } from "../../api/cluckwork";
 import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
 import { DialogError } from "../../components/DialogError";
 import { ConfirmItsYou } from "../../components/StepUpProofFields";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import type { DialogErrors } from "../../components/useDialogErrors";
 import { FACTOR_RESETS, wordsFor } from "./useFactorReset";
 import type { FactorReset } from "./useFactorReset";
@@ -24,7 +24,6 @@ export function FactorResetDialog({
   isPending,
   errors,
   proof,
-  setProof,
 }: {
   // What the dialog shows, kept after a close; active only while it is open.
   shown: { kind: FactorReset; user: User } | null;
@@ -34,8 +33,7 @@ export function FactorResetDialog({
   busy: boolean;
   isPending: (scope: string) => boolean;
   errors: DialogErrors;
-  proof: StepUpProof;
-  setProof: Dispatch<SetStateAction<StepUpProof>>;
+  proof: StepUpProofView;
 }) {
   const identityId = useId();
   const warningId = useId();
@@ -52,7 +50,7 @@ export function FactorResetDialog({
       actions={(
         <DialogActions>
           <button type="button" className="link" onClick={closeReset}>{tc("cancel")}</button>
-          <BusyButton variant="contained" type="submit" color="error" disabled={busy}
+          <BusyButton variant="contained" type="submit" color="error" disabled={busy || !proof.canSubmit} aria-describedby={proof.describedBy}
             busy={active !== null && isPending(`${active.kind}:${active.user.id}`)}>
             {config && t(config.submit)}
           </BusyButton>
@@ -68,7 +66,7 @@ export function FactorResetDialog({
           {config && words && t(config.warning, words)}
         </Typography>
         {config?.note && <Typography color="text.secondary" sx={{ lineHeight: 1.55 }}>{t(config.note)}</Typography>}
-        <ConfirmItsYou value={proof} onChange={setProof} />
+        <ConfirmItsYou proof={proof} disabled={busy} />
         {shown && <DialogError errors={errors} scope={shown.kind} />}
       </Stack>
     </Dialog>

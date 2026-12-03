@@ -91,6 +91,14 @@ export function currentUserHasTwoFactor(): boolean {
   return payload?.two_factor === "true";
 }
 
+// #1443 — "passkey" is "true" only for a user with at least one registered
+// passkey. UI hint for step-up and change-password; the API checks the user's
+// stored credentials regardless.
+export function currentUserHasPasskey(): boolean {
+  const payload = decodedPayload() as { passkey?: string } | null;
+  return payload?.passkey === "true";
+}
+
 // #1281 — whom the token is for and the credentials it was issued against:
 // "sub" and "credential_epoch". A refresh keeps both. Another user, or a
 // role, password or two-factor change, which bumps the epoch, does not.

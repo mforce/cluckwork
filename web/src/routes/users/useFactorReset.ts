@@ -40,16 +40,20 @@ export function useFactorReset({
   keyFor,
   clearKey,
   setMessage,
+  passkeysOff,
+  onPasskeysOff,
 }: {
   dialog: DialogAction<FactorReset>;
   setUsers: Dispatch<SetStateAction<User[] | null>>;
   keyFor: (scope: string) => string;
   clearKey: (scope: string) => void;
   setMessage: Dispatch<SetStateAction<string | null>>;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
 }) {
   const { busy, run } = dialog;
-  const resetDialog = useStepUpDialog<Reset>(dialog);
-  const { active, proof, setProof } = resetDialog;
+  const resetDialog = useStepUpDialog<Reset>({ ...dialog, passkeysOff, onPasskeysOff });
+  const { active, proof } = resetDialog;
 
   function openReset(user: User, kind: FactorReset) {
     setMessage(null);
@@ -72,7 +76,7 @@ export function useFactorReset({
     const generation = currentSessionGeneration();
     await run(scope, async (current) => {
       const token = await resetDialog.prove();
-      if (!current()) return;
+      if (!token || !current()) return;
 
       await config.send(user.id, keyFor(scope), token).catch((err: unknown) => {
         // A 404 has no problem body for the errors catalog to key on.
@@ -89,5 +93,5 @@ export function useFactorReset({
     }, { dialog: kind });
   }
 
-  return { shown: resetDialog.shown, active, openReset, closeReset: resetDialog.close, onReset, proof, setProof };
+  return { shown: resetDialog.shown, active, openReset, closeReset: resetDialog.close, onReset, proof };
 }

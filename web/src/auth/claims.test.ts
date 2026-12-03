@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { currentUserHasTwoFactor, currentUserId, currentUserRole, currentUserIsAdmin, currentUserMustChangePassword } from "./claims";
+import { currentUserHasPasskey, currentUserHasTwoFactor, currentUserId, currentUserRole, currentUserIsAdmin, currentUserMustChangePassword } from "./claims";
 import { setStoredToken, setRawAccessToken } from "../test/jwt";
 
 // localStorage is reset after every test in src/test/setup.ts (single source of
@@ -156,6 +156,34 @@ describe("currentUserHasTwoFactor", () => {
   it("a malformed token decodes to false", () => {
     setRawAccessToken("not-a-jwt");
     expect(currentUserHasTwoFactor()).toBe(false);
+  });
+});
+
+// #1443 — "passkey" is added only as the string "true" when the user has at
+// least one passkey registered.
+describe("currentUserHasPasskey", () => {
+  it("returns false when no token is stored", () => {
+    expect(currentUserHasPasskey()).toBe(false);
+  });
+
+  it("returns false when the claim is absent", () => {
+    setStoredToken({ sub: "u1", role: "Admin" });
+    expect(currentUserHasPasskey()).toBe(false);
+  });
+
+  it("returns true when the claim is the string \"true\"", () => {
+    setStoredToken({ sub: "u1", role: "Admin", passkey: "true" });
+    expect(currentUserHasPasskey()).toBe(true);
+  });
+
+  it.each([true, "false", "yes", 1])("returns false for non-\"true\" claim value %p", (value) => {
+    setStoredToken({ sub: "u1", role: "Admin", passkey: value });
+    expect(currentUserHasPasskey()).toBe(false);
+  });
+
+  it("a malformed token decodes to false", () => {
+    setRawAccessToken("not-a-jwt");
+    expect(currentUserHasPasskey()).toBe(false);
   });
 });
 

@@ -2,31 +2,31 @@ import { useState } from "react";
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { setUserPassword } from "../../api/cluckwork";
 import type { User } from "../../api/cluckwork";
-import { stepUp, NO_PROOF } from "../../api/client";
-import type { StepUpProof } from "../../api/client";
 import type { DialogAction } from "../../components/useDialogAction";
+import { useStepUpProof } from "../../components/useStepUpProof";
+import type { StepUpProofView } from "../../components/useStepUpProof";
 import i18n from "../../i18n";
 
 // The password-reset dialog's state and handlers, moved out of UsersPage
 // (#1215). The flight guard, the message slots and the idempotency keys stay
-// on the page (#703) and are passed in, as is the step-up proof the page
-// clears on logout (#308).
+// on the page (#703) and are passed in.
 export function useSetPassword({
   dialog,
   keyFor,
   clearKey,
   setMessage,
-  pwStepUpProof,
-  setPwStepUpProof,
+  passkeysOff,
+  onPasskeysOff,
 }: {
   dialog: DialogAction<"set-password">;
   keyFor: (scope: string) => string;
   clearKey: (scope: string) => void;
   setMessage: Dispatch<SetStateAction<string | null>>;
-  pwStepUpProof: StepUpProof;
-  setPwStepUpProof: Dispatch<SetStateAction<StepUpProof>>;
+  passkeysOff: boolean;
+  onPasskeysOff: () => void;
 }) {
   const { busy, errors, run, openDialog, dismissDialog } = dialog;
+  const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("set-password") });
 
   // #165 password reset: kept in its own dialog rather than folded into the name
   // edit — setting someone's password is a different, higher-consequence action
@@ -41,7 +41,7 @@ export function useSetPassword({
     setMessage(null);
     setPwValue("");
     setPwConfirm("");
-    setPwStepUpProof(NO_PROOF);
+    proof.reset();
     setPwUser(u);
   }
 
@@ -50,7 +50,7 @@ export function useSetPassword({
     // dialog is gone (#165 review; #308 for the step-up field).
     setPwValue("");
     setPwConfirm("");
-    setPwStepUpProof(NO_PROOF);
+    proof.reset();
     setPwUser(null);
     dismissDialog("set-password");
   }
@@ -75,12 +75,8 @@ export function useSetPassword({
     }
     const keyScope = `password:${target.id}`;
     await run(`set-password:${target.id}`, async (current) => {
-      // #308/#360 — every administrative reset replaces an authenticator,
-      // regardless of target role. Read then clear before awaiting issuance.
-      const enteredProof = pwStepUpProof;
-      setPwStepUpProof(NO_PROOF);
-      const stepUpToken = (await stepUp(enteredProof)).token;
-      if (!current()) return;
+      const stepUpToken = await proof.prove();
+      if (!stepUpToken || !current()) return;
 
       await setUserPassword(target.id, { newPassword: pwValue }, keyFor(keyScope), stepUpToken);
       clearKey(keyScope); // write confirmed before any refresh (#163 review)
@@ -90,6 +86,6 @@ export function useSetPassword({
     }, { dialog: "set-password" });
   }
 
-
-  return { pwUser, pwValue, setPwValue, pwConfirm, setPwConfirm, openPassword, closePassword, onSetPassword };
+  const proofView: StepUpProofView = proof;
+  return { pwUser, pwValue, setPwValue, pwConfirm, setPwConfirm, proof: proofView, openPassword, closePassword, onSetPassword };
 }
