@@ -6,8 +6,9 @@
 services:
   app:
     environment:
-      Passkeys__Origins__0: https://localhost:8495
-      # The issuer's host stays listed; the proxy's requests carry localhost.
+      Passkeys__Origins__0: ${PASSKEY_BASE_URL:-https://localhost:8495}
+      OAuth__Issuer: ${PASSKEY_BASE_URL:-https://localhost:8495}/
+      # The proxy preserves the localhost Host header.
       AllowedHosts: "cluckwork-sim.local;localhost"
       # Docker's port forward makes the bridge gateway the address the app
       # sees, so the proxy's X-Forwarded-Proto is trusted only from this range.
