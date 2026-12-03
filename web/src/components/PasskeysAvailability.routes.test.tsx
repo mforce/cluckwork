@@ -353,8 +353,10 @@ describe("PasskeysAvailability cross-route single-owner invariants (#1443)", () 
     const view = render(<Providers auth={makeAuthValue({ twoFactor: true, hasPasskey: true, userId: "u1", credentialKey: "u1:1" })}><AccountPage /></Providers>);
     await screen.findByText("Alice Laptop");
 
-    // Sign out without awaiting a microtask: user one's row must be gone on the signed-out render.
-    view.rerender(<Providers auth={makeAuthValue({ isAuthenticated: false, userId: null, credentialKey: null })}><AccountPage /></Providers>);
+    // Sign out without awaiting a microtask (AuthContext.onUnauthenticated flips
+    // isAuthenticated false while keeping userId/credentialKey until next login):
+    // user one's row must be gone on the signed-out render.
+    view.rerender(<Providers auth={makeAuthValue({ isAuthenticated: false, userId: "u1", credentialKey: "u1:1" })}><AccountPage /></Providers>);
     expect(screen.queryByText("Alice Laptop")).not.toBeInTheDocument();
 
     // Immediately sign in as user two before any microtask settles: user one's row stays hidden while user two's list loads.
