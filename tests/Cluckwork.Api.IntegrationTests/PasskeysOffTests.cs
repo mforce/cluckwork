@@ -81,9 +81,9 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
         Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(await client.SendAsync(finish)));
     }
 
-    // #1444 (Stop 2a): while passkeys are off, GET /suggestion returns 200
-    // { suggest: false } and POST /suggestion answers 404 Passkeys.Off without
-    // writing PasskeySuggestedAt.
+    // #1444 (record 1282 G10.1, maintainer decision 2026-12-03): while passkeys
+    // are off, GET /suggestion returns 200 { suggest: false } and POST
+    // /suggestion answers 404 Passkeys.Off without writing PasskeySuggestedAt.
     [Fact]
     public async Task ThePasskeySuggestionRoutes_ReturnFalseOnGet_And404OffWithoutWritingOnPost_WhilePasskeysAreOff()
     {

@@ -516,7 +516,7 @@ public sealed class TwoFactorOwnershipTests
     }
 
     // The IEntityTypeConfiguration<ApplicationUser> that would set column defaults.
-    private static bool IsEntityConfiguration(SyntaxNode node, SemanticModel model) =>
+    internal static bool IsEntityConfiguration(SyntaxNode node, SemanticModel model) =>
         node.Ancestors().OfType<TypeDeclarationSyntax>().Any(t => model.GetDeclaredSymbol(t) is INamedTypeSymbol type
             && type.AllInterfaces.Any(i => i.OriginalDefinition.ToDisplayString() == "Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<TEntity>"
                 && i.TypeArguments.Single().ToDisplayString() == UserType));
@@ -534,8 +534,13 @@ public sealed class TwoFactorOwnershipTests
     private static readonly HashSet<string> SchemaBuilders =
         ["Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder", "Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder"];
 
-    private static bool IsSchemaColumnName(SyntaxNode literal, SemanticModel model)
+    internal static bool IsSchemaColumnName(SyntaxNode literal, SemanticModel model)
     {
+        if (literal.Parent is AttributeArgumentSyntax { Parent: AttributeArgumentListSyntax { Parent: AttributeSyntax attribute } }
+            && model.GetSymbolInfo(attribute).Symbol is IMethodSymbol { ContainingType: { } attrType }
+            && attrType.ToDisplayString() == "Microsoft.EntityFrameworkCore.Migrations.MigrationAttribute")
+            return true;
+
         var operation = model.GetOperation(literal);
         while (operation?.Parent is IConversionOperation or IArrayInitializerOperation or IArrayCreationOperation or ICollectionExpressionOperation)
             operation = operation.Parent;

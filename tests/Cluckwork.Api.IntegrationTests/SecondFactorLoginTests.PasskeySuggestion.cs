@@ -103,9 +103,8 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(firstAt, await SuggestedAtAsync(accountId, userId));
     }
 
-    // G10.1 + mockup offer-app: a user with an authenticator app and no passkey
-    // (Manager or Owner) is eligible because an enrolled Owner sees no
-    // Owner-requirement notice.
+    // G10.1: a user with an authenticator app and no passkey (Manager or Owner)
+    // is eligible because an enrolled Owner sees no Owner-requirement notice.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -127,8 +126,9 @@ public sealed partial class SecondFactorLoginTests
         Assert.False(await ReadSuggestAsync(await client.GetAsync(PasskeySuggestionPath)));
     }
 
-    // Stop 1b (strict single writer): registering a passkey on Account -> Security
-    // does not write PasskeySuggestedAt; removing all passkeys later leaves it null.
+    // Record 1282 G10.1 (maintainer decision 2026-12-03, strict single writer):
+    // registering a passkey on Account -> Security does not write
+    // PasskeySuggestedAt; removing all passkeys later leaves it null.
     [Fact]
     public async Task RegisteringAPasskey_DoesNotWritePasskeySuggestedAt()
     {
@@ -207,8 +207,9 @@ public sealed partial class SecondFactorLoginTests
         Assert.NotNull(await SuggestedAtAsync(accountId, userId));
     }
 
-    // Stop 2a + decision 5: a mismatched host gets suggest: false on GET and
-    // 404 Passkeys.Off (writing nothing) on POST; a matching host with a port succeeds.
+    // Record 1282 decision 5 & G10.1 (maintainer decision 2026-12-03): a
+    // mismatched host gets suggest: false on GET and 404 Passkeys.Off (writing
+    // nothing) on POST; a matching host with a port succeeds.
     [Fact]
     public async Task MismatchedHost_RefusesMarkShownWith404Off_AndMatchingHostWithPortSucceeds()
     {
@@ -236,6 +237,10 @@ public sealed partial class SecondFactorLoginTests
     public async Task PasskeySuggestion_EnforcesTenantIsolation_AndSessionAuthOnly()
     {
         var (_, accountA, userA, clientA, sessionA) = await SignedInPlainAsync(asOwner: false);
+        var peerEmail = $"suggest-peer-{Guid.NewGuid():N}@test.local";
+        await factory.SeedUserAsync(accountA, peerEmail, Roles.Manager);
+        var peerUserId = await UserIdAsync(accountA, peerEmail);
+        var peerClient = factory.CreateAuthedClient((await factory.LoginAsync(peerEmail)).AccessToken);
         var (_, accountB, userB, clientB, _) = await SignedInPlainAsync(asOwner: false);
         var appToken = await ConnectedAppToken.IssueAsync(factory, sessionA.AccessToken);
 
@@ -258,15 +263,18 @@ public sealed partial class SecondFactorLoginTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => svc.MarkSuggestedAsync(accountA, userA, "localhost"));
         }
         Assert.Null(await SuggestedAtAsync(accountA, userA));
+        Assert.True(await ReadSuggestAsync(await peerClient.GetAsync(PasskeySuggestionPath)));
 
         Assert.Equal(HttpStatusCode.NoContent, (await clientA.PostAsync(PasskeySuggestionPath, null)).StatusCode);
         Assert.NotNull(await SuggestedAtAsync(accountA, userA));
+        Assert.Null(await SuggestedAtAsync(accountA, peerUserId));
+        Assert.True(await ReadSuggestAsync(await peerClient.GetAsync(PasskeySuggestionPath)));
         Assert.Null(await SuggestedAtAsync(accountB, userB));
         Assert.True(await ReadSuggestAsync(await clientB.GetAsync(PasskeySuggestionPath)));
     }
 
-    // Stop 4: own removal, Owner removal, clear-passkeys, and recover-admin
-    // leave PasskeySuggestedAt intact.
+    // Record 1282 G10.1 (#1444): own removal, Owner removal, clear-passkeys,
+    // and recover-admin leave PasskeySuggestedAt intact.
     [Fact]
     public async Task PasskeyRemovalsClearPasskeysAndRecoverAdmin_PreservePasskeySuggestedAt()
     {

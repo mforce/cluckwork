@@ -6,10 +6,19 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace Cluckwork.Application.Tests.Architecture;
 
-// #1444: single owner of ApplicationUser.PasskeySuggestedAt (strict single
-// writer, maintainer 2026-12-03). Every reference across src/ (excluding
-// migrations) must sit in PasskeySuggestionService, and every member that reads
-// or writes it must call RequireTenant with its own farm parameter first.
+// #1444 (record 1282 G10.1): single owner of ApplicationUser.PasskeySuggestedAt
+// (strict single writer, maintainer decision 2026-12-03). Every reference
+// across src/ — property symbol or string token (excluding EF schema column
+// names in migrations/snapshots and IEntityTypeConfiguration<ApplicationUser>) —
+// must sit in PasskeySuggestionService, and every member that reads or writes it
+// must call RequireTenant(accountId) as an unconditional top-level statement in
+// the member body before its first reference.
+//
+// Not followed, by design (record 407, exclude deliberately): reflection or
+// dynamic with a computed property name, and SQL assembled from split or
+// computed column strings at runtime, are not followed statically. Runtime
+// tenant enforcement is also held by
+// SecondFactorLoginTests.PasskeySuggestion_EnforcesTenantIsolation_AndSessionAuthOnly.
 public sealed class PasskeySuggestionOwnershipTests
 {
     private const string Identity = "Cluckwork.Infrastructure.Modules.Access.Identity.";
@@ -23,7 +32,7 @@ public sealed class PasskeySuggestionOwnershipTests
     private const int ReferenceFloor = 3;
     private const int CheckedMemberFloor = 2;
 
-    private sealed record Hit(string Kind, string Container, string Method, string Location, int Position = 0);
+    private sealed record Hit(string Kind, string Container, string Method, string Location, string Target = "", int Position = 0);
 
     private static readonly Lazy<IReadOnlyList<Hit>> RealTree = new(() => Walk(SourceRoot()));
 
@@ -50,7 +59,7 @@ public sealed class PasskeySuggestionOwnershipTests
 
         var missing = Unchecked(RealTree.Value, TenantCheck);
         Assert.True(missing.Count == 0,
-            $"PasskeySuggestedAt is touched without first calling {TenantCheck} with the member's own parameter in:\n  "
+            $"PasskeySuggestedAt is touched without first calling {TenantCheck} with the member's own accountId parameter in:\n  "
             + string.Join("\n  ", missing));
     }
 
@@ -60,12 +69,69 @@ public sealed class PasskeySuggestionOwnershipTests
     [InlineData("CoalesceAssign", "user.PasskeySuggestedAt ??= DateTimeOffset.UtcNow;")]
     [InlineData("SetProperty", "_ = db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.PasskeySuggestedAt, DateTimeOffset.UtcNow));")]
     [InlineData("ObjectInitializer", "_ = new ApplicationUser { PasskeySuggestedAt = DateTimeOffset.UtcNow };")]
+    [InlineData("EfPropertyByName", "_ = db.Users.Where(u => EF.Property<DateTimeOffset?>(u, \"PasskeySuggestedAt\") == null).ToList();")]
+    [InlineData("EntryPropertyByName", "db.Entry(user).Property(\"PasskeySuggestedAt\").CurrentValue = DateTimeOffset.UtcNow;")]
+    [InlineData("RawSql", "_ = db.Database.ExecuteSqlRaw(\"UPDATE \\\"AspNetUsers\\\" SET \\\"PasskeySuggestedAt\\\" = now()\");")]
+    [InlineData("InterpolatedSql", "_ = db.Database.ExecuteSqlInterpolated($\"UPDATE \\\"AspNetUsers\\\" SET \\\"PasskeySuggestedAt\\\" = {DateTimeOffset.UtcNow}\");")]
     public void AReferenceOutsidePasskeySuggestionService_IsCaught(string shape, string body) =>
         Assert.True(OutsideOwner(WalkFixture(body)).Any(), $"{shape}: the walk did not catch PasskeySuggestedAt");
 
     [Fact]
     public void AReferenceToAnotherUserProperty_IsNotFlagged() =>
         Assert.Empty(OutsideOwner(WalkFixture("_ = user.DisplayName;")));
+
+    [Fact]
+    public void EntityConfigurationAndMigrationSchema_AreNotFlagged_WhileMigrationSqlIsCaught()
+    {
+        var configSource = """
+            using Cluckwork.Infrastructure.Modules.Access.Identity;
+            using Microsoft.EntityFrameworkCore;
+            using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+            namespace Cluckwork.Infrastructure.Fixture;
+
+            internal sealed class UserConfigProbe : IEntityTypeConfiguration<ApplicationUser>
+            {
+                public void Configure(EntityTypeBuilder<ApplicationUser> builder)
+                {
+                    builder.Property(u => u.PasskeySuggestedAt);
+                    builder.Property("PasskeySuggestedAt");
+                }
+            }
+            """;
+        Assert.Empty(OutsideOwner(WalkFixtureSource(configSource, Path.Combine("Cluckwork.Infrastructure", "Fixture", "UserConfigProbe.cs"))));
+
+        var schemaMigration = """
+            using Microsoft.EntityFrameworkCore.Migrations;
+
+            namespace Cluckwork.Infrastructure.Persistence.Migrations;
+
+            [Migration("20261203000000_AddPasskeySuggestedAtProbe")]
+            internal sealed class SchemaProbeMigration : Migration
+            {
+                protected override void Up(MigrationBuilder migrationBuilder)
+                {
+                    migrationBuilder.AddColumn<DateTimeOffset>(name: "PasskeySuggestedAt", table: "AspNetUsers", nullable: true);
+                }
+            }
+            """;
+        Assert.Empty(OutsideOwner(WalkFixtureSource(schemaMigration, Path.Combine("Cluckwork.Infrastructure", "Persistence", "Migrations", "20261203000000_SchemaProbeMigration.cs"))));
+
+        var sqlMigration = """
+            using Microsoft.EntityFrameworkCore.Migrations;
+
+            namespace Cluckwork.Infrastructure.Persistence.Migrations;
+
+            internal sealed class SqlProbeMigration : Migration
+            {
+                protected override void Up(MigrationBuilder migrationBuilder)
+                {
+                    migrationBuilder.Sql("UPDATE \"AspNetUsers\" SET \"PasskeySuggestedAt\" = now()");
+                }
+            }
+            """;
+        Assert.NotEmpty(OutsideOwner(WalkFixtureSource(sqlMigration, Path.Combine("Cluckwork.Infrastructure", "Persistence", "Migrations", "20261203000001_SqlProbeMigration.cs"))));
+    }
 
     [Theory]
     [InlineData("NoCheckRead", "_ = user.PasskeySuggestedAt;")]
@@ -76,8 +142,14 @@ public sealed class PasskeySuggestionOwnershipTests
     [InlineData("NoCheckEntryLocalCurrentValue", "var p = db.Entry(user).Property(u => u.PasskeySuggestedAt); p.CurrentValue = DateTimeOffset.UtcNow;")]
     [InlineData("NoCheckDeconstruction", "(user.PasskeySuggestedAt, _) = (DateTimeOffset.UtcNow, 0);")]
     [InlineData("NoCheckObjectInitializer", "_ = new ApplicationUser { PasskeySuggestedAt = DateTimeOffset.UtcNow };")]
+    [InlineData("NoCheckEfPropertyByName", "_ = db.Users.Where(u => EF.Property<DateTimeOffset?>(u, \"PasskeySuggestedAt\") == null).ToList();")]
+    [InlineData("NoCheckEntryPropertyByName", "db.Entry(user).Property(\"PasskeySuggestedAt\").CurrentValue = DateTimeOffset.UtcNow;")]
+    [InlineData("NoCheckRawSql", "_ = db.Database.ExecuteSqlRaw(\"UPDATE \\\"AspNetUsers\\\" SET \\\"PasskeySuggestedAt\\\" = now()\");")]
     [InlineData("CheckAfterWrite", "user.PasskeySuggestedAt = DateTimeOffset.UtcNow;\nRequireTenant(accountId);")]
     [InlineData("NotAParameter", "RequireTenant(Guid.Empty);\nuser.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
+    [InlineData("WrongGuidParameter", "RequireTenant(userId);\nuser.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
+    [InlineData("InAnIfBranch", "if (accountId != Guid.Empty) RequireTenant(accountId);\nuser.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
+    [InlineData("InATryCatch", "try { RequireTenant(accountId); } catch { }\nuser.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
     [InlineData("InALocalFunction", "void Never() => RequireTenant(accountId);\nuser.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
     [InlineData("InALambda", "System.Action never = () => RequireTenant(accountId);\nuser.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
     public void AFixtureAccess_WithoutAnEarlierTenantCheck_IsCaught(string shape, string body) =>
@@ -100,26 +172,24 @@ public sealed class PasskeySuggestionOwnershipTests
         hits.Where(h => h.Kind == "ref" && h.Container != Owner);
 
     private static Dictionary<string, int> FirstTouches(IReadOnlyList<Hit> hits) =>
-        hits.Where(h => h.Kind is "ref" or "writes").GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
+        hits.Where(h => h.Kind == "ref").GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
 
     private static List<string> Unchecked(IReadOnlyList<Hit> hits, string check)
     {
         var firstTouch = FirstTouches(hits);
-        var firstCheck = hits.Where(h => h.Kind == "checks tenant" && h.Location == check)
+        var firstCheck = hits.Where(h => h.Kind == "checks tenant" && h.Target == check)
             .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
         return firstTouch.Where(t => !firstCheck.TryGetValue(t.Key, out var position) || position >= t.Value)
             .Select(t => t.Key).Order(StringComparer.Ordinal).ToList();
     }
 
     private const string FixtureMember = InInfrastructure
-        + "Cluckwork.Infrastructure.Fixture.SuggestionProbe.Run(" + UserType + ", System.Guid)";
+        + "Cluckwork.Infrastructure.Fixture.SuggestionProbe.Run(" + UserType + ", System.Guid, System.Guid)";
     private const string FixtureTenantCheck = InInfrastructure
         + "Cluckwork.Infrastructure.Fixture.SuggestionProbe.RequireTenant(System.Guid)";
 
-    private static IReadOnlyList<Hit> WalkFixture(string body)
-    {
-        var infrastructure = PasskeyOwnershipTests.Compilations.Value.Infrastructure;
-        var source = $$"""
+    private static IReadOnlyList<Hit> WalkFixture(string body) =>
+        WalkFixtureSource($$"""
             using Cluckwork.Infrastructure.Modules.Access.Identity;
             using Cluckwork.Infrastructure.Persistence;
             using Microsoft.EntityFrameworkCore;
@@ -128,16 +198,20 @@ public sealed class PasskeySuggestionOwnershipTests
 
             internal sealed class SuggestionProbe(AppDbContext db)
             {
-                public void Run(ApplicationUser user, Guid accountId)
+                public void Run(ApplicationUser user, Guid accountId, Guid userId)
                 {
                     {{body}}
                 }
 
                 private void RequireTenant(Guid accountId) => _ = accountId;
             }
-            """;
+            """, Path.Combine("Cluckwork.Infrastructure", "Fixture", "SuggestionProbe.cs"));
+
+    private static IReadOnlyList<Hit> WalkFixtureSource(string source, string relativePath)
+    {
+        var infrastructure = PasskeyOwnershipTests.Compilations.Value.Infrastructure;
         var tree = CSharpSyntaxTree.ParseText(source, (CSharpParseOptions)infrastructure.SyntaxTrees.First().Options,
-            Path.Combine(SourceRoot(), "Cluckwork.Infrastructure", "Fixture", "SuggestionProbe.cs"));
+            Path.Combine(SourceRoot(), relativePath));
         var model = infrastructure.AddSyntaxTrees(tree).GetSemanticModel(tree);
         var errors = model.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         Assert.True(errors.Count == 0, "the fixture does not compile:\n" + string.Join("\n", errors));
@@ -161,9 +235,9 @@ public sealed class PasskeySuggestionOwnershipTests
     {
         var root = tree.GetRoot();
         var file = Path.GetRelativePath(srcRoot, tree.FilePath).Replace('\\', '/');
-        if (GuardScanner.IsMigrationShaped(file)) yield break;
+        var migration = GuardScanner.IsMigrationShaped(file);
 
-        Hit At(SyntaxNode node, string kind, string? locationOverride = null)
+        Hit At(SyntaxNode node, string kind, string target = "")
         {
             var method = model.GetEnclosingSymbol(node.SpanStart);
             while (method is IMethodSymbol { MethodKind: MethodKind.AnonymousFunction or MethodKind.LocalFunction })
@@ -173,8 +247,21 @@ public sealed class PasskeySuggestionOwnershipTests
             if (method is null or INamespaceSymbol) method = container;
             var line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
             return new Hit(kind, container is null ? "<none>" : Key(container),
-                method is null ? "<none>" : Key(method), locationOverride ?? $"{file}:{line}", node.SpanStart);
+                method is null ? "<none>" : Key(method), $"{file}:{line}", target, node.SpanStart);
         }
+
+        // String-named column access (EF.Property, Entry.Property, raw/interpolated SQL,
+        // or migration Sql/UpdateData) across all trees; EF schema calls and entity config are exempt.
+        foreach (var text in root.DescendantTokens().Where(t => t.IsKind(SyntaxKind.StringLiteralToken)
+                || t.IsKind(SyntaxKind.InterpolatedStringTextToken) || t.IsKind(SyntaxKind.SingleLineRawStringLiteralToken)
+                || t.IsKind(SyntaxKind.MultiLineRawStringLiteralToken)))
+        {
+            if (migration ? TwoFactorOwnershipTests.IsSchemaColumnName(text.Parent!, model) : TwoFactorOwnershipTests.IsEntityConfiguration(text.Parent!, model)) continue;
+            if (text.ValueText.Contains(PropertyName, StringComparison.Ordinal))
+                yield return At(text.Parent!, "ref");
+        }
+
+        if (migration) yield break;
 
         foreach (var declaration in root.DescendantNodes().Where(n => n is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax))
             if (model.GetDeclaredSymbol(declaration) is IMethodSymbol declared && declared.PartialImplementationPart is null)
@@ -182,61 +269,25 @@ public sealed class PasskeySuggestionOwnershipTests
 
         foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>())
         {
-            if (model.GetSymbolInfo(name).Symbol is IPropertySymbol { Name: PropertyName } property && IsOnUser(property))
+            if (model.GetSymbolInfo(name).Symbol is IPropertySymbol { Name: PropertyName } property
+                && IsOnUser(property) && !TwoFactorOwnershipTests.IsEntityConfiguration(name, model))
                 yield return At(name, "ref");
         }
 
-        foreach (var node in root.DescendantNodes().Where(n => n is AssignmentExpressionSyntax or InvocationExpressionSyntax))
+        foreach (var node in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
-            var operation = model.GetOperation(node);
-            if (AssignedProperties(operation).Any(p => p.Name == PropertyName && IsOnUser(p)))
-                yield return At(node, "writes");
-
-            if (operation is IInvocationOperation { TargetMethod.Name: "RequireTenant" } invocation
+            if (node.Parent is ExpressionStatementSyntax stmt
+                && stmt.Parent is BlockSyntax block
+                && block.Parent is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax
+                && model.GetOperation(node) is IInvocationOperation { TargetMethod.Name: "RequireTenant", Arguments: [{ Value: var argument }] } invocation
                 && model.GetEnclosingSymbol(node.SpanStart) is IMethodSymbol { MethodKind: not (MethodKind.LocalFunction or MethodKind.AnonymousFunction) } member
-                && invocation.Arguments is [{ Value: var argument }]
                 && Unconverted(argument) is IParameterReferenceOperation { Parameter: var checkedFarm }
-                && SymbolEqualityComparer.Default.Equals(checkedFarm.ContainingSymbol, member))
+                && SymbolEqualityComparer.Default.Equals(checkedFarm.ContainingSymbol, member)
+                && checkedFarm.Name == "accountId"
+                && checkedFarm.Type.ToDisplayString() == "System.Guid")
                 yield return At(node, "checks tenant", Key(invocation.TargetMethod));
         }
     }
-
-    private static IEnumerable<IPropertySymbol> AssignedProperties(IOperation? operation) => operation switch
-    {
-        IAssignmentOperation assignment => Targets(assignment.Target),
-        IInvocationOperation { TargetMethod.Name: "SetProperty" } setter =>
-            setter.Arguments.Where(a => a.Parameter?.Name == "propertyExpression").SelectMany(a => Selected(a.Value)),
-        _ => [],
-    };
-
-    private static IEnumerable<IPropertySymbol> Targets(IOperation target) => target switch
-    {
-        IPropertyReferenceOperation { Property.Name: "CurrentValue", Instance: { } entry } => EntryOf(entry),
-        IPropertyReferenceOperation reference => [reference.Property],
-        ITupleOperation tuple => tuple.Elements.SelectMany(Targets),
-        _ => [],
-    };
-
-    private static IEnumerable<IPropertySymbol> EntryOf(IOperation entry) => entry switch
-    {
-        IInvocationOperation invocation => EntrySelection(invocation),
-        ILocalReferenceOperation local => local.Local.DeclaringSyntaxReferences
-            .Select(reference => local.SemanticModel?.GetOperation(reference.GetSyntax()))
-            .OfType<IVariableDeclaratorOperation>()
-            .Select(declarator => Unconverted(declarator.Initializer?.Value))
-            .OfType<IInvocationOperation>()
-            .SelectMany(EntrySelection),
-        _ => [],
-    };
-
-    private static IEnumerable<IPropertySymbol> EntrySelection(IInvocationOperation invocation) =>
-        invocation.TargetMethod is { Name: "Property" } method
-        && method.ContainingType.OriginalDefinition.ToDisplayString() == "Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<TEntity>"
-            ? invocation.Arguments.Where(a => a.Parameter?.Name == "propertyExpression").SelectMany(a => Selected(a.Value))
-            : [];
-
-    private static IEnumerable<IPropertySymbol> Selected(IOperation selector) =>
-        selector.DescendantsAndSelf().OfType<IPropertyReferenceOperation>().Take(1).Select(reference => reference.Property);
 
     private static IOperation? Unconverted(IOperation? operation)
     {
