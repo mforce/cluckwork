@@ -7,7 +7,7 @@
 > [`1274-two-factor-authentication.md`](1274-two-factor-authentication.md) and
 > replaces none of it.
 
-**Status:** accepted design; #1284 built storage, registration, removal and recovery; #1285's backend built sign-in
+**Status:** accepted design; #1284, #1285, #1443 and #1444 landed (amended 2026-12-03: #1444 simplified to SPA-only per-browser dismissal in `localStorage`)
 **Date:** 2026-11-17
 
 ## What happened
@@ -539,7 +539,7 @@ Per AGENTS.md "Writing a guard". Each guard asserts the invariant, not a message
 
 ### #1444: the one-time suggestion
 
-- **G10.1** After a password sign-in, the suggestion shows once per user across devices, never after a passkey sign-in, never with passkeys off, never for an Owner who sees the Owner-requirement notice, and after the forced password change. Mutations: show it after a passkey sign-in; record it only on **Not now**.
+- **G10.1** *Amended 2026-12-03:* Simplified to a SPA-only change (zero backend routes, zero migration; closed #1500). After a password sign-in (including password + authenticator/recovery code, and after a forced password change), the suggestion shows once per user in that browser (dismissal recorded in `localStorage` keyed by user ID when shown), never after a passkey sign-in, never with passkeys off, never when the user already has a passkey, never when the browser cannot create one, and never for an Owner who sees the Owner-requirement notice (`requiredBy != null && !enabled && passkeys === 0`). Cross-device persistence is deliberately dropped. Mutations: show it after a passkey sign-in; record dismissal only on **Not now**; skip the Owner-notice exclusion.
 
 ## Correction to #1274's record
 
@@ -551,4 +551,4 @@ The glossary already holds every term this record uses: **Passkey** and its farm
 
 ## How it is enforced
 
-Each slice adds the guards listed for it above and the `src/AGENTS.md` line for the rules it lands. Since #1284, G7.1 to G7.13 hold storage, registration, removal and recovery: `PasskeyStorageModelTests`, `UserPasskeyTenantWriteTests`, `PasskeyOwnershipTests` (G7.6), the credential walk (G7.7), `SecondFactorLoginTests.Passkey*`, `PasskeysOffTests`, `ClearPasskeysCommandTests`, `RecoverAdminCommandTests`, and the `BypassAllowList` and `FilterFreeSetSites` rows. Since the #1465 follow-up, `PasskeyOwnershipTests` also owns the passkey entity and sees context-level writes, so it keeps `FindByPasskeyIdAsync` in `PasskeyCredentials` and `GlobalUserLookupGuardTests` no longer lists it. Since #1285's backend, G8.1 to G8.7 and G8.9 hold sign-in: `SecondFactorLoginTests.PasskeySignIn.cs`, `SecondFactorLoginTests.PasskeySecondStep.cs`, `PasskeysOffTests`, `PasskeyOptionsRateLimitTests`, `RateLimitingOptionsTests`, and the `PasskeyOwnershipTests` and `TwoFactorOwnershipTests` rows; G8.8 lands with its SPA. Step-up and the Owner requirement (#1443) and the suggestion (#1444) still rely on review until they land.
+Each slice adds the guards listed for it above and the `src/AGENTS.md` line for the rules it lands. Since #1284, G7.1 to G7.13 hold storage, registration, removal and recovery: `PasskeyStorageModelTests`, `UserPasskeyTenantWriteTests`, `PasskeyOwnershipTests` (G7.6), the credential walk (G7.7), `SecondFactorLoginTests.Passkey*`, `PasskeysOffTests`, `ClearPasskeysCommandTests`, `RecoverAdminCommandTests`, and the `BypassAllowList` and `FilterFreeSetSites` rows. Since the #1465 follow-up, `PasskeyOwnershipTests` also owns the passkey entity and sees context-level writes, so it keeps `FindByPasskeyIdAsync` in `PasskeyCredentials` and `GlobalUserLookupGuardTests` no longer lists it. Since #1285's backend, G8.1 to G8.7 and G8.9 hold sign-in: `SecondFactorLoginTests.PasskeySignIn.cs`, `SecondFactorLoginTests.PasskeySecondStep.cs`, `PasskeysOffTests`, `PasskeyOptionsRateLimitTests`, `RateLimitingOptionsTests`, and the `PasskeyOwnershipTests` and `TwoFactorOwnershipTests` rows; G8.8 landed in `tools/simulation/ui/specs/passkey.spec.ts` and `web/src/routes/Login.passkey.test.tsx`. Since #1443, G9.1 to G9.7 hold step-up, change-password, the Owner requirement and the session cap in backend integration tests, SPA Vitest suites and `tools/simulation/ui/specs/passkey-step-up.spec.ts`. Since #1444 (SPA-only, 2026-12-03), G10.1 holds in `web/src/routes/PasskeySuggestionPage.test.tsx` and `tools/simulation/ui/specs/passkey.spec.ts` (reusing `PasskeysAvailability` and `#1284`'s registration flow with no new backend surface).

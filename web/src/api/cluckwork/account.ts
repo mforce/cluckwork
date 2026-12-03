@@ -59,7 +59,7 @@ export interface Account {
 // amount has 0 decimals, so assuming 2 silently multiplies costs by 100 — and
 // the timezone to cap date inputs at the FARM's today rather than the
 // browser's (#123). Readable by every authenticated role.
-export const getAccount = () => apiGet<Account>("/account");
+export const getAccount = (signal?: AbortSignal) => apiGet<Account>("/account", signal);
 
 // The signed-in user's own profile (#45 GET /me). Distinct from the admin `User`
 // list DTO: this carries the user's UI-language preference. Role is echoed for
@@ -75,7 +75,7 @@ export interface Me {
   preferredStepperUnit: string | null;
 }
 
-export const getMe = () => apiGet<Me>("/me");
+export const getMe = (signal?: AbortSignal) => apiGet<Me>("/me", signal);
 
 // PUT one absolute preference (#45). null clears it. apiPut mints a fresh
 // Idempotency-Key per call. Returns void (204).

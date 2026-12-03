@@ -258,7 +258,7 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
   describe("when the session ends", () => {
     const auth = (isAuthenticated: boolean) => ({
       isAuthenticated, isLoading: false, isAdmin: true, role: "Admin" as const, userId: "u1",
-      mustChangePassword: false, twoFactor: false, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {},
+      mustChangePassword: false, twoFactor: false, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {},
       credentialKey: null, unauthenticatedReason: null,
       login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
     });

@@ -13,13 +13,30 @@ const CREATE_LABEL = { ready: "createPasskeyButton", cancelled: "tryAgainButton"
 
 // #1283 "Registration A": after the step-up, the create step takes the
 // Account page, as the app's enrolment does (TwoFactorFlow).
-export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSetUpApp: () => void }) {
+export function PasskeyFlow({
+  passkeys,
+  onSetUpApp,
+  embedded = false,
+  onLeave,
+  deviceEmail,
+  deviceFarm,
+}: {
+  passkeys: Passkeys;
+  onSetUpApp?: () => void;
+  embedded?: boolean;
+  onLeave?: () => void;
+  deviceEmail?: string;
+  deviceFarm?: string;
+}) {
   const { t } = useTranslation("account");
   const { t: tc } = useTranslation("common");
   const { twoFactor: enrolled } = useAuth();
-  const email = useMe()?.email;
-  const farm = useFarm().farm?.name;
+  const meEmail = useMe()?.email;
+  const farmName = useFarm().farm?.name;
+  const email = deviceEmail ?? meEmail;
+  const farm = deviceFarm ?? farmName;
   const { flow, list, onCreate, leaveFlow, dialog: { busy, isPending, errors } } = passkeys;
+  const leave = onLeave ?? leaveFlow;
   // A first factor ends every other session (record 1282 decision 16). The
   // warning reads the session and the list as they are now, and shows while
   // the list is not known: an extra warning is the safe side.
@@ -42,7 +59,7 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
         <Alert severity="success">{t("passkeyReady", { name: flow.name })}</Alert>
         <Typography>{t("passkeyReadyHint")}</Typography>
         <Typography color="text.secondary">{t("passkeyManageHint")}</Typography>
-        <Box><Button variant="contained" onClick={leaveFlow}>{t("doneButton")}</Button></Box>
+        <Box><Button variant="contained" onClick={leave}>{t("doneButton")}</Button></Box>
       </Stack>
     );
   } else if (flow.step === "unsupported") {
@@ -52,8 +69,8 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
         <Alert severity="warning">{t("passkeyUnsupported")}</Alert>
         <Typography>{t("passkeyUnsupportedHint")}</Typography>
         <Stack direction="row" spacing={2} sx={{ flexWrap: "wrap", gap: 1 }}>
-          <Button variant="contained" onClick={leaveFlow}>{t("backToSecurityButton")}</Button>
-          {!enrolled && (
+          <Button variant="contained" onClick={leave}>{t("backToSecurityButton")}</Button>
+          {!enrolled && onSetUpApp && (
             <Button variant="outlined" onClick={() => { leaveFlow(); onSetUpApp(); }}>{t("setUpTitle")}</Button>
           )}
         </Stack>
@@ -82,11 +99,13 @@ export function PasskeyFlow({ passkeys, onSetUpApp }: { passkeys: Passkeys; onSe
           <BusyButton variant="contained" type="submit" busy={waiting} disabled={busy || blank || passkeys.passkeysOff}>
             {t(CREATE_LABEL[flow.phase])}
           </BusyButton>
-          <button type="button" className="link" onClick={leaveFlow} disabled={busy}>{tc("cancel")}</button>
+          <button type="button" className="link" onClick={leave} disabled={busy}>{tc("cancel")}</button>
         </Stack>
       </Stack>
     );
   }
+
+  if (embedded) return body ?? null;
 
   return (
     <Box component="section" sx={{ maxWidth: "760px" }}>

@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { assertStepUpPasskey, PasskeyBrowserError, passkeyBlockReason, webAuthnHost } from "./passkey";
+import { assertStepUpPasskey, createPasskey, PasskeyBrowserError, passkeyBlockReason, webAuthnHost } from "./passkey";
 import { startStepUpPasskey } from "../api/cluckwork";
 import i18n from "../i18n";
 import { stubPublicKeyCredential } from "../test/passkeys";
@@ -125,5 +125,19 @@ describe("assertStepUpPasskey", () => {
     expect(thrown).toBeInstanceOf(PasskeyBrowserError);
     expect((thrown as Error).message).toBe(i18n.t("auth:passkeyStepUpBrowserFailed"));
     expect((thrown as Error).message).not.toMatch(/sign in/i);
+  });
+});
+
+describe("createPasskey", () => {
+  it("forwards an AbortSignal to navigator.credentials.create and returns null on AbortError", async () => {
+    const parse = vi.fn((o: unknown) => ({ parsed: o }));
+    const create = vi.fn().mockRejectedValueOnce(new DOMException("aborted", "AbortError"));
+    stubPublicKeyCredential(true, parse);
+    Object.defineProperty(navigator, "credentials", { value: { create }, configurable: true });
+    const controller = new AbortController();
+    const rawOptions = { challenge: crypto.randomUUID() } as unknown as PublicKeyCredentialCreationOptionsJSON;
+
+    await expect(createPasskey(rawOptions, controller.signal)).resolves.toBeNull();
+    expect(create).toHaveBeenCalledWith({ publicKey: { parsed: rawOptions }, signal: controller.signal });
   });
 });

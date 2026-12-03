@@ -1,10 +1,14 @@
 import { Navigate, Outlet, useLocation } from "react-router";
 import { useAuth } from "../auth/useAuth";
+import { PasskeySuggestionPage } from "./PasskeySuggestionPage";
 import { SetPasswordPage } from "./SetPasswordPage";
 import { TwoFactorEnrolmentPage } from "./TwoFactorEnrolmentPage";
 
 export function ProtectedRoute() {
-  const { isAuthenticated, isLoading, mustChangePassword, mustEnrolTwoFactor } = useAuth();
+  const {
+    isAuthenticated, isLoading, userId, mustChangePassword, mustEnrolTwoFactor,
+    passkeySuggestionPending,
+  } = useAuth();
   const location = useLocation();
 
   // Hold rendering while the load-time silent refresh runs (#145) so we don't
@@ -29,6 +33,12 @@ export function ProtectedRoute() {
   // location stays, so the Owner lands where they asked once enrolled.
   if (mustEnrolTwoFactor) {
     return <TwoFactorEnrolmentPage />;
+  }
+  // #1444 — one-time passkey suggestion after a password sign-in, after any
+  // forced password change and outside SessionProvider so neither Dashboard nor
+  // /connect mounts before the user chooses.
+  if (passkeySuggestionPending) {
+    return <PasskeySuggestionPage key={userId ?? ""} />;
   }
   return <Outlet />;
 }

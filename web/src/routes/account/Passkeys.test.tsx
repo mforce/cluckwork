@@ -185,7 +185,7 @@ describe("adding a passkey", () => {
     await press(t("createPasskeyButton"));
 
     expect(parse).toHaveBeenCalledWith(options);
-    expect(create).toHaveBeenCalledWith({ publicKey: { parsed: options } });
+    expect(create).toHaveBeenCalledWith({ publicKey: { parsed: options }, signal: expect.any(AbortSignal) });
     expect(mockRegister).toHaveBeenCalledWith({ ceremony, credential: made.json, name: "Barn tablet" }, proof.token);
     expect(await screen.findByRole("heading", { name: t("passkeyCreatedHeading") })).toBeInTheDocument();
     expect(screen.getByText(t("passkeyReady", { name: "Barn tablet" }))).toBeInTheDocument();
@@ -472,7 +472,7 @@ describe("the grant and the proof", () => {
     <MemoryRouter>
       <AuthContext.Provider value={{
         isAuthenticated, isLoading: false, isAdmin: false, role: "Worker", userId: "u1",
-        mustChangePassword: false, twoFactor, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, credentialKey, unauthenticatedReason: null,
+        mustChangePassword: false, twoFactor, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {}, credentialKey, unauthenticatedReason: null,
         login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
       }}>
         <RecoveryCodesProvider>

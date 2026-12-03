@@ -16,13 +16,13 @@
 // Renewal: Playwright's page clock moves only the page, not the server, so the
 // cases count the options requests rather than wait out a real ceremony.
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page, Request } from "@playwright/test";
 import { expect, submitSignIn, test } from "../src/fixtures";
-import { owner, twoFactorOwner } from "../src/cast";
+import { castMember, owner, twoFactorOwner } from "../src/cast";
 import { tEn } from "../src/i18n";
 
 const PASSKEY_BASE_URL = process.env.PASSKEY_BASE_URL?.trim();
@@ -284,5 +284,175 @@ test.describe("Passkey sign-in (#1285 G8.8)", () => {
     await expect(page).toHaveURL(REPORTS);
     await signedIn(page);
     expect(passkeySignIns).toHaveLength(0);
+  });
+});
+
+const freshSecret = () => `Aa1!${randomBytes(12).toString("base64url")}`;
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+test.describe("One-time passkey suggestion (#1444 G10.1)", () => {
+  const createdEmails: string[] = [];
+
+  test.beforeAll(() => {
+    createdEmails.length = 0;
+  });
+
+  test.afterAll(async ({ browser }) => {
+    if (!PASSKEY_BASE_URL || createdEmails.length === 0) return;
+    const toDisable = [...createdEmails].reverse();
+    createdEmails.length = 0;
+    const context = await browser.newContext({ baseURL: PASSKEY_BASE_URL, ignoreHTTPSErrors: true });
+    const page = await context.newPage();
+    const inspector = page.getByRole("region", {
+      name: tEn("common:inspectorLabel", { entity: tEn("users:entitySingular") }),
+    });
+    try {
+      await page.goto("/users");
+      await submitSignIn(page, owner());
+      await expect(page).toHaveURL(/\/users$/);
+      // Wait for GET /api/v1/users to render the table before looking up rows.
+      await expect(page.getByRole("button", { name: tEn("users:newUserButton") })).toBeVisible();
+      await expect(page.getByRole("row", { name: new RegExp(escapeRegExp(owner().email)) })).toBeVisible();
+      const failures: string[] = [];
+      for (const email of toDisable) {
+        try {
+          const row = page.getByRole("row", { name: new RegExp(escapeRegExp(email)) });
+          await expect(row).toBeVisible();
+          await row.click();
+          await expect(inspector).toContainText(email);
+          const disableBtn = inspector.getByRole("button", { name: tEn("users:disableButton"), exact: true });
+          await expect(disableBtn).toBeVisible();
+          await disableBtn.click();
+          const dlg = page.getByRole("dialog", { name: tEn("users:disableStepUpTitle", { email }) });
+          await dlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(owner().password);
+          await dlg.getByRole("button", { name: tEn("users:disableSubmitButton") }).click();
+          await expect(dlg).toBeHidden();
+          await expect(inspector.getByRole("button", { name: tEn("users:enableButton"), exact: true })).toBeVisible();
+        } catch (err) {
+          await page.keyboard.press("Escape").catch(() => {});
+          failures.push(`${email}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (failures.length > 0) {
+        throw new Error(`afterAll cleanup failed for ${failures.length} user(s):\n${failures.join("\n")}`);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("shows once after a password sign-in, preserves the deep link on Not now, and never shows again in this browser", async ({ page }) => {
+    const manager = castMember("Manager");
+    const heading = page.getByRole("heading", { name: tEn("auth:passkeySuggestionTitle") });
+
+    await page.goto("/reports");
+    await submitSignIn(page, manager);
+    await expect(heading).toBeVisible();
+    await expect(page.locator("main#main-content")).toHaveCount(0);
+
+    await page.getByRole("button", { name: tEn("auth:passkeySuggestionNotNow") }).click();
+    await expect(page).toHaveURL(REPORTS);
+    await signedIn(page);
+
+    // Sign out and sign back in with password in the same browser: suggestion stays gone.
+    await page.getByRole("button", { name: tEn("nav:signOut") }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await submitSignIn(page, manager);
+    await expect(page).toHaveURL(REPORTS);
+    await signedIn(page);
+    await expect(heading).toHaveCount(0);
+  });
+
+  test("does not show when passkeys are off", async ({ page }) => {
+    let passkeyChecks = 0;
+    await page.route("**/api/v1/auth/passkeys", async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.continue();
+        return;
+      }
+      passkeyChecks += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        json: { enabled: false, passkeys: [] },
+      });
+    });
+
+    await page.goto("/reports");
+    await submitSignIn(page, castMember("Manager"));
+    await expect(page).toHaveURL(REPORTS);
+    await signedIn(page);
+    expect(passkeyChecks).toBeGreaterThanOrEqual(1);
+    await expect(page.getByRole("heading", { name: tEn("auth:passkeySuggestionTitle") })).toHaveCount(0);
+    const dismissedKeys = await page.evaluate(() =>
+      Object.keys(localStorage).filter((k) => k.startsWith("cluckwork.passkeySuggestionDismissed:")));
+    expect(dismissedKeys).toEqual([]);
+  });
+
+  test("does not show after a passkey sign-in", async ({ page }) => {
+    const auth = await authenticator(page);
+    await page.goto("/reports");
+    await expect(passkeyButton(page)).toBeEnabled();
+    await auth.waitForAutofill();
+
+    await auth.presence(true);
+    await passkeyButton(page).click();
+
+    await expect(page).toHaveURL(REPORTS);
+    await signedIn(page);
+    await expect(page.getByRole("heading", { name: tEn("auth:passkeySuggestionTitle") })).toHaveCount(0);
+  });
+
+  test("creates a passkey from the suggestion screen with Chrome's virtual authenticator", async ({ page }) => {
+    const runId = randomUUID().slice(0, 6);
+    const workerEmail = `e2e-s1-${runId}@sim.local`;
+    const workerPassword = freshSecret();
+
+    // 1. Seeded Owner creates a fresh disposable Worker so seeded personas stay untouched.
+    await page.goto("/users");
+    await submitSignIn(page, owner());
+    await expect(page).toHaveURL(/\/users$/);
+    await page.getByRole("button", { name: tEn("users:newUserButton") }).click();
+    const createDlg = page.getByRole("dialog", { name: tEn("users:newUserButton") });
+    await createDlg.getByLabel(tEn("users:emailFieldLabel")).fill(workerEmail);
+    await createDlg.getByLabel(tEn("users:nameFieldLabel")).fill(`E2E S1 ${runId}`);
+    await createDlg.getByLabel(tEn("users:roleFieldLabel")).selectOption("Worker");
+    await createDlg.getByLabel(tEn("users:passwordFieldLabel")).fill(workerPassword);
+    await createDlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(owner().password);
+    await createDlg.getByRole("button", { name: tEn("users:createUserButton") }).click();
+    await expect(createDlg).toBeHidden();
+    createdEmails.push(workerEmail);
+
+    await page.getByRole("button", { name: tEn("nav:signOut") }).click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    // 2. Attach a clean virtual authenticator for the disposable Worker.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("WebAuthn.enable");
+    const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+      options: {
+        protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true,
+        isUserVerified: true, automaticPresenceSimulation: false,
+      },
+    });
+
+    // 3. Sign in with password -> suggestion appears -> Create passkey -> step-up -> register -> Done -> destination.
+    await page.goto("/daily-entry");
+    await submitSignIn(page, { email: workerEmail, password: workerPassword, role: "Worker", spaRole: "Worker", isAdmin: false });
+    await expect(page.getByRole("heading", { name: tEn("auth:passkeySuggestionTitle") })).toBeVisible();
+
+    await page.getByRole("button", { name: tEn("auth:passkeySuggestionCreate") }).click();
+    const stepUpDlg = page.getByRole("dialog", { name: tEn("account:addPasskeyTitle") });
+    await stepUpDlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(workerPassword);
+    await stepUpDlg.getByRole("button", { name: tEn("account:continueButton") }).click();
+    await expect(page.getByRole("heading", { name: tEn("account:createPasskeyHeading") })).toBeVisible();
+
+    await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: true });
+    await page.getByRole("button", { name: tEn("account:createPasskeyButton") }).click();
+    await expect(page.getByRole("heading", { name: tEn("account:passkeyCreatedHeading") })).toBeVisible();
+
+    await page.getByRole("button", { name: tEn("account:doneButton") }).click();
+    await expect(page).toHaveURL(/\/daily-entry$/);
+    await signedIn(page);
   });
 });

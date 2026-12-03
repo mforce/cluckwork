@@ -114,6 +114,14 @@ export const tl = {
     passkeyStepUpCancelled: "Kinansela ang pagsuri gamit ang passkey. Walang nabago.",
     passkeyStepUpOff:
       "Naka-off ang mga passkey sa web address na ito, at walang authenticator app ang iyong account. Buksan ang Cluckwork sa isang web address kung saan naka-on ang mga passkey, o hilingin sa isang Owner na alisin ang iyong mga passkey.",
+    // #1444 — minsang mungkahi ng passkey pagkatapos mag-sign in gamit ang password.
+    passkeySuggestionTitle: "Mag-sign in nang mas mabilis gamit ang passkey",
+    passkeySuggestionBody: "Gamitin ang iyong fingerprint, mukha o PIN ng device sa halip na mag-type ng password.",
+    passkeySuggestionFallback: "Magagamit mo pa rin ang iyong password.",
+    passkeySuggestionFallbackWithApp: "Magagamit mo pa rin ang iyong password kasama ng authenticator code.",
+    passkeySuggestionCreate: "Gumawa ng passkey",
+    passkeySuggestionNotNow: "Hindi muna",
+    passkeySuggestionShellFooter: "Puwede kang magdagdag ng passkey anumang oras sa Account › Seguridad.",
     secondFactorIncorrect:
       "Hindi gumana ang code na iyon. Kung kagagamit mo lang nito, hintayin ang susunod.",
     secondFactorClockHint:
@@ -2819,7 +2827,11 @@ export const tl = {
       + "tapusin gamit ang <strong>Gumamit ng passkey</strong>, o gamit ang authenticator code kung mayroon ka ring "
       + "app. Kung maraming hiling ng passkey mula sa iyong network sa maikling oras, naka-off ang passkey button nang "
       + "ilang minuto; gumagana pa rin ang iyong password. Kung naka-off ang mga passkey sa web address na ito, walang "
-      + "iniaalok na passkey ang sign-in page.",
+      + "iniaalok na passkey ang sign-in page. "
+      + "Kapag naka-on ang mga passkey at nakakagawa ang iyong browser ng passkey, nakakakita ng minsang mungkahi "
+      + "sa browser na ito ang user na walang passkey pagkatapos mag-sign in gamit ang password (pagkatapos ng "
+      + "anumang sapilitang pagpapalit ng password, maliban sa Owner na nakakakita na ng abiso para sa Owner) na "
+      + "may <strong>Gumawa ng passkey</strong> at <strong>Hindi muna</strong>.",
     signingInPersistence:
       "Ligtas na naka-save sa browser mo ang sign in mo at nananatiling aktibo habang nagtatrabaho ka, "
       + "kahit mag-reload at kahit bukas ang app sa <strong>ilang tab</strong> nang sabay-sabay. "
@@ -3685,7 +3697,9 @@ export const tl = {
       + "passkey sa address na ito, <strong>Alisin</strong> lang ang natitira sa listahan, at ang user na passkey "
       + "lang ang mayroon ay makakakita ng babala na naka-disable ang button ng kumpirmasyon kung saan hindi "
       + "magagamit ang passkey. Kung saan naka-on ang mga passkey, makakakita ng mungkahi na magdagdag ng backup "
-      + "ang Owner na may iisang passkey at walang authenticator app.",
+      + "ang Owner na may iisang passkey at walang authenticator app. "
+      + "Ang sinumang lumaktaw sa minsang mungkahi gamit ang <strong>Hindi muna</strong> ay puwede pa ring "
+      + "magdagdag ng passkey dito anumang oras.",
     // #1281/#1443 — every Owner must set up a passkey or two-factor authentication.
     accountOwnerTwoFactor:
       "Kailangang mag-set up ng passkey o two-factor authentication ang mga <strong>Owner</strong>. Hanggang sa "
@@ -4341,7 +4355,9 @@ export const tl = {
       + "authenticator app, isa itong second factor at nakakatugon sa kinakailangan para sa Owner. Kung saan "
       + "naka-on ang mga passkey sa web address na ito, sapat ang passkey lang para mag-sign in kahit blangko ang "
       + "code ng bukid, tinatapos nito ang ikalawang hakbang pagkatapos ng password, at kinukumpirma nito ang mga "
-      + "step-up na aksyon at pagpapalit ng password. Magdagdag ng hanggang lima sa Account › Seguridad. Gumagana "
+      + "step-up na aksyon at pagpapalit ng password. Magdagdag ng hanggang lima sa Account › Seguridad, o mula sa "
+      + "minsang mungkahi na ipinapakita sa browser na ito pagkatapos mag-sign in gamit ang password kapag wala "
+      + "kang passkey (nilalaktawan para sa Owner na nakakakita na ng abiso para sa Owner). Gumagana "
       + "lang ang passkey sa web address kung saan ito ginawa. Kung saan naka-off ang mga passkey, ipinapakita ng "
       + "Account › Seguridad ang mga passkey mo na may Alisin lang, at ang user na passkey lang ang mayroon ay "
       + "makakakita ng babala na naka-disable ang button ng kumpirmasyon kung saan hindi magagamit ang passkey. "
