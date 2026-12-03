@@ -8,9 +8,8 @@ namespace Cluckwork.Application.Tests.Architecture;
 
 // #1444: single owner of ApplicationUser.PasskeySuggestedAt (strict single
 // writer, maintainer 2026-12-03). Every reference across src/ (excluding
-// migrations and ApplicationUser's entity configuration) must sit in
-// PasskeySuggestionService, and every writer must call RequireTenant with its
-// own farm parameter before writing.
+// migrations) must sit in PasskeySuggestionService, and every member that reads
+// or writes it must call RequireTenant with its own farm parameter first.
 public sealed class PasskeySuggestionOwnershipTests
 {
     private const string Identity = "Cluckwork.Infrastructure.Modules.Access.Identity.";
@@ -20,9 +19,9 @@ public sealed class PasskeySuggestionOwnershipTests
     private const string PropertyName = "PasskeySuggestedAt";
     private const string TenantCheck = Owner + ".RequireTenant(System.Guid)";
 
-    // Read in ShouldSuggestAsync + read and write in MarkSuggestedAsync.
-    private const int ReferenceFloor = 2;
-    private const int WriterFloor = 1;
+    // Read in ShouldSuggestAsync + filter and SetProperty in MarkSuggestedAsync.
+    private const int ReferenceFloor = 3;
+    private const int CheckedMemberFloor = 2;
 
     private sealed record Hit(string Kind, string Container, string Method, string Location, int Position = 0);
 
@@ -42,16 +41,16 @@ public sealed class PasskeySuggestionOwnershipTests
     }
 
     [Fact]
-    public void EveryMemberThatWritesPasskeySuggestedAt_ChecksTheTenantFirst()
+    public void EveryMemberThatTouchesPasskeySuggestedAt_ChecksTheTenantFirst()
     {
         Assert.Single(RealTree.Value, h => h.Kind == "declares" && h.Method == TenantCheck);
-        var writers = FirstWrites(RealTree.Value);
-        Assert.True(writers.Count >= WriterFloor,
-            $"the walk found {writers.Count} members that write PasskeySuggestedAt, below its floor of {WriterFloor}");
+        var touched = FirstTouches(RealTree.Value);
+        Assert.True(touched.Count >= CheckedMemberFloor,
+            $"the walk found {touched.Count} members that read or write PasskeySuggestedAt, below its floor of {CheckedMemberFloor}");
 
         var missing = Unchecked(RealTree.Value, TenantCheck);
         Assert.True(missing.Count == 0,
-            $"PasskeySuggestedAt is written without first calling {TenantCheck} with the member's own parameter in:\n  "
+            $"PasskeySuggestedAt is touched without first calling {TenantCheck} with the member's own parameter in:\n  "
             + string.Join("\n  ", missing));
     }
 
@@ -69,6 +68,7 @@ public sealed class PasskeySuggestionOwnershipTests
         Assert.Empty(OutsideOwner(WalkFixture("_ = user.DisplayName;")));
 
     [Theory]
+    [InlineData("NoCheckRead", "_ = user.PasskeySuggestedAt;")]
     [InlineData("NoCheckAssign", "user.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
     [InlineData("NoCheckCoalesceAssign", "user.PasskeySuggestedAt ??= DateTimeOffset.UtcNow;")]
     [InlineData("NoCheckSetProperty", "_ = db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.PasskeySuggestedAt, DateTimeOffset.UtcNow));")]
@@ -80,14 +80,15 @@ public sealed class PasskeySuggestionOwnershipTests
     [InlineData("NotAParameter", "RequireTenant(Guid.Empty);\nuser.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
     [InlineData("InALocalFunction", "void Never() => RequireTenant(accountId);\nuser.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
     [InlineData("InALambda", "System.Action never = () => RequireTenant(accountId);\nuser.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
-    public void AFixtureWrite_WithoutAnEarlierTenantCheck_IsCaught(string shape, string body) =>
+    public void AFixtureAccess_WithoutAnEarlierTenantCheck_IsCaught(string shape, string body) =>
         Assert.True(Unchecked(WalkFixture(body), FixtureTenantCheck).Contains(FixtureMember), $"{shape}: not caught");
 
     [Theory]
+    [InlineData("ReadAfterCheck", "RequireTenant(accountId);\n_ = user.PasskeySuggestedAt;")]
     [InlineData("AssignAfterCheck", "RequireTenant(accountId);\nuser.PasskeySuggestedAt = DateTimeOffset.UtcNow;")]
     [InlineData("SetPropertyAfterCheck", "RequireTenant(accountId);\n_ = db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.PasskeySuggestedAt, DateTimeOffset.UtcNow));")]
-    [InlineData("ReadOnlyWithoutCheck", "_ = user.PasskeySuggestedAt;")]
-    public void AFixtureWrite_AfterTheTenantCheck_OrReadOnly_IsNotFlagged(string shape, string body) =>
+    [InlineData("OtherPropertyWithoutCheck", "_ = user.DisplayName;")]
+    public void AFixtureAccess_AfterTheTenantCheck_OrOtherProperty_IsNotFlagged(string shape, string body) =>
         Assert.True(Unchecked(WalkFixture(body), FixtureTenantCheck).Count == 0, $"{shape}: flagged");
 
     [Fact]
@@ -98,16 +99,16 @@ public sealed class PasskeySuggestionOwnershipTests
     private static IEnumerable<Hit> OutsideOwner(IReadOnlyList<Hit> hits) =>
         hits.Where(h => h.Kind == "ref" && h.Container != Owner);
 
-    private static Dictionary<string, int> FirstWrites(IReadOnlyList<Hit> hits) =>
-        hits.Where(h => h.Kind == "writes").GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
+    private static Dictionary<string, int> FirstTouches(IReadOnlyList<Hit> hits) =>
+        hits.Where(h => h.Kind is "ref" or "writes").GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
 
     private static List<string> Unchecked(IReadOnlyList<Hit> hits, string check)
     {
-        var firstWrite = FirstWrites(hits);
+        var firstTouch = FirstTouches(hits);
         var firstCheck = hits.Where(h => h.Kind == "checks tenant" && h.Location == check)
             .GroupBy(h => h.Method).ToDictionary(g => g.Key, g => g.Min(h => h.Position));
-        return firstWrite.Where(w => !firstCheck.TryGetValue(w.Key, out var position) || position >= w.Value)
-            .Select(w => w.Key).Order(StringComparer.Ordinal).ToList();
+        return firstTouch.Where(t => !firstCheck.TryGetValue(t.Key, out var position) || position >= t.Value)
+            .Select(t => t.Key).Order(StringComparer.Ordinal).ToList();
     }
 
     private const string FixtureMember = InInfrastructure
@@ -181,7 +182,6 @@ public sealed class PasskeySuggestionOwnershipTests
 
         foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>())
         {
-            if (IsUserEntityConfiguration(name, model)) continue;
             if (model.GetSymbolInfo(name).Symbol is IPropertySymbol { Name: PropertyName } property && IsOnUser(property))
                 yield return At(name, "ref");
         }
@@ -246,11 +246,6 @@ public sealed class PasskeySuggestionOwnershipTests
 
     private static bool IsOnUser(IPropertySymbol property) =>
         property.ContainingType.ToDisplayString() == UserType;
-
-    private static bool IsUserEntityConfiguration(SyntaxNode node, SemanticModel model) =>
-        node.Ancestors().OfType<TypeDeclarationSyntax>().Any(t => model.GetDeclaredSymbol(t) is INamedTypeSymbol type
-            && type.AllInterfaces.Any(i => i.OriginalDefinition.ToDisplayString() == "Microsoft.EntityFrameworkCore.IEntityTypeConfiguration<TEntity>"
-                && i.TypeArguments.Single().ToDisplayString() == UserType));
 
     private static string Key(ISymbol symbol) => $"{symbol.ContainingAssembly.Name}: {symbol.ToDisplayString()}";
 }
