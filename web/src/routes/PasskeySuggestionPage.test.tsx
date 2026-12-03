@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { Route, Routes, useLocation } from "react-router";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { AuthContext } from "../auth/AuthContext";
+import { PASSKEYS_CHECK_TIMEOUT_MS, PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 import { Login } from "./Login";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { passkeySuggestionDismissedKey } from "./PasskeySuggestionPage";
 import { renderWithProviders } from "../test/renderWithProviders";
-import { makeToken } from "../test/jwt";
+import { makeToken, setStoredToken } from "../test/jwt";
 import { freshPassword } from "../test/passwords";
 import { freshCode } from "../test/codes";
 import { stubPublicKeyCredential } from "../test/passkeys";
@@ -40,9 +42,16 @@ interface ServerState {
   restoreSucceeds: boolean;
   statusFails: boolean;
   passkeysListFails: boolean;
+  meFails: boolean;
+  accountFails: boolean;
   registrationOptionsOff: boolean;
   disablePasskeysAfterRegister: boolean;
   passkeysListCalls: number;
+  meCalls: number;
+  accountCalls: number;
+  twoFactorDelay?: () => Promise<void>;
+  passkeysListDelay?: () => Promise<void>;
+  lastTwoFactorSignal?: AbortSignal;
 }
 
 let server: ServerState;
@@ -135,23 +144,53 @@ function handleFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<
     return Promise.resolve(tokenPair({ sub: server.userId, role: server.role }));
   }
   if (key === "GET /auth/two-factor") {
-    if (server.statusFails) return Promise.resolve(json({ title: "ServerError" }, 500));
-    return Promise.resolve(json({
-      enabled: server.twoFactorEnabled,
-      recoveryCodesLeft: server.twoFactorEnabled ? 8 : 0,
-      passkeys: server.passkeyCount,
-      ...(server.requiredBy ? { requiredBy: server.requiredBy } : {}),
-    }));
+    server.lastTwoFactorSignal = init.signal ?? undefined;
+    const respond = () => {
+      if (server.statusFails) return json({ title: "ServerError" }, 500);
+      return json({
+        enabled: server.twoFactorEnabled,
+        recoveryCodesLeft: server.twoFactorEnabled ? 8 : 0,
+        passkeys: server.passkeyCount,
+        ...(server.requiredBy ? { requiredBy: server.requiredBy } : {}),
+      });
+    };
+    if (server.twoFactorDelay) {
+      return server.twoFactorDelay().then(respond);
+    }
+    return Promise.resolve(respond());
   }
   if (key === "GET /auth/passkeys") {
     server.passkeysListCalls += 1;
-    if (server.passkeysListFails) return Promise.resolve(json({ title: "ServerError" }, 500));
+    const respond = () => {
+      if (server.passkeysListFails) return json({ title: "ServerError" }, 500);
+      return json({
+        enabled: server.passkeysEnabled,
+        passkeys: Array.from({ length: server.passkeyCount }, (_, i) => ({
+          id: `pk-${i}`, name: `Key ${i}`, createdAt: "2026-12-01T00:00:00Z", synced: false, address: null,
+        })),
+      });
+    };
+    if (server.passkeysListDelay) {
+      return server.passkeysListDelay().then(respond);
+    }
+    return Promise.resolve(respond());
+  }
+  if (key === "GET /me") {
+    server.meCalls += 1;
+    if (server.meFails) return Promise.resolve(json({ title: "ServerError" }, 500));
     return Promise.resolve(json({
-      enabled: server.passkeysEnabled,
-      passkeys: Array.from({ length: server.passkeyCount }, (_, i) => ({
-        id: `pk-${i}`, name: `Key ${i}`, createdAt: "2026-12-01T00:00:00Z", synced: false, address: null,
-      })),
+      id: server.userId,
+      email: "worker@farm.test",
+      name: "Worker",
+      role: server.role,
+      language: null,
+      preferredStepperUnit: null,
     }));
+  }
+  if (key === "GET /account") {
+    server.accountCalls += 1;
+    if (server.accountFails) return Promise.resolve(json({ title: "ServerError" }, 500));
+    return Promise.resolve(json({ id: ACCOUNT_ID, name: "Meadowlark Farm" }));
   }
   if (key === "POST /auth/step-up") {
     return Promise.resolve(json({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:00:00Z" }));
@@ -203,9 +242,13 @@ beforeEach(() => {
     restoreSucceeds: false,
     statusFails: false,
     passkeysListFails: false,
+    meFails: false,
+    accountFails: false,
     registrationOptionsOff: false,
     disablePasskeysAfterRegister: false,
     passkeysListCalls: 0,
+    meCalls: 0,
+    accountCalls: 0,
   };
   createMock = vi.fn(async () => ({
     toJSON: () => ({ id: crypto.randomUUID(), rawId: crypto.randomUUID(), type: "public-key" }),
@@ -588,5 +631,187 @@ describe("PasskeySuggestionPage (#1444 G10.1)", () => {
     expect(await screen.findByText("destination /reports")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).not.toBeInTheDocument();
     expect(localStorage.getItem(passkeySuggestionDismissedKey("u-manager"))).toBeNull();
+  });
+
+  it("shows a loading indicator inside AuthShell while eligibility checks run, and skips /me and /account on Not now", async () => {
+    let releaseTwoFactor!: () => void;
+    let releasePasskeys!: () => void;
+    server.twoFactorDelay = () => new Promise<void>((r) => { releaseTwoFactor = r; });
+    server.passkeysListDelay = () => new Promise<void>((r) => { releasePasskeys = r; });
+
+    renderWithProviders(appTree(), { route: "/reports", token: null });
+    await signInWithPassword();
+
+    // Waiting on GET /auth/two-factor: spinner inside AuthShell, zero passkey/me/account reads.
+    const status1 = await screen.findByRole("status");
+    expect(status1).toHaveTextContent(i18n.t("common:loading"));
+    expect(screen.getByRole("heading", { name: i18n.t("auth:title") })).toBeInTheDocument();
+    expect(server.passkeysListCalls).toBe(0);
+    expect(server.meCalls).toBe(0);
+    expect(server.accountCalls).toBe(0);
+
+    // Release /auth/two-factor -> waiting on GET /auth/passkeys: spinner stays visible.
+    await act(async () => { releaseTwoFactor(); });
+    await waitFor(() => expect(server.passkeysListCalls).toBe(1));
+    expect(screen.getByRole("status")).toHaveTextContent(i18n.t("common:loading"));
+    expect(screen.getByRole("heading", { name: i18n.t("auth:title") })).toBeInTheDocument();
+
+    // Release /auth/passkeys -> offer appears, still zero /me or /account calls.
+    await act(async () => { releasePasskeys(); });
+    expect(await screen.findByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(server.meCalls).toBe(0);
+    expect(server.accountCalls).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySuggestionNotNow") }));
+    expect(await screen.findByText("destination /reports")).toBeInTheDocument();
+    expect(server.meCalls).toBe(0);
+    expect(server.accountCalls).toBe(0);
+  });
+
+  it("renders nothing (no loading spinner flash) when synchronously blocked by prior dismissal", async () => {
+    localStorage.setItem(passkeySuggestionDismissedKey("u-manager"), "1");
+    const clear = vi.fn();
+    render(
+      <MemoryRouter initialEntries={["/reports"]}>
+        <AuthContext.Provider value={{
+          isAuthenticated: true, isLoading: false, isAdmin: true, role: "Manager",
+          userId: "u-manager", twoFactor: false, hasPasskey: false, credentialKey: "u-manager:1",
+          mustChangePassword: false, mustEnrolTwoFactor: false, passkeySuggestionPending: true,
+          unauthenticatedReason: null, login: vi.fn(), completeSecondFactor: vi.fn(),
+          passkeyLogin: vi.fn(), logout: vi.fn(), setMustEnrolTwoFactor: vi.fn(),
+          clearPasskeySuggestion: clear,
+        }}>
+          <PasskeysAvailabilityProvider>
+            {appTree()}
+          </PasskeysAvailabilityProvider>
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: i18n.t("auth:title") })).not.toBeInTheDocument();
+    await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
+  });
+
+  it("aborts a stalled /auth/two-factor check after 3s and fails open without dismissing", async () => {
+    vi.useFakeTimers();
+    try {
+      setStoredToken({ account_id: ACCOUNT_ID, role: "Manager", sub: "u-manager" });
+      server.twoFactorDelay = () => new Promise<void>(() => {});
+      const clear = vi.fn();
+      render(
+        <MemoryRouter initialEntries={["/reports"]}>
+          <AuthContext.Provider value={{
+            isAuthenticated: true, isLoading: false, isAdmin: true, role: "Manager",
+            userId: "u-manager", twoFactor: false, hasPasskey: false, credentialKey: "u-manager:1",
+            mustChangePassword: false, mustEnrolTwoFactor: false, passkeySuggestionPending: true,
+            unauthenticatedReason: null, login: vi.fn(), completeSecondFactor: vi.fn(),
+            passkeyLogin: vi.fn(), logout: vi.fn(), setMustEnrolTwoFactor: vi.fn(),
+            clearPasskeySuggestion: clear,
+          }}>
+            <PasskeysAvailabilityProvider>
+              {appTree()}
+            </PasskeysAvailabilityProvider>
+          </AuthContext.Provider>
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByRole("status")).toHaveTextContent(i18n.t("common:loading"));
+      expect(clear).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(PASSKEYS_CHECK_TIMEOUT_MS);
+      });
+
+      expect(server.lastTwoFactorSignal?.aborted).toBe(true);
+      expect(clear).toHaveBeenCalledTimes(1);
+      expect(server.passkeysListCalls).toBe(0);
+      expect(localStorage.getItem(passkeySuggestionDismissedKey("u-manager"))).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("loads /me and /account only on the embedded Create passkey step and shows the device-name caption", async () => {
+    const password = freshPassword();
+    renderWithProviders(appTree(), { route: "/reports", token: null, me: null });
+    await signInWithPassword(password);
+
+    expect(await screen.findByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).toBeInTheDocument();
+    expect(server.meCalls).toBe(0);
+    expect(server.accountCalls).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySuggestionCreate") }));
+    await screen.findByRole("dialog", { name: i18n.t("account:addPasskeyTitle") });
+    expect(server.meCalls).toBe(0);
+    expect(server.accountCalls).toBe(0);
+
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${i18n.t("users:stepUpFieldLabel")}`)), { target: { value: password } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: i18n.t("account:continueButton") }));
+    });
+    await screen.findByRole("heading", { name: i18n.t("account:createPasskeyHeading") });
+
+    expect(await screen.findByText(
+      i18n.t("account:passkeyDeviceName", { email: "worker@farm.test", farm: "Meadowlark Farm" }),
+    )).toBeInTheDocument();
+    expect(server.meCalls).toBe(1);
+    expect(server.accountCalls).toBe(1);
+  });
+
+  it("omits the device-name caption cleanly when /me or /account fails on the embedded create step", async () => {
+    const password = freshPassword();
+    server.meFails = true;
+    renderWithProviders(appTree(), { route: "/reports", token: null, me: null });
+    await signInWithPassword(password);
+
+    expect(await screen.findByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("auth:passkeySuggestionCreate") }));
+    await screen.findByRole("dialog", { name: i18n.t("account:addPasskeyTitle") });
+    fireEvent.change(screen.getByLabelText(new RegExp(`^${i18n.t("users:stepUpFieldLabel")}`)), { target: { value: password } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: i18n.t("account:continueButton") }));
+    });
+    await screen.findByRole("heading", { name: i18n.t("account:createPasskeyHeading") });
+    await waitFor(() => expect(server.meCalls).toBe(1));
+    await waitFor(() => expect(server.accountCalls).toBe(1));
+
+    expect(screen.queryByText(/Saved on your device as/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: i18n.t("account:createPasskeyButton") })).toBeEnabled();
+  });
+
+  it("remounts PasskeySuggestionPage and evaluates/dismisses under the new userId when userId swaps in place", async () => {
+    localStorage.setItem(passkeySuggestionDismissedKey("u-first"), "1");
+    setStoredToken({ account_id: ACCOUNT_ID, role: "Manager", sub: "u-first" });
+    const clear = vi.fn();
+    const tree = (userId: string) => (
+      <MemoryRouter initialEntries={["/reports"]}>
+        <AuthContext.Provider value={{
+          isAuthenticated: true, isLoading: false, isAdmin: true, role: "Manager",
+          userId, twoFactor: false, hasPasskey: false, credentialKey: `${userId}:1`,
+          mustChangePassword: false, mustEnrolTwoFactor: false, passkeySuggestionPending: true,
+          unauthenticatedReason: null, login: vi.fn(), completeSecondFactor: vi.fn(),
+          passkeyLogin: vi.fn(), logout: vi.fn(), setMustEnrolTwoFactor: vi.fn(),
+          clearPasskeySuggestion: clear,
+        }}>
+          <PasskeysAvailabilityProvider>
+            {appTree()}
+          </PasskeysAvailabilityProvider>
+        </AuthContext.Provider>
+      </MemoryRouter>
+    );
+
+    const { rerender } = render(tree("u-first"));
+    await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
+
+    // Swap userId in place while passkeySuggestionPending stays true:
+    // ProtectedRoute's key={userId ?? ""} must remount so u-second is evaluated and dismissed under u-second.
+    server.userId = "u-second";
+    setStoredToken({ account_id: ACCOUNT_ID, role: "Manager", sub: "u-second" });
+    rerender(tree("u-second"));
+
+    expect(await screen.findByRole("heading", { name: i18n.t("auth:passkeySuggestionTitle") })).toBeInTheDocument();
+    expect(localStorage.getItem(passkeySuggestionDismissedKey("u-second"))).toBe("1");
   });
 });

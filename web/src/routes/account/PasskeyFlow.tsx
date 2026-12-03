@@ -18,17 +18,23 @@ export function PasskeyFlow({
   onSetUpApp,
   embedded = false,
   onLeave,
+  deviceEmail,
+  deviceFarm,
 }: {
   passkeys: Passkeys;
   onSetUpApp?: () => void;
   embedded?: boolean;
   onLeave?: () => void;
+  deviceEmail?: string;
+  deviceFarm?: string;
 }) {
   const { t } = useTranslation("account");
   const { t: tc } = useTranslation("common");
   const { twoFactor: enrolled } = useAuth();
-  const email = useMe()?.email;
-  const farm = useFarm().farm?.name;
+  const meEmail = useMe()?.email;
+  const farmName = useFarm().farm?.name;
+  const email = deviceEmail ?? meEmail;
+  const farm = deviceFarm ?? farmName;
   const { flow, list, onCreate, leaveFlow, dialog: { busy, isPending, errors } } = passkeys;
   const leave = onLeave ?? leaveFlow;
   // A first factor ends every other session (record 1282 decision 16). The
