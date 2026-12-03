@@ -14,6 +14,10 @@
 // Renewal: Playwright's page clock moves only the page, not the server, so the
 // cases count the options requests rather than wait out a real ceremony.
 
+import { createHash, randomUUID } from "node:crypto";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { CDPSession, Page, Request } from "@playwright/test";
 import { expect, submitSignIn, test } from "../src/fixtures";
 import { owner, twoFactorOwner } from "../src/cast";
@@ -25,6 +29,7 @@ if (!PASSKEY_BASE_URL && process.env.CI)
 
 const OPTIONS = "/api/v1/auth/login/passkey/options";
 const SIGN_IN = "/api/v1/auth/login/passkey";
+const MAX_SIGN_COUNT = 0xffffffff;
 const toBase64 = (b64url: string) => Buffer.from(b64url, "base64url").toString("base64");
 
 test.use({ baseURL: PASSKEY_BASE_URL });
@@ -33,27 +38,69 @@ test.skip(!PASSKEY_BASE_URL, "PASSKEY_BASE_URL is unset; start the TLS proxy (to
 interface Authenticator {
   cdp: CDPSession;
   id: string;
+  credentialId: string;
   presence: (on: boolean) => Promise<void>;
 }
 
 // The server refuses a sign count at or below the one it stored, as a cloned
-// authenticator (G8.6), and each test makes a new virtual authenticator. So
-// the count starts from the clock, above any earlier run's, and each test
-// carries its last count to the next.
-let signCount = Math.floor(Date.now() / 1000);
+// authenticator (G8.6), and each test makes a new virtual authenticator. Each
+// --repeat-each iteration also runs in a fresh worker process, so the last
+// count for this credential is persisted in os.tmpdir() alongside the clock
+// floor. reset.sh creates a new random credentialId, starting a fresh file.
+let signCount = 0;
 let current: Authenticator | null = null;
+
+function signCountFile(credentialId: string): string {
+  const hash = createHash("sha256").update(credentialId).digest("hex").slice(0, 16);
+  return join(tmpdir(), `cluckwork-passkey-signcount-${hash}.txt`);
+}
+
+function readPersistedSignCount(credentialId: string): number {
+  let raw: string;
+  try {
+    raw = readFileSync(signCountFile(credentialId), "utf8").trim();
+  } catch {
+    return 0;
+  }
+  if (!/^\d+$/.test(raw)) return 0;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= MAX_SIGN_COUNT ? parsed : 0;
+}
+
+function persistSignCount(credentialId: string, count: number): void {
+  if (!Number.isSafeInteger(count) || count < 0 || count > MAX_SIGN_COUNT) return;
+  const file = signCountFile(credentialId);
+  const next = Math.max(count, readPersistedSignCount(credentialId));
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  writeFileSync(tmp, `${next}\n`, "utf8");
+  renameSync(tmp, file);
+}
+
+function advanceSignCount(credentialId: string, observed: number): void {
+  if (!Number.isSafeInteger(observed) || observed <= signCount || observed > MAX_SIGN_COUNT) return;
+  signCount = observed;
+  persistSignCount(credentialId, signCount);
+}
 
 test.afterEach(async () => {
   if (!current) return;
-  const { credentials } = await current.cdp.send("WebAuthn.getCredentials", { authenticatorId: current.id });
-  signCount = Math.max(signCount, ...credentials.map((c) => c.signCount));
+  const active = current;
   current = null;
+  let latest = signCount;
+  try {
+    const { credentials } = await active.cdp.send("WebAuthn.getCredentials", { authenticatorId: active.id });
+    latest = Math.max(latest, ...credentials.map((c) => c.signCount));
+  } catch {
+    latest += 1;
+  }
+  advanceSignCount(active.credentialId, latest);
 });
 
 // The virtual authenticator, holding twoFactorOwner()'s passkey, with presence off.
 async function authenticator(page: Page): Promise<Authenticator> {
   const passkey = twoFactorOwner().passkey;
   if (!passkey) throw new Error(".sim-cast.json has no twoFactorOwner.passkey. Re-run reset.sh with SIM_COMPOSE_OVERLAY set to the passkeys-e2e overlay.");
+  signCount = Math.max(signCount, readPersistedSignCount(passkey.credentialId), Math.floor(Date.now() / 1000));
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   const { authenticatorId: id } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
@@ -61,6 +108,9 @@ async function authenticator(page: Page): Promise<Authenticator> {
       protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true,
       isUserVerified: true, automaticPresenceSimulation: false,
     },
+  });
+  cdp.on("WebAuthn.credentialAsserted", ({ authenticatorId, credential }) => {
+    if (authenticatorId === id) advanceSignCount(passkey.credentialId, credential.signCount);
   });
   await cdp.send("WebAuthn.addCredential", {
     authenticatorId: id,
@@ -70,7 +120,7 @@ async function authenticator(page: Page): Promise<Authenticator> {
     },
   });
   current = {
-    cdp, id,
+    cdp, id, credentialId: passkey.credentialId,
     presence: async (enabled) => {
       await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: id, enabled });
     },
