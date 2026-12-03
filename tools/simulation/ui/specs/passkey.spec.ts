@@ -293,8 +293,14 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 test.describe("One-time passkey suggestion (#1444 G10.1)", () => {
   const createdEmails: string[] = [];
 
+  test.beforeAll(() => {
+    createdEmails.length = 0;
+  });
+
   test.afterAll(async ({ browser }) => {
     if (!PASSKEY_BASE_URL || createdEmails.length === 0) return;
+    const toDisable = [...createdEmails].reverse();
+    createdEmails.length = 0;
     const context = await browser.newContext({ baseURL: PASSKEY_BASE_URL, ignoreHTTPSErrors: true });
     const page = await context.newPage();
     const inspector = page.getByRole("region", {
@@ -304,16 +310,31 @@ test.describe("One-time passkey suggestion (#1444 G10.1)", () => {
       await page.goto("/users");
       await submitSignIn(page, owner());
       await expect(page).toHaveURL(/\/users$/);
-      for (const email of [...createdEmails].reverse()) {
-        const row = page.getByRole("row", { name: new RegExp(escapeRegExp(email)) });
-        await expect(row).toBeVisible();
-        await row.click();
-        await expect(inspector).toContainText(email);
-        await inspector.getByRole("button", { name: tEn("users:disableButton"), exact: true }).click();
-        const dlg = page.getByRole("dialog", { name: tEn("users:disableStepUpTitle", { email }) });
-        await dlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(owner().password);
-        await dlg.getByRole("button", { name: tEn("users:disableSubmitButton") }).click();
-        await expect(dlg).toBeHidden();
+      // Wait for GET /api/v1/users to render the table before looking up rows.
+      await expect(page.getByRole("button", { name: tEn("users:newUserButton") })).toBeVisible();
+      await expect(page.getByRole("row", { name: new RegExp(escapeRegExp(owner().email)) })).toBeVisible();
+      const failures: string[] = [];
+      for (const email of toDisable) {
+        try {
+          const row = page.getByRole("row", { name: new RegExp(escapeRegExp(email)) });
+          await expect(row).toBeVisible();
+          await row.click();
+          await expect(inspector).toContainText(email);
+          const disableBtn = inspector.getByRole("button", { name: tEn("users:disableButton"), exact: true });
+          await expect(disableBtn).toBeVisible();
+          await disableBtn.click();
+          const dlg = page.getByRole("dialog", { name: tEn("users:disableStepUpTitle", { email }) });
+          await dlg.getByLabel(tEn("users:stepUpFieldLabel")).fill(owner().password);
+          await dlg.getByRole("button", { name: tEn("users:disableSubmitButton") }).click();
+          await expect(dlg).toBeHidden();
+          await expect(inspector.getByRole("button", { name: tEn("users:enableButton"), exact: true })).toBeVisible();
+        } catch (err) {
+          await page.keyboard.press("Escape").catch(() => {});
+          failures.push(`${email}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (failures.length > 0) {
+        throw new Error(`afterAll cleanup failed for ${failures.length} user(s):\n${failures.join("\n")}`);
       }
     } finally {
       await context.close();
@@ -343,11 +364,13 @@ test.describe("One-time passkey suggestion (#1444 G10.1)", () => {
   });
 
   test("does not show when passkeys are off", async ({ page }) => {
+    let passkeyChecks = 0;
     await page.route("**/api/v1/auth/passkeys", async (route) => {
       if (route.request().method() !== "GET") {
         await route.continue();
         return;
       }
+      passkeyChecks += 1;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -359,7 +382,11 @@ test.describe("One-time passkey suggestion (#1444 G10.1)", () => {
     await submitSignIn(page, castMember("Manager"));
     await expect(page).toHaveURL(REPORTS);
     await signedIn(page);
+    expect(passkeyChecks).toBeGreaterThanOrEqual(1);
     await expect(page.getByRole("heading", { name: tEn("auth:passkeySuggestionTitle") })).toHaveCount(0);
+    const dismissedKeys = await page.evaluate(() =>
+      Object.keys(localStorage).filter((k) => k.startsWith("cluckwork.passkeySuggestionDismissed:")));
+    expect(dismissedKeys).toEqual([]);
   });
 
   test("does not show after a passkey sign-in", async ({ page }) => {
