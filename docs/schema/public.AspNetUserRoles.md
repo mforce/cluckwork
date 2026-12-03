@@ -81,6 +81,7 @@ erDiagram
   bigint SecondFactorSignIns
   bigint SecondFactorWatermark
   integer PasskeyCount
+  timestamp_with_time_zone PasskeySuggestedAt
 }
 "public.AspNetRoles" {
   uuid Id

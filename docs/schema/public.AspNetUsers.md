@@ -36,6 +36,7 @@
 | SecondFactorSignIns | bigint | 0 | false |  |  |  |
 | SecondFactorWatermark | bigint | 0 | false |  |  |  |
 | PasskeyCount | integer | 0 | false |  |  |  |
+| PasskeySuggestedAt | timestamp with time zone |  | true |  |  |  |
 
 ## Viewpoints
 
@@ -135,6 +136,7 @@ erDiagram
   bigint SecondFactorSignIns
   bigint SecondFactorWatermark
   integer PasskeyCount
+  timestamp_with_time_zone PasskeySuggestedAt
 }
 "public.AspNetUserClaims" {
   integer Id

@@ -9,7 +9,7 @@ ASP.NET Identity, refresh tokens, per-flock role assignments.
 | Name | Columns | Comment | Type |
 | ---- | ------- | ------- | ---- |
 | [public.AspNetRoles](public.AspNetRoles.md) | 4 |  | BASE TABLE |
-| [public.AspNetUsers](public.AspNetUsers.md) | 32 |  | BASE TABLE |
+| [public.AspNetUsers](public.AspNetUsers.md) | 33 |  | BASE TABLE |
 | [public.refresh_tokens](public.refresh_tokens.md) | 13 |  | BASE TABLE |
 | [public.UserRoleAssignments](public.UserRoleAssignments.md) | 7 |  | BASE TABLE |
 | [public.AspNetRoleClaims](public.AspNetRoleClaims.md) | 4 |  | BASE TABLE |
@@ -71,6 +71,7 @@ erDiagram
   bigint SecondFactorSignIns
   bigint SecondFactorWatermark
   integer PasskeyCount
+  timestamp_with_time_zone PasskeySuggestedAt
 }
 "public.refresh_tokens" {
   uuid Id

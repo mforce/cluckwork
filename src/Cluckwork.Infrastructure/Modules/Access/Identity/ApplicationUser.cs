@@ -63,4 +63,8 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IMutableRecord
     // only by PasskeyCredentials under the user-row lock, so the cap of five is
     // exact. A check constraint holds it between 0 and 5.
     public int PasskeyCount { get; set; }
+
+    // #1444: when the one-time passkey suggestion was shown (UTC). Written once
+    // by PasskeySuggestionService while null; never overwritten or cleared.
+    public DateTimeOffset? PasskeySuggestedAt { get; set; }
 }

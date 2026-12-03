@@ -100,6 +100,18 @@ public sealed class PasskeyStorageModelTests : IDisposable
         var check = Assert.Single(up.OfType<AddCheckConstraintOperation>());
         Assert.Equal("CK_AspNetUsers_PasskeyCount", check.Name);
     }
+
+    // #1444: one migration adds nullable AspNetUsers.PasskeySuggestedAt with no
+    // default and alters no existing column.
+    [Fact]
+    public void TheSuggestionMigration_AddsNullablePasskeySuggestedAt_AndAltersNoExistingColumn()
+    {
+        var up = new AddPasskeySuggestedAt().UpOperations;
+
+        var added = Assert.IsType<AddColumnOperation>(Assert.Single(up));
+        Assert.Equal(("AspNetUsers", "PasskeySuggestedAt", typeof(DateTimeOffset), true, (object?)null),
+            (added.Table, added.Name, added.ClrType, added.IsNullable, added.DefaultValue));
+    }
 }
 
 // G7.1, the DI path: the app's own registration builds the same model, so a
