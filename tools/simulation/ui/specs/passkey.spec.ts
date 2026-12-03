@@ -9,7 +9,9 @@
 //
 // A conditional (autofill) request is answered only if the authenticator's
 // presence simulation is on when the request starts. So every case loads the
-// page with it off, and turns it on before the request it means to answer.
+// page with it off, waits for any initial conditional request it means to
+// ignore to start (usePasskeySignIn awaits isConditionalMediationAvailable
+// first), and only then turns presence on before the request it means to answer.
 //
 // Renewal: Playwright's page clock moves only the page, not the server, so the
 // cases count the options requests rather than wait out a real ceremony.
@@ -40,6 +42,7 @@ interface Authenticator {
   id: string;
   credentialId: string;
   presence: (on: boolean) => Promise<void>;
+  waitForAutofill: (count?: number) => Promise<void>;
 }
 
 // The server refuses a sign count at or below the one it stored, as a cloned
@@ -101,6 +104,20 @@ async function authenticator(page: Page): Promise<Authenticator> {
   const passkey = twoFactorOwner().passkey;
   if (!passkey) throw new Error(".sim-cast.json has no twoFactorOwner.passkey. Re-run reset.sh with SIM_COMPOSE_OVERLAY set to the passkeys-e2e overlay.");
   signCount = Math.max(signCount, readPersistedSignCount(passkey.credentialId), Math.floor(Date.now() / 1000));
+  let conditionalGets = 0;
+  await page.exposeFunction("__e2eConditionalGet", () => { conditionalGets += 1; });
+  await page.addInitScript(() => {
+    const container = navigator.credentials;
+    const orig = container.get.bind(container);
+    container.get = (options) => {
+      const pending = orig(options);
+      if (options?.mediation === "conditional") {
+        const notify = Reflect.get(window, "__e2eConditionalGet");
+        if (typeof notify === "function") void notify();
+      }
+      return pending;
+    };
+  });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
   const { authenticatorId: id } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
@@ -123,6 +140,9 @@ async function authenticator(page: Page): Promise<Authenticator> {
     cdp, id, credentialId: passkey.credentialId,
     presence: async (enabled) => {
       await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: id, enabled });
+    },
+    waitForAutofill: async (count = 1) => {
+      await expect.poll(() => conditionalGets).toBeGreaterThanOrEqual(count);
     },
   };
   return current;
@@ -161,6 +181,7 @@ test.describe("Passkey sign-in (#1285 G8.8)", () => {
     await page.goto("/reports");
     await expect(page).toHaveURL(/\/login$/);
     await expect(passkeyButton(page)).toBeEnabled();
+    await auth.waitForAutofill();
 
     await auth.presence(true);
     await passkeyButton(page).click();
@@ -175,6 +196,7 @@ test.describe("Passkey sign-in (#1285 G8.8)", () => {
     await page.goto("/connect?client_id=e2e-passkey-return&scope=farm%3Aread");
     await expect(page).toHaveURL(/\/login$/);
     await expect(passkeyButton(page)).toBeEnabled();
+    await auth.waitForAutofill();
 
     await auth.presence(true);
     await passkeyButton(page).click();
@@ -218,6 +240,7 @@ test.describe("Passkey sign-in (#1285 G8.8)", () => {
     await page.goto("/reports");
     await expect(passkeyButton(page)).toBeEnabled();
     expect(requests).toHaveLength(1);
+    await auth.waitForAutofill();
 
     await auth.presence(true);
     const posted = page.waitForRequest((r) => new URL(r.url()).pathname === SIGN_IN);
