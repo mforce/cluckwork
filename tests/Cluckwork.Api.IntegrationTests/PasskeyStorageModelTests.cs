@@ -111,6 +111,7 @@ public sealed class PasskeyStorageModelTests : IDisposable
         var added = Assert.IsType<AddColumnOperation>(Assert.Single(up));
         Assert.Equal(("AspNetUsers", "PasskeySuggestedAt", typeof(DateTimeOffset), true, (object?)null),
             (added.Table, added.Name, added.ClrType, added.IsNullable, added.DefaultValue));
+        Assert.Null(added.DefaultValueSql);
     }
 }
 
