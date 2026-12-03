@@ -282,7 +282,10 @@ base = os.environ.get("PASSKEY_BASE_URL")
 for name, value in (("Passkeys__Origins__0", origin), ("PASSKEY_BASE_URL", base)):
     if not value:
         continue
-    if urlsplit(value).path:
+    value_str = str(value)
+    if value_str != value_str.strip():
+        fail.append(f"{name} must not have leading or trailing whitespace (for example https://localhost:8495)")
+    elif urlsplit(value_str).path:
         fail.append(f"{name} must be an origin with no path or trailing slash (for example https://localhost:8495)")
     else:
         ok.append(f"{name} OK ({value})")
