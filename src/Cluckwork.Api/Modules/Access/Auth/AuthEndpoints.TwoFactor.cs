@@ -99,8 +99,7 @@ public static partial class AuthEndpoints
         return result.IsSuccess ? Results.Ok(new RecoveryCodesResponse(result.Value)) : StepUpRouteProblem(result.Error);
     }
 
-    // True when the caller is an Owner and TwoFactor:RequireForOwners is on,
-    // governing the Owner grace deadline, last-factor floor, and passkey suggestion.
+    // True when the caller is an Owner and TwoFactor:RequireForOwners is on.
     internal static bool OwnerRequirementApplies(ClaimsPrincipal user, IOptions<OwnerGraceOptions> ownerGrace) =>
         ownerGrace.Value.RequireForOwners && user.IsInRole(Roles.Owner);
 

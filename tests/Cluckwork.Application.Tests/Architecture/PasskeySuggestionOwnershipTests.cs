@@ -8,16 +8,18 @@ namespace Cluckwork.Application.Tests.Architecture;
 
 // #1444 (record 1282 G10.1): single owner of ApplicationUser.PasskeySuggestedAt
 // (strict single writer, maintainer decision 2026-12-03). Every reference
-// across src/ — property symbol or string token (excluding EF schema column
-// names in migrations/snapshots and IEntityTypeConfiguration<ApplicationUser>) —
-// must sit in PasskeySuggestionService, and every member that reads or writes it
-// must call RequireTenant(accountId) as an unconditional top-level statement in
-// the member body before its first reference.
+// across src/ — property symbol or string token (excluding string-token EF
+// schema column names in migrations/snapshots and
+// IEntityTypeConfiguration<ApplicationUser>) — must sit in
+// PasskeySuggestionService, and every member that reads or writes it must call
+// RequireTenant(accountId) as an unconditional top-level statement in the
+// member body before its first reference.
 //
 // Not followed, by design (record 407, exclude deliberately): reflection or
-// dynamic with a computed property name, and SQL assembled from split or
-// computed column strings at runtime, are not followed statically. Runtime
-// tenant enforcement is also held by
+// dynamic with a computed property name, SQL assembled from split or computed
+// column strings at runtime, and reassigning accountId before
+// RequireTenant(accountId) are not followed statically. Runtime tenant
+// enforcement is also held by
 // SecondFactorLoginTests.PasskeySuggestion_EnforcesTenantIsolation_AndSessionAuthOnly.
 public sealed class PasskeySuggestionOwnershipTests
 {
@@ -94,7 +96,6 @@ public sealed class PasskeySuggestionOwnershipTests
             {
                 public void Configure(EntityTypeBuilder<ApplicationUser> builder)
                 {
-                    builder.Property(u => u.PasskeySuggestedAt);
                     builder.Property("PasskeySuggestedAt");
                 }
             }
@@ -122,6 +123,7 @@ public sealed class PasskeySuggestionOwnershipTests
 
             namespace Cluckwork.Infrastructure.Persistence.Migrations;
 
+            [Migration("20261203000001_AddPasskeySuggestedAtSqlProbe")]
             internal sealed class SqlProbeMigration : Migration
             {
                 protected override void Up(MigrationBuilder migrationBuilder)
@@ -131,6 +133,23 @@ public sealed class PasskeySuggestionOwnershipTests
             }
             """;
         Assert.NotEmpty(OutsideOwner(WalkFixtureSource(sqlMigration, Path.Combine("Cluckwork.Infrastructure", "Persistence", "Migrations", "20261203000001_SqlProbeMigration.cs"))));
+
+        var nameofSqlMigration = """
+            using Cluckwork.Infrastructure.Modules.Access.Identity;
+            using Microsoft.EntityFrameworkCore.Migrations;
+
+            namespace Cluckwork.Infrastructure.Persistence.Migrations;
+
+            [Migration("20261203000002_AddPasskeySuggestedAtNameofSqlProbe")]
+            internal sealed class NameofSqlProbeMigration : Migration
+            {
+                protected override void Up(MigrationBuilder migrationBuilder)
+                {
+                    migrationBuilder.Sql($"UPDATE \"AspNetUsers\" SET \"{nameof(ApplicationUser.PasskeySuggestedAt)}\" = now()");
+                }
+            }
+            """;
+        Assert.NotEmpty(OutsideOwner(WalkFixtureSource(nameofSqlMigration, Path.Combine("Cluckwork.Infrastructure", "Persistence", "Migrations", "20261203000002_NameofSqlProbeMigration.cs"))));
     }
 
     [Theory]
@@ -261,16 +280,13 @@ public sealed class PasskeySuggestionOwnershipTests
                 yield return At(text.Parent!, "ref");
         }
 
-        if (migration) yield break;
-
         foreach (var declaration in root.DescendantNodes().Where(n => n is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax))
             if (model.GetDeclaredSymbol(declaration) is IMethodSymbol declared && declared.PartialImplementationPart is null)
                 yield return new Hit("declares", "", Key(declared), file);
 
         foreach (var name in root.DescendantNodes().OfType<SimpleNameSyntax>())
         {
-            if (model.GetSymbolInfo(name).Symbol is IPropertySymbol { Name: PropertyName } property
-                && IsOnUser(property) && !TwoFactorOwnershipTests.IsEntityConfiguration(name, model))
+            if (model.GetSymbolInfo(name).Symbol is IPropertySymbol { Name: PropertyName } property && IsOnUser(property))
                 yield return At(name, "ref");
         }
 
