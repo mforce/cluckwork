@@ -81,6 +81,25 @@ public sealed class PasskeysOffTests(PasskeysOffTests.OffFactory factory) : ICla
         Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(await client.SendAsync(finish)));
     }
 
+    // #1444 (Stop 2a): while passkeys are off, GET /suggestion returns 200
+    // { suggest: false } and POST /suggestion answers 404 Passkeys.Off without
+    // writing PasskeySuggestedAt.
+    [Fact]
+    public async Task ThePasskeySuggestionRoutes_ReturnFalseOnGet_And404OffWithoutWritingOnPost_WhilePasskeysAreOff()
+    {
+        var (accountId, userId, client) = await SignedInAsync($"off-suggest-{Guid.NewGuid():N}@test.local");
+
+        var read = await client.GetAsync(PasskeysPath + "/suggestion");
+        var mark = await client.PostAsync(PasskeysPath + "/suggestion", null);
+
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        Assert.False((await read.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("suggest").GetBoolean());
+        Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(mark));
+        var suggestedAt = await factory.WithTenantScopeAsync(accountId, db => db.Users.AsNoTracking()
+            .Where(u => u.Id == userId).Select(u => u.PasskeySuggestedAt).SingleAsync());
+        Assert.Null(suggestedAt);
+    }
+
     // G8.5: a passkey is a factor while passkeys are off, so the password alone
     // gets the pending state, listing the passkey only; every passkey route
     // under /auth/login runs no ceremony and answers 404 (#1285).

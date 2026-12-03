@@ -274,6 +274,11 @@ public sealed class AuthBodyLimitTests(AuthBodyLimitFactory factory)
         var stepUpOptions = await client.PostAsJsonAsync("/api/v1/auth/step-up/passkey-options",
             new { padding = new string('a', 512) });
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, stepUpOptions.StatusCode);
+
+        // passkey suggestion mark-shown (authenticated, 512-byte cap, #1444)
+        var passkeySuggestion = await client.PostAsJsonAsync("/api/v1/auth/passkeys/suggestion",
+            new { padding = new string('a', 512) });
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, passkeySuggestion.StatusCode);
     }
 
     // #1279, #1443: an enrolled user's code is a third field, and the body still

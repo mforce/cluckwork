@@ -313,6 +313,9 @@ public sealed partial class SecondFactorLoginTests
             ["PATCH /api/v1/auth/passkeys/{id}"] = null,
             // Removal requires a single-use step-up grant, already rate-limited at step-up.
             ["DELETE /api/v1/auth/passkeys/{id}"] = null,
+            // #1444: authenticated read and write-once dismissal; checks no credential and inserts no ceremony.
+            ["GET /api/v1/auth/passkeys/suggestion"] = null,
+            ["POST /api/v1/auth/passkeys/suggestion"] = null,
         };
         var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/auth/", StringComparison.Ordinal) == true)

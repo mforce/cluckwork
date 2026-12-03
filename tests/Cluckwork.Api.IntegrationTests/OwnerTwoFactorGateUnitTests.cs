@@ -128,6 +128,8 @@ public sealed class OwnerTwoFactorGateUnitTests
     [InlineData("GET", "/api/v1/auth/passkeys/abc")]
     [InlineData("PATCH", "/api/v1/auth/passkeys/abc")]
     [InlineData("DELETE", "/api/v1/auth/passkeys/abc")]
+    [InlineData("GET", "/api/v1/auth/passkeys/suggestion")]
+    [InlineData("POST", "/api/v1/auth/passkeys/suggestion")]
     [InlineData("POST", "/api/v1/auth/step-up/passkey-options")]
     [InlineData("GET", "/api/v1/auth/change-password")]
     [InlineData("POST", "/api/v1/auth/logout/anything")]

@@ -592,6 +592,9 @@ public sealed partial class SecondFactorLoginTests
         ["StartPasskeySignIn"] = "no body; the route reads only the request's host",
         // #1443
         ["StartStepUpPasskey"] = "no body; the route reads only the session and the request's host",
+        // #1444
+        ["GetPasskeySuggestion"] = "a GET with no body",
+        ["MarkPasskeySuggested"] = "no body; the route reads only the session and the request's host",
     };
 
     // The only route under the prefixes marked as reading its body by hand.

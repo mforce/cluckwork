@@ -120,6 +120,7 @@ public static class PasskeyCredentialsServiceCollectionExtensions
         services.AddScoped<IPasskeyCredentials, PasskeyCredentials>();
         services.AddScoped<IPasskeyService, PasskeyService>();
         services.AddScoped<IStepUpCeremonies, StepUpCeremonies>();
+        services.AddScoped<IPasskeySuggestion, PasskeySuggestionService>();
         services.AddScoped<IPasskeyCeremonyPurge, PasskeyCeremonyPurge>();
         return services;
     }

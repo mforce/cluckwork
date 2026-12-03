@@ -87,6 +87,11 @@ public sealed class BodyReadingEndpointTests(CluckworkWebApplicationFactory fact
             "ListPasskeys is a GET with no body and takes HttpRequest for Host.Host only, for the list's enabled flag.",
         ["DELETE /api/v1/auth/passkeys/{id}"] =
             "RemovePasskey has no body and takes HttpResponse to rotate the refresh cookie.",
+        // #1444
+        ["GET /api/v1/auth/passkeys/suggestion"] =
+            "GetPasskeySuggestion is a GET with no body and takes HttpRequest for Host.Host only, to check Passkeys:Origins.",
+        ["POST /api/v1/auth/passkeys/suggestion"] =
+            "MarkPasskeySuggested has no body and takes HttpRequest for Host.Host only, to check Passkeys:Origins.",
         ["GET,HEAD /mcp"] =
             "The /mcp GET and HEAD answer 405 and take HttpResponse only to set the Allow header; a GET or HEAD carries no body.",
         [" /error"] =
