@@ -1326,6 +1326,49 @@ describe("Login passkey renewal around a sign-in (#1285)", () => {
     expect(mockStart).toHaveBeenCalledTimes(2);
   });
 
+  it("renews after sleep when the user types", async () => {
+    await readyWithFakeTimers();
+    const renewal = Promise.withResolvers<PasskeyCeremony>();
+    mockStart.mockReturnValueOnce(renewal.promise);
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+
+    fireEvent.change(emailField(), { target: { value: "a" } });
+    await settle(0);
+    await settle(0);
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(passkeyButton()).toBeDisabled();
+    expect(passkeyButton()).toHaveAccessibleDescription(i18n.t("auth:passkeyRenewing"));
+    expect(live()).toHaveLength(0);
+
+    fireEvent.change(emailField(), { target: { value: "ab" } });
+    await settle(10);
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    await act(async () => renewal.resolve(ceremony(2)));
+    expect(passkeyButton()).toBeEnabled();
+    expect(live().map((c) => c.publicKey)).toEqual([{ parsed: ceremony(2).options }]);
+  });
+
+  it("keeps a renewed ceremony after a refused sign-in", async () => {
+    await readyWithFakeTimers();
+    const renewal = Promise.withResolvers<PasskeyCeremony>();
+    mockStart.mockReturnValueOnce(renewal.promise);
+    await settle(RENEW_MS);
+
+    const signIn = Promise.withResolvers<string>();
+    mockPasskeyLogin.mockReturnValueOnce(signIn.promise);
+    await act(async () => fireEvent.click(passkeyButton()));
+    expect(mockPasskeyLogin).toHaveBeenCalledWith("", { ceremony: "ceremony-1", credential: { id: "modal-cred" } });
+    await act(async () => renewal.resolve(ceremony(2)));
+    const message = i18n.t("errors:Auth.PasskeyRefused");
+    await act(async () => signIn.reject(new ApiError(401, "Auth.PasskeyRefused", message)));
+    await settle(10);
+
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(passkeyButton()).toBeEnabled();
+    expect(live().map((c) => c.publicKey)).toEqual([{ parsed: ceremony(2).options }]);
+  });
+
   // The clock moved past the ceremony with no timer run, as after a sleep.
   it("opens no prompt for a ceremony the clock has expired before the expiry timer ran", async () => {
     await readyWithFakeTimers();
