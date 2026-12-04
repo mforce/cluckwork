@@ -340,7 +340,7 @@ describe("AccountPage change password with two-factor authentication (#1279)", (
     fireEvent.change(codeField()!, { target: { value: freshCode() } });
     await act(async () => { submit(); });
 
-    expect(await screen.findByText(i18n.t("auth:secondFactorIncorrect"))).toBeInTheDocument();
+    expect(await screen.findByText(`${i18n.t("auth:secondFactorIncorrect")} ${i18n.t("auth:secondFactorClockHint")}`)).toBeInTheDocument();
     expect(codeField()).toHaveValue("");
   });
 });

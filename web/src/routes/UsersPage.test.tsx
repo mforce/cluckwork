@@ -4147,7 +4147,7 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
     expect(codeField()).toHaveValue("");
 
     await act(async () => refuse(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work.")));
-    expect(await within(dialog()).findByText(i18n.t("auth:secondFactorIncorrect"))).toBeInTheDocument();
+    expect(await within(dialog()).findByText(`${i18n.t("auth:secondFactorIncorrect")} ${i18n.t("auth:secondFactorClockHint")}`)).toBeInTheDocument();
     expect(passwordField()).toHaveValue("");
     expect(codeField()).toHaveValue("");
   });

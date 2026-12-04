@@ -45,6 +45,7 @@ vi.mock("../api/cluckwork", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/cluckwork")>();
   return {
     ...actual,
+    getTwoFactorStatus: vi.fn().mockResolvedValue({ enabled: false, passkeys: 0, recoveryCodesLeft: 0 }),
     listFlocks: vi.fn(),
     listDailyEntries: vi.fn(),
     getStock: vi.fn(),
