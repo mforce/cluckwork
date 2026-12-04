@@ -11,6 +11,9 @@ public sealed class InventoryLotRepository(AppDbContext db) : IInventoryLotRepos
 {
     // Every lot stores a unit cost; costs from two denominations would be summed
     // as though they were one.
+    int ICurrencyBoundRowSource.ProbeOrder => 50;
+    Type ICurrencyBoundRowSource.EntityType => typeof(InventoryLot);
+
     Task<bool> ICurrencyBoundRowSource.AnyAsync(CancellationToken ct) =>
         db.InventoryLots.AnyAsync(ct);
 

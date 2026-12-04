@@ -10,6 +10,9 @@ public sealed class FeedUsageRepository(AppDbContext db) : IFeedUsageRepository,
     ICurrencyBoundRowSource
 {
     // Every usage stores an estimated cost.
+    int ICurrencyBoundRowSource.ProbeOrder => 60;
+    Type ICurrencyBoundRowSource.EntityType => typeof(FeedUsage);
+
     Task<bool> ICurrencyBoundRowSource.AnyAsync(CancellationToken ct) =>
         db.FeedUsages.AnyAsync(ct);
 
