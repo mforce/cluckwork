@@ -527,7 +527,7 @@ public sealed partial class SecondFactorLoginTests
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var row = await db.Users.IgnoreQueryFilters().AsNoTracking().SingleAsync(u => u.Id == user.UserId);
         var binding = new ProofBinding(row.CredentialEpoch, ProofBinding.HashStamp(row.SecurityStamp), SignIns: null);
-        var twoFactor = scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>();
+        var twoFactor = scope.ServiceProvider.GetRequiredService<SecondFactorVerifier>();
         var passkeys = scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>();
 
         var refusedNull = await TestHarness.InTransactionAsync(db, ct => twoFactor.VerifyAsync(user.AccountId, user.UserId,

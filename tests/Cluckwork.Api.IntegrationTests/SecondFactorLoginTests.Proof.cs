@@ -58,7 +58,7 @@ public sealed partial class SecondFactorLoginTests
         var commitsBefore = factory.CommitFault.Commits;
 
         var proof = new SecondFactorProof(
-            db, credentials,
+            db, ActivatorUtilities.CreateInstance<SecondFactorVerifier>(scope.ServiceProvider, credentials),
             scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>(),
             scope.ServiceProvider.GetRequiredService<AuthSecurityEventLogger>());
         var result = await proof.ProveAsync(
@@ -135,13 +135,16 @@ public sealed partial class SecondFactorLoginTests
     // the commit.
     private sealed class CancelAfterCheck(ITwoFactorCredentials inner, CancellationTokenSource cancel) : ITwoFactorCredentials
     {
-        public async Task<FactorOutcome> VerifyAsync(
-            Guid accountId, Guid userId, FactorProof proof, ProofBinding binding, CancellationToken ct)
+        public async Task<FactorOutcome> VerifyCodeAsync(
+            ApplicationUser user, SecondFactorCode code, ProofBinding binding, CancellationToken ct)
         {
-            var outcome = await inner.VerifyAsync(accountId, userId, proof, binding, ct);
+            var outcome = await inner.VerifyCodeAsync(user, code, binding, ct);
             await cancel.CancelAsync();
             return outcome;
         }
+
+        public Task RecordAcceptanceAsync(ApplicationUser user, ProofBinding binding) =>
+            inner.RecordAcceptanceAsync(user, binding);
 
         public Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
             inner.StartEnrolmentAsync(accountId, userId, ct, held);

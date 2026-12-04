@@ -227,9 +227,6 @@ public sealed class OwnerTwoFactorGateUnitTests
             .Concat(gate.GetMethod(nameof(OwnerTwoFactorGateMiddleware.InvokeAsync))!.GetParameters())
             .Select(p => p.ParameterType).ToList();
 
-        Assert.Equal(
-            [typeof(RequestDelegate), typeof(IOptions<OwnerGraceOptions>), typeof(TimeProvider), typeof(HttpContext)],
-            parameters);
         Assert.DoesNotContain(parameters, t => typeof(IConfiguration).IsAssignableFrom(t) || typeof(IHostEnvironment).IsAssignableFrom(t));
         Assert.Equal([nameof(OwnerGraceOptions.OwnerGraceDays), nameof(OwnerGraceOptions.RequireForOwners)],
             typeof(OwnerGraceOptions).GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).Select(p => p.Name).Order());

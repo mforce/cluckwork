@@ -194,7 +194,8 @@ public sealed class TwoFactorEnrolmentTests(SecondFactorFactory factory) : IDisp
     public static TheoryData<string> WriteMethods()
     {
         var methods = typeof(ITwoFactorCredentials).GetMethods().Select(m => m.Name)
-            .Where(name => name != nameof(ITwoFactorCredentials.GetStatusAsync)).ToList();
+            .Where(name => name != nameof(ITwoFactorCredentials.GetStatusAsync))
+            .Append(nameof(SecondFactorVerifier.VerifyAsync)).ToList();
         if (methods.Count < 5)
             throw new InvalidOperationException($"the walk found {methods.Count} write methods, below its floor of 5");
         return [.. methods];
@@ -205,6 +206,17 @@ public sealed class TwoFactorEnrolmentTests(SecondFactorFactory factory) : IDisp
     public async Task AWriteMethod_WithTheUserModified_Throws(string method)
     {
         var user = await SeedAsync();
+        if (method == nameof(SecondFactorVerifier.VerifyAsync))
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            (await db.Users.SingleAsync(u => u.Id == user.UserId)).DisplayName = "Unsaved";
+            var verifier = scope.ServiceProvider.GetRequiredService<SecondFactorVerifier>();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => TestHarness.InTransactionAsync(db, ct =>
+                verifier.VerifyAsync(user.AccountId, user.UserId, new FactorProof.Code(new SecondFactorCode.Totp(0)),
+                    new ProofBinding(1, "", null), ct)));
+            return;
+        }
         var write = typeof(ITwoFactorCredentials).GetMethod(method)!;
         await Assert.ThrowsAsync<InvalidOperationException>(() => InTenantAsync(user, async (credentials, db, ct) =>
         {

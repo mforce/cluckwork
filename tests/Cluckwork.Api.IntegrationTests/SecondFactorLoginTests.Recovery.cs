@@ -36,7 +36,7 @@ public sealed partial class SecondFactorLoginTests
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var credentials = scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>();
+        var credentials = scope.ServiceProvider.GetRequiredService<SecondFactorVerifier>();
         return await TestHarness.InTransactionAsync(db, ct => credentials.VerifyAsync(factor.AccountId, factor.UserId, new FactorProof.Code(code), binding, ct));
     }
 

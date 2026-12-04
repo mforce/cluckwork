@@ -187,7 +187,7 @@ internal static class FilterFreeSetSites
         new("Cluckwork.Infrastructure.Modules.Access.Identity.UserSessionControl.ReissueActingSessionAsync(ApplicationUser user, bool markSignedIn, CancellationToken ct)",
             "db.RefreshTokens", "f43e60fe",
             "by-user: db.RefreshTokens.Add of the acting session's fresh pair after a factor or password change (enrolment confirm, turn-off, a first passkey, a passkey removal, change-password); the user is read and checked by id and farm before reaching here (by UserSessionControl.ReissueActingSessionAsync(Guid, Guid, CancellationToken), or by PasswordChangeService.ChangeOwnPasswordAsync and CurrentPasswordCheck.CheckCurrentPasswordAsync before CompletePasswordChangeAsync), and NewToken copies AccountId from that row (#1277, #1279, #1280, #1284)."),
-        new("Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyCredentials.RegisterAsync(ConsumedCeremony ceremony, Guid accountId, Guid userId, string credentialJson, string name, string requestHost, CancellationToken ct)",
+        new("Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyCredentials.RegisterAsync(ConsumedCeremony ceremony, Guid accountId, Guid userId, string credentialJson, string name, string requestHost, CancellationToken ct, UserRowLock? held)",
             "db.UserPasskeys", "91e438e5",
             "by-user: db.UserPasskeys.Add of the caller's new passkey, under the user-row lock; the interceptor stamps AccountId from the resolved tenant and the composite key refuses another farm's user (#1284)."),
         new("Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyCeremonyPurge.DeleteExpiredBatchAsync(DateTimeOffset cutoff, int batchSize, CancellationToken ct)",

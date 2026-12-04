@@ -34,8 +34,7 @@ internal sealed partial class TwoFactorCredentials(
     UserManager<ApplicationUser> userManager,
     TimeProvider timeProvider,
     AuthSecurityEventLogger securityEvents,
-    IAccountRepository accounts,
-    IPasskeyCredentials passkeys) : ITwoFactorCredentials, IOwnerGraceStart
+    IAccountRepository accounts) : ITwoFactorCredentials
 {
     // Stored with every row or value: changing one makes every stored key
     // unreadable or orphaned.
@@ -67,52 +66,13 @@ internal sealed partial class TwoFactorCredentials(
             user?.SecondFactorRequiredSince, user?.PasskeyCount ?? 0);
     }
 
-    // #1281 (#1274 decision 18) — an Owner's grace start, set once. One guarded
-    // statement, as SetLanguageAsync writes the row, so it takes only its row
-    // lock and never joins a transaction. Rotating ConcurrencyStamp makes a
-    // stale full-entity save fail its concurrency check instead of clearing the
-    // value (G3.19).
-    public async Task StartAsync(Guid accountId, Guid userId, DateTimeOffset now, CancellationToken ct) =>
-        await db.Users
-            .Where(u => u.Id == userId && u.AccountId == accountId && u.SecondFactorRequiredSince == null)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(u => u.SecondFactorRequiredSince, now)
-                .SetProperty(u => u.ConcurrencyStamp, Guid.NewGuid().ToString()), ct);
-
-    // #1274 "Verifying a code", steps 1 to 6; #1282 "Checking a passkey". A
-    // refused passkey is logged by the sign-in finish that asked, at its exit.
-    public async Task<FactorOutcome> VerifyAsync(
-        Guid accountId, Guid userId, FactorProof proof, ProofBinding binding, CancellationToken ct)
-    {
-        var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
-        var kind = proof is FactorProof.Passkey ? FactorKind.Passkey : FactorKind.Authenticator;
-        if (user is null || !Admits(user, binding, kind)) return new FactorOutcome.Superseded();
-
-        // Charging a locked row would count the guess and re-lock the account.
-        if (await userManager.IsLockedOutAsync(user))
-            return new FactorOutcome.Rejected(Charged: false);
-
-        return proof switch
+    public Task<FactorOutcome> VerifyCodeAsync(ApplicationUser user, SecondFactorCode code, ProofBinding binding, CancellationToken ct) =>
+        code switch
         {
-            FactorProof.Code { Value: SecondFactorCode.Totp totp } => await VerifyTotpAsync(accountId, user, totp, binding, ct),
-            FactorProof.Code { Value: SecondFactorCode.Recovery recovery } => await VerifyRecoveryAsync(accountId, user, recovery, binding, ct),
-            FactorProof.Passkey passkey => await VerifyPasskeyAsync(user, passkey, binding, ct),
+            SecondFactorCode.Totp totp => VerifyTotpAsync(user.AccountId, user, totp, binding, ct),
+            SecondFactorCode.Recovery recovery => VerifyRecoveryAsync(user.AccountId, user, recovery, binding, ct),
             _ => throw new UnreachableException(),
         };
-    }
-
-    // Record 1282 "Checking a passkey", steps 3 to 5. A refusal is never
-    // charged and never touches the daily budget (decision 8).
-    private async Task<FactorOutcome> VerifyPasskeyAsync(
-        ApplicationUser user, FactorProof.Passkey passkey, ProofBinding binding, CancellationToken ct)
-    {
-        if (passkey.Ceremony is not { } ceremony) return new FactorOutcome.Rejected(Charged: false);
-        var outcome = await passkeys.AssertAsync(
-            ceremony, user.Id, passkey.ExpectedCredentialId, passkey.CredentialJson, passkey.RequestHost, ct);
-        return outcome is AssertionOutcome.Accepted accepted
-            ? await AcceptAsync(user, binding, recoveryCodesLeft: null, accepted.Passkey)
-            : new FactorOutcome.Rejected(Charged: false);
-    }
 
     // Steps 3 to 6 for an authenticator code.
     private async Task<FactorOutcome> VerifyTotpAsync(
@@ -172,7 +132,8 @@ internal sealed partial class TwoFactorCredentials(
         }
 
         user.SecondFactorWatermark = step;
-        return await AcceptAsync(user, binding, recoveryCodesLeft: null);
+        await RecordAcceptanceAsync(user, binding);
+        return new FactorOutcome.Accepted(null);
     }
 
     // Steps 4 to 6 for a recovery code, which never reads the key or the budget.
@@ -186,7 +147,9 @@ internal sealed partial class TwoFactorCredentials(
 
         user.SecondFactorFailures = 0;
         user.SecondFactorFailuresSince = null;
-        return await AcceptAsync(user, binding, await RecoveryCodesLeftAsync(accountId, user.Id, ct));
+        var remaining = await RecoveryCodesLeftAsync(accountId, user.Id, ct);
+        await RecordAcceptanceAsync(user, binding);
+        return new FactorOutcome.Accepted(remaining);
     }
 
     // Step 5's lockout charge, shared by both factors. AccessFailedAsync is a
@@ -200,14 +163,12 @@ internal sealed partial class TwoFactorCredentials(
     }
 
     // Step 6.
-    private async Task<FactorOutcome> AcceptAsync(
-        ApplicationUser user, ProofBinding binding, int? recoveryCodesLeft, UserPasskeyInfo? passkey = null)
+    public async Task RecordAcceptanceAsync(ApplicationUser user, ProofBinding binding)
     {
         user.AccessFailedCount = 0;
         // Decision 2: every accepted login, by either factor, ends the challenge it used.
         if (binding.SignIns is not null)
             user.SecondFactorSignIns++;
         await SaveAsync(user);
-        return new FactorOutcome.Accepted(recoveryCodesLeft, passkey);
     }
 }
