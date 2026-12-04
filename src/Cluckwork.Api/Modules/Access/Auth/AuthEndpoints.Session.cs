@@ -101,7 +101,11 @@ public static partial class AuthEndpoints
             {
                 var legacyResult = await access.RefreshAsync(legacy, accountId, ct);
                 if (legacyResult is RefreshOutcome.Issued legacyPair)
-                    return LegacyUpgradeResult(response, legacyPair.Tokens, access.RefreshTokenLifetimeDays, CookieSecure(env));
+                {
+                    var upgraded = IssueSessionResponse(response, legacyPair.Tokens, access, env);
+                    AuthCookies.ClearLegacyRefreshCookie(response, CookieSecure(env));
+                    return upgraded;
+                }
                 // A dead legacy cookie (rotated elsewhere / expired) is not
                 // this farm's to clear on the legacy name — it is not per-farm.
                 // Leave it; it is inert. Fall through to the no-cookie 401.
@@ -161,20 +165,9 @@ public static partial class AuthEndpoints
         // always match it. If it ever does not, something is wrong and we want
         // to fail closed on it.
 
-        AuthCookies.SetRefreshCookie(response, selectedAccountId, issued.Tokens.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
-        return Results.Ok(new AccessTokenResponse(issued.Tokens.AccessToken, issued.Tokens.AccessTokenExpiry));
-    }
-
-    // #532 — the legacy upgrade response: the new per-farm cookie AND the legacy
-    // delete ride the same response, so the browser ends the exchange holding
-    // exactly one refresh cookie for this farm. The legacy name remains
-    // read-only; Logout is the only other path that deletes it.
-    private static IResult LegacyUpgradeResult(
-        HttpResponse response, TokenPair pair, int lifetimeDays, bool secure)
-    {
-        AuthCookies.SetRefreshCookie(response, pair.AccountId, pair.RefreshToken, lifetimeDays, secure);
-        AuthCookies.ClearLegacyRefreshCookie(response, secure);
-        return Results.Ok(new AccessTokenResponse(pair.AccessToken, pair.AccessTokenExpiry));
+        if (issued.Tokens.AccountId != selectedAccountId)
+            throw new InvalidOperationException("Refresh returned tokens for a different farm.");
+        return IssueSessionResponse(response, issued.Tokens, access, env);
     }
 
     // #336 review — logout revokes along TWO independent axes, because the two

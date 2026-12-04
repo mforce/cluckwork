@@ -455,7 +455,7 @@ public sealed partial class SecondFactorLoginTests
     [InlineData(EnrolmentErrorCodes.NotEnabled, HttpStatusCode.Conflict)]
     public void AGrantSpendingRoutesRefusal_HasItsOwnStatus(string code, HttpStatusCode status)
     {
-        var answer = AuthEndpoints.StepUpRouteProblem(new Error(code, "refused"));
+        var answer = AuthEndpoints.AuthRouteProblem(new Error(code, "refused"));
 
         Assert.Equal((int)status, Assert.IsAssignableFrom<IStatusCodeHttpResult>(answer).StatusCode);
     }
@@ -467,7 +467,7 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public void AGrantSpendingRoutesUnmappedError_IsNeverA401()
     {
-        Assert.Throws<InvalidOperationException>(() => AuthEndpoints.StepUpRouteProblem(new Error("Users.Conflict", "unexpected")));
+        Assert.Throws<InvalidOperationException>(() => AuthEndpoints.AuthRouteProblem(new Error("Users.Conflict", "unexpected")));
     }
 
     // G2.4

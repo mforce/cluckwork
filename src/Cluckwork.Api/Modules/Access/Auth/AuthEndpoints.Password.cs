@@ -43,8 +43,7 @@ public static partial class AuthEndpoints
         // (ChangeOwnPasswordHandler returns it), not an ICurrentUser property:
         // the interface is the authorization input, and adding account
         // resolution to it would widen that surface for no gain.
-        AuthCookies.SetRefreshCookie(response, result.Value.AccountId, result.Value.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
-        return Results.Ok(new AccessTokenResponse(result.Value.AccessToken, result.Value.AccessTokenExpiry));
+        return IssueSessionResponse(response, result.Value, access, env);
     }
 
     // #308 — mints the step-up grant. Non-enumerating on failure: a wrong

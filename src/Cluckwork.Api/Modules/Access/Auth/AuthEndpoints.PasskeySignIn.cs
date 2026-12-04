@@ -29,7 +29,7 @@ public static partial class AuthEndpoints
         if (!result.IsSuccess) return LoginStepProblem(result.Error, StatusCodes.Status401Unauthorized);
 
         var (tokens, farmCode) = result.Value;
-        return SignedIn(response, tokens, access, env, new PasskeySignInResponse(tokens.AccessToken, tokens.AccessTokenExpiry, farmCode));
+        return IssueSessionResponse(response, tokens, access, env, new PasskeySignInResponse(tokens.AccessToken, tokens.AccessTokenExpiry, farmCode));
     }
 
     // An options route refuses only with Passkeys.Off or a dead challenge.
@@ -44,7 +44,7 @@ public static partial class AuthEndpoints
     // 401 when the user must sign in again, and for a refused passkey sign-in;
     // a refusal at the code step is 400, so apiFetch does not refresh and
     // resend (#1282 decision 12). refusedStatus is null where no proof is
-    // checked. An unmapped code throws, as StepUpRouteProblem does.
+    // checked. An unmapped code throws, as AuthRouteProblem does.
     private static IResult LoginStepProblem(Error error, int? refusedStatus) =>
         Results.Problem(error.Description, title: error.Code, statusCode: error.Code switch
         {

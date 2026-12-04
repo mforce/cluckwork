@@ -161,7 +161,7 @@ public static partial class AuthEndpoints
                     ["secondFactors"] = pending.SecondFactors,
                 });
 
-        return SignedIn(response, ((LoginStep.SignedIn)result.Value).Tokens, access, env);
+        return IssueSessionResponse(response, ((LoginStep.SignedIn)result.Value).Tokens, access, env);
     }
 
     private static async Task<IResult> LoginSecondFactor(
@@ -175,7 +175,7 @@ public static partial class AuthEndpoints
 
         var result = await access.CompleteSecondFactorLoginAsync(request.Challenge, input, ct);
         if (result.IsSuccess)
-            return SignedIn(response, result.Value, access, env);
+            return IssueSessionResponse(response, result.Value, access, env);
         return result.Error is RetryLaterError retry
             ? RetryLater(response, retry)
             : LoginStepProblem(result.Error, StatusCodes.Status400BadRequest);
@@ -185,12 +185,12 @@ public static partial class AuthEndpoints
     // that was just authenticated and can no longer disturb any other
     // farm's cookie. The old last-login-wins-over-every-tab behaviour is
     // gone by construction, not by a guard.
-    private static IResult SignedIn(HttpResponse response, TokenPair tokens, IAccessModule access, IWebHostEnvironment env) =>
-        SignedIn(response, tokens, access, env, new AccessTokenResponse(tokens.AccessToken, tokens.AccessTokenExpiry));
+    private static IResult IssueSessionResponse(HttpResponse response, TokenPair tokens, IAccessModule access, IWebHostEnvironment env) =>
+        IssueSessionResponse(response, tokens, access, env, new AccessTokenResponse(tokens.AccessToken, tokens.AccessTokenExpiry));
 
     // The one writer of a sign-in's refresh cookie; passkey sign-in (#1285)
     // answers its own body through it.
-    private static IResult SignedIn<TBody>(
+    private static IResult IssueSessionResponse<TBody>(
         HttpResponse response, TokenPair tokens, IAccessModule access, IWebHostEnvironment env, TBody body)
     {
         AuthCookies.SetRefreshCookie(response, tokens.AccountId, tokens.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
