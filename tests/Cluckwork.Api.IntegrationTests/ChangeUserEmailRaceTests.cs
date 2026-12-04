@@ -120,7 +120,7 @@ public sealed class ChangeUserEmailRaceTests(CluckworkWebApplicationFactory fact
     {
         using var scope = factory.Services.CreateScope();
         scope.ResolveTenantAndActor(accountId, actingUserId);
-        return await scope.ServiceProvider.GetRequiredService<IAccessModule>().ChangeUserEmailAsync(
+        return await scope.ServiceProvider.GetRequiredService<IUserAdminContract>().ChangeUserEmailAsync(
             new ChangeUserEmailCommand(userId, email, proof),
             accountId, actingUserId, CancellationToken.None);
     }

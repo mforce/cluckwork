@@ -327,7 +327,7 @@ public sealed partial class SimulationDataSeeder
     {
         var historyDays = EffectiveHistoryDays(sim);
         var i = 0;
-        for (var d = RecurringStartDay; d <= historyDays; d += RecurringCadenceDays, i++)
+        for (var d = SimulationSalesSeed.RecurringStartDay; d <= historyDays; d += SimulationSalesSeed.RecurringCadenceDays, i++)
         {
             var category = i % 2 == 0 ? "Sim Utilities" : "Sim Repairs & Maintenance";
             var flockId = i % 2 == 0 ? (Guid?)null : flockIds[i % flockIds.Count];

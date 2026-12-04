@@ -8,7 +8,7 @@ namespace Cluckwork.Application.Modules.Access.Users.AssignFlock;
 
 // #103 (spec §5.2/§5.3) — narrow a worker to assigned flocks. The FIRST
 // assignment flips the user from account-wide (grandfathered) to scoped.
-// AccessModule validates the grant before this handler looks up the worker or flock.
+// FlockAssignmentsContract validates the grant before this handler looks up the worker or flock.
 public sealed class AssignFlockHandler(
     IUserRoleAssignmentRepository assignments,
     IFlockLookup flocks,
@@ -59,7 +59,7 @@ public sealed class AssignFlockHandler(
     }
 }
 
-// AccessModule validates the grant before this handler looks up the assignment.
+// FlockAssignmentsContract validates the grant before this handler looks up the assignment.
 public sealed class UnassignFlockHandler(
     IUserRoleAssignmentRepository assignments,
     IUnitOfWork unitOfWork,

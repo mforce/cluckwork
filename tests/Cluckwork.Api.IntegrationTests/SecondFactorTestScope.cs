@@ -648,7 +648,7 @@ public abstract class SecondFactorTestScope(SecondFactorFactory factory) : IDisp
             await db.OAuthTokens.CountAsync(t => t.Subject == subject && t.Status == Statuses.Valid),
             await db.RefreshTokens.CountAsync(t => t.UserId == userId && t.RevokedAt == null)));
         using var scope = Factory.Services.CreateScope().ResolveTenantAndActor(accountId, userId);
-        var listed = await scope.ServiceProvider.GetRequiredService<IAccessModule>().ListConnectedAppsAsync(userId, CancellationToken.None);
+        var listed = await scope.ServiceProvider.GetRequiredService<IConnectedAppsContract>().ListConnectedAppsAsync(userId, CancellationToken.None);
 
         Assert.True(authorizations == 0, $"{authorizations} authorization(s) stayed valid");
         Assert.True(tokens == 0, $"{tokens} connected-app token(s) stayed valid");

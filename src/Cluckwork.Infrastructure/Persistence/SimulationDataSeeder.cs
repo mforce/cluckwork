@@ -73,7 +73,7 @@ public sealed partial class SimulationDataSeeder(
     IFarmFixture farmFixture,
     IEggOperationsModule eggs,
     IEggOperationsFixture eggsFixture,
-    ICommerceModule commerce,
+    SimulationSalesSeed sales,
     ICommerceFixture commerceFixture,
     IInventoryModule inventory,
     IInventoryFixture inventoryFixture,
@@ -94,7 +94,7 @@ public sealed partial class SimulationDataSeeder(
     // where the farm's own "today" (IFarmClock, timezone-aware) reads one
     // calendar day behind this seeder's UTC anchor — always guaranteed
     // regardless of how short Simulation:HistoryDays is configured.
-    private const int MinSentinelAgeDays = DailyEntryLockSweep.LockAfterDays + 2;
+    internal const int MinSentinelAgeDays = DailyEntryLockSweep.LockAfterDays + 2;
 
     // Shared by production history and the inventory opening purchase in the ProductionHistory and Inventory partials
     // (#243 Task 3c) — both need "how many days of history actually exist"
@@ -348,7 +348,9 @@ public sealed partial class SimulationDataSeeder(
             // Inventory before feed usage: feed usage draws down a feed lot, so
             // the item + opening purchase must exist first (#243 Task 3c).
             await SeedInventoryOperationsAsync(accountId, today, flockIds, cast, sim, ct);
-            await SeedSalesAsync(accountId, today, cast, sim, ct);
+            await sales.SeedAsync(accountId, today, await LoadSaleableGradesAsync(ct), EffectiveHistoryDays(sim),
+                () => Pick(cast.Managers, 0, cast.Owner, "Managers"),
+                index => Pick(cast.Sales, index, cast.Owner, "Sales"), ct);
             await SeedSecondAccountAsync(ct);
 
             // Deterministic lock-sweep proof: run the sweep synchronously as part
@@ -410,13 +412,13 @@ public sealed partial class SimulationDataSeeder(
                 $"Simulation seed step failed ({what}): {result.Error.Code} — {result.Error.Description}");
     }
 
-    private static void Require(Result<Guid> result, string what) =>
+    internal static void Require(Result<Guid> result, string what) =>
         Require(result.IsSuccess ? Result.Success() : Result.Failure(result.Error), what);
 
     private static void Require(Result<SubmitDailyEntryResponse> result, string what) =>
         Require(result.IsSuccess ? Result.Success() : Result.Failure(result.Error), what);
 
-    private static void Require(Result<ConfirmSaleResponse> result, string what) =>
+    internal static void Require(Result<ConfirmSaleResponse> result, string what) =>
         Require(result.IsSuccess ? Result.Success() : Result.Failure(result.Error), what);
 
     private static void Require(Result<RecordFeedUsageResponse> result, string what) =>

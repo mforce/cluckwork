@@ -183,3 +183,7 @@ Infrastructure, the Platform hub, so the inversion adds no module edge.
   `Quantity` and `QuantityBase`, or `ReferenceNumber` and `Note` turns it red.
 - Unregistering `ProductRepository` as a currency source turns
   `FarmSettingsTests.CurrencyChange_AfterAPricedProductExists_IsRefused` red.
+
+## Amendment · split adapter contracts (#1489)
+
+The adapter ports are ICatalogContract, ICustomersContract, ISalesContract and IPaymentsContract. ISalesContract declares the audit entity type. Each implementation takes its own handlers and repositories. Peer lookup and provisioning ports retain their scope.

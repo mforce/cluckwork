@@ -15,7 +15,7 @@ internal sealed class AccountUserActivation(
     IAccountRepository accounts,
     UserSessionControl sessions)
 {
-    // AccessModule spends the single-use grant before the account lock. A conflict (409)
+    // UserAdminContract spends the single-use grant before the account lock. A conflict (409)
     // or last-Owner refusal (422) leaves the grant spent, so repeating the request gets
     // 403. The Owner must confirm again. This trade-off keeps step-up outside the transaction.
     private static Error ConcurrencyConflict() => Error.Conflict(

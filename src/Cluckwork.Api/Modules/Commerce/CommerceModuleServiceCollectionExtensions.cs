@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Commerce.Catalog;
 using Cluckwork.Application.Modules.Commerce.Contracts;
 using Cluckwork.Application.Modules.Commerce.Customers;
 using Cluckwork.Application.Modules.Commerce.Customers.CreateCustomer;
@@ -79,9 +80,10 @@ internal static class CommerceModuleServiceCollectionExtensions
         services.AddScoped<ConfirmSaleHandler>();
         services.AddScoped<VoidSaleHandler>();
         services.AddScoped<RecordPaymentHandler>();
-        services.AddScoped<
-            ICommerceModule,
-            CommerceModule>();
+        services.AddScoped<ICatalogContract, CatalogContract>();
+        services.AddScoped<ICustomersContract, CustomersContract>();
+        services.AddScoped<ISalesContract, SalesContract>();
+        services.AddScoped<IPaymentsContract, PaymentsContract>();
         services.AddScoped<
             Cluckwork.Application.Modules.Commerce.Contracts.IEggUnitConversionLookup,
             Cluckwork.Application.Modules.Commerce.Catalog.EggUnitConversionLookup>();

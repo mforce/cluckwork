@@ -15,7 +15,10 @@ public sealed partial class SimulationDataSeeder
     // which stores what ActAs passes it verbatim) and lets Owner/Manager through
     // by role alone, so a SimActor built with the wrong roles changes what the
     // fixture is ALLOWED to write, not merely whose name lands on the audit row.
-    private sealed record SimActor(Guid UserId, string Email, IReadOnlyList<string> Roles);
+    internal sealed record SimActor(Guid UserId, string Email, IReadOnlyList<string> Roles)
+    {
+        internal void ActAs(CurrentUserContext currentUser) => currentUser.Resolve(UserId, Email, Roles);
+    }
 
     // The personas the fixture acts as. ReadOnly is deliberately absent: those
     // users are created (the load test signs in as them) but no phase ever picks
@@ -68,7 +71,7 @@ public sealed partial class SimulationDataSeeder
     // CurrentUserContext.Resolve stores all three values verbatim — no database
     // read, no role re-fetch — so the roles passed here are exactly the ones
     // FlockScopeGuard reads.
-    private void ActAs(SimActor actor) => currentUser.Resolve(actor.UserId, actor.Email, actor.Roles);
+    private void ActAs(SimActor actor) => actor.ActAs(currentUser);
 
     private async Task<SimCast> SeedCastAsync(
         Guid accountId, SimActor owner, SimulationOptions sim, CancellationToken ct)

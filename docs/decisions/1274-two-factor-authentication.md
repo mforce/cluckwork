@@ -5,7 +5,7 @@ Milestone 16 shipped TOTP login, enrolment, step-up and Owner recovery. The [bac
 **Status:** implemented
 **Date:** 2026-10-20
 
-The code listings and line references record the original design. Session authentication, self-service factor changes, user administration and profile changes now have separate Access ports. `AccessModule` validates step-up grants before dispatch.
+The code listings and line references record the original design. For the current adapter contracts, see the [Access contract amendment](857-access-contract.md). Session authentication, self-service factor changes, user administration and profile changes now have separate Access ports. `UserAdminContract`, `FlockAssignmentsContract`, and `SelfServiceFactorsContract` validate step-up grants through `StepUpGrantExtensions.WithGrantAsync` before dispatch.
 
 ## What happened
 

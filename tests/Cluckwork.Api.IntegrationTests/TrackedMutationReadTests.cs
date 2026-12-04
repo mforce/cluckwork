@@ -90,7 +90,7 @@ public sealed class TrackedMutationReadTests(CluckworkWebApplicationFactory fact
             [("DailyEntryRepository", "GetReadOnlyAsync")] =
                 "EggOperationsModule projects daily-entry details without mutating the entity.",
             [("SalesOrderRepository", "GetReadOnlyAsync")] =
-                "CommerceModule projects order details without mutating the entity.",
+                "SalesContract projects order details without mutating the entity.",
             [("FlockRepository", "GetReadOnlyAsync")] =
                 "FlockLookup projects lookup details; write handlers use the separate tracked reads.",
             [("FlockRepository", "GetReadOnlyForFlockScopedWriteAsync")] =
