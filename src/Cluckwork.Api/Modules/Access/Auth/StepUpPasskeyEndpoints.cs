@@ -31,6 +31,6 @@ public static class StepUpPasskeyEndpoints
         var result = await ceremonies.StartStepUpPasskeyAsync(tenant.AccountId, currentUser.UserId, http.Host.Host, ct);
         return result.IsSuccess
             ? Results.Ok(AuthEndpoints.OptionsResponse(result.Value))
-            : AuthEndpoints.StepUpRouteProblem(result.Error);
+            : AuthEndpoints.AuthRouteProblem(result.Error);
     }
 }

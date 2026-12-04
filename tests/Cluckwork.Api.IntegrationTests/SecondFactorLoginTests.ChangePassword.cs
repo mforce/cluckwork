@@ -366,18 +366,30 @@ public sealed partial class SecondFactorLoginTests
     }
 
     // G4.4 over change-password. One change lands; the other is refused as a
-    // wrong current password. Three barriers stand behind it, in the order the
-    // loser meets them: the binding (the first change moves the epoch and
-    // rotates the stamp, so VerifyAsync answers Superseded), the watermark, and the
-    // current-password re-check under the lock. The first request waits at the
-    // user-row lock until the second arrives there, so both passed
-    // CredentialEpochMiddleware on the old epoch. Without that wait, a second
-    // request that starts after the first commits is refused there as
-    // superseded (401), as CredentialEpochTests pins (#1434).
+    // wrong current password. VerifyAsync checks the binding (the first change
+    // moves the epoch and rotates the stamp), then the code watermark.
+    // The first request waits at the user-row lock until the second arrives,
+    // so both pass CredentialEpochMiddleware on the old epoch. A request that
+    // starts after the first commits is refused there as superseded (401),
+    // as CredentialEpochTests pins (#1434).
     [Fact]
     public async Task TwoConcurrentChanges_WithOneCode_ChangeThePasswordOnce()
     {
         var (session, code) = await PasswordSessionAsync("totp");
+        await AssertOneConcurrentChangeAsync(session, code!, code!);
+    }
+
+    [Fact]
+    public async Task TwoConcurrentChanges_WithDistinctRecoveryCodes_ChangeThePasswordOnce()
+    {
+        var session = await PasswordSessionAsync(enrolled: true);
+        var codes = session.Factor!.RecoveryCodes;
+        Assert.NotEqual(codes[0], codes[1]);
+        await AssertOneConcurrentChangeAsync(session, codes[0], codes[1]);
+    }
+
+    private async Task AssertOneConcurrentChangeAsync(PasswordSession session, string firstCode, string secondCode)
+    {
         var arrived = 0;
         var bothAtTheLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         factory.BeforeCommand.Arm("FOR NO KEY UPDATE", () =>
@@ -387,16 +399,19 @@ public sealed partial class SecondFactorLoginTests
             return bothAtTheLock.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }, times: 2);
 
+        var otherPassword = NewPassword + "2";
         var answers = await Task.WhenAll(
-            ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code),
-            ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code));
+            ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, firstCode),
+            ChangePasswordAsync(session.Client, TestHarness.Password, otherPassword, secondCode));
 
         Assert.True(Volatile.Read(ref arrived) == 2,
             $"{Volatile.Read(ref arrived)} of the 2 requests reached the user-row lock rendezvous; the other never arrived");
-        Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.OK);
+        var winner = Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.OK);
         var refused = Assert.Single(answers, answer => answer.StatusCode != HttpStatusCode.OK);
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (refused.StatusCode, (await ProblemOf(refused)).Title));
-        Assert.True(await PasswordSignsInAsync(session.Email, NewPassword));
+        var firstWon = winner == answers[0];
+        Assert.True(await PasswordSignsInAsync(session.Email, firstWon ? NewPassword : otherPassword));
+        Assert.False(await PasswordSignsInAsync(session.Email, firstWon ? otherPassword : NewPassword));
     }
 
     // The failed-rehash twin at change-password: the reload keeps it working.

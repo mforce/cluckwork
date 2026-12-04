@@ -47,7 +47,7 @@ internal sealed class PasskeyService(
             }
 
             var consumed = await passkeys.ConsumeAsync(ceremony, CeremonyPurpose.Registration, userId, token);
-            if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
+            if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
                 return await RefuseAsync(UserSessionControl.CredentialsSuperseded);
             if (consumed is null)
             {
@@ -55,12 +55,12 @@ internal sealed class PasskeyService(
                 return await RefuseAsync(SecondFactorErrors.PasskeyRefused);
             }
 
-            switch (await passkeys.RegisterAsync(consumed, accountId, userId, credentialJson, name, requestHost, token))
+            switch (await passkeys.RegisterAsync(consumed, accountId, userId, credentialJson, name, requestHost, token, held))
             {
                 case RegisterOutcome.LimitReached:
                     return await RefuseAsync(PasskeyLimitReached);
                 case RegisterOutcome.Registered registered:
-                    var tokens = registered.FirstFactor ? await sessions.ReissueActingSessionAsync(accountId, userId, token) : null;
+                    var tokens = registered.FirstFactor ? await sessions.ReissueActingSessionAsync(held.HeldUser(db), markSignedIn: true, token) : null;
                     await audit.WriteAsync(AuditActions.UserPasskeyRegistered, "User", userId,
                         reason: null, details: new { firstFactor = registered.FirstFactor }, ct: token);
                     await db.SaveChangesAsync(token);
@@ -95,21 +95,22 @@ internal sealed class PasskeyService(
         Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, bool keepLastFactor, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            // CurrentActingUserAsync takes the user-row lock and compares
+            // LoadLockedAsync takes the user-row lock and compares
             // credentialEpoch first, so the token's role claim behind
             // keepLastFactor is current here: ChangeUserRoleAsync bumps
             // CredentialEpoch on every real role change
             // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
-            if (await sessions.CurrentActingUserAsync(accountId, userId, credentialEpoch, token) is not { } user)
+            if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
                 return Result.Failure<TokenPair>(UserSessionControl.CredentialsSuperseded);
+            var user = held.HeldUser(db);
             if (keepLastFactor && TwoFactorCredentials.PasskeyRemovalLeavesNoFactor(
                 hasAuthenticator: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Authenticator),
                 passkeyCount: user.PasskeyCount))
                 return Result.Failure<TokenPair>(SecondFactorErrors.LastFactor);
-            if (!await passkeys.RemoveAsync(accountId, userId, credentialId, token))
+            if (!await passkeys.RemoveAsync(accountId, userId, credentialId, token, held))
                 return Result.Failure<TokenPair>(PasskeyNotFound);
 
-            var pair = await sessions.ReissueActingSessionAsync(accountId, userId, token);
+            var pair = await sessions.ReissueActingSessionAsync(user, markSignedIn: true, token);
             await audit.WriteAsync(AuditActions.UserPasskeyRemoved, "User", userId, reason: null, details: null, ct: token);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);

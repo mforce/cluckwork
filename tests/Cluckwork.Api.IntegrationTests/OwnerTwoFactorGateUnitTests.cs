@@ -13,8 +13,6 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -225,12 +223,10 @@ public sealed class OwnerTwoFactorGateUnitTests
         var gate = typeof(OwnerTwoFactorGateMiddleware);
         var parameters = gate.GetConstructors().SelectMany(c => c.GetParameters())
             .Concat(gate.GetMethod(nameof(OwnerTwoFactorGateMiddleware.InvokeAsync))!.GetParameters())
-            .Select(p => p.ParameterType).ToList();
+            .Select(p => p.ParameterType);
 
-        Assert.Equal(
-            [typeof(RequestDelegate), typeof(IOptions<OwnerGraceOptions>), typeof(TimeProvider), typeof(HttpContext)],
-            parameters);
-        Assert.DoesNotContain(parameters, t => typeof(IConfiguration).IsAssignableFrom(t) || typeof(IHostEnvironment).IsAssignableFrom(t));
+        Type[] expected = [typeof(RequestDelegate), typeof(IOptions<OwnerGraceOptions>), typeof(TimeProvider), typeof(HttpContext)];
+        Assert.Equal(expected.OrderBy(t => t.FullName), parameters.OrderBy(t => t.FullName));
         Assert.Equal([nameof(OwnerGraceOptions.OwnerGraceDays), nameof(OwnerGraceOptions.RequireForOwners)],
             typeof(OwnerGraceOptions).GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).Select(p => p.Name).Order());
     }

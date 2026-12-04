@@ -235,13 +235,7 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.UpdateUserAsync(command, tenant.AccountId, ct);
-        if (result.IsSuccess) return Results.NoContent();
-        if (result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal))
-            return Results.NotFound();
-        return result.Error.Code.EndsWith(".Conflict", StringComparison.Ordinal)
-            ? Results.Problem(result.Error.Description, statusCode: StatusCodes.Status409Conflict, title: result.Error.Code)
-            : Results.Problem(result.Error.Description, statusCode: 422, title: result.Error.Code);
+        return MapUserStateResult(await access.UpdateUserAsync(command, tenant.AccountId, ct));
     }
 
     private static async Task<IResult> SetUserPassword(
@@ -273,24 +267,7 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.SetUserPasswordAsync(command, tenant.AccountId, currentUser.UserId, ct);
-        if (result.IsSuccess) return Results.NoContent();
-        // #308/#360 — every administrative reset requires a step-up grant
-        // regardless of the target's role. A missing/invalid grant is a 403,
-        // checked before the generic NotFound/422 mapping below, so a
-        // proof-less caller cannot distinguish user ids.
-        if (result.Error.Code == StepUpErrorCodes.Required)
-            return Results.Problem(result.Error.Description, statusCode: StatusCodes.Status403Forbidden, title: result.Error.Code);
-        if (result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal))
-            return Results.NotFound();
-        // #356 — a reset can now lose a concurrency race: disable/enable rotate
-        // the target's stamps, so a SetUserPassword racing one of them fails
-        // with Users.Conflict rather than a password-policy error. Without this
-        // branch that surfaced as a 422 the SPA reads as "password rejected"
-        // (codex review of #492 round 2).
-        return result.Error.Code.EndsWith(".Conflict", StringComparison.Ordinal)
-            ? Results.Problem(result.Error.Description, statusCode: StatusCodes.Status409Conflict, title: result.Error.Code)
-            : Results.Problem(result.Error.Description, statusCode: 422, title: result.Error.Code);
+        return MapUserStateResult(await access.SetUserPasswordAsync(command, tenant.AccountId, currentUser.UserId, ct));
     }
 
     private static async Task<IResult> ChangeUserRole(
@@ -320,20 +297,7 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.ChangeUserRoleAsync(command, tenant.AccountId, currentUser.UserId, ct);
-        if (result.IsSuccess) return Results.NoContent();
-        // #308/#360 — every role change requires a step-up grant regardless of
-        // the requested role, and the actor is re-checked inside the provider's
-        // locked transaction. A missing/invalid grant, or a stale actor no
-        // longer Owner, is a 403 (authenticated, but lacking a required proof
-        // of current authorization) — distinct from the 404/409/422s below.
-        if (result.Error.Code is StepUpErrorCodes.Required or "Auth.Forbidden")
-            return Results.Problem(result.Error.Description, statusCode: StatusCodes.Status403Forbidden, title: result.Error.Code);
-        if (result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal))
-            return Results.NotFound();
-        return result.Error.Code.EndsWith(".Conflict", StringComparison.Ordinal)
-            ? Results.Problem(result.Error.Description, statusCode: StatusCodes.Status409Conflict, title: result.Error.Code)
-            : Results.Problem(result.Error.Description, statusCode: 422, title: result.Error.Code);
+        return MapUserStateResult(await access.ChangeUserRoleAsync(command, tenant.AccountId, currentUser.UserId, ct));
     }
 
     private static async Task<IResult> ChangeUserEmail(
@@ -354,19 +318,9 @@ public static partial class UserEndpoints
             return ValidationResponse.Problem(validation);
 
         var result = await access.ChangeUserEmailAsync(command, tenant.AccountId, currentUser.UserId, ct);
-        if (result.IsSuccess) return Results.NoContent();
-        if (result.Error.Code is StepUpErrorCodes.Required or "Auth.Forbidden")
-            return Results.Problem(result.Error.Description,
-                statusCode: StatusCodes.Status403Forbidden, title: result.Error.Code);
-        if (result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal))
-            return Results.NotFound();
-        if (result.Error.Code == "Users.DuplicateEmail")
-            return Results.Problem(result.Error.Description,
-                statusCode: StatusCodes.Status409Conflict, title: result.Error.Code);
-        return result.Error.Code.EndsWith(".Conflict", StringComparison.Ordinal)
-            ? Results.Problem(result.Error.Description,
-                statusCode: StatusCodes.Status409Conflict, title: result.Error.Code)
-            : Results.Problem(result.Error.Description, statusCode: 422, title: result.Error.Code);
+        if (result.IsFailure && result.Error.Code == "Users.DuplicateEmail")
+            return Results.Problem(result.Error.Description, statusCode: StatusCodes.Status409Conflict, title: result.Error.Code);
+        return MapUserStateResult(result);
     }
 
     private static async Task<IResult> DisableUser(

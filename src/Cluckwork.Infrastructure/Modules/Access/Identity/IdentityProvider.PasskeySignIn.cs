@@ -66,7 +66,7 @@ public sealed partial class IdentityProvider
                 .Select(u => new { u.CredentialEpoch, u.SecurityStamp, u.SecondFactorSignIns })
                 .SingleOrDefaultAsync(token);
             if (row is null) return Result.Failure<AcceptedSignIn<string>>(SecondFactorErrors.PasskeyRefused);
-            var outcome = await twoFactor.VerifyAsync(owner.AccountId, owner.UserId,
+            var outcome = await factorVerifier.VerifyAsync(owner.AccountId, owner.UserId,
                 new FactorProof.Passkey(consumed, credentialJson, owner.CredentialId, requestHost),
                 new ProofBinding(row.CredentialEpoch, ProofBinding.HashStamp(row.SecurityStamp), row.SecondFactorSignIns), token);
             return outcome is FactorOutcome.Accepted accepted

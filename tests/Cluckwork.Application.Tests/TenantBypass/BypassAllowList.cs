@@ -63,14 +63,14 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.RefreshAsync(string refreshToken, CancellationToken ct, Guid? expectedAccountId)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.Refresh.cs",
-            Hash = "146f491a",
+            Hash = "8a108352",
             Justification = "Refresh-token rotation reads the account to verify it is active; scoped to the token's account id, IgnoreQueryFilters because TenantContext may be unresolved during the auth handshake. #1443 widens the session-cap check to TwoFactorCredentials.SecondFactorsOf, which does not touch the account bypass.",
         },
         new()
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.CompleteSecondFactorCoreAsync(string challenge, SecondFactorInput input, CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.SecondFactor.cs",
-            Hash = "92961218",
+            Hash = "8fe865d4",
             Justification = "The login code step reads the challenge's account through AccountStateAsync to refuse a suspended farm (#579); scoped to the challenge's account id (#1278, #1285).",
         },
         new()
@@ -84,15 +84,15 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.UserRowLock.TakeAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/UserRowLock.cs",
-            Hash = "907d1c00",
+            Hash = "812436b1",
             Justification = "Raw-SQL user-row lock (SELECT 1 ... FOR NO KEY UPDATE) that every two-factor write takes first (#1274 \"Locks\"); filtered by Id AND AccountId, so it can lock only that farm's row, and it loads no entity.",
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.UserRowLock.LoadLockedAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct)",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.UserRowLock.LoadLockedAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct, int? expectedEpoch)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/UserRowLock.cs",
-            Hash = "aa84dcec",
-            Justification = "Takes TakeAsync's user-row lock, then loads that user by Id AND AccountId and reloads it, for the two-factor and passkey owners (#1274 \"Locks\", #1284).",
+            Hash = "5b76d8a1",
+            Justification = "Takes TakeAsync's user-row lock, then loads that user by Id AND AccountId and refreshes pretracked state under that lock, for the two-factor and passkey owners (#1274 \"Locks\", #1284).",
         },
         new()
         {

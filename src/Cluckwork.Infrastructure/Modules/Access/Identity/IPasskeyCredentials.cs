@@ -51,7 +51,7 @@ public interface IPasskeyCredentials
     // Inserts and never updates: a credential id stored for anyone is refused.
     Task<RegisterOutcome> RegisterAsync(
         ConsumedCeremony ceremony, Guid accountId, Guid userId, string credentialJson, string name, string requestHost,
-        CancellationToken ct);
+        CancellationToken ct, UserRowLock? held = null);
 
     Task<IReadOnlyList<PasskeySummary>> ListAsync(Guid accountId, Guid userId, CancellationToken ct);
 
@@ -59,7 +59,7 @@ public interface IPasskeyCredentials
 
     // False when the user has no such passkey. A removal bumps the epoch and
     // rotates the stamp; the caller revokes.
-    Task<bool> RemoveAsync(Guid accountId, Guid userId, byte[] credentialId, CancellationToken ct);
+    Task<bool> RemoveAsync(Guid accountId, Guid userId, byte[] credentialId, CancellationToken ct, UserRowLock? held = null);
 
     // Every passkey, without reading Data. Null when the user is not in the
     // farm. A user who had any gets the epoch bump and stamp rotation; the

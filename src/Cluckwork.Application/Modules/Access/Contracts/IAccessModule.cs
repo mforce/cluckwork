@@ -76,7 +76,7 @@ public interface IAccessModule
     // credential check: an unknown farm code or a suspended farm.
     void RecordLoginFailure();
 
-    Task<Result<TokenPair>> RefreshAsync(string refreshToken, Guid? expectedAccountId, CancellationToken ct);
+    Task<RefreshOutcome> RefreshAsync(string refreshToken, Guid? expectedAccountId, CancellationToken ct);
 
     Task<RefreshTokenRevocationOutcome> RevokeRefreshTokenAsync(
         string refreshToken, Guid? expectedAccountId, CancellationToken ct);

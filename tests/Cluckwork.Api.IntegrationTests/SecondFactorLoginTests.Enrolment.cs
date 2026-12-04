@@ -420,7 +420,7 @@ public sealed partial class SecondFactorLoginTests
     // #530: a session of farm B naming farm A's user reads nothing and changes
     // nothing, because every read and lock filters by the account as well as
     // the user. Status and the start and regenerate refusals each rest on one
-    // predicate (GetStatusAsync, ActingSessionIsCurrentAsync). Confirm is
+    // predicate (GetStatusAsync, UserRowLock.LoadLockedAsync). Confirm is
     // stopped by three at once (the user-row lock, the user query and the
     // token rows), so no single mutation turns its line red.
     [Fact]
@@ -455,15 +455,19 @@ public sealed partial class SecondFactorLoginTests
     [InlineData(EnrolmentErrorCodes.NotEnabled, HttpStatusCode.Conflict)]
     public void AGrantSpendingRoutesRefusal_HasItsOwnStatus(string code, HttpStatusCode status)
     {
-        var answer = AuthEndpoints.StepUpRouteProblem(new Error(code, "refused"));
+        var answer = AuthEndpoints.AuthRouteProblem(new Error(code, "refused"));
 
         Assert.Equal((int)status, Assert.IsAssignableFrom<IStatusCodeHttpResult>(answer).StatusCode);
     }
 
     [Fact]
+    public void UnknownConfirmEnrolmentError_Throws() =>
+        Assert.Throws<InvalidOperationException>(() => AuthEndpoints.ConfirmEnrolmentProblem(new Error("Users.Conflict", "unexpected")));
+
+    [Fact]
     public void AGrantSpendingRoutesUnmappedError_IsNeverA401()
     {
-        Assert.Throws<InvalidOperationException>(() => AuthEndpoints.StepUpRouteProblem(new Error("Users.Conflict", "unexpected")));
+        Assert.Throws<InvalidOperationException>(() => AuthEndpoints.AuthRouteProblem(new Error("Users.Conflict", "unexpected")));
     }
 
     // G2.4

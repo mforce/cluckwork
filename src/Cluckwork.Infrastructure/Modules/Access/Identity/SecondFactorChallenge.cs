@@ -1,9 +1,7 @@
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using Cluckwork.Application.Modules.Access.Contracts;
-using Microsoft.IdentityModel.Tokens;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
@@ -31,12 +29,6 @@ internal static class SecondFactorChallenge
         ApplicationUser user, IReadOnlyList<string> secondFactors, JwtOptions options, DateTimeOffset now)
     {
         var expires = now + Lifetime;
-        using var rsa = RSA.Create();
-        rsa.ImportFromPem(PemKey.Normalize(options.PrivateKeyPem));
-        var credentials = new SigningCredentials(new RsaSecurityKey(rsa), SecurityAlgorithms.RsaSha256)
-        {
-            CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
-        };
         Claim[] claims =
         [
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
@@ -45,8 +37,8 @@ internal static class SecondFactorChallenge
             new(SignInsClaim, user.SecondFactorSignIns.ToString(CultureInfo.InvariantCulture)),
             new(StampClaim, ProofBinding.HashStamp(user.SecurityStamp)),
         ];
-        var token = new JwtSecurityToken(options.Issuer, Audience, claims, now.UtcDateTime, expires.UtcDateTime, credentials);
-        return new LoginStep.SecondFactorRequired(new JwtSecurityTokenHandler().WriteToken(token), expires, secondFactors);
+        var raw = InternalJwt.Sign(options, Audience, claims, now, expires);
+        return new LoginStep.SecondFactorRequired(raw, expires, secondFactors);
     }
 
     // Null for an expired, forged or malformed challenge: all are one answer.
@@ -56,30 +48,8 @@ internal static class SecondFactorChallenge
     {
         if (string.IsNullOrEmpty(challenge) || challenge.Length > MaxLength) return null;
 
-        using var rsa = RSA.Create();
-        rsa.ImportFromPem(PemKey.Normalize(options.PublicKeyPem));
-        var parameters = new TokenValidationParameters
-        {
-            ValidIssuer = options.Issuer,
-            ValidAudience = Audience,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new RsaSecurityKey(rsa)
-            {
-                CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
-            },
-            ValidateLifetime = false,
-        };
-
-        JwtSecurityToken jwt;
-        try
-        {
-            new JwtSecurityTokenHandler().ValidateToken(challenge, parameters, out var validated);
-            jwt = (JwtSecurityToken)validated;
-        }
-        catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
-        {
-            return null;
-        }
+        var jwt = InternalJwt.Verify(options, Audience, challenge);
+        if (jwt is null) return null;
 
         if (new DateTimeOffset(jwt.ValidTo, TimeSpan.Zero) <= now) return null;
 

@@ -58,7 +58,7 @@ public sealed partial class SecondFactorLoginTests
         var commitsBefore = factory.CommitFault.Commits;
 
         var proof = new SecondFactorProof(
-            db, credentials,
+            db, ActivatorUtilities.CreateInstance<SecondFactorVerifier>(scope.ServiceProvider, credentials),
             scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>(),
             scope.ServiceProvider.GetRequiredService<AuthSecurityEventLogger>());
         var result = await proof.ProveAsync(
@@ -135,21 +135,24 @@ public sealed partial class SecondFactorLoginTests
     // the commit.
     private sealed class CancelAfterCheck(ITwoFactorCredentials inner, CancellationTokenSource cancel) : ITwoFactorCredentials
     {
-        public async Task<FactorOutcome> VerifyAsync(
-            Guid accountId, Guid userId, FactorProof proof, ProofBinding binding, CancellationToken ct)
+        public async Task<FactorOutcome> VerifyCodeAsync(
+            UserRowLock held, SecondFactorCode code, ProofBinding binding, CancellationToken ct)
         {
-            var outcome = await inner.VerifyAsync(accountId, userId, proof, binding, ct);
+            var outcome = await inner.VerifyCodeAsync(held, code, binding, ct);
             await cancel.CancelAsync();
             return outcome;
         }
 
-        public Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct) =>
-            inner.StartEnrolmentAsync(accountId, userId, ct);
+        public Task RecordAcceptanceAsync(UserRowLock held, ProofBinding binding) =>
+            inner.RecordAcceptanceAsync(held, binding);
+
+        public Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
+            inner.StartEnrolmentAsync(accountId, userId, ct, held);
 
         public async Task<ConfirmOutcome> ConfirmEnrolmentAsync(
-            Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct)
+            Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct, UserRowLock? held = null)
         {
-            var outcome = await inner.ConfirmEnrolmentAsync(accountId, userId, code, ct);
+            var outcome = await inner.ConfirmEnrolmentAsync(accountId, userId, code, ct, held);
             await cancel.CancelAsync();
             return outcome;
         }
@@ -157,10 +160,10 @@ public sealed partial class SecondFactorLoginTests
         public Task<TwoFactorStatus> GetStatusAsync(Guid accountId, Guid userId, CancellationToken ct) =>
             inner.GetStatusAsync(accountId, userId, ct);
 
-        public Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct) =>
-            inner.RegenerateRecoveryCodesAsync(accountId, userId, ct);
+        public Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
+            inner.RegenerateRecoveryCodesAsync(accountId, userId, ct, held);
 
-        public Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct) =>
-            inner.ClearAsync(accountId, userId, ct);
+        public Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
+            inner.ClearAsync(accountId, userId, ct, held);
     }
 }

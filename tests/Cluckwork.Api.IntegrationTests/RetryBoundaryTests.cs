@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
@@ -485,8 +486,7 @@ public sealed class RetryBoundaryTests : IClassFixture<RetryBoundaryFactory>, ID
             .RefreshAsync(tokens.RefreshTokenForDirectCall);
 
         // Fails CLOSED — never a success synthesised by the probe.
-        Assert.True(result.IsFailure);
-        Assert.Equal("Identity.InvalidRefreshToken", result.Error.Code);
+        Assert.Equal("Identity.InvalidRefreshToken", Assert.IsType<RefreshOutcome.Refused>(result).Error.Code);
         // Exactly one live tip: the winner's child. No fork.
         Assert.Equal(1, await LiveTokenCountAsync(accountId));
     }

@@ -48,7 +48,7 @@ public interface IIdentityProvider
     // normal mismatch impossible; the comparison remains defence-in-depth
     // against a malformed or misplaced cookie. Absent (null) is reserved for
     // headerless legacy migration and is not a mismatch.
-    Task<Result<TokenPair>> RefreshAsync(
+    Task<RefreshOutcome> RefreshAsync(
         string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null);
 
     // When expectedAccountId is present, resolve the stored token's account and
