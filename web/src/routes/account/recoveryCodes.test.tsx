@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { freshCode } from "../../test/codes";
 import { makeToken } from "../../test/jwt";
 import { getAccessToken } from "../../auth/tokenStore";
@@ -54,6 +55,18 @@ describe("while confirm is in flight", () => {
 });
 
 describe("while the codes are unsaved", () => {
+  it("copies every recovery code in display order, one per line", async () => {
+    const user = userEvent.setup();
+    const answer = await confirmPending();
+    const codes = freshCodes();
+    await act(async () => { answer.resolve({ recoveryCodes: codes }); });
+    const dialog = await codesShown(codes);
+
+    await user.click(within(dialog).getByRole("button", { name: t("copyCodesButton") }));
+    expect(await navigator.clipboard.readText()).toBe(codes.join("\n"));
+    expect(within(dialog).getByRole("status")).toHaveTextContent(t("codesCopied"));
+  });
+
   const STAY = {
     "a nav click": async () => { await leave("a nav click"); },
     "Back": async () => { await leave("a single Back"); },
