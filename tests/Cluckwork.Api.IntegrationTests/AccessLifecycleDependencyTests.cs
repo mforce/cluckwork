@@ -81,12 +81,16 @@ public sealed class AccessLifecycleDependencyTests(CluckworkWebApplicationFactor
         }
         else
         {
-            builder.Services.RemoveAll<IIdentityProvider>();
-            builder.Services.AddScoped<IIdentityProvider>(_ =>
+            foreach (var port in new[] { typeof(ISessionAuthenticationService), typeof(IUserAdministrationService),
+                typeof(IUserFactorManagementService), typeof(IUserProfileService) })
             {
-                resolutions++;
-                throw new InvalidOperationException("Identity must not be constructed");
-            });
+                builder.Services.RemoveAll(port);
+                builder.Services.AddScoped(port, _ =>
+                {
+                    resolutions++;
+                    throw new InvalidOperationException("Identity must not be constructed");
+                });
+            }
         }
         await using var app = builder.Build();
         ICliCommand command = verb switch

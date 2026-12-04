@@ -1,13 +1,22 @@
-using Cluckwork.Application.Modules.Access.Contracts;
-using System.Runtime.ExceptionServices;
 using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Common;
+using Cluckwork.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using System.Runtime.ExceptionServices;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-public sealed partial class IdentityProvider
+internal sealed class RefreshTokenRotation(
+    AppDbContext db,
+    TimeProvider timeProvider,
+    UserManager<ApplicationUser> userManager,
+    AuthSecurityEventLogger securityEvents,
+    UserSessionControl sessions,
+    IOptions<EnrolledSessionOptions> enrolledSessions,
+    IOptions<JwtOptions> jwtOptions)
 {
     public async Task<RefreshOutcome> RefreshAsync(string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null)
     {
@@ -84,8 +93,7 @@ public sealed partial class IdentityProvider
         // see a logged-out cookie presented again.
         if (stored.RevocationReason == RefreshRevocationReason.Logout)
         {
-            logger.LogWarning("{SecurityEvent} user={UserId} client={ClientIp}",
-                SecurityEvents.RefreshTokenAfterLogout, stored.UserId, ClientIp);
+            sessions.LogRefreshRefusal(SecurityEvents.RefreshTokenAfterLogout, stored.UserId, securityEvents.ClientIp);
             return new RefreshOutcome.RetiredByLogout();
         }
         if (stored.RevokedAt is not null)
@@ -120,8 +128,7 @@ public sealed partial class IdentityProvider
                 // detection is recorded even if the revoke itself throws (the
                 // catch below logs that separately as Auth.RefreshRevocationFailed
                 // and rethrows — this call still completes and returns normally).
-                logger.LogWarning("{SecurityEvent} user={UserId} client={ClientIp}",
-                    SecurityEvents.RefreshTokenReplayDetected, stored.UserId, ClientIp);
+                sessions.LogRefreshRefusal(SecurityEvents.RefreshTokenReplayDetected, stored.UserId, securityEvents.ClientIp);
                 // Merge note: #364 (on main after this branch was cut) scopes the
                 // revoke to the epoch that ISSUED the presented token. Keep that
                 // argument — the 2-arg overload still exists and still compiles,
@@ -218,7 +225,7 @@ public sealed partial class IdentityProvider
             bool durable;
             try
             {
-                durable = await MintedTokenIsDurableAsync(newHash);
+                durable = await sessions.MintedTokenIsDurableAsync(newHash);
             }
             catch (Exception) when (ex is not OperationCanceledException)
             {
@@ -234,7 +241,7 @@ public sealed partial class IdentityProvider
                 // failure path ("the claim's own status is the authoritative
                 // answer to 'did my work become durable?'"), keyed here on
                 // evidence nobody else could have produced.
-                DetachCommitted(minted, stored);
+                sessions.DetachCommitted(minted, stored);
             }
             else if (ex is DbUpdateConcurrencyException)
             {
@@ -276,7 +283,7 @@ public sealed partial class IdentityProvider
         // Roles re-read on every refresh so a demotion takes effect within one
         // access-token lifetime, not at next login.
         var roles = await userManager.GetRolesAsync(user);
-        return new RefreshOutcome.Issued(jwtTokenService.CreateTokenPair(user, [.. roles], rawToken));
+        return new RefreshOutcome.Issued(sessions.CreateTokenPair(user, [.. roles], rawToken));
     }
 
     // #176/#364/#468 — identifies five distinct states for a revoked token from

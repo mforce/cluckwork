@@ -23,7 +23,7 @@ public sealed class AuthSecurityEventLogger(
     // instance per request), but reading the accessor lazily here — rather
     // than in the constructor — keeps it honest for a hypothetical future
     // caller with no ambient HttpContext (null -> "unknown", never a throw).
-    private string ClientIp =>
+    internal string ClientIp =>
         httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
     // Fires on EVERY unsuccessful password check on either oracle — unknown

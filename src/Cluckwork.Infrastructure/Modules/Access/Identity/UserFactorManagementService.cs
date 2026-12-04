@@ -1,14 +1,18 @@
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// #1274 "Enrolling and replacing a key": the caller's own enrolment. Each
-// write runs in its own transaction outside IdempotentUnit, because a wrong
-// confirm's count must commit with its 400.
-public sealed partial class IdentityProvider
+public sealed class UserFactorManagementService(
+    AppDbContext db,
+    ITwoFactorCredentials twoFactor,
+    UserSessionControl sessions,
+    IAuditWriter audit,
+    AuthSecurityEventLogger securityEvents,
+    IPasskeyService passkeyService) : IUserFactorManagementService
 {
     private static readonly Error EnrolmentExpired =
         new(EnrolmentErrorCodes.Expired, "This setup has expired. Start again.");
@@ -85,4 +89,62 @@ public sealed partial class IdentityProvider
             await transaction.CommitAsync(token);
             return Result.Success(codes);
         }, ct);
+
+    public Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
+        Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default) =>
+        AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
+        {
+            // LoadLockedAsync takes the user-row lock and compares
+            // credentialEpoch first, so the token's role claim behind
+            // keepLastFactor is current here: ChangeUserRoleAsync bumps
+            // CredentialEpoch on every real role change
+            // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
+            if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
+                return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
+            var user = held.HeldUser(db);
+            if (keepLastFactor && TwoFactorCredentials.TurnOffLeavesNoFactor(
+                hasPasskey: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Passkey)))
+                return Result.Failure<TokenPair?>(SecondFactorErrors.OwnerCannotTurnOff);
+
+            var outcome = await twoFactor.ClearAsync(accountId, userId, token, held);
+            if (outcome == ClearOutcome.NotFound)
+                return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
+            if (outcome != ClearOutcome.Cleared)
+            {
+                await transaction.CommitAsync(token);
+                return Result.Success<TokenPair?>(null);
+            }
+
+            // Every other session and connected app ends; this one gets a fresh
+            // pair from the new epoch, as a password change does. Step-up proved
+            // both factors, so the lineage starts now (decision 8).
+            var pair = await sessions.ReissueActingSessionAsync(user, markSignedIn: true, token);
+            await audit.WriteAsync(AuditActions.UserTwoFactorDisabled, "User", userId,
+                reason: null, details: null, ct: token);
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return Result.Success<TokenPair?>(pair);
+        }, ct);
+
+    // The role, email and disable pattern: the account lock, then the actor
+
+    public Task<PasskeyCeremonyStart> StartPasskeyRegistrationAsync(
+        Guid accountId, Guid userId, string requestHost, CancellationToken ct = default) =>
+        passkeyService.StartPasskeyRegistrationAsync(accountId, userId, requestHost, ct);
+
+    public Task<Result<PasskeyRegistration>> RegisterPasskeyAsync(
+        Guid accountId, Guid userId, int credentialEpoch, Guid ceremony, string credentialJson, string name,
+        string requestHost, CancellationToken ct = default) =>
+        passkeyService.RegisterPasskeyAsync(accountId, userId, credentialEpoch, ceremony, credentialJson, name, requestHost, ct);
+
+    public Task<IReadOnlyList<PasskeySummary>> ListPasskeysAsync(Guid accountId, Guid userId, CancellationToken ct = default) =>
+        passkeyService.ListPasskeysAsync(accountId, userId, ct);
+
+    public Task<Result> RenamePasskeyAsync(
+        Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct = default) =>
+        passkeyService.RenamePasskeyAsync(accountId, userId, credentialId, name, ct);
+
+    public Task<Result<TokenPair>> RemovePasskeyAsync(
+        Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, bool keepLastFactor, CancellationToken ct = default) =>
+        passkeyService.RemovePasskeyAsync(accountId, userId, credentialEpoch, credentialId, keepLastFactor, ct);
 }

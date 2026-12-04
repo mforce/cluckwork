@@ -89,7 +89,7 @@ public sealed partial class SecondFactorLoginTests
         await SupersedeAsync(email);
 
         using var scope = factory.Services.CreateScope();
-        var result = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+        var result = await scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>()
             .CompleteSecondFactorLoginAsync(pending.Challenge, new SecondFactorInput.Code(factor.RecoveryCodes[0]));
 
         Assert.Equal(SecondFactorErrorCodes.ChallengeExpired, result.Error.Code);

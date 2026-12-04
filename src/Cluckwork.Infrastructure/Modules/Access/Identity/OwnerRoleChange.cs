@@ -1,11 +1,20 @@
 using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Farm.Accounts;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-public sealed partial class IdentityProvider
+internal sealed class OwnerRoleChange(
+    UserManager<ApplicationUser> userManager,
+    RoleManager<ApplicationRole> roleManager,
+    AppDbContext db,
+    TimeProvider timeProvider,
+    IAuditWriter audit,
+    IAccountRepository accounts,
+    UserSessionControl sessions)
 {
     // #355 — promote/demote. AmbientTransaction shape mirrors
     // ResetPasswordAndRevokeAsync: joins IdempotencyMiddleware's ambient
@@ -65,7 +74,7 @@ public sealed partial class IdentityProvider
             if (currentRoleNames.Contains(Cluckwork.Domain.Modules.Farm.Contracts.Roles.Owner)
                 && role != Cluckwork.Domain.Modules.Farm.Contracts.Roles.Owner)
             {
-                if (await CountOtherActiveOwnersAsync(accountId, userId, token) == 0)
+                if (await sessions.CountOtherActiveOwnersAsync(accountId, userId, token) == 0)
                     return Result.Failure(Error.Validation(
                         "Users.LastOwner",
                         "This is the account's last Owner — promote another user before demoting this one."));
@@ -89,9 +98,9 @@ public sealed partial class IdentityProvider
             {
                 var removed = await userManager.RemoveFromRolesAsync(user, currentRoleNames);
                 if (!removed.Succeeded)
-                    return Result.Failure(IsConcurrencyFailure(removed)
+                    return Result.Failure(IdentityErrors.IsConcurrencyFailure(removed)
                         ? Error.Conflict("Users.Conflict", "The user was modified by another request. Reload and retry.")
-                        : Error.Validation("Users.RoleChangeFailed", Describe(removed)));
+                        : Error.Validation("Users.RoleChangeFailed", IdentityErrors.Describe(removed)));
             }
 
             if (role is not null)
@@ -105,14 +114,14 @@ public sealed partial class IdentityProvider
                     var roleCreated = await roleManager.CreateAsync(
                         new ApplicationRole { Id = Guid.NewGuid(), Name = role });
                     if (!roleCreated.Succeeded)
-                        return Result.Failure(Error.Validation("Users.RoleChangeFailed", Describe(roleCreated)));
+                        return Result.Failure(Error.Validation("Users.RoleChangeFailed", IdentityErrors.Describe(roleCreated)));
                 }
 
                 var added = await userManager.AddToRoleAsync(user, role);
                 if (!added.Succeeded)
-                    return Result.Failure(IsConcurrencyFailure(added)
+                    return Result.Failure(IdentityErrors.IsConcurrencyFailure(added)
                         ? Error.Conflict("Users.Conflict", "The user was modified by another request. Reload and retry.")
-                        : Error.Validation("Users.RoleChangeFailed", Describe(added)));
+                        : Error.Validation("Users.RoleChangeFailed", IdentityErrors.Describe(added)));
             }
 
             // Rotate the TARGET's SecurityStamp. CredentialEpoch kills bearer
@@ -126,9 +135,9 @@ public sealed partial class IdentityProvider
             // the role-row mutations above, for the same reason.
             var stampRotated = await userManager.UpdateSecurityStampAsync(user);
             if (!stampRotated.Succeeded)
-                return Result.Failure(IsConcurrencyFailure(stampRotated)
+                return Result.Failure(IdentityErrors.IsConcurrencyFailure(stampRotated)
                     ? Error.Conflict("Users.Conflict", "The user was modified by another request. Reload and retry.")
-                    : Error.Validation("Users.RoleChangeFailed", Describe(stampRotated)));
+                    : Error.Validation("Users.RoleChangeFailed", IdentityErrors.Describe(stampRotated)));
 
             user.CredentialEpoch++;
             await sessions.RevokeAllActiveForUserAsync(user.Id, timeProvider.GetUtcNow(), token);

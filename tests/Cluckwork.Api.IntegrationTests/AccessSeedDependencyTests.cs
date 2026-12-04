@@ -49,12 +49,16 @@ public sealed class AccessSeedDependencyTests(CluckworkWebApplicationFactory fac
         }
         else
         {
-            builder.Services.RemoveAll<IIdentityProvider>();
-            builder.Services.AddScoped<IIdentityProvider>(_ =>
+            foreach (var port in new[] { typeof(ISessionAuthenticationService), typeof(IUserAdministrationService),
+                typeof(IUserFactorManagementService), typeof(IUserProfileService) })
             {
-                resolutions++;
-                throw new InvalidOperationException("demo must not construct Identity");
-            });
+                builder.Services.RemoveAll(port);
+                builder.Services.AddScoped(port, _ =>
+                {
+                    resolutions++;
+                    throw new InvalidOperationException("Identity must not be constructed");
+                });
+            }
         }
         await using var app = builder.Build();
         using var scope = app.Services.CreateScope();

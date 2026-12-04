@@ -98,19 +98,20 @@ public sealed partial class SecondFactorLoginTests
         using (var scope = factory.Services.CreateScope())
         {
             scope.ResolveTenantAndActor(accountId, ownerId, ownerEmail);
-            var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var userAdministration = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
+            var userFactorManagement = scope.ServiceProvider.GetRequiredService<IUserFactorManagementService>();
             var done = change switch
             {
                 "password change" => (await scope.ServiceProvider.GetRequiredService<IPasswordChangeService>().ChangeOwnPasswordAsync(accountId, factor.UserId, TestHarness.Password, NewPassword, factor.RecoveryCodes[0], passkey: null)).IsSuccess,
-                "Owner password reset" => (await identity.SetUserPasswordAsync(accountId, factor.UserId, NewPassword)).IsSuccess,
-                "disable" => (await identity.DisableUserAsync(accountId, factor.UserId, ownerId, "test")).IsSuccess,
-                "disable then enable" => (await identity.DisableUserAsync(accountId, factor.UserId, ownerId, "test")).IsSuccess
-                    && (await identity.EnableUserAsync(accountId, factor.UserId, ownerId)).IsSuccess,
+                "Owner password reset" => (await userAdministration.SetUserPasswordAsync(accountId, factor.UserId, NewPassword)).IsSuccess,
+                "disable" => (await userAdministration.DisableUserAsync(accountId, factor.UserId, ownerId, "test")).IsSuccess,
+                "disable then enable" => (await userAdministration.DisableUserAsync(accountId, factor.UserId, ownerId, "test")).IsSuccess
+                    && (await userAdministration.EnableUserAsync(accountId, factor.UserId, ownerId)).IsSuccess,
                 "suspension" => (await scope.ServiceProvider.GetRequiredService<AccountSuspensionService>().SuspendAsync(accountId, "test")).IsSuccess,
                 "authenticator replacement" => await ReplaceAuthenticatorAsync(scope, factor),
-                "turn-off" => (await identity.TurnOffTwoFactorAsync(accountId, factor.UserId,
+                "turn-off" => (await userFactorManagement.TurnOffTwoFactorAsync(accountId, factor.UserId,
                     (await FactorStateAsync(accountId, factor.UserId)).Epoch, keepLastFactor: false)).IsSuccess,
-                "Owner two-factor reset" => (await identity.ResetUserTwoFactorAsync(accountId, factor.UserId, ownerId)).IsSuccess,
+                "Owner two-factor reset" => (await userAdministration.ResetUserTwoFactorAsync(accountId, factor.UserId, ownerId)).IsSuccess,
                 _ => throw new ArgumentOutOfRangeException(nameof(change)),
             };
             Assert.True(done, change);
@@ -177,7 +178,7 @@ public sealed partial class SecondFactorLoginTests
         var tokens = await factory.LoginAsync(email);
 
         using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId))
-            Assert.True((await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+            Assert.True((await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
                 .SetUserPasswordAsync(accountId, factor.UserId, NewPassword)).IsSuccess);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await GetMeAsync(tokens.AccessToken)).StatusCode);

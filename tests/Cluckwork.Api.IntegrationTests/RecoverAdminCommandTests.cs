@@ -106,7 +106,7 @@ public sealed class RecoverAdminCommandTests : IClassFixture<BreakGlassRecoveryF
 
         // The printed one-time password must actually work, and the old one must not.
         using var scope = _factory.Services.CreateScope();
-        var idp = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var idp = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
 
         var signedIn = await idp.LoginAsync(SeedDefaults.AccountId, _factory.AdminEmail, tempPassword);
         Assert.True(signedIn.IsSuccess && signedIn.Value is LoginStep.SignedIn,
@@ -216,7 +216,7 @@ public sealed class RecoverAdminCommandTests : IClassFixture<BreakGlassRecoveryF
             .OrderByDescending(a => a.OccurredAtUtc).Select(a => a.DetailsJson).FirstAsync());
         Assert.Equal(2, System.Text.Json.JsonDocument.Parse(details!).RootElement.GetProperty("passkeysRemoved").GetInt32());
         using var scope = _factory.Services.CreateScope();
-        var signedIn = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+        var signedIn = await scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>()
             .LoginAsync(SeedDefaults.AccountId, _factory.AdminEmail, ExtractTemporaryPassword(stdout));
         Assert.True(signedIn.IsSuccess && signedIn.Value is LoginStep.SignedIn,
             "the printed temporary password should sign in with no code and no passkey");

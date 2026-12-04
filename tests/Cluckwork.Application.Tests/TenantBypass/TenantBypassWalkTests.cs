@@ -27,7 +27,7 @@ public sealed class TenantBypassWalkTests
         // disappears from the walk, the exclusion logic is eating real source.
         var known = files.Select(f => f.Replace('\\', '/'));
         Assert.Contains(known, f => f.EndsWith("src/Cluckwork.Infrastructure/Modules/EggOperations/Repositories/EggLotRepository.cs"));
-        Assert.Contains(known, f => f.EndsWith("src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.cs"));
+        Assert.Contains(known, f => f.EndsWith("src/Cluckwork.Infrastructure/Modules/Access/Identity/PasswordSignIn.cs"));
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -7,7 +8,11 @@ using Npgsql;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-public sealed partial class IdentityProvider
+internal sealed class SessionLogout(
+    AppDbContext db,
+    TimeProvider timeProvider,
+    IStepUpGrantRegistry stepUpGrants,
+    UserSessionControl sessions)
 {
     public async Task<RefreshTokenRevocationOutcome> RevokeRefreshTokenAsync(
         string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null)

@@ -1,47 +1,20 @@
 using Cluckwork.Application.Modules.Access.Contracts;
-using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-public sealed partial class IdentityProvider(
+internal sealed class PasswordSignIn(
     UserManager<ApplicationUser> userManager,
-    RoleManager<ApplicationRole> roleManager,
-    IJwtTokenService jwtTokenService,
+    IAccountUserDirectory directory,
     AppDbContext db,
+    AuthSecurityEventLogger securityEvents,
     IOptions<JwtOptions> jwtOptions,
     TimeProvider timeProvider,
-    Cluckwork.Application.Common.IAuditWriter audit,
-    IStepUpGrantRegistry stepUpGrants,
-    IHttpContextAccessor httpContextAccessor,
-    AuthSecurityEventLogger securityEvents,
-    ILogger<IdentityProvider> logger,
-    Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository accounts,
-    IAccountUserDirectory directory,
-    ITwoFactorCredentials twoFactor,
-    IPasskeyCredentials passkeys,
-    TenantContext tenant,
-    CurrentUserContext currentUser,
-    IOptions<EnrolledSessionOptions> enrolledSessions,
-    UserSessionControl sessions) : IIdentityProvider
+    UserSessionControl sessions)
 {
-    // The public IdentityProvider constructor cannot take the internal verifier type.
-    private readonly SecondFactorVerifier factorVerifier = new(db, userManager, twoFactor, passkeys);
-
-    // A control character inside the code names no farm, and Postgres refuses
-    // a NUL in a query parameter, so it never reaches the lookup. The lookup
-    // trims, so padding such as a trailing tab or newline still signs in.
-    public async Task<FarmSignIn?> ResolveFarmCodeAsync(string farmCode, CancellationToken ct = default) =>
-        !farmCode.Trim().Any(char.IsControl) && await accounts.FindBySlugAsync(farmCode, ct) is { } account
-            ? new FarmSignIn(account.Id, account.IsActive)
-            : null;
-
     public async Task<Result<LoginStep>> LoginAsync(
         Guid accountId, string email, string password, CancellationToken ct = default)
     {
@@ -173,12 +146,12 @@ public sealed partial class IdentityProvider(
             // answer: if the token this attempt minted is in the database, the
             // login succeeded — deliver it. If it is not, nothing of ours is
             // durable and the real error stands.
-            if (!await MintedTokenIsDurableAsync(tokenHash)) throw;
-            DetachCommitted(minted);
+            if (!await sessions.MintedTokenIsDurableAsync(tokenHash)) throw;
+            sessions.DetachCommitted(minted);
         }
 
         var roles = await userManager.GetRolesAsync(user);
-        return Result.Success<LoginStep>(new LoginStep.SignedIn(jwtTokenService.CreateTokenPair(user, [.. roles], rawToken)));
+        return Result.Success<LoginStep>(new LoginStep.SignedIn(sessions.CreateTokenPair(user, [.. roles], rawToken)));
     }
 
     // Shared with /auth/step-up (#308) via AccountLockout — see the note there
@@ -188,34 +161,4 @@ public sealed partial class IdentityProvider(
 
     private Task ResetFailedAccessCountAsync(ApplicationUser user, CancellationToken ct) =>
         AccountLockout.ResetFailedAccessCountAsync(userManager, db, user, ct);
-
-    // #273 — resolved per-call (never cached on the instance): IdentityProvider
-    // is scoped per REQUEST, so this is safe to read lazily, but reading it
-    // fresh here rather than in the constructor keeps the dependency honest
-    // for a caller with no ambient HttpContext (a future non-HTTP caller would
-    // just see null -> "unknown", not throw).
-    private string ClientIp =>
-        httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-
-    internal static bool IsConcurrencyFailure(IdentityResult result) =>
-        result.Errors.Any(e => e.Code == "ConcurrencyFailure");
-
-    // Owners of this account, EXCLUDING `excludingUserId`, who are not disabled.
-    // Both callers of the last-Owner guard ask the same question, and the
-    // DisabledAt exclusion is the part that is easy to omit: a naive count sees
-    // an already-disabled co-Owner as a survivor and lets the only WORKING
-    // Owner be removed.
-    private Task<int> CountOtherActiveOwnersAsync(
-        Guid accountId, Guid excludingUserId, CancellationToken token) => (
-            from userRole in db.UserRoles
-            join r in db.Roles on userRole.RoleId equals r.Id
-            join u in db.Users on userRole.UserId equals u.Id
-            where r.Name == Cluckwork.Domain.Modules.Farm.Contracts.Roles.Owner
-                && u.AccountId == accountId
-                && u.Id != excludingUserId
-                && u.DisabledAt == null
-            select u.Id).CountAsync(token);
-
-    internal static string Describe(IdentityResult result) =>
-        string.Join(" ", result.Errors.Select(e => e.Description));
 }

@@ -85,7 +85,7 @@ public sealed partial class SecondFactorLoginTests
         factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
             using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, ownerId);
-            var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var identity = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
             var done = change == "disable"
                 ? await identity.DisableUserAsync(accountId, userId, ownerId, "test")
                 : await identity.SetUserPasswordAsync(accountId, userId, NewPassword);
@@ -244,7 +244,7 @@ public sealed partial class SecondFactorLoginTests
         factory.BeforeCommand.Arm("FOR UPDATE", async () =>
         {
             using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, ownerId);
-            var done = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+            var done = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
                 .ChangeUserRoleAsync(accountId, actorId, Roles.Manager, ownerId);
             Assert.True(done.IsSuccess);
         });
@@ -284,7 +284,7 @@ public sealed partial class SecondFactorLoginTests
         using var scope = factory.Services.CreateScope().ResolveTenantAndActor(otherFarm, actingUserId);
         var result = operation switch
         {
-            "ResetTwoFactor" => await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+            "ResetTwoFactor" => await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
                 .ResetUserTwoFactorAsync(accountId, userId, actingUserId),
             "RemovePasskeys" => await scope.ServiceProvider.GetRequiredService<IPasskeyService>()
                 .RemoveUserPasskeysAsync(accountId, userId, actingUserId),

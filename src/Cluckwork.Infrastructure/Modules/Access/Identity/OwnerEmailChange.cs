@@ -1,12 +1,20 @@
 using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Farm.Accounts;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-public sealed partial class IdentityProvider
+internal sealed class OwnerEmailChange(
+    UserManager<ApplicationUser> userManager,
+    AppDbContext db,
+    TimeProvider timeProvider,
+    IAuditWriter audit,
+    IAccountRepository accounts,
+    UserSessionControl sessions)
 {
     public Task<Result> ChangeUserEmailAsync(
         Guid accountId, Guid userId, string email, Guid actingUserId, CancellationToken ct = default) =>
@@ -29,7 +37,7 @@ public sealed partial class IdentityProvider
                 return Result.Success();
 
             if (userId == actingUserId
-                && await CountOtherActiveOwnersAsync(accountId, userId, token) == 0)
+                && await sessions.CountOtherActiveOwnersAsync(accountId, userId, token) == 0)
             {
                 return Result.Failure(Error.Validation(
                     "Users.LastOwner",
@@ -96,7 +104,7 @@ public sealed partial class IdentityProvider
                 if (!stampRotated.Succeeded)
                 {
                     RestoreTrackerAfterFailure();
-                    if (IsConcurrencyFailure(stampRotated))
+                    if (IdentityErrors.IsConcurrencyFailure(stampRotated))
                         return Result.Failure(Error.Conflict(
                             "Users.Conflict", "The user was modified by another request. Reload and retry."));
                     if (stampRotated.Errors.Any(error =>
@@ -106,7 +114,7 @@ public sealed partial class IdentityProvider
                     }
 
                     return Result.Failure(Error.Validation(
-                        "Users.EmailChangeFailed", Describe(stampRotated)));
+                        "Users.EmailChangeFailed", IdentityErrors.Describe(stampRotated)));
                 }
 
                 user.CredentialEpoch++;

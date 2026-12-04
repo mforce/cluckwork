@@ -1,3 +1,4 @@
+using Cluckwork.Domain.Common;
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
@@ -664,12 +665,40 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
     // A decorator over a test double for one method, rather than mocking the
     // whole interface, so login/step-up/etc keep exercising production code
     // and only the ONE call this finding is about is faulted.
-    private sealed class RevokeRefreshTokenThrowsDecorator(IdentityProvider inner) : ForwardingIdentityProvider(inner)
+    private sealed class RevokeRefreshTokenThrowsDecorator(ISessionAuthenticationService inner) : ISessionAuthenticationService
     {
-        public override Task<RefreshTokenRevocationOutcome> RevokeRefreshTokenAsync(
+        public Task<FarmSignIn?> ResolveFarmCodeAsync(string farmCode, CancellationToken ct = default) =>
+            inner.ResolveFarmCodeAsync(farmCode, ct);
+
+        public Task<Result<LoginStep>> LoginAsync(
+            Guid accountId, string email, string password, CancellationToken ct = default) =>
+            inner.LoginAsync(accountId, email, password, ct);
+
+        public Task<Result<TokenPair>> CompleteSecondFactorLoginAsync(
+            string challenge, SecondFactorInput input, CancellationToken ct = default) =>
+            inner.CompleteSecondFactorLoginAsync(challenge, input, ct);
+
+        public Task<Result<PasskeyCeremonyStart>> StartSecondFactorPasskeyAsync(
+            string? challenge, string requestHost, CancellationToken ct = default) =>
+            inner.StartSecondFactorPasskeyAsync(challenge, requestHost, ct);
+
+        public Task<PasskeyCeremonyStart> StartPasskeySignInAsync(string requestHost, CancellationToken ct = default) =>
+            inner.StartPasskeySignInAsync(requestHost, ct);
+
+        public Task<Result<PasskeySignIn>> PasskeyLoginAsync(
+            Guid ceremony, string credentialJson, string? farmCode, string requestHost, CancellationToken ct = default) =>
+            inner.PasskeyLoginAsync(ceremony, credentialJson, farmCode, requestHost, ct);
+
+        public Task<RefreshOutcome> RefreshAsync(
             string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null) =>
-            throw new InvalidOperationException(
-                "Simulated transient DB outage (#336 review regression test).");
+            inner.RefreshAsync(refreshToken, ct, expectedAccountId);
+
+        public Task<RefreshTokenRevocationOutcome> RevokeRefreshTokenAsync(
+            string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null) =>
+            throw new InvalidOperationException("Simulated refresh-token revocation failure.");
+
+        public Task RecordLogoutAsync(Guid userId, CancellationToken ct = default) =>
+            inner.RecordLogoutAsync(userId, ct);
     }
 
     [Fact]
@@ -684,9 +713,9 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         // check must run against the SAME host as the faulted logout call.
         var faulted = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
         {
-            s.AddScoped<IdentityProvider>();
-            s.AddScoped<IIdentityProvider>(sp =>
-                new RevokeRefreshTokenThrowsDecorator(sp.GetRequiredService<IdentityProvider>()));
+            var original = s.Single(d => d.ServiceType == typeof(ISessionAuthenticationService));
+            s.AddScoped<ISessionAuthenticationService>(sp =>
+                new RevokeRefreshTokenThrowsDecorator((ISessionAuthenticationService)original.ImplementationFactory!(sp)));
         }));
 
         var owner = faulted.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });
@@ -809,31 +838,13 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         var timeProvider = services.GetRequiredService<TimeProvider>();
         var registry = new PersistentStepUpGrantRegistry(
             new InProcessClaimOnceStore(timeProvider), db);
-        var provider = new IdentityProvider(
-            userManager,
-            services.GetRequiredService<RoleManager<ApplicationRole>>(),
-            services.GetRequiredService<IJwtTokenService>(),
-            db,
-            services.GetRequiredService<IOptions<JwtOptions>>(),
-            timeProvider,
-            services.GetRequiredService<IAuditWriter>(),
-            registry,
-            services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>(),
-            services.GetRequiredService<AuthSecurityEventLogger>(),
-            services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<IdentityProvider>>(),
-            services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
-            new AccountUserDirectory(db, services.GetRequiredService<ILookupNormalizer>()),
-            services.GetRequiredService<ITwoFactorCredentials>(),
-            services.GetRequiredService<IPasskeyCredentials>(),
-            services.GetRequiredService<TenantContext>(),
-            services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>(),
+        var provider = new SessionLogout(db, timeProvider, registry,
             new UserSessionControl(db, userManager,
                 services.GetRequiredService<IJwtTokenService>(),
                 services.GetRequiredService<IOptions<JwtOptions>>(),
                 timeProvider,
                 services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
-                services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<IdentityProvider>>()));
+                services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>()));
 
         var beforeRevoke = timeProvider.GetUtcNow();
 

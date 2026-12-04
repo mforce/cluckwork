@@ -23,7 +23,7 @@ public sealed class AdminRecoveryService(
     TenantContext tenant,
     CurrentUserContext currentUser,
     UserManager<ApplicationUser> userManager,
-    IIdentityProvider identity,
+    IUserAdministrationService identity,
     IAccountRepository accounts,
     ITwoFactorCredentials twoFactor,
     IPasskeyCredentials passkeys)

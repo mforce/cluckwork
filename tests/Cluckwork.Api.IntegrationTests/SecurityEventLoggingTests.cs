@@ -6,7 +6,6 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -312,7 +311,7 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
         var interceptor = new ThrowingRefreshTokenUpdateInterceptor();
         await using var db = InterceptedDbContext(interceptor);
 
-        var provider = IdentityProviderOn(db, services);
+        var provider = ActivatorUtilities.CreateInstance<RefreshTokenRotation>(services, db, SessionsOn(db, services));
 
         var rawRefreshToken = tokens.RefreshTokenForDirectCall;
 
@@ -354,7 +353,7 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
         var interceptor = new ThrowingRefreshTokenUpdateInterceptor();
         await using var db = InterceptedDbContext(interceptor);
 
-        var provider = IdentityProviderOn(db, services);
+        var provider = ActivatorUtilities.CreateInstance<RefreshTokenRotation>(services, db, SessionsOn(db, services));
 
         var rawRefreshToken = tokens.RefreshTokenForDirectCall;
 
@@ -396,7 +395,7 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
 
         var interceptor = new ThrowingRefreshTokenUpdateInterceptor { FailReadsInstead = true };
         await using var db = InterceptedDbContext(interceptor);
-        var provider = IdentityProviderOn(db, scope.ServiceProvider);
+        var provider = ActivatorUtilities.CreateInstance<SessionLogout>(scope.ServiceProvider, db, SessionsOn(db, scope.ServiceProvider));
 
         interceptor.Armed = true;
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -423,7 +422,7 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
 
         var interceptor = new ThrowingRefreshTokenUpdateInterceptor();
         await using var db = InterceptedDbContext(interceptor);
-        var provider = IdentityProviderOn(db, scope.ServiceProvider);
+        var provider = ActivatorUtilities.CreateInstance<SessionLogout>(scope.ServiceProvider, db, SessionsOn(db, scope.ServiceProvider));
 
         interceptor.Armed = true;
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -456,28 +455,9 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
             services.GetRequiredService<IOptions<JwtOptions>>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
-            services.GetRequiredService<ILogger<IdentityProvider>>());
+            services.GetRequiredService<ILoggerFactory>());
 
-    private static IdentityProvider IdentityProviderOn(AppDbContext db, IServiceProvider services) =>
-        new(services.GetRequiredService<UserManager<ApplicationUser>>(),
-            services.GetRequiredService<RoleManager<ApplicationRole>>(),
-            services.GetRequiredService<IJwtTokenService>(),
-            db,
-            services.GetRequiredService<IOptions<JwtOptions>>(),
-            services.GetRequiredService<TimeProvider>(),
-            services.GetRequiredService<IAuditWriter>(),
-            services.GetRequiredService<IStepUpGrantRegistry>(),
-            services.GetRequiredService<IHttpContextAccessor>(),
-            services.GetRequiredService<AuthSecurityEventLogger>(),
-            services.GetRequiredService<ILogger<IdentityProvider>>(),
-            services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
-            new AccountUserDirectory(db, services.GetRequiredService<ILookupNormalizer>()),
-            services.GetRequiredService<ITwoFactorCredentials>(),
-            services.GetRequiredService<IPasskeyCredentials>(),
-            services.GetRequiredService<TenantContext>(),
-            services.GetRequiredService<CurrentUserContext>(),
-            services.GetRequiredService<IOptions<EnrolledSessionOptions>>(),
-            SessionsOn(db, services));
+
 }
 
 [CollectionDefinition(Name)]

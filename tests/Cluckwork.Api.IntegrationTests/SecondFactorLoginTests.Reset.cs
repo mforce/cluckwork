@@ -168,7 +168,7 @@ public sealed partial class SecondFactorLoginTests
         factory.BeforeCommand.Arm("FOR UPDATE", async () =>
         {
             using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, ownerId);
-            var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var identity = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
             var done = change == "disabled"
                 ? await identity.DisableUserAsync(accountId, actorId, ownerId, "test")
                 : await identity.ChangeUserRoleAsync(accountId, actorId, Roles.Manager, ownerId);

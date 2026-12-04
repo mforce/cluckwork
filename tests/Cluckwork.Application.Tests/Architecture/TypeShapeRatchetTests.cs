@@ -43,8 +43,7 @@ public sealed class TypeShapeRatchetTests
         ["Cluckwork.Application: Cluckwork.Application.Modules.GeneralInventory.Inventory.InventoryModule"] = 13,
         ["Cluckwork.Application: Cluckwork.Application.Modules.GeneralInventory.Inventory.RecordFeedUsage.RecordFeedUsageHandler"] = 11,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Jobs.DurableJobWorker"] = 11,
-        ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.AccessModule"] = 24,
-        ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider"] = 19,
+        ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.AccessModule"] = 16,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyCredentials"] = 10,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Persistence.DemoDataSeeder"] = 13,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Persistence.SimulationDataSeeder"] = 24,
@@ -53,7 +52,6 @@ public sealed class TypeShapeRatchetTests
     private static readonly Dictionary<string, int> LegacyInterfaces = new(StringComparer.Ordinal)
     {
         ["Cluckwork.Application: Cluckwork.Application.Modules.Access.Contracts.IAccessModule"] = 44,
-        ["Cluckwork.Application: Cluckwork.Application.Modules.Access.Users.IIdentityProvider"] = 27,
         ["Cluckwork.Application: Cluckwork.Application.Modules.Commerce.Contracts.ICommerceModule"] = 27,
         ["Cluckwork.Application: Cluckwork.Application.Modules.EggOperations.Contracts.IEggOperationsModule"] = 18,
         ["Cluckwork.Application: Cluckwork.Application.Modules.Farm.Contracts.IFarmModule"] = 15,
@@ -66,7 +64,6 @@ public sealed class TypeShapeRatchetTests
         ["Cluckwork.Api: Cluckwork.Api.Modules.Access.Auth.AuthEndpoints"] = 7,
         ["Cluckwork.Api: Cluckwork.Api.Modules.Access.Users.UserEndpoints"] = 2,
         ["Cluckwork.Domain: Cluckwork.Domain.Modules.Farm.Media.ImageSanitizer"] = 5,
-        ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider"] = 13,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.TwoFactorCredentials"] = 4,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Insights.Repositories.ReportQueries"] = 2,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Persistence.SimulationDataSeeder"] = 10,
@@ -244,7 +241,7 @@ public sealed class TypeShapeRatchetTests
     [InlineData("interface", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Farm.Contracts.IFarmLookAlike", "a new small interface beside this one, in the same module")]
     [InlineData("interface", "Cluckwork.Api: IGlobalNamespace", "a new small interface beside this one, in the same module")]
     [InlineData("files", "Cluckwork.Api: Cluckwork.Api.Modules.Access.Auth.AuthEndpoints", "a new endpoints class")]
-    [InlineData("files", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider", "into a new type")]
+    [InlineData("files", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.TwoFactorCredentials", "into a new type")]
     public void Advice_FitsWhatTheTypeIs(string kind, string type, string way) => Assert.Contains(way, Advice(kind, type), StringComparison.Ordinal);
 
     internal static List<string> Evaluate(string rule, int ceiling, IReadOnlyDictionary<string, int> counts, IReadOnlyDictionary<string, int> legacy,

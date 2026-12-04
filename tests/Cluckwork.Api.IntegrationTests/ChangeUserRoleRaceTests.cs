@@ -1,7 +1,6 @@
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
-using Cluckwork.Application.Modules.Access.Users.ChangeUserRole;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -50,7 +49,7 @@ public sealed class ChangeUserRoleRaceTests(CluckworkWebApplicationFactory facto
     {
         using var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
         return (await identity.ListUsersAsync(accountId)).Single(u => u.Email == email).Id;
     }
 
@@ -81,7 +80,7 @@ public sealed class ChangeUserRoleRaceTests(CluckworkWebApplicationFactory facto
     {
         using var scope = factory.Services.CreateScope();
         scope.ResolveTenantAndActor(accountId, actingUserId);
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
         var storedRole = role == Cluckwork.Application.Modules.Access.Users.CreateUser.CreateUserValidator.WorkerRole
             ? null
             : role;
@@ -98,8 +97,8 @@ public sealed class ChangeUserRoleRaceTests(CluckworkWebApplicationFactory facto
     {
         using var scope = factory.Services.CreateScope();
         scope.ResolveTenantAndActor(accountId, actingUserId);
-        var handler = scope.ServiceProvider.GetRequiredService<ChangeUserRoleHandler>();
-        return await handler.HandleAsync(
+        var access = scope.ServiceProvider.GetRequiredService<IAccessModule>();
+        return await access.ChangeUserRoleAsync(
             new ChangeUserRoleCommand(targetUserId, role, stepUpToken),
             accountId, actingUserId, CancellationToken.None);
     }

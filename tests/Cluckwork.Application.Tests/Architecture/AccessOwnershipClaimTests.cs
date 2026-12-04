@@ -1,3 +1,4 @@
+using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Application.Modules.Access.Users;
 
 namespace Cluckwork.Application.Tests.Architecture;
@@ -7,7 +8,14 @@ public sealed class AccessOwnershipClaimTests
     // The two Identity ports left Application.Common for Access's own namespace (#1087), so Access, not the
     // Platform hub, owns them, as it owns the passkey service beside them.
     [Theory]
-    [InlineData(typeof(IIdentityProvider))]
+    [InlineData(typeof(ISessionAuthenticationService))]
+    [InlineData(typeof(SessionAuthenticationService))]
+    [InlineData(typeof(IUserAdministrationService))]
+    [InlineData(typeof(UserAdministrationService))]
+    [InlineData(typeof(IUserFactorManagementService))]
+    [InlineData(typeof(UserFactorManagementService))]
+    [InlineData(typeof(IUserProfileService))]
+    [InlineData(typeof(UserProfileService))]
     [InlineData(typeof(IStepUpGrantService))]
     [InlineData(typeof(IPasskeyService))]
     [InlineData(typeof(IPasswordChangeService))]

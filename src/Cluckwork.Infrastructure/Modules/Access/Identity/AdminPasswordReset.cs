@@ -1,11 +1,18 @@
 using Cluckwork.Application.Common;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-public sealed partial class IdentityProvider
+internal sealed class AdminPasswordReset(
+    UserManager<ApplicationUser> userManager,
+    AppDbContext db,
+    TimeProvider timeProvider,
+    IAuditWriter audit,
+    UserSessionControl sessions,
+    ITwoFactorCredentials twoFactor)
 {
     public async Task<Result> SetUserPasswordAsync(
         Guid accountId, Guid userId, string newPassword, CancellationToken ct = default)
@@ -108,9 +115,9 @@ public sealed partial class IdentityProvider
                 // lock, so an interactive loser is back to needing a fresh
                 // confirmation; the offline recover-admin verb never had one.
                 // The hedged sentence covers both.
-                return Result.Failure(IsConcurrencyFailure(reset)
+                return Result.Failure(IdentityErrors.IsConcurrencyFailure(reset)
                     ? ResetConcurrencyConflict()
-                    : Error.Validation("Users.PasswordRejected", Describe(reset)));
+                    : Error.Validation("Users.PasswordRejected", IdentityErrors.Describe(reset)));
 
             // #283 — an Owner's reset clears a pending first-run gate: the user
             // already has a working password, so there is nothing left to force.
@@ -136,4 +143,34 @@ public sealed partial class IdentityProvider
             return Result.Success();
         }, ct);
     }
+
+    public Task<Result> ResetUserTwoFactorAsync(
+        Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default) =>
+        AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
+        {
+            var actor = await sessions.LockAccountAsActiveOwnerAsync(accountId, actingUserId, token);
+            if (actor.IsFailure)
+                return actor;
+
+            switch (await twoFactor.ClearAsync(accountId, userId, token))
+            {
+                case ClearOutcome.NotFound:
+                    return Result.Failure(Error.NotFound("Users", userId));
+                case ClearOutcome.NotEnrolled:
+                    break;
+                case ClearOutcome.PendingDeleted:
+                    // An ended enrolment can be a takeover in progress, so it is audited.
+                    await audit.WriteAsync(AuditActions.UserTwoFactorReset, "User", userId,
+                        reason: null, details: new { pending = true }, ct: token);
+                    break;
+                case ClearOutcome.Cleared:
+                    await sessions.RevokeAllActiveForUserAsync(userId, timeProvider.GetUtcNow(), token);
+                    await audit.WriteAsync(AuditActions.UserTwoFactorReset, "User", userId,
+                        reason: null, details: null, ct: token);
+                    break;
+            }
+            await db.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
+            return Result.Success();
+        }, ct);
 }

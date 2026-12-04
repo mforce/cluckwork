@@ -95,7 +95,7 @@ public sealed class FirstRunAdminService(
     TenantContext tenant,
     CurrentUserContext currentUser,
     IAccountUserDirectory directory,
-    IIdentityProvider identity,
+    IUserAdministrationService identity,
     ILogger<FirstRunAdminService> logger)
 {
     // Two-int pg_advisory_lock(int, int) form (a distinct 64-bit keyspace

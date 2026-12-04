@@ -55,17 +55,15 @@ public sealed class AuditVocabularyCoverageTests
     }
 
     [Fact]
-    public void Audit_calls_in_every_part_of_IdentityProvider_are_walked()
+    public void Audit_calls_in_every_Access_identity_file_are_walked()
     {
-        // #1215: only the part holding the primary constructor declares
-        // `audit`, so these calls are walked only through partial-type pooling.
         var srcRoot = Path.Combine(RepositoryRoot, "src");
         var parts = Directory.GetFiles(
-                Path.Combine(srcRoot, "Cluckwork.Infrastructure", "Modules", "Access", "Identity"), "IdentityProvider.*.cs")
+                Path.Combine(srcRoot, "Cluckwork.Infrastructure", "Modules", "Access", "Identity"), "*.cs")
             .Where(file => StripComments(File.ReadAllText(file)).Contains("audit.WriteAsync("))
             .Select(file => Path.GetRelativePath(srcRoot, file).Replace(Path.DirectorySeparatorChar, '/'))
             .ToList();
-        Assert.True(parts.Count >= 5, $"expected at least 5 IdentityProvider parts calling audit.WriteAsync, found {parts.Count}");
+        Assert.True(parts.Count >= 5, $"expected at least 5 Access identity files calling audit.WriteAsync, found {parts.Count}");
 
         var walked = FindCallSites().Select(c => c.File).ToHashSet();
         Assert.All(parts, part => Assert.Contains(part, walked));
@@ -507,7 +505,7 @@ public sealed class AuditVocabularyCoverageTests
     //   string parameter, and the forwarder's callers were actually checked.
     private static readonly HashSet<(string File, string Parameter)> KnownIndirectActionCallSites =
     [
-        ("Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.Passwords.cs", "auditAction"),
+        ("Cluckwork.Infrastructure/Modules/Access/Identity/AdminPasswordReset.cs", "auditAction"),
     ];
 
     // Fails closed on anything but a direct AuditActions.X reference, a

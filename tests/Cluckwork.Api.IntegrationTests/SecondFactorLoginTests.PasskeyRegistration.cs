@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Access.Users;
 using System.Net;
 using System.Text.Json;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
@@ -309,7 +310,7 @@ public sealed partial class SecondFactorLoginTests
         factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
             using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, userId);
-            var done = await scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IIdentityProvider>()
+            var done = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
                 .SetUserPasswordAsync(accountId, userId, NewPassword);
             Assert.True(done.IsSuccess);
         });

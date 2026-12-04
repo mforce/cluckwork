@@ -1,6 +1,5 @@
-using Cluckwork.Application.Modules.Access.Contracts;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
@@ -8,7 +7,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-public sealed partial class IdentityProvider
+internal sealed class AccountUserEditor(
+    AppDbContext db,
+    UserManager<ApplicationUser> userManager,
+    RoleManager<ApplicationRole> roleManager,
+    IAuditWriter audit,
+    IAccountUserDirectory directory)
 {
     public Task<Result<Guid>> CreateUserAsync(
         Guid accountId, string email, string password, string? role,
@@ -62,12 +66,12 @@ public sealed partial class IdentityProvider
                     var roleCreated = await roleManager.CreateAsync(
                         new ApplicationRole { Id = Guid.NewGuid(), Name = role });
                     if (!roleCreated.Succeeded)
-                        return Result.Failure<Guid>(Error.Validation("Users.CreateFailed", Describe(roleCreated)));
+                        return Result.Failure<Guid>(Error.Validation("Users.CreateFailed", IdentityErrors.Describe(roleCreated)));
                 }
 
                 var addedToRole = await userManager.AddToRoleAsync(user, role);
                 if (!addedToRole.Succeeded)
-                    return Result.Failure<Guid>(Error.Validation("Users.CreateFailed", Describe(addedToRole)));
+                    return Result.Failure<Guid>(Error.Validation("Users.CreateFailed", IdentityErrors.Describe(addedToRole)));
             }
 
             // Same transaction as the creation (#93): the event needs its own
@@ -118,7 +122,7 @@ public sealed partial class IdentityProvider
         IdentityResult result, string email, Guid accountId, CancellationToken ct)
     {
         if (!result.Errors.Any(e => e.Code is "DuplicateUserName" or "DuplicateEmail"))
-            return Error.Validation("Users.CreateFailed", Describe(result));
+            return Error.Validation("Users.CreateFailed", IdentityErrors.Describe(result));
 
         // #532 — scoped, and it HAD to be: this runs on the duplicate path, i.e.
         // exactly when duplicates exist, and the global lookup it replaces
@@ -161,7 +165,7 @@ public sealed partial class IdentityProvider
 
     // Highest role wins, matching AuthPolicies.EffectiveRole — an Owner+ReadOnly
     // user resolves to Owner, not by insertion order.
-    private static int Rank(string? name) => name switch
+    internal static int Rank(string? name) => name switch
     {
         Cluckwork.Domain.Modules.Farm.Contracts.Roles.Owner => 4,
         Cluckwork.Domain.Modules.Farm.Contracts.Roles.Manager => 3,
@@ -169,45 +173,4 @@ public sealed partial class IdentityProvider
         Cluckwork.Domain.Modules.Farm.Contracts.Roles.ReadOnly => 1,
         _ => 0,
     };
-
-    public async Task<UserProfile?> GetUserAsync(
-        Guid accountId, Guid userId, CancellationToken ct = default)
-    {
-        var user = await db.Users
-            .Where(u => u.Id == userId && u.AccountId == accountId)
-            .Select(u => new { u.Id, u.Email, u.DisplayName, u.Language, u.PreferredStepperUnit })
-            .FirstOrDefaultAsync(ct);
-        if (user is null) return null;
-
-        var roleNames = await (
-            from userRole in db.UserRoles
-            join role in db.Roles on userRole.RoleId equals role.Id
-            where userRole.UserId == userId
-            select role.Name).ToListAsync(ct);
-        var effectiveRole = roleNames.OrderByDescending(Rank).FirstOrDefault() ?? "Worker";
-
-        return new UserProfile(
-            user.Id, user.Email!, user.DisplayName, effectiveRole, user.Language,
-            user.PreferredStepperUnit);
-    }
-
-    public async Task<Result> SetLanguageAsync(
-        Guid accountId, Guid userId, string? language, CancellationToken ct = default)
-    {
-        var affected = await db.Users
-            .Where(u => u.Id == userId && u.AccountId == accountId)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.Language, language), ct);
-        return affected == 0 ? Result.Failure(Error.NotFound("Users", userId)) : Result.Success();
-    }
-
-    // #444 — same shape as SetLanguageAsync; the caller has already confirmed a
-    // non-null unit is still an active EggUnitConversion.
-    public async Task<Result> SetStepperUnitAsync(
-        Guid accountId, Guid userId, EggUnit? unit, CancellationToken ct = default)
-    {
-        var affected = await db.Users
-            .Where(u => u.Id == userId && u.AccountId == accountId)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.PreferredStepperUnit, unit), ct);
-        return affected == 0 ? Result.Failure(Error.NotFound("Users", userId)) : Result.Success();
-    }
 }

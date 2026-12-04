@@ -4,7 +4,7 @@
 
 | from / to | Access | Farm | FlockManagement | EggOperations | Commerce | GeneralInventory | Finance | Insights | Platform |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Access | — | W (24) fk:1 | R (3) | W (1) | W (8) | — | — | — | P |
+| Access | — | W (30) fk:1 | R (3) | W (1) | W (8) | — | — | — | P |
 | Farm | — | — | — | — | R (6) | — | — | — | P |
 | FlockManagement | — | R (1) | — | R (1) fk:1 | — | — | — | — | P |
 | EggOperations | — | R (4) | W (4) | — | — | — | — | — | P |
@@ -34,7 +34,7 @@
 
 | from | to | hand-written | generated |
 |---|---|---|---|
-| Access | Farm | R | W (24) fk:1 |
+| Access | Farm | R | W (30) fk:1 |
 | Access | EggOperations | — | W (1) |
 | Access | Commerce | — | W (8) |
 | Farm | Commerce | — | R (6) |

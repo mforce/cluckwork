@@ -208,7 +208,7 @@ public sealed partial class SecondFactorLoginTests
 
         Result<TokenPair?> turnOff;
         using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(appFactor.AccountId, appFactor.UserId))
-            turnOff = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+            turnOff = await scope.ServiceProvider.GetRequiredService<IUserFactorManagementService>()
                 .TurnOffTwoFactorAsync(appFactor.AccountId, appFactor.UserId, appEpoch, keepLastFactor: true);
 
         Result<TokenPair> remove;

@@ -1,11 +1,19 @@
 using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Farm.Accounts;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-public sealed partial class IdentityProvider
+internal sealed class AccountUserActivation(
+    UserManager<ApplicationUser> userManager,
+    AppDbContext db,
+    TimeProvider timeProvider,
+    IAuditWriter audit,
+    IAccountRepository accounts,
+    UserSessionControl sessions)
 {
     // #356 — deliberately NOT the role path's bare "Reload and retry." wording.
     // Disable/enable require step-up UNCONDITIONALLY, and the grant is
@@ -71,7 +79,7 @@ public sealed partial class IdentityProvider
                 where userRole.UserId == userId && r.Name == Cluckwork.Domain.Modules.Farm.Contracts.Roles.Owner
                 select r.Name).AnyAsync(token);
             if (targetIsOwner
-                && await CountOtherActiveOwnersAsync(accountId, userId, token) == 0)
+                && await sessions.CountOtherActiveOwnersAsync(accountId, userId, token) == 0)
             {
                 // Same wording discipline as ConcurrencyConflict(): step-up is
                 // unconditional here and its grant is already spent by the time
@@ -97,9 +105,9 @@ public sealed partial class IdentityProvider
             // the SaveChangesAsync catch below handles.
             var stampRotated = await userManager.UpdateSecurityStampAsync(user);
             if (!stampRotated.Succeeded)
-                return Result.Failure(IsConcurrencyFailure(stampRotated)
+                return Result.Failure(IdentityErrors.IsConcurrencyFailure(stampRotated)
                     ? ConcurrencyConflict()
-                    : Error.Validation("Users.DisableFailed", Describe(stampRotated)));
+                    : Error.Validation("Users.DisableFailed", IdentityErrors.Describe(stampRotated)));
 
             user.CredentialEpoch++;
             await sessions.RevokeAllActiveForUserAsync(user.Id, now, token);
@@ -183,9 +191,9 @@ public sealed partial class IdentityProvider
             // stamp VALUE changed pins this line.
             var stampRotated = await userManager.UpdateSecurityStampAsync(user);
             if (!stampRotated.Succeeded)
-                return Result.Failure(IsConcurrencyFailure(stampRotated)
+                return Result.Failure(IdentityErrors.IsConcurrencyFailure(stampRotated)
                     ? ConcurrencyConflict()
-                    : Error.Validation("Users.EnableFailed", Describe(stampRotated)));
+                    : Error.Validation("Users.EnableFailed", IdentityErrors.Describe(stampRotated)));
 
             await audit.WriteAsync(AuditActions.UserEnabled, "User", user.Id,
                 reason: null, details: null, ct: token);

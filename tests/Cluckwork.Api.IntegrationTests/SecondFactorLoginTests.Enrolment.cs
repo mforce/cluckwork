@@ -233,7 +233,7 @@ public sealed partial class SecondFactorLoginTests
         using var cancel = new CancellationTokenSource();
         using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, userId))
         {
-            var identity = ActivatorUtilities.CreateInstance<IdentityProvider>(scope.ServiceProvider,
+            var identity = ActivatorUtilities.CreateInstance<UserFactorManagementService>(scope.ServiceProvider,
                 new CancelAfterCheck(scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(), cancel));
 
             var result = await identity.ConfirmTwoFactorEnrolmentAsync(accountId, userId, WrongCodeFor(start.Key), cancel.Token);
@@ -432,7 +432,7 @@ public sealed partial class SecondFactorLoginTests
         var epoch = (await FactorStateAsync(victim.AccountId, victim.UserId)).Epoch;
         var (_, otherAccount, otherUser, _, _) = await SignedInPlainAsync();
         using var scope = factory.Services.CreateScope().ResolveTenantAndActor(otherAccount, otherUser);
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<IUserFactorManagementService>();
 
         var status = await identity.GetTwoFactorStatusAsync(otherAccount, victim.UserId);
         var started = await identity.StartTwoFactorEnrolmentAsync(otherAccount, victim.UserId, epoch);
@@ -553,7 +553,7 @@ public sealed partial class SecondFactorLoginTests
         factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
             using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, ownerId);
-            var done = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+            var done = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
                 .SetUserPasswordAsync(accountId, factor.UserId, NewPassword);
             Assert.True(done.IsSuccess);
         });

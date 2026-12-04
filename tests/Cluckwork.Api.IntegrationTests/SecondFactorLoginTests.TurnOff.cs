@@ -220,7 +220,7 @@ public sealed partial class SecondFactorLoginTests
         factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
             using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, ownerId);
-            var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var identity = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
             var done = change == "disable"
                 ? await identity.DisableUserAsync(accountId, factor.UserId, ownerId, "test")
                 : await identity.SetUserPasswordAsync(accountId, factor.UserId, NewPassword);

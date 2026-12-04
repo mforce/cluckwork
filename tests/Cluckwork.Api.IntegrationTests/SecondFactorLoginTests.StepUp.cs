@@ -174,7 +174,7 @@ public sealed partial class SecondFactorLoginTests
 
         var loggedOut = await MintAsync(factor.RecoveryCodes[1]);
         using (var scope = factory.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<IIdentityProvider>().RecordLogoutAsync(factor.UserId);
+            await scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>().RecordLogoutAsync(factor.UserId);
         Assert.False((await ValidateGrantAsync(factor.AccountId, factor.UserId, loggedOut)).IsSuccess);
 
         var stamped = await MintAsync(factor.RecoveryCodes[2]);
@@ -396,7 +396,7 @@ public sealed partial class SecondFactorLoginTests
         var pending = await factory.PasswordStepAsync(email);
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => TestHarness.InTransactionAsync(db,
             _ => identity.CompleteSecondFactorLoginAsync(pending.Challenge, new SecondFactorInput.Code(WrongCode(factor)))));
@@ -432,7 +432,7 @@ public sealed partial class SecondFactorLoginTests
         var (_, factor) = await SeedEnrolledAsync();
         using var scope = factory.Services.CreateScope().ResolveTenantAndActor(factor.AccountId, factor.UserId);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<IUserFactorManagementService>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => TestHarness.InTransactionAsync(db,
             _ => identity.ConfirmTwoFactorEnrolmentAsync(factor.AccountId, factor.UserId, WrongCode(factor))));

@@ -122,7 +122,7 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         // Scoped like the two services that consume it below.
         services.AddScoped<AuthSecurityEventLogger>();
         services.AddScoped<UserSessionControl>();
-        services.AddScoped<IIdentityProvider, IdentityProvider>();
+        services.AddAccessIdentityServices();
         // #364/#857 — Scoped, like the AppDbContext it reads through.
         services.AddScoped<ICredentialEpochVerifier, CredentialEpochVerifier>();
         // #857 — Scoped, like the AppDbContext and handlers they forward to.
@@ -223,26 +223,6 @@ internal static class CluckworkIdentityServiceCollectionExtensions
             Cluckwork.Application.Modules.Access.Users.DisableUser.DisableUserValidator>();
         services.AddScoped<IValidator<SetLanguageCommand>, SetLanguageValidator>();
         services.AddScoped<IValidator<SetStepperUnitCommand>, SetStepperUnitValidator>();
-        services.AddScoped<CreateUserHandler>();
-        services.AddScoped<
-            Cluckwork.Application.Modules.Access.Users.UpdateUser.UpdateUserHandler>();
-        services.AddScoped<
-            Cluckwork.Application.Modules.Access.Users.SetUserPassword.SetUserPasswordHandler>();
-        services.AddScoped<
-            Cluckwork.Application.Modules.Access.Users.ChangeOwnPassword.ChangeOwnPasswordHandler>();
-        services.AddScoped<
-            Cluckwork.Application.Modules.Access.Users.ChangeUserRole.ChangeUserRoleHandler>();
-        services.AddScoped<
-            Cluckwork.Application.Modules.Access.Users.ChangeUserEmail.ChangeUserEmailHandler>();
-        services.AddScoped<
-            Cluckwork.Application.Modules.Access.Users.DisableUser.DisableUserHandler>();
-        services.AddScoped<
-            Cluckwork.Application.Modules.Access.Users.EnableUser.EnableUserHandler>();
-        services.AddScoped<
-            Cluckwork.Application.Modules.Access.Users.ResetUserTwoFactor.ResetUserTwoFactorHandler>();
-        services.AddScoped<
-            Cluckwork.Application.Modules.Access.Users.RemoveUserPasskeys.RemoveUserPasskeysHandler>();
-        services.AddScoped<SetLanguageHandler>();
         services.AddScoped<SetStepperUnitHandler>();
         services.AddScoped<
             Cluckwork.Application.Modules.Access.Users.AssignFlock.AssignFlockHandler>();

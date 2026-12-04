@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Api.Hosting;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Mcp;
@@ -27,6 +28,10 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
     // same scope, and keeps no provider afterwards.
     private static readonly ReviewedFactory[] Reviewed =
     [
+        new(typeof(ISessionAuthenticationService), typeof(AccessIdentityServices),
+            "constructs SessionAuthenticationService from scoped transaction owners"),
+        new(typeof(IUserAdministrationService), typeof(AccessIdentityServices),
+            "constructs UserAdministrationService from scoped transaction owners"),
         new(typeof(ICurrentUser), typeof(CluckworkIdentityServiceCollectionExtensions),
             "forwards to the same scope's CurrentUserContext"),
         new(typeof(IClaimOnceStore), typeof(SharedStateRegistration),
@@ -53,7 +58,6 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
     private static readonly ReviewedRequestReader[] ReviewedReaders =
     [
         Bridge,
-        new(typeof(IdentityProvider), "reads the caller's IP address for security-event log lines"),
         new(typeof(AuthSecurityEventLogger), "reads the caller's IP address for security-event log lines"),
     ];
 
@@ -76,6 +80,9 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
         var tools = McpToolSurface.ToolTypes(typeof(McpCallContext).Assembly.GetTypes()).SelectMany(McpToolSurface.Injections);
         var report = SecondaryScopeWalk.Walk(services,
             contracts.Select(c => ("contract", c))
+                .Concat(new[] { typeof(SessionAuthenticationService), typeof(UserAdministrationService) }
+                    .SelectMany(type => type.GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                        .SelectMany(ctor => ctor.GetParameters().Select(parameter => (type.Name, parameter.ParameterType)))))
                 .Concat(tools)
                 .Append(("bridge", typeof(McpCallContext))),
             Reviewed, ReviewedReaders);

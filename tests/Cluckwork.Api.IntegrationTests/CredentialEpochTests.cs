@@ -247,7 +247,7 @@ public sealed class CredentialEpochTests(CluckworkWebApplicationFactory factory)
         var enabledAccountId = await factory.SeedAccountWithUserAsync(enabledEmail);
 
         using var scope = factory.Services.CreateScope();
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
         // #532 — each probe must target the account its user is actually IN.
         // SeedAccountWithUserAsync mints a fresh account per call, so passing
         // SeedDefaults.AccountId made all three lookups miss and every assertion

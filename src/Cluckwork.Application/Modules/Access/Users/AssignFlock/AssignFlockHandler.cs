@@ -16,18 +16,14 @@ namespace Cluckwork.Application.Modules.Access.Users.AssignFlock;
 public sealed class AssignFlockHandler(
     IUserRoleAssignmentRepository assignments,
     IFlockLookup flocks,
-    IIdentityProvider identity,
+    IUserAdministrationService identity,
     IAccessLookup access,
     IUnitOfWork unitOfWork,
-    IAuditWriter audit,
-    IStepUpGrantService stepUp)
+    IAuditWriter audit)
 {
     public async Task<Result<Guid>> HandleAsync(
         AssignFlockCommand command, Guid accountId, Guid actingUserId, CancellationToken ct)
     {
-        var proof = await stepUp.ValidateAsync(accountId, actingUserId, command.StepUpToken, ct);
-        if (!proof.IsSuccess) return Result.Failure<Guid>(proof.Error);
-
         var userId = command.UserId;
         var flockId = command.FlockId;
 
@@ -72,15 +68,11 @@ public sealed class AssignFlockHandler(
 public sealed class UnassignFlockHandler(
     IUserRoleAssignmentRepository assignments,
     IUnitOfWork unitOfWork,
-    IAuditWriter audit,
-    IStepUpGrantService stepUp)
+    IAuditWriter audit)
 {
     public async Task<Result> HandleAsync(
         UnassignFlockCommand command, Guid accountId, Guid actingUserId, CancellationToken ct)
     {
-        var proof = await stepUp.ValidateAsync(accountId, actingUserId, command.StepUpToken, ct);
-        if (!proof.IsSuccess) return proof;
-
         var userId = command.UserId;
         var assignmentId = command.AssignmentId;
 

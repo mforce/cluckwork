@@ -1,8 +1,6 @@
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
-using Cluckwork.Application.Modules.Access.Users.DisableUser;
-using Cluckwork.Application.Modules.Access.Users.EnableUser;
 using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Domain.Common;
@@ -51,7 +49,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
     {
         using var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
         return (await identity.ListUsersAsync(accountId)).Single(u => u.Email == email).Id;
     }
 
@@ -83,8 +81,8 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
     {
         using var scope = factory.Services.CreateScope();
         scope.ResolveTenantAndActor(accountId, actingUserId);
-        var handler = scope.ServiceProvider.GetRequiredService<DisableUserHandler>();
-        return await handler.HandleAsync(
+        var access = scope.ServiceProvider.GetRequiredService<IAccessModule>();
+        return await access.DisableUserAsync(
             new DisableUserCommand(targetUserId, reason, stepUpToken), accountId, actingUserId, CancellationToken.None);
     }
 
@@ -93,8 +91,8 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
     {
         using var scope = factory.Services.CreateScope();
         scope.ResolveTenantAndActor(accountId, actingUserId);
-        var handler = scope.ServiceProvider.GetRequiredService<EnableUserHandler>();
-        return await handler.HandleAsync(
+        var access = scope.ServiceProvider.GetRequiredService<IAccessModule>();
+        return await access.EnableUserAsync(
             new EnableUserCommand(targetUserId, stepUpToken), accountId, actingUserId, CancellationToken.None);
     }
 
@@ -583,7 +581,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
         {
             using var scope = factory.Services.CreateScope();
             scope.ResolveTenantAndActor(accountId);
-            var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var identity = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
             return await identity.SetUserPasswordAsync(
                 accountId, targetId, $"Aa1!{Guid.NewGuid():N}", CancellationToken.None);
         });

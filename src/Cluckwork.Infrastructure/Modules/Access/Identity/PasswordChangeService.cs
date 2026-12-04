@@ -73,7 +73,7 @@ internal sealed class PasswordChangeService(
         foreach (var validator in userManager.PasswordValidators)
             weak.AddRange((await validator.ValidateAsync(userManager, user, newPassword)).Errors);
         if (weak.Count > 0)
-            return Result.Failure<TokenPair>(Error.Validation("Users.PasswordRejected", IdentityProvider.Describe(IdentityResult.Failed([.. weak]))));
+            return Result.Failure<TokenPair>(Error.Validation("Users.PasswordRejected", IdentityErrors.Describe(IdentityResult.Failed([.. weak]))));
 
         // Outside IdempotentUnit, so a refused outcome's charge or consumed
         // ceremony stands. A fault of the commit itself is not caught: the
@@ -107,9 +107,9 @@ internal sealed class PasswordChangeService(
         // and UserManager returns ConcurrencyFailure. Map it to the same
         // Users.Conflict every sibling write path uses, rather than telling
         // the user their new password was rejected.
-        if (IdentityProvider.IsConcurrencyFailure(changed))
-            return IdentityProvider.ResetConcurrencyConflict();
-        return Error.Validation("Users.PasswordRejected", IdentityProvider.Describe(changed));
+        if (IdentityErrors.IsConcurrencyFailure(changed))
+            return AdminPasswordReset.ResetConcurrencyConflict();
+        return Error.Validation("Users.PasswordRejected", IdentityErrors.Describe(changed));
     }
 
     private static void MarkPasswordChanged(ApplicationUser user)
