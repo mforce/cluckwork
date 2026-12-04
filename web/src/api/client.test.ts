@@ -2181,15 +2181,7 @@ describe("session generation (#310)", () => {
     expect(onUnauth).not.toHaveBeenCalled();
   });
 
-  // #648 review — CodeRabbit raised that `settledLogin()` snapshotted
-  // `loginInFlight` once, so an older login settling as stale could release a
-  // parked caller while a newer login was still queued. The helper now loops on
-  // identity instead, which is cheap and correct. But the scenario it describes
-  // is NOT reachable as described, and this test is why: the pre-send generation
-  // check means a login superseded while queued never sends and never produces a
-  // settlement a parked caller could mistake for an answer. At most one login is
-  // ever on the wire. If that check is ever relaxed, the loop stops being
-  // defensive and starts being load-bearing.
+  // #648 — A queued login checks its generation before sending, even while a request waits for sign-in.
   it("only the newest of several queued logins ever puts credentials on the wire (#438)", async () => {
     clearAccessToken();
     const refreshGate = deferred<Response>();

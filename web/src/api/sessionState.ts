@@ -102,13 +102,8 @@ export const isSessionLive = (generation: number) => session.generation === gene
 
 // #648 — session.ts clears only the flight that settled. If a newer login replaced it, wait for that one too.
 export async function settledLogin(): Promise<void> {
-  for (;;) {
-    const flight = session.loginInFlight;
-    if (!flight) return;
-    // A rejection is as much a settlement as a success, and just as stale: the
-    // caller must re-read rather than conclude anything from it.
-    await flight.catch(() => undefined);
-    if (session.loginInFlight === flight) return;
+  while (session.loginInFlight) {
+    await session.loginInFlight.catch(() => undefined);
   }
 }
 
