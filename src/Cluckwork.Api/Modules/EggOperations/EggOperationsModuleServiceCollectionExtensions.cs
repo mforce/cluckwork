@@ -53,9 +53,9 @@ internal static class EggOperationsModuleServiceCollectionExtensions
         services.AddScoped<VoidDailyEntryHandler>();
         services.AddScoped<
             Cluckwork.Application.Modules.EggOperations.DailyEntries.LockDueDailyEntries.LockDueDailyEntriesHandler>();
-        services.AddScoped<
-            Cluckwork.Application.Modules.EggOperations.Contracts.IEggOperationsModule,
-            Cluckwork.Application.Modules.EggOperations.Eggs.EggOperationsModule>();
+        services.AddScoped<IDailyEntriesContract, DailyEntriesContract>();
+        services.AddScoped<IEggGradesContract, EggGradesContract>();
+        services.AddScoped<IEggStockContract, EggStockContract>();
         services.AddScoped<IEggGradeLookup, EggGradeLookup>();
         services.AddScoped<IEggStock, EggStock>();
         services.AddScoped<IEggGradeProvisioning, EggGradeProvisioning>();

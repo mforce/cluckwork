@@ -88,7 +88,7 @@ public sealed class TrackedMutationReadTests(CluckworkWebApplicationFactory fact
             [("AccountRepository", "FindBySlugAsync")] =
                 "FarmSignInLookup resolves the farm code to Id and IsActive before a tenant exists; it never saves this Account.",
             [("DailyEntryRepository", "GetReadOnlyAsync")] =
-                "EggOperationsModule projects daily-entry details without mutating the entity.",
+                "DailyEntriesContract projects daily-entry details without mutating the entity.",
             [("SalesOrderRepository", "GetReadOnlyAsync")] =
                 "SalesContract projects order details without mutating the entity.",
             [("FlockRepository", "GetReadOnlyAsync")] =

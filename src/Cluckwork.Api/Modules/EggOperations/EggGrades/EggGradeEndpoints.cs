@@ -30,12 +30,12 @@ public static class EggGradeEndpoints
             .WithSummary("Rename a grade or change its sort order / saleability / low-stock floor. Grade type is immutable; the floor is Owner-only.")
             .RequireAuthorization(AuthPolicies.AdminOnly);
 
-        group.MapPost("/{id:guid}/deactivate", (Guid id, IEggOperationsModule eggs, TenantContext t, CancellationToken ct) => SetActive(id, false, eggs, t, ct))
+        group.MapPost("/{id:guid}/deactivate", (Guid id, IEggGradesContract eggs, TenantContext t, CancellationToken ct) => SetActive(id, false, eggs, t, ct))
             .WithName("DeactivateEggGrade")
             .WithSummary("Deactivate a grade: it leaves capture/order pickers; existing stock and history are unaffected.")
             .RequireAuthorization(AuthPolicies.AdminOnly);
 
-        group.MapPost("/{id:guid}/activate", (Guid id, IEggOperationsModule eggs, TenantContext t, CancellationToken ct) => SetActive(id, true, eggs, t, ct))
+        group.MapPost("/{id:guid}/activate", (Guid id, IEggGradesContract eggs, TenantContext t, CancellationToken ct) => SetActive(id, true, eggs, t, ct))
             .WithName("ActivateEggGrade")
             .WithSummary("Reactivate a previously deactivated grade.")
             .RequireAuthorization(AuthPolicies.AdminOnly);
@@ -44,7 +44,7 @@ public static class EggGradeEndpoints
     }
 
     private static async Task<IResult> ListEggGrades(
-        IEggOperationsModule eggs, IInsightsModule audit,
+        IEggGradesContract eggs, IInsightsModule audit,
         TenantContext tenant, CancellationToken ct,
         bool includeInactive = false)
     {
@@ -55,24 +55,24 @@ public static class EggGradeEndpoints
         // This list is unpaginated, so the batch is however many grades the
         // farm has; the lookup chunks internally rather than refusing a big one.
         var provenance = await audit.GetProvenanceAsync(
-            IEggOperationsModule.EggGradeAuditEntityType, list.Select(g => g.Id).ToList(), ct);
+            IEggGradesContract.EggGradeAuditEntityType, list.Select(g => g.Id).ToList(), ct);
         return Results.Ok(list.Select(g => ToResponse(g, provenance.GetValueOrDefault(g.Id))));
     }
 
     private static async Task<IResult> GetEggGrade(
-        Guid id, IEggOperationsModule eggs, IInsightsModule audit,
+        Guid id, IEggGradesContract eggs, IInsightsModule audit,
         TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
         var grade = await eggs.GetGradeAsync(id, ct);
         if (grade is null) return Results.NotFound();
-        var provenance = await audit.GetProvenanceAsync(IEggOperationsModule.EggGradeAuditEntityType, [id], ct);
+        var provenance = await audit.GetProvenanceAsync(IEggGradesContract.EggGradeAuditEntityType, [id], ct);
         return Results.Ok(ToResponse(grade, provenance.GetValueOrDefault(id)));
     }
 
     private static async Task<IResult> CreateEggGrade(
         CreateEggGradeRequest request,
-        IEggOperationsModule eggs,
+        IEggGradesContract eggs,
         IValidator<CreateEggGradeCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -96,7 +96,7 @@ public static class EggGradeEndpoints
     private static async Task<IResult> UpdateEggGrade(
         Guid id,
         UpdateEggGradeRequest request,
-        IEggOperationsModule eggs,
+        IEggGradesContract eggs,
         IValidator<UpdateEggGradeCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -115,7 +115,7 @@ public static class EggGradeEndpoints
     }
 
     private static async Task<IResult> SetActive(
-        Guid id, bool active, IEggOperationsModule eggs, TenantContext tenant, CancellationToken ct)
+        Guid id, bool active, IEggGradesContract eggs, TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
         var result = await eggs.SetGradeActiveAsync(id, active, ct);
