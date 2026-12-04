@@ -9,12 +9,13 @@ namespace Cluckwork.Application.Tests.Architecture;
 
 public sealed class FlockHandlerCallerTests
 {
+    private static readonly Type[] Handlers = [typeof(AssignFlockHandler), typeof(UnassignFlockHandler)];
+
     [Fact]
     public void OnlyAccessModuleDependsOnTheFlockAssignmentHandlers()
     {
         var src = Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)!, "src");
         var application = typeof(AssignFlockHandler).Assembly.GetName().Name!;
-        var handlers = new[] { typeof(AssignFlockHandler), typeof(UnassignFlockHandler) };
         var parameters = new List<string>();
         foreach (var project in CompatibilityExceptionScanner.ProjectsReferencing(src, application).Prepend(application))
         {
@@ -22,43 +23,82 @@ public sealed class FlockHandlerCallerTests
                 GuardScanner.EnumerateSourceFiles(Path.Combine(src, project)).Select(CompatibilityExceptionScanner.Parse),
                 CompatibilityExceptionScanner.ImplicitUsings + (project == "Cluckwork.Api" ? CompatibilityExceptionScanner.WebImplicitUsings : ""),
                 CompatibilityExceptionScanner.References(project));
-            var names = handlers.Select(handler => handler.Name).ToHashSet();
-            foreach (var alias in compilation.SyntaxTrees.SelectMany(tree => tree.GetCompilationUnitRoot()
-                .DescendantNodes().OfType<UsingDirectiveSyntax>()).Where(directive => directive.Alias is not null))
-                names.Add(alias.Alias!.Name.Identifier.ValueText);
-
-            foreach (var tree in compilation.SyntaxTrees)
-            {
-                var model = compilation.GetSemanticModel(tree);
-                foreach (var name in tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
-                {
-                    if (!names.Contains(name.Identifier.ValueText) || name.FirstAncestorOrSelf<UsingDirectiveSyntax>() is not null)
-                        continue;
-                    var type = model.GetTypeInfo(name).Type;
-                    if (type is null || !handlers.Any(handler => handler.FullName == type.ToDisplayString()))
-                        continue;
-
-                    if (IsScopedRegistration(model, name))
-                        continue;
-
-                    var owner = name.FirstAncestorOrSelf<TypeDeclarationSyntax>();
-                    Assert.Equal(typeof(AccessModule).FullName, owner is null ? null : model.GetDeclaredSymbol(owner)?.ToDisplayString());
-                    if (name.FirstAncestorOrSelf<ParameterSyntax>() is { } parameter
-                        && model.GetDeclaredSymbol(parameter) is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } } symbol
-                        && SymbolEqualityComparer.Default.Equals(symbol.Type, type))
-                        parameters.Add(type.ToDisplayString());
-                }
-            }
+            var result = Scan(compilation);
+            Assert.Empty(result.OtherCallers);
+            parameters.AddRange(result.DirectParameters);
         }
 
-        // Both handler types must bind as constructor parameters in AccessModule.
-        Assert.Equal(handlers.Select(handler => handler.FullName).Order(), parameters.Order());
+        Assert.Equal(Handlers.Select(handler => handler.FullName).Order(), parameters.Order());
     }
 
-    private static bool IsScopedRegistration(SemanticModel model, IdentifierNameSyntax name) =>
+    [Fact]
+    public void AliasedCollectionsAndArraysExposeTheHandlerDependency()
+    {
+        const string project = "Fixture";
+        var tree = CSharpSyntaxTree.ParseText($$"""
+            using AssignmentHandlers = System.Collections.Generic.IEnumerable<{{typeof(AssignFlockHandler).FullName}}>;
+            using HandlerArrays = System.Collections.Generic.IEnumerable<{{typeof(UnassignFlockHandler).FullName}}[]>[];
+            class CollectionCaller { public CollectionCaller(AssignmentHandlers handlers) {} }
+            class ArrayCaller { public ArrayCaller(HandlerArrays handlers) {} }
+            """, ModuleLedgerScanner.ParseOptions);
+        var compilation = CompatibilityExceptionScanner.Compile(project, [tree], "",
+            CompatibilityExceptionScanner.References(project));
+        Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+
+        var result = Scan(compilation);
+        Assert.Equal(["ArrayCaller", "CollectionCaller"], result.OtherCallers.Order());
+        Assert.Empty(result.DirectParameters);
+    }
+
+    private static (List<string> OtherCallers, List<string> DirectParameters) Scan(Compilation compilation)
+    {
+        var handlers = Handlers.Select(handler => Assert.IsAssignableFrom<ITypeSymbol>(
+            compilation.GetTypeByMetadataName(handler.FullName!))).ToHashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        var names = Handlers.Select(handler => handler.Name).ToHashSet();
+        foreach (var alias in compilation.SyntaxTrees.SelectMany(tree => tree.GetCompilationUnitRoot()
+            .DescendantNodes().OfType<UsingDirectiveSyntax>()).Where(directive => directive.Alias is not null))
+            names.Add(alias.Alias!.Name.Identifier.ValueText);
+
+        var otherCallers = new List<string>();
+        var directParameters = new List<string>();
+        foreach (var tree in compilation.SyntaxTrees)
+        {
+            var model = compilation.GetSemanticModel(tree);
+            foreach (var name in tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
+            {
+                if (!names.Contains(name.Identifier.ValueText) || name.FirstAncestorOrSelf<UsingDirectiveSyntax>() is not null)
+                    continue;
+                if (model.GetTypeInfo(name).Type is not { } type || !ContainsHandler(type, handlers)
+                    || IsScopedRegistration(model, name, handlers))
+                    continue;
+
+                var declaration = name.FirstAncestorOrSelf<TypeDeclarationSyntax>();
+                var owner = declaration is null ? "<top-level>" : model.GetDeclaredSymbol(declaration)!.ToDisplayString();
+                if (owner != typeof(AccessModule).FullName)
+                    otherCallers.Add(owner);
+                else if (handlers.Contains(type) && name.FirstAncestorOrSelf<ParameterSyntax>() is { } parameter
+                    && parameter.Type?.Span.Contains(name.Span) == true
+                    && model.GetDeclaredSymbol(parameter) is IParameterSymbol { ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } } symbol
+                    && SymbolEqualityComparer.Default.Equals(symbol.Type, type))
+                    directParameters.Add(type.ToDisplayString());
+            }
+        }
+        return (otherCallers, directParameters);
+    }
+
+    private static bool ContainsHandler(ITypeSymbol type, HashSet<ITypeSymbol> handlers) =>
+        handlers.Contains(type) || type switch
+        {
+            IArrayTypeSymbol array => ContainsHandler(array.ElementType, handlers),
+            INamedTypeSymbol named => named.TypeArguments.Any(argument => ContainsHandler(argument, handlers)),
+            _ => false,
+        };
+
+    private static bool IsScopedRegistration(SemanticModel model, IdentifierNameSyntax name, HashSet<ITypeSymbol> handlers) =>
         name.FirstAncestorOrSelf<InvocationExpressionSyntax>() is { } call
         && call.Expression is MemberAccessExpressionSyntax { Name: GenericNameSyntax generic }
         && generic.TypeArgumentList.Span.Contains(name.Span)
-        && model.GetSymbolInfo(call).Symbol is IMethodSymbol { ReducedFrom: { Name: "AddScoped", Arity: 1, Parameters.Length: 1 } registration }
+        && model.GetSymbolInfo(call).Symbol is IMethodSymbol { TypeArguments: [var service], ReducedFrom: { Name: "AddScoped", Parameters.Length: 1 } registration }
+        && handlers.Contains(service)
         && registration.ContainingType.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions";
 }

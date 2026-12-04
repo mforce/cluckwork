@@ -6,6 +6,7 @@ using Cluckwork.Infrastructure.Persistence;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
+// Enrolment confirmation owns its transaction outside IdempotentUnit so an incorrect code still spends an attempt.
 public sealed class UserFactorManagementService(
     AppDbContext db,
     ITwoFactorCredentials twoFactor,
@@ -42,8 +43,6 @@ public sealed class UserFactorManagementService(
         if (!SecondFactorCode.TryParse(code, out var parsed) || parsed is not SecondFactorCode.Totp totp)
             return Task.FromResult(Result.Failure<EnrolmentConfirmation>(new EnrolmentCodeIncorrectError(AttemptsLeft: null)));
 
-        // A code check, so it owns its transaction: a joined caller could roll
-        // the wrong-confirm count back.
         return AmbientTransaction.RunOwnedAsync(db.Database, async (transaction, token) =>
         {
             if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token) is not { } held)

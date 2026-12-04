@@ -7,6 +7,7 @@ using System.Diagnostics;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
+// A sign-in finish owns its transaction outside IdempotentUnit so a refusal commits failed attempts and spent ceremonies.
 internal sealed class FactorSignIn(
     AppDbContext db,
     IPasskeyCredentials passkeys,

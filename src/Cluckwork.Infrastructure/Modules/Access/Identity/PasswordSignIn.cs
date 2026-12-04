@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
+// Password login persists lockout charges outside IdempotentUnit so a refused request still counts.
 internal sealed class PasswordSignIn(
     UserManager<ApplicationUser> userManager,
     IAccountUserDirectory directory,

@@ -9,9 +9,9 @@ public sealed class AccessOwnershipClaimTests
     // Platform hub, owns them, as it owns the passkey service beside them.
     [Theory]
     [InlineData(typeof(ISessionAuthenticationService))]
-    [InlineData(typeof(UserProfileService), "Cluckwork.Infrastructure.Modules.Access.Identity.SessionAuthenticationService")]
+    [InlineData(typeof(AccessModule), "Cluckwork.Infrastructure.Modules.Access.Identity.SessionAuthenticationService")]
     [InlineData(typeof(IUserAdministrationService))]
-    [InlineData(typeof(UserProfileService), "Cluckwork.Infrastructure.Modules.Access.Identity.UserAdministrationService")]
+    [InlineData(typeof(AccessModule), "Cluckwork.Infrastructure.Modules.Access.Identity.UserAdministrationService")]
     [InlineData(typeof(IUserFactorManagementService))]
     [InlineData(typeof(UserFactorManagementService))]
     [InlineData(typeof(IUserProfileService))]

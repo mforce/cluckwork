@@ -25,7 +25,7 @@ public sealed class UserSessionControl(
     IAccountRepository accounts,
     ILoggerFactory loggerFactory)
 {
-    // Existing alert filters use this category for refresh-token security events.
+    // Keep Auth.RefreshRevocationFailed under the category it used before the split.
     private const string RefreshLogCategory = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider";
     private readonly ILogger logger = loggerFactory.CreateLogger(RefreshLogCategory);
 
