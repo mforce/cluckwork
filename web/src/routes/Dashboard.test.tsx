@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router";
 import { Dashboard } from "./Dashboard";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { AuthContext } from "../auth/AuthContext";
-import { RecoveryCodesProvider } from "./account/recoveryCodes";
+import { RecoveryCodesProvider } from "../auth/RecoveryCodesProvider";
 import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 import type { Role } from "../auth/claims";
 import {

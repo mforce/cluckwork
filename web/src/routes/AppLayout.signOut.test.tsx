@@ -23,8 +23,11 @@ describe("Sign out while a sign-out is in flight", () => {
     );
     const signOut = () => within(screen.getByRole("complementary")).getByRole("button", { name: i18n.t("nav:signOut") });
 
-    await act(async () => { fireEvent.click(signOut()); });
-    await act(async () => { fireEvent.click(signOut()); });
+    const button = signOut();
+    await act(async () => {
+      button.click();
+      button.click();
+    });
 
     expect(signOut()).toBeDisabled();
     expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).endsWith("/auth/logout"))).toHaveLength(1);

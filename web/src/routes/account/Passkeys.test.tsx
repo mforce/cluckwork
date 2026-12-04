@@ -7,7 +7,7 @@ import { authState, account, farmState } from "../../test/fixtures";
 import { AuthContext } from "../../auth/AuthContext";
 import { FarmContext } from "../../farm/FarmContext";
 import { MeContext } from "../../session/SessionContext";
-import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "./recoveryCodes";
+import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "../../auth/RecoveryCodesProvider";
 import { PasskeysAvailabilityProvider } from "../../components/PasskeysAvailability";
 import { getTwoFactorStatus, listMyConnectedApps, listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration, turnOffTwoFactor } from "../../api/cluckwork";
 import type { Passkey, PasskeyList } from "../../api/cluckwork";

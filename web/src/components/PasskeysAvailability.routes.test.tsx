@@ -7,7 +7,7 @@ import type { PasskeyList } from "../api/cluckwork";
 import { AuthContext } from "../auth/AuthContext";
 import { FarmContext } from "../farm/FarmContext";
 import { MeContext } from "../session/SessionContext";
-import { RecoveryCodesProvider } from "../routes/account/recoveryCodes";
+import { RecoveryCodesProvider } from "../auth/RecoveryCodesProvider";
 import { AccountPage } from "../routes/AccountPage";
 import { TwoFactorDeadlineBanner } from "../routes/TwoFactorDeadlineBanner";
 import { PasskeysAvailabilityProvider, usePasskeysAvailability } from "./PasskeysAvailability";

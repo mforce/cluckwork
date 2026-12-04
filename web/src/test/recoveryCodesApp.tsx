@@ -8,7 +8,7 @@ import { BrowserRouter, Route, Routes, useLocation } from "react-router";
 import { AccountPage } from "../routes/AccountPage";
 import { AppLayout } from "../routes/AppLayout";
 import { ProtectedRoute } from "../routes/ProtectedRoute";
-import { RecoveryCodesProvider } from "../routes/account/recoveryCodes";
+import { RecoveryCodesProvider } from "../auth/RecoveryCodesProvider";
 import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 import { AppNoticeProvider } from "../components/AppNotice";
 import { farmState } from "./fixtures";
@@ -184,7 +184,7 @@ export function expectNoCodesAnywhere(codes: string[]) {
   for (const code of codes) expect(readable).not.toContain(code);
 }
 
-// Focus moves on the next frame (done in recoveryCodes.tsx), so a check of
+// Focus moves on the next frame (done in RecoveryCodesProvider.tsx), so a check of
 // where it rests waits a few frames.
 export const frames = (n: number) => act(async () => {
   for (let i = 0; i < n; i++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));

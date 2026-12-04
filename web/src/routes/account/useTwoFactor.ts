@@ -8,9 +8,9 @@ import { useDialogAction } from "../../components/useDialogAction";
 import { useTwoFactorStatus } from "../../auth/useTwoFactorStatus";
 import i18n from "../../i18n";
 import { useMe } from "../../session/SessionContext";
-import { useRecoveryCodesSlot } from "./recoveryCodes";
+import { useRecoveryCodesSlot } from "../../auth/RecoveryCodesProvider";
 import { useStepUpDialog } from "../../components/useStepUpDialog";
-import type { Delivery } from "./recoveryCodes";
+import type { Delivery } from "../../auth/RecoveryCodesProvider";
 
 // #1277 — the Security section's two-factor authentication. Start,
 // Regenerate and Turn off each step up in a dialog first; confirm is the
@@ -23,7 +23,7 @@ export const LOW_RECOVERY_CODES = 2;
 
 // What the section shows. The key and the URI live only in the step that
 // shows them, and leave with it. New recovery codes go to the slot above the
-// routes (recoveryCodes.tsx), never into this state.
+// routes (RecoveryCodesProvider.tsx), never into this state.
 export type Flow =
   | { step: "summary" }
   | { step: "scan"; enrolment: EnrolmentStart; replacing: boolean }

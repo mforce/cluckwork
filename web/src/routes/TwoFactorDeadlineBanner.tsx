@@ -7,7 +7,7 @@ import type { TwoFactorStatus } from "../api/cluckwork";
 import { passkeyBlockReason } from "../auth/passkey";
 import { useAuth } from "../auth/useAuth";
 import { usePasskeysAvailability } from "../components/PasskeysAvailability";
-import { useRecoveryCodesSlot } from "./account/recoveryCodes";
+import { useRecoveryCodesSlot } from "../auth/RecoveryCodesProvider";
 
 // #1281/#1443 — names a passkey only where passkeys can be used here (server
 // enabled: true, no live 404 Passkeys.Off, non-IP host, WebAuthn-capable

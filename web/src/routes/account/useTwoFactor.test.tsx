@@ -3,7 +3,7 @@ import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import { useLayoutEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useTwoFactor } from "./useTwoFactor";
-import { RecoveryCodesProvider } from "./recoveryCodes";
+import { RecoveryCodesProvider } from "../../auth/RecoveryCodesProvider";
 import { getTwoFactorStatus, regenerateRecoveryCodes, turnOffTwoFactor } from "../../api/cluckwork";
 import { stepUp } from "../../api/client";
 

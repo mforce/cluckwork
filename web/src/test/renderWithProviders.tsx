@@ -9,7 +9,7 @@ import type { Account, Me } from "../api/cluckwork";
 import { farmState } from "./fixtures";
 import { setStoredToken } from "./jwt";
 import { clearAccessToken } from "../auth/tokenStore";
-import { RecoveryCodesProvider } from "../routes/account/recoveryCodes";
+import { RecoveryCodesProvider } from "../auth/RecoveryCodesProvider";
 import { AppNoticeProvider } from "../components/AppNotice";
 import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 

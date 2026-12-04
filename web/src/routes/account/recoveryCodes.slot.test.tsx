@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, renderHook, screen } from "@testing-library/react";
-import { RecoveryCodesProvider, useRecoveryCodesSlot } from "./recoveryCodes";
+import { RecoveryCodesProvider, useRecoveryCodesSlot } from "../../auth/RecoveryCodesProvider";
 import { logout } from "../../api/session";
 
 // #1277 — the slot's own contract, below the UI that disables its triggers:
