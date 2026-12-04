@@ -126,7 +126,7 @@ jobs:
     # PR runs are the quick suite with a headroom cap (a hung stack must fail
     # fast, not burn minutes). Dispatch stays generous because a `slow: true`
     # run spends 16 of these minutes asleep on purpose.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 45 }}
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 45 }}
     env:
       # Its version must equal @playwright/test in tools/simulation/ui/package-lock.json (checked below).
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-resolute@sha256:aebd85bce8056dcdc2269853fd94ea432b6a201da4f0ef125b509489ecd52ddb

@@ -1112,6 +1112,20 @@ describe("Login passkey in-flight renewal (#1487)", () => {
     expect(passkeyButton()).toBeEnabled();
   });
 
+  it("reaches expiry if the clock corrects before the post-sleep callback", async () => {
+    await readyWithFakeTimers();
+    mockStart.mockImplementationOnce(() => new Promise(() => {}));
+    await settle(RENEW_MS);
+    const beforeJump = Date.now();
+    vi.setSystemTime(beforeJump + 120_000);
+    fireEvent.change(emailField(), { target: { value: "a" } });
+    expect(passkeyButton()).toBeDisabled();
+    vi.setSystemTime(beforeJump);
+    await settle(0);
+    await settle(60_010);
+    expect(passkeyButton()).toHaveAccessibleDescription(i18n.t("auth:passkeyRenewing"));
+  });
+
   it("re-arms expiry when its timer wakes before expiresAt, and disables the button once time is reached", async () => {
     await readyWithFakeTimers();
     mockStart.mockImplementationOnce(() => new Promise(() => {}));
@@ -1324,6 +1338,49 @@ describe("Login passkey renewal around a sign-in (#1285)", () => {
 
     expect(screen.queryByRole("button", { name: i18n.t("auth:passkeySignIn") })).not.toBeInTheDocument();
     expect(mockStart).toHaveBeenCalledTimes(2);
+  });
+
+  it("renews after sleep when the user types", async () => {
+    await readyWithFakeTimers();
+    const renewal = Promise.withResolvers<PasskeyCeremony>();
+    mockStart.mockReturnValueOnce(renewal.promise);
+    vi.setSystemTime(Date.now() + 6 * 60_000);
+
+    fireEvent.change(emailField(), { target: { value: "a" } });
+    await settle(0);
+    await settle(0);
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(passkeyButton()).toBeDisabled();
+    expect(passkeyButton()).toHaveAccessibleDescription(i18n.t("auth:passkeyRenewing"));
+    expect(live()).toHaveLength(0);
+
+    fireEvent.change(emailField(), { target: { value: "ab" } });
+    await settle(10);
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    await act(async () => renewal.resolve(ceremony(2)));
+    expect(passkeyButton()).toBeEnabled();
+    expect(live().map((c) => c.publicKey)).toEqual([{ parsed: ceremony(2).options }]);
+  });
+
+  it("keeps a renewed ceremony after a refused sign-in", async () => {
+    await readyWithFakeTimers();
+    const renewal = Promise.withResolvers<PasskeyCeremony>();
+    mockStart.mockReturnValueOnce(renewal.promise);
+    await settle(RENEW_MS);
+
+    const signIn = Promise.withResolvers<string>();
+    mockPasskeyLogin.mockReturnValueOnce(signIn.promise);
+    await act(async () => fireEvent.click(passkeyButton()));
+    expect(mockPasskeyLogin).toHaveBeenCalledWith("", { ceremony: "ceremony-1", credential: { id: "modal-cred" } });
+    await act(async () => renewal.resolve(ceremony(2)));
+    const message = i18n.t("errors:Auth.PasskeyRefused");
+    await act(async () => signIn.reject(new ApiError(401, "Auth.PasskeyRefused", message)));
+    await settle(10);
+
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(passkeyButton()).toBeEnabled();
+    expect(live().map((c) => c.publicKey)).toEqual([{ parsed: ceremony(2).options }]);
   });
 
   // The clock moved past the ceremony with no timer run, as after a sleep.
