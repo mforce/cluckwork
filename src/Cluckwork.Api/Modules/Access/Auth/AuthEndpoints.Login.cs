@@ -181,15 +181,9 @@ public static partial class AuthEndpoints
             : LoginStepProblem(result.Error, StatusCodes.Status400BadRequest);
     }
 
-    // #532 — per-farm cookie: this login writes the cookie for the farm
-    // that was just authenticated and can no longer disturb any other
-    // farm's cookie. The old last-login-wins-over-every-tab behaviour is
-    // gone by construction, not by a guard.
     private static IResult IssueSessionResponse(HttpResponse response, TokenPair tokens, IAccessModule access, IWebHostEnvironment env) =>
         IssueSessionResponse(response, tokens, access, env, new AccessTokenResponse(tokens.AccessToken, tokens.AccessTokenExpiry));
 
-    // The one writer of a sign-in's refresh cookie; passkey sign-in (#1285)
-    // answers its own body through it.
     private static IResult IssueSessionResponse<TBody>(
         HttpResponse response, TokenPair tokens, IAccessModule access, IWebHostEnvironment env, TBody body)
     {

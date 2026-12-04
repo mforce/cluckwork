@@ -52,7 +52,6 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider t
 
         var raw = InternalJwt.Sign(jwtOptions, jwtOptions.Audience, claims, now, expires);
 
-        return new TokenPair(
-            raw, refreshToken, expires, user.AccountId);
+        return new TokenPair(raw, refreshToken, expires, user.AccountId);
     }
 }

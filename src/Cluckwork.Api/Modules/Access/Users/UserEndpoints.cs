@@ -235,8 +235,7 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.UpdateUserAsync(command, tenant.AccountId, ct);
-        return MapUserStateResult(result);
+        return MapUserStateResult(await access.UpdateUserAsync(command, tenant.AccountId, ct));
     }
 
     private static async Task<IResult> SetUserPassword(
@@ -268,8 +267,7 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.SetUserPasswordAsync(command, tenant.AccountId, currentUser.UserId, ct);
-        return MapUserStateResult(result);
+        return MapUserStateResult(await access.SetUserPasswordAsync(command, tenant.AccountId, currentUser.UserId, ct));
     }
 
     private static async Task<IResult> ChangeUserRole(
@@ -299,8 +297,7 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.ChangeUserRoleAsync(command, tenant.AccountId, currentUser.UserId, ct);
-        return MapUserStateResult(result);
+        return MapUserStateResult(await access.ChangeUserRoleAsync(command, tenant.AccountId, currentUser.UserId, ct));
     }
 
     private static async Task<IResult> ChangeUserEmail(

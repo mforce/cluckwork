@@ -163,16 +163,10 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         // #1274 — the one owner of two-factor state; internal, so registered
         // through its Infrastructure extension like the registry above.
         services.AddTwoFactorCredentials();
-        // Only refresh reads the cap, so the check is serving-only, like the key
-        // guard below: a one-shot verb never reads the section (#331).
         services.AddOptions<EnrolledSessionOptions>().Bind(configuration.GetSection(EnrolledSessionOptions.SectionName));
-        // #1281 — only the serving host reads the grace and the switch, so
-        // their checks are serving-only too, like the session cap above.
         services.AddOptions<OwnerGraceOptions>().Bind(configuration.GetSection(OwnerGraceOptions.SectionName));
         if (role is ProcessRole.Serving)
-        {
             IdentityBootGuards.CheckSessionOptions(configuration);
-        }
 
         services.AddCluckworkPasskeys(configuration, environment, role);
 
