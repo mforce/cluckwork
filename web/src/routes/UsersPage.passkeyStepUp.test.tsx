@@ -78,7 +78,7 @@ afterEach(() => {
 
 async function renderUsers(claims: Record<string, unknown> = { passkey: "true" }) {
   const view = renderWithProviders(<UsersPage />, {
-    token: { sub: "u1", role: "Admin", credential_epoch: 1, ...claims },
+    token: { sub: "u1", role: "Admin", credential_epoch: "1", ...claims },
     me: { id: "u1", email: "owner@farm.test", name: null, role: "Admin", language: null, preferredStepperUnit: null },
   });
   await screen.findByText("worker@farm.test");

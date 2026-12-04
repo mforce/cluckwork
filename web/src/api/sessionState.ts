@@ -79,9 +79,13 @@ export async function revokeSupersededCookie(discardedAccessToken: string): Prom
 }
 
 interface SessionCoordination {
+  // #310 — Login and logout advance the generation. A completion may commit only in the generation it captured.
   generation: number;
+  // #1277 — Logout blocks refresh until a login commits its own response, even if a new login has advanced the generation.
   signOutIntent: boolean;
+  // #438 — signIn publishes this flight before its first await so parked requests can wait for it.
   loginInFlight: Promise<unknown> | null;
+  // Concurrent refresh callers in this tab share one request.
   refreshInFlight: Promise<string> | null;
 }
 
@@ -96,7 +100,7 @@ export const currentSessionGeneration = () => session.generation;
 // has not cleared its token.
 export const isSessionLive = (generation: number) => session.generation === generation && getAccessToken() !== null;
 
-// A newer login can replace the one we await. Only the sign-in caller handles its failure.
+// #648 — session.ts clears only the flight that settled. If a newer login replaced it, wait for that one too.
 export async function settledLogin(): Promise<void> {
   for (;;) {
     const flight = session.loginInFlight;

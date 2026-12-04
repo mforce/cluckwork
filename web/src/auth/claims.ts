@@ -56,7 +56,7 @@ export function readTokenClaims(): TokenClaims {
   const role = roleOf(payload);
   const userId = typeof payload.sub === "string" && payload.sub.length > 0 ? payload.sub : null;
   const epoch = payload.credential_epoch;
-  const hasEpoch = (typeof epoch === "string" && epoch.length > 0) || typeof epoch === "number";
+  const hasEpoch = typeof epoch === "string" && epoch.length > 0;
   return {
     role, isAdmin: role === "Admin" || role === "Manager", userId,
     email: typeof payload.email === "string" && payload.email.length > 0 ? payload.email : null,
@@ -72,11 +72,3 @@ export const currentUserRole = () => readTokenClaims().role;
 export const currentUserId = () => readTokenClaims().userId;
 
 export const currentUserHasPasskey = () => readTokenClaims().hasPasskey;
-
-export const currentUserHasTwoFactor = () => readTokenClaims().twoFactor;
-
-export const currentUserIsAdmin = () => readTokenClaims().isAdmin;
-
-export const currentUserMustChangePassword = () => readTokenClaims().mustChangePassword;
-
-export const currentCredentialKey = () => readTokenClaims().credentialKey;

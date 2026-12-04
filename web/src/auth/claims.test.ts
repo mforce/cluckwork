@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { currentCredentialKey, currentUserHasPasskey, currentUserHasTwoFactor, currentUserId, currentUserRole, currentUserIsAdmin, currentUserMustChangePassword } from "./claims";
+import { currentUserHasPasskey, currentUserId, currentUserRole, readTokenClaims } from "./claims";
 import { setStoredToken, setRawAccessToken } from "../test/jwt";
 
 // localStorage is reset after every test in src/test/setup.ts (single source of
@@ -7,7 +7,7 @@ import { setStoredToken, setRawAccessToken } from "../test/jwt";
 
 it.each([{ sub: "u1" }, { credential_epoch: "1" }, {}])("requires both credential key claims: %j", (claims) => {
   setStoredToken(claims);
-  expect(currentCredentialKey()).toBeNull();
+  expect(readTokenClaims().credentialKey).toBeNull();
 });
 
 describe("currentUserRole", () => {
@@ -89,7 +89,7 @@ describe("currentUserRole", () => {
   });
 });
 
-describe("currentUserIsAdmin", () => {
+describe("isAdmin", () => {
   it.each([
     ["Admin", true],
     ["Manager", true],
@@ -98,29 +98,29 @@ describe("currentUserIsAdmin", () => {
     ["Contractor", false], // Denied
   ] as const)("%s → %s", (role, expected) => {
     setStoredToken({ sub: "u1", role });
-    expect(currentUserIsAdmin()).toBe(expected);
+    expect(readTokenClaims().isAdmin).toBe(expected);
   });
 
   it("no token (Worker) → false", () => {
-    expect(currentUserIsAdmin()).toBe(false);
+    expect(readTokenClaims().isAdmin).toBe(false);
   });
 });
 
 // #283 — the first-run "must set a new password" claim JwtTokenService adds
 // ONLY when true (mirrors the role claims' omit-if-absent shape).
-describe("currentUserMustChangePassword", () => {
+describe("mustChangePassword", () => {
   it("returns false when no token is stored", () => {
-    expect(currentUserMustChangePassword()).toBe(false);
+    expect(readTokenClaims().mustChangePassword).toBe(false);
   });
 
   it("returns false when the claim is absent (the ordinary case)", () => {
     setStoredToken({ sub: "u1", role: "Admin" });
-    expect(currentUserMustChangePassword()).toBe(false);
+    expect(readTokenClaims().mustChangePassword).toBe(false);
   });
 
   it("returns true when the claim is the string \"true\"", () => {
     setStoredToken({ sub: "u1", role: "Admin", must_change_password: "true" });
-    expect(currentUserMustChangePassword()).toBe(true);
+    expect(readTokenClaims().mustChangePassword).toBe(true);
   });
 
   // The server only ever adds the claim with the literal string "true" (never
@@ -128,39 +128,39 @@ describe("currentUserMustChangePassword", () => {
   // a malformed/tampered client-side value could wedge a user on the gate.
   it("returns false for any other claim value, not just \"true\"", () => {
     setStoredToken({ sub: "u1", role: "Admin", must_change_password: "yes" });
-    expect(currentUserMustChangePassword()).toBe(false);
+    expect(readTokenClaims().mustChangePassword).toBe(false);
   });
 
   it("a malformed token decodes to false, same as the other claim decoders", () => {
     setRawAccessToken("not-a-jwt");
-    expect(currentUserMustChangePassword()).toBe(false);
+    expect(readTokenClaims().mustChangePassword).toBe(false);
   });
 });
 
 // #1279 — "two_factor" is added only as the string "true" (#1274 decision 11).
-describe("currentUserHasTwoFactor", () => {
+describe("twoFactor", () => {
   it("returns false when no token is stored", () => {
-    expect(currentUserHasTwoFactor()).toBe(false);
+    expect(readTokenClaims().twoFactor).toBe(false);
   });
 
   it("returns false when the claim is absent", () => {
     setStoredToken({ sub: "u1", role: "Admin" });
-    expect(currentUserHasTwoFactor()).toBe(false);
+    expect(readTokenClaims().twoFactor).toBe(false);
   });
 
   it("returns true when the claim is the string \"true\"", () => {
     setStoredToken({ sub: "u1", role: "Admin", two_factor: "true" });
-    expect(currentUserHasTwoFactor()).toBe(true);
+    expect(readTokenClaims().twoFactor).toBe(true);
   });
 
   it("returns false for any other claim value", () => {
     setStoredToken({ sub: "u1", role: "Admin", two_factor: true });
-    expect(currentUserHasTwoFactor()).toBe(false);
+    expect(readTokenClaims().twoFactor).toBe(false);
   });
 
   it("a malformed token decodes to false", () => {
     setRawAccessToken("not-a-jwt");
-    expect(currentUserHasTwoFactor()).toBe(false);
+    expect(readTokenClaims().twoFactor).toBe(false);
   });
 });
 
