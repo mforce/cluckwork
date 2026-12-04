@@ -17,7 +17,7 @@ namespace Cluckwork.Application.Tests.Common;
 //      (mirrors #231's validator-errorCode guard) — a raw string literal can no
 //      longer reach WriteAsync's action argument without failing this test,
 //      which also means the vocabulary is enumerable without re-deriving it by
-//      grepping call sites (impossible in general: IdentityProvider's
+//      grepping call sites (impossible in general: AdminPasswordReset's
 //      ResetPasswordAndRevokeAsync takes its action as a PARAMETER, so the
 //      literal lives at its two callers, not at the WriteAsync call itself).
 //   2. entityType has no such indirection today (every call site is either
@@ -195,7 +195,7 @@ public sealed class AuditVocabularyCoverageTests
                 }
             }
 
-            // IdentityProvider.ResetPasswordAndRevokeAsync forwards its action
+            // AdminPasswordReset.ResetPasswordAndRevokeAsync forwards its action
             // through a parameter rather than passing it to WriteAsync directly
             // (see AssertActionIsRegistryReference's exemption below) — so the
             // registry check has to happen at ITS call sites instead. Every
@@ -474,7 +474,7 @@ public sealed class AuditVocabularyCoverageTests
     }
 
     // The one place today where WriteAsync's action argument is a bare
-    // parameter, not a direct AuditActions reference: IdentityProvider's
+    // parameter, not a direct AuditActions reference: AdminPasswordReset's
     // ResetPasswordAndRevokeAsync (#165/#265's shared core) takes `auditAction`
     // as a parameter because it has two distinct callers — SetUserPasswordAsync
     // and BreakGlassResetAsync — that each pass a DIFFERENT action. Both of

@@ -12,10 +12,8 @@ using OpenIddict.Abstractions;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// The session and Owner checks that IdentityProvider, the passkey service and
-// PasswordChangeService share after UserRowLock.LoadLockedAsync: ending a user's sessions
-// and connected apps, the acting device's fresh pair, and the Owner re-check under
-// the account lock. The caller owns the transaction, saves and commits.
+// Access transactions share session revocation, token issuance and the active Owner
+// re-check under the account lock. The caller owns the transaction and commits.
 public sealed class UserSessionControl(
     AppDbContext db,
     UserManager<ApplicationUser> userManager,
@@ -160,7 +158,7 @@ public sealed class UserSessionControl(
     }
 
     // #273 — hardening point for the BULK-UPDATE refresh-token revocations
-    // IdentityProvider performs (replay-triggered family revocation, logout,
+    // across Access (replay-triggered family revocation, logout,
     // password reset/change, break-glass — via RevokeAllActiveForUserAsync and
     // RevokeRefreshTokenAsync): if the bulk update itself throws instead of
     // completing, the safety action meant to lock a suspected attacker out of
@@ -174,8 +172,7 @@ public sealed class UserSessionControl(
     // OperationCanceledException is excluded: a client hangup/cancellation
     // aborting the update is not a security signal worth alerting on.
     //
-    // #273 codex review (P2e) — NOT the only revocation IdentityProvider performs:
-    // RefreshAsync's own token rotation also revokes (a tracked
+    // RefreshTokenRotation.RefreshAsync also revokes the token it rotates (a tracked
     // read-modify-save, not a bulk update — see its own try/catch), and that
     // path cannot funnel through this method's Func<Task> shape without also
     // swallowing the DbUpdateConcurrencyException it must handle differently

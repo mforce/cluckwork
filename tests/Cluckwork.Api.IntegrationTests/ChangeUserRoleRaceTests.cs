@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Cluckwork.Api.IntegrationTests;
 
 // #355 — the Users.LastOwner guard and the actor-still-Owner re-check are both
-// evaluated inside IdentityProvider.ChangeUserRoleAsync's account-locked
+// evaluated inside OwnerRoleChange.ChangeUserRoleAsync's account-locked
 // transaction. Two things make several of their branches unreachable through
 // a legitimate, non-racing, distinct HTTP actor:
 //
@@ -19,7 +19,7 @@ namespace Cluckwork.Api.IntegrationTests;
 //
 // So a sole Owner can never LEGITIMATELY, sequentially, via HTTP, hit
 // Users.LastOwner with a distinct actor — the only two ways to observe it are
-// (a) a genuine concurrent race, or (b) resolving ChangeUserRoleHandler
+// (a) a genuine concurrent race, or (b) resolving IUserAdministrationService
 // directly via DI and calling it with actingUserId == userId, bypassing the
 // endpoint layer's self-block on purpose. This file does both, following the
 // exact pattern CurrencyLockRaceTests already established for #162: a raw
@@ -70,11 +70,8 @@ public sealed class ChangeUserRoleRaceTests(CluckworkWebApplicationFactory facto
         return (await response.Content.ReadFromJsonAsync<StepUpDto>())!.Token;
     }
 
-    // Resolves IIdentityProvider from a FRESH DI scope and calls the locked
-    // provider method directly — the boundary these boundary/race tests name.
-    // #360 — the handler now unconditionally consumes a step-up grant first, so
-    // a provider-level test must not route through it: the guard under test
-    // would be masked by the handler's proof gate.
+    // Call IUserAdministrationService in a fresh scope to exercise the locked
+    // role check independently of AccessModule's step-up check.
     private async Task<Result> InvokeProviderAsync(
         Guid accountId, Guid targetUserId, string role, Guid actingUserId)
     {
@@ -88,10 +85,7 @@ public sealed class ChangeUserRoleRaceTests(CluckworkWebApplicationFactory facto
             accountId, targetUserId, storedRole, actingUserId, CancellationToken.None);
     }
 
-    // Resolves ChangeUserRoleHandler from a FRESH DI scope (its own AppDbContext,
-    // its own EnableRetryOnFailure execution strategy) and calls it directly —
-    // the same "real handler, no HTTP" shape CurrencyLockRaceTests uses for its
-    // racing tasks. The caller mints the grant these promotion paths consume.
+    // Each racing task gets its own IAccessModule and DbContext. The caller supplies the grant.
     private async Task<Result> InvokeHandlerAsync(
         Guid accountId, Guid targetUserId, string role, Guid actingUserId, string stepUpToken)
     {

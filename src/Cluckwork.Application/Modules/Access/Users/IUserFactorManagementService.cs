@@ -13,6 +13,8 @@ public interface IUserFactorManagementService
     Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
         Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default);
 
+    Task<TwoFactorStatus> GetTwoFactorStatusAsync(Guid accountId, Guid userId, CancellationToken ct = default);
+
     // #1277 — the caller's own enrolment (#1274 "Enrolling and replacing a
     // key"). Start and regenerate run after step-up: credentialEpoch is the
     // acting token's, compared under the user-row lock as turn-off does, so a
@@ -20,8 +22,6 @@ public interface IUserFactorManagementService
     // Auth.CredentialsSuperseded and nothing. Confirm needs no grant, because
     // the new key's code is the proof; it ends every other session and
     // connected app and returns the acting session's fresh pair.
-    Task<TwoFactorStatus> GetTwoFactorStatusAsync(Guid accountId, Guid userId, CancellationToken ct = default);
-
     Task<Result<EnrolmentStart>> StartTwoFactorEnrolmentAsync(
         Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default);
 

@@ -7,7 +7,7 @@ public static partial class AuthEndpoints
 {
     // #309 — the refresh token is a 256-bit value rendered as standard Base64
     // (Convert.ToBase64String — not URL-safe, so it can include +, / and =
-    // padding), which is exactly 44 chars for 32 bytes (IdentityProvider's
+    // padding), which is exactly 44 chars for 32 bytes (UserSessionControl's
     // GenerateRefreshToken); 512 is a generous ceiling that still rejects a
     // padded/garbage cookie value before it reaches the token store.
     private const int MaxRefreshTokenLength = 512;

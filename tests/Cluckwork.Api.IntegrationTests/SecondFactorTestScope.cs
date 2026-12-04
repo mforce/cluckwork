@@ -96,10 +96,10 @@ public abstract class SecondFactorTestScope(SecondFactorFactory factory) : IDisp
 
     private protected sealed record StartedEnrolment(string Key, string OtpauthUri);
 
-    private protected static Task<HttpResponseMessage> SendWithGrantAsync(HttpClient client, HttpMethod method, string path, string grant)
+    private protected static Task<HttpResponseMessage> SendWithGrantAsync(HttpClient client, HttpMethod method, string path, string? grant)
     {
         var request = new HttpRequestMessage(method, path);
-        request.Headers.Add(AuthEndpoints.StepUpHeaderName, grant);
+        if (grant is not null) request.Headers.Add(AuthEndpoints.StepUpHeaderName, grant);
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         return client.SendAsync(request);
     }

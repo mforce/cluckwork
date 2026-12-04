@@ -336,7 +336,7 @@ public sealed class ChangeUserRoleTests(CluckworkWebApplicationFactory factory)
         // Directly pile a second role onto the target, bypassing the normal
         // single-assignment path — Identity permits it even though every
         // ordinary write path here assigns exactly one (AuthPolicies'
-        // EffectiveRole/IdentityProvider's Rank both defensively assume this
+        // EffectiveRole/AccountUserEditor's Rank both defensively assume this
         // is reachable).
         await factory.AddRoleAsync(email, "Manager");
 

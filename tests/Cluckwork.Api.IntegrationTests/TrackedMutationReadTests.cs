@@ -86,7 +86,7 @@ public sealed class TrackedMutationReadTests(CluckworkWebApplicationFactory fact
             [("AccountRepository", "GetCurrentSharedLockedAsync")] =
                 "Money-row writers take a fresh currency/policy snapshot under FOR SHARE; they mutate other entities.",
             [("AccountRepository", "FindBySlugAsync")] =
-                "IdentityProvider resolves the farm code to Id and IsActive before a tenant exists; it never saves this Account.",
+                "FarmSignInLookup resolves the farm code to Id and IsActive before a tenant exists; it never saves this Account.",
             [("DailyEntryRepository", "GetReadOnlyAsync")] =
                 "EggOperationsModule projects daily-entry details without mutating the entity.",
             [("SalesOrderRepository", "GetReadOnlyAsync")] =

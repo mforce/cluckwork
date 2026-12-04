@@ -211,7 +211,7 @@ public sealed class IdempotentUnit(AppDbContext db, IOptions<IdempotencyOptions>
             // letting it escape to the client instead of the mapped 409. Keep the
             // scope's tracker clean before unwinding. (Scoped to ONE request's own
             // context — never a shared/long-lived one; see SingleAttemptExecution
-            // for why a blanket Clear() is wrong in IdentityProvider.)
+            // for why a blanket Clear() is wrong in Access transactions.)
             db.ChangeTracker.Clear();
 
             // #269 review — the failure may have been a LOST ACKNOWLEDGMENT of a

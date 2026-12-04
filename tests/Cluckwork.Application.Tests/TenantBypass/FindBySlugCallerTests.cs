@@ -8,7 +8,7 @@ namespace Cluckwork.Application.Tests.TenantBypass;
 // returns any farm's whole Account. IAccountRepository is Farm's seam, so every
 // peer module may take it and the ledger guards stay green on a new caller.
 // This guard allows a REFERENCE to the member only inside login's method, keyed
-// by enclosing symbol (#632), so another method in IdentityProvider fails too.
+// by enclosing symbol (#632), so another method in FarmSignInLookup fails too.
 // Declarations are not references, so the interface and its implementation
 // need no exemption. Like FarmDirectoryCallerTests it does not follow calls:
 // ResolveFarmCodeAsync is the forwarder, and it hands out only the account id

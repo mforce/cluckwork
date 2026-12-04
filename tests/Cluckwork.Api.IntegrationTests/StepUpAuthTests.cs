@@ -659,7 +659,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
     // the privileged operation after the user had logged out, any time
     // before the grant's own short expiry, if the database recovered first.
 
-    // Decorates the REAL IIdentityProvider so RevokeRefreshTokenAsync throws
+    // Decorates the REAL ISessionAuthenticationService so RevokeRefreshTokenAsync throws
     // exactly like a genuine DB outage, while everything else — including
     // RecordLogoutAsync — runs the real EF-backed implementation unchanged.
     // A decorator over a test double for one method, rather than mocking the
@@ -744,7 +744,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
 
     // Throws only on the bulk revoke UPDATE inside RevokeRefreshTokenAsync, so
     // the owner LOOKUP immediately before it still succeeds. A decorator over
-    // IIdentityProvider cannot express this — it would replace the whole method
+    // ISessionAuthenticationService cannot express this — it would replace the whole method
     // and skip the lookup too, which is exactly the half that must still run.
     private sealed class RevokeUpdateFaultInterceptor : DbCommandInterceptor
     {
@@ -796,7 +796,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
     // the COOKIE OWNER is recorded when the failure happens INSIDE it, after the
     // owner lookup succeeded but during the bulk UPDATE.
     //
-    // Exercises IdentityProvider.RevokeRefreshTokenAsync directly rather than
+    // Exercises SessionLogout.RevokeRefreshTokenAsync directly rather than
     // through the HTTP endpoint. Two DI-based ways to fault ONLY the bulk UPDATE
     // from outside the host were tried first and both fail silently: a second
     // AddDbContext(...) never attaches (DbContextOptions is registered with

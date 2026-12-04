@@ -43,11 +43,7 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         // walk sees its dependencies.
         services.AddScoped<McpCallContext>();
 
-        // #273 — IdentityProvider resolves the caller's IP for the security-event
-        // log lines (login failed, lockout, refresh replay/revocation-failed) via
-        // this. The built-in accessor, not a bespoke ambient-context type: it is
-        // the framework's own answer to "read the current request from a scoped
-        // service that isn't itself in the request pipeline."
+        // AuthSecurityEventLogger reads the caller's IP from the current request.
         services.AddHttpContextAccessor();
 
         // #532 — BEFORE AddIdentityCore, and that order is the entire mechanism.

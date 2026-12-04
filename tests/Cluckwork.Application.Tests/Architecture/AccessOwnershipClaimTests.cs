@@ -5,8 +5,7 @@ namespace Cluckwork.Application.Tests.Architecture;
 
 public sealed class AccessOwnershipClaimTests
 {
-    // The two Identity ports left Application.Common for Access's own namespace (#1087), so Access, not the
-    // Platform hub, owns them, as it owns the passkey service beside them.
+    // Access owns these identity ports and implementations through its contracted namespaces.
     [Theory]
     [InlineData(typeof(ISessionAuthenticationService))]
     [InlineData(typeof(AccessModule), "Cluckwork.Infrastructure.Modules.Access.Identity.SessionAuthenticationService")]

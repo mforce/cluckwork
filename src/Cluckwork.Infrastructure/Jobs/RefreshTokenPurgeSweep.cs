@@ -14,7 +14,7 @@ namespace Cluckwork.Infrastructure.Jobs;
 // Deliberately keyed on ExpiresAt, NEVER on RevokedAt/CreatedAt. A rotated
 // (RevokedAt-set) row keeps the ExpiresAt it was minted with, so a token
 // rotated on day one of a 30-day life is retained for the remaining ~29 days —
-// exactly as long as IdentityProvider.RefreshAsync's reuse-detection (the
+// exactly as long as RefreshTokenRotation.RefreshAsync's reuse-detection (the
 // `stored.RevokedAt is not null` branch) can still catch a replay of it: that
 // branch never itself consults ExpiresAt, so a revoked row is a live
 // theft-detection tripwire for as long as it physically exists. Purging on
