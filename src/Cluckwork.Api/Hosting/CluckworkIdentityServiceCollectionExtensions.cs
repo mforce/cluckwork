@@ -84,23 +84,7 @@ internal static class CluckworkIdentityServiceCollectionExtensions
 
         services.Configure<JwtOptions>(
             configuration.GetSection(JwtOptions.SectionName));
-        // #510 — this guard used to be dead for every real deployment, and the
-        // key's CONTENT was never checked at boot at all.
-        //
-        // `configuration[...] ?? throw` only catches NULL. The shipped
-        // appsettings.json carries `"PublicKeyPem": ""`, so a deployment that
-        // loses its environment variable gets an EMPTY STRING and sailed past —
-        // the guard fired only when appsettings.json was absent entirely, which
-        // is not how the image runs. And ImportFromPem sat inside the AddJwtBearer
-        // delegate, so a malformed key was a per-request failure: the farm booted,
-        // /health/ready went green, the container HEALTHCHECK passed, and every
-        // authenticated request 500'd. An orchestrator saw a healthy instance that
-        // rejected every login.
-        //
-        // Both halves are fixed here, at boot, matching the fail-closed stance of
-        // the #261/#262 TLS floor and the #264 tzdata canary — a farm with no
-        // usable signing key must not pretend to be up.
-        var jwtPublicKeyPem = EnsureUsablePublicKey(configuration, role);
+        var jwtPublicKeyPem = IdentityBootGuards.EnsureUsablePublicKey(configuration, role);
 
         services
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -182,21 +166,19 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         // Only refresh reads the cap, so the check is serving-only, like the key
         // guard below: a one-shot verb never reads the section (#331).
         services.AddOptions<EnrolledSessionOptions>().Bind(configuration.GetSection(EnrolledSessionOptions.SectionName));
-        if (role is ProcessRole.Serving) EnsureEnrolledSessionCap(configuration);
         // #1281 — only the serving host reads the grace and the switch, so
         // their checks are serving-only too, like the session cap above.
         services.AddOptions<OwnerGraceOptions>().Bind(configuration.GetSection(OwnerGraceOptions.SectionName));
         if (role is ProcessRole.Serving)
         {
-            EnsureOwnerGraceDays(configuration);
-            EnsureRequireForOwners(configuration);
+            IdentityBootGuards.CheckSessionOptions(configuration);
         }
 
         services.AddCluckworkPasskeys(configuration, environment, role);
 
         AddUserFeatures(services);
 
-        var oauthIssuer = OAuthIssuer(configuration, environment, role);
+        var oauthIssuer = IdentityBootGuards.OAuthIssuer(configuration, environment, role);
         if (oauthIssuer is not null)
         {
             services.AddAccessOAuthServer(oauthIssuer, allowPlainHttp: environment.IsDevelopment(),
@@ -217,72 +199,6 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         }
 
         return new(oauthIssuer);
-    }
-
-    // #798 — a Production serving process always runs the authorization server, so it
-    // needs its public https URL. Elsewhere a configured issuer turns the server on. The
-    // issuer is never derived from the request's Host, because discovery would then vary
-    // with it (#538).
-    private static Uri? OAuthIssuer(
-        IConfiguration configuration, IHostEnvironment environment, ProcessRole role)
-    {
-        var issuer = configuration["OAuth:Issuer"];
-        if (role is not ProcessRole.Serving) return null;
-        if (environment.IsProduction()) return EnsureOAuthIssuer(issuer);
-        if (string.IsNullOrWhiteSpace(issuer)) return null;
-
-        return Uri.TryCreate(issuer, UriKind.Absolute, out var uri)
-            ? uri
-            : throw new InvalidOperationException(
-                $"OAuth:Issuer must be an absolute URI, and '{issuer}' is not.");
-    }
-
-    // #1274 decision 8: a cap that is not a whole number from 1 to 365 fails the boot.
-    private static void EnsureEnrolledSessionCap(IConfiguration configuration)
-    {
-        const string key = $"{EnrolledSessionOptions.SectionName}:{nameof(EnrolledSessionOptions.EnrolledSessionMaxDays)}";
-        if (configuration[key] is not { } value) return;
-        if (!int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var days)
-            || days is < EnrolledSessionOptions.MinDays or > EnrolledSessionOptions.MaxDays)
-            throw new InvalidOperationException(
-                $"{key} must be a whole number from {EnrolledSessionOptions.MinDays} to {EnrolledSessionOptions.MaxDays}, and '{value}' is not.");
-    }
-
-    // #1274 decision 18: no value ever means "enforce now", so a grace that is
-    // not a whole number from 1 to 365 fails the boot.
-    private static void EnsureOwnerGraceDays(IConfiguration configuration)
-    {
-        const string key = $"{OwnerGraceOptions.SectionName}:{nameof(OwnerGraceOptions.OwnerGraceDays)}";
-        if (configuration[key] is not { } value) return;
-        if (!int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var days)
-            || days is < OwnerGraceOptions.MinDays or > OwnerGraceOptions.MaxDays)
-            throw new InvalidOperationException(
-                $"{key} must be a whole number from {OwnerGraceOptions.MinDays} to {OwnerGraceOptions.MaxDays}, and '{value}' is not.");
-    }
-
-    // #1281: WarnIfRelaxed's bind already kills a boot on a value that is not
-    // true or false; this guard names the key in the message and gives the
-    // serving-guard registries a row.
-    private static void EnsureRequireForOwners(IConfiguration configuration)
-    {
-        const string key = $"{OwnerGraceOptions.SectionName}:{nameof(OwnerGraceOptions.RequireForOwners)}";
-        if (configuration[key] is { } value && !bool.TryParse(value, out _))
-            throw new InvalidOperationException($"{key} must be true or false, and '{value}' is not.");
-    }
-
-    private static Uri EnsureOAuthIssuer(string? issuer)
-    {
-        if (string.IsNullOrWhiteSpace(issuer))
-            throw new InvalidOperationException(
-                "OAuth:Issuer is not configured. Set it to this deployment's public https URL, "
-                + "for example https://farm.example/.");
-
-        // Discovery builds every endpoint URL under it, which a query or fragment would break.
-        return Uri.TryCreate(issuer, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
-            && uri.Query.Length == 0 && uri.Fragment.Length == 0
-            ? uri
-            : throw new InvalidOperationException(
-                $"OAuth:Issuer must be an absolute https URL, and '{issuer}' is not.");
     }
 
     private static void AddUserFeatures(IServiceCollection services)
@@ -338,56 +254,6 @@ internal static class CluckworkIdentityServiceCollectionExtensions
             Cluckwork.Application.Modules.Access.Users.AssignFlock.AssignFlockHandler>();
         services.AddScoped<
             Cluckwork.Application.Modules.Access.Users.AssignFlock.UnassignFlockHandler>();
-    }
-
-    // Serving-only (#347). A one-shot verb neither issues nor validates a token,
-    // so requiring a signing key of one would abort the
-    // break-glass path over configuration it does not use. That is precisely the
-    // #331 class, and making a NEW guard eager is how it would come back; this is
-    // why #510's fix belongs with #347 rather than before it.
-    //
-    // OneShotVerbMinimalConfigTests pins it from the other side: its environment
-    // carries no Jwt:* at all, so a verb that started demanding one goes red.
-    private static string EnsureUsablePublicKey(IConfiguration configuration, ProcessRole role)
-    {
-        var publicKeyPem = configuration["Jwt:PublicKeyPem"];
-        if (role is not ProcessRole.Serving)
-            return publicKeyPem ?? string.Empty;
-
-        // BOTH keys, because both fail the same way and only one of them was ever
-        // looked at here. The private key is read per-request by JwtTokenService
-        // and StepUpGrantToken, so a corrupt one boots green and then 500s the
-        // login it is needed for — the same defect as the public key, one file
-        // over.
-        EnsureUsable("Jwt:PublicKeyPem", publicKeyPem);
-        EnsureUsable("Jwt:PrivateKeyPem", configuration["Jwt:PrivateKeyPem"]);
-        return PemKey.Normalize(publicKeyPem!);
-    }
-
-    private static void EnsureUsable(string key, string? pem)
-    {
-        // IsNullOrWhiteSpace, not `?? throw`: the shipped appsettings.json carries
-        // an EMPTY string for both keys, so a null check is unreachable in any
-        // real deployment and the guard was decorative (#510).
-        if (string.IsNullOrWhiteSpace(pem))
-            throw new InvalidOperationException(
-                $"{key} is not configured. The API cannot sign or validate tokens without it, "
-                + "so it refuses to start rather than accept traffic it must reject.");
-
-        using var rsa = RSA.Create();
-        try
-        {
-            rsa.ImportFromPem(PemKey.Normalize(pem));
-        }
-        catch (Exception ex) when (ex is ArgumentException or CryptographicException)
-        {
-            // Named, and at BOOT. Previously this surfaced per-request from inside
-            // the AddJwtBearer delegate: /health/ready stayed green, the container
-            // HEALTHCHECK passed, and every authenticated request 500'd — an
-            // orchestrator saw a healthy instance that rejected every login.
-            throw new InvalidOperationException(
-                $"{key} is not a usable PEM key: {ex.Message}", ex);
-        }
     }
 }
 

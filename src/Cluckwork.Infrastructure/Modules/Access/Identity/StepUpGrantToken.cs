@@ -1,10 +1,8 @@
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
@@ -35,12 +33,6 @@ internal sealed class StepUpGrantToken(IOptions<JwtOptions> jwtOptions, TimeProv
         var expires = now.AddMinutes(Math.Max(1, jwtOptions.Value.StepUpGrantMinutes));
         var jti = Guid.NewGuid();
 
-        using var rsa = RSA.Create();
-        rsa.ImportFromPem(PemKey.Normalize(jwtOptions.Value.PrivateKeyPem));
-        var credentials = new SigningCredentials(new RsaSecurityKey(rsa), SecurityAlgorithms.RsaSha256)
-        {
-            CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
-        };
 
         var claims = new List<Claim>
         {
@@ -57,9 +49,7 @@ internal sealed class StepUpGrantToken(IOptions<JwtOptions> jwtOptions, TimeProv
             new(LogoutEpochClaim, user.StepUpLogoutEpoch.ToString(CultureInfo.InvariantCulture)),
         };
 
-        var token = new JwtSecurityToken(
-            jwtOptions.Value.Issuer, Audience, claims, now.UtcDateTime, expires.UtcDateTime, credentials);
-        var raw = new JwtSecurityTokenHandler().WriteToken(token);
+        var raw = InternalJwt.Sign(jwtOptions.Value, Audience, claims, now, expires);
 
         return new StepUpGrant(raw, expires);
     }
@@ -72,64 +62,8 @@ internal sealed class StepUpGrantToken(IOptions<JwtOptions> jwtOptions, TimeProv
         if (string.IsNullOrEmpty(stepUpToken) || stepUpToken.Length > MaxTokenLength)
             return null;
 
-        using var rsa = RSA.Create();
-        rsa.ImportFromPem(PemKey.Normalize(jwtOptions.Value.PublicKeyPem));
-
-        var parameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = jwtOptions.Value.Issuer,
-            ValidateAudience = true,
-            ValidAudience = Audience,
-            ValidateIssuerSigningKey = true,
-            // CacheSignatureProviders = false, exactly as Mint does for
-            // the signing side, and for the same reason — found while adding
-            // the atomic-admission test in StepUpAuthTests, but a defect in its own right.
-            // `rsa` is disposed when this method returns, while the DEFAULT
-            // CryptoProviderFactory caches the verifying SignatureProvider
-            // process-wide, keyed on the KEY MATERIAL. Two validations close
-            // enough together therefore hand the second one a cached provider
-            // still holding the FIRST call's now-disposed RSA, and the token
-            // fails with SecurityTokenSignatureKeyNotFoundException — i.e. a
-            // perfectly good grant is refused because an unrelated grant was
-            // validated moments earlier. It fails CLOSED, so it was never a
-            // security hole, but it is a real and timing-dependent denial of
-            // a legitimate step-up; the key is loaded from config on every
-            // call anyway, so there is nothing for the cache to save here.
-            //
-            // It also mattered for the single-use guarantee's test coverage:
-            // a replay's SECOND validation is precisely a back-to-back pair,
-            // so CreateOwner_ReplayedStepUp_SecondUseIs403 could be satisfied
-            // by this spurious signature failure instead of by the registry
-            // actually refusing the jti — green for the wrong reason.
-            IssuerSigningKey = new RsaSecurityKey(rsa)
-            {
-                CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
-            },
-            // Expiry is enforced MANUALLY below against the injected
-            // TimeProvider rather than the wall clock — the same convention
-            // refresh tokens already use (IdentityProvider.RefreshAsync) — so
-            // tests can move time deterministically instead of sleeping.
-            ValidateLifetime = false,
-        };
-
-        JwtSecurityToken jwt;
-        try
-        {
-            new JwtSecurityTokenHandler().ValidateToken(stepUpToken, parameters, out var validated);
-            jwt = (JwtSecurityToken)validated;
-        }
-        catch (SecurityTokenException)
-        {
-            // Malformed, wrong audience/issuer, or a bad/foreign signature —
-            // all collapse to the same non-enumerating denial.
-            return null;
-        }
-        catch (ArgumentException)
-        {
-            // Not even parseable as a JWT.
-            return null;
-        }
+        var jwt = InternalJwt.Verify(jwtOptions.Value, Audience, stepUpToken);
+        if (jwt is null) return null;
 
         var now = timeProvider.GetUtcNow();
         var expiresAt = new DateTimeOffset(jwt.ValidTo, TimeSpan.Zero);

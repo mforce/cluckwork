@@ -1,9 +1,7 @@
 using Cluckwork.Application.Modules.Access.Contracts;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
@@ -17,15 +15,8 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider t
     public TokenPair CreateTokenPair(ApplicationUser user, IReadOnlyCollection<string> roles, string refreshToken)
     {
         var jwtOptions = options.Value;
-        using var rsa = RSA.Create();
-        rsa.ImportFromPem(PemKey.Normalize(jwtOptions.PrivateKeyPem));
-
         var now = timeProvider.GetUtcNow();
         var expires = now.AddMinutes(jwtOptions.AccessTokenMinutes);
-        var credentials = new SigningCredentials(new RsaSecurityKey(rsa), SecurityAlgorithms.RsaSha256)
-        {
-            CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
-        };
 
         // "role" is the short claim name the API validates against
         // (TokenValidationParameters.RoleClaimType) and the SPA decodes.
@@ -59,15 +50,9 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider t
         if (user.PasskeyCount > 0)
             claims.Add(new Claim("passkey", "true"));
 
-        var token = new JwtSecurityToken(
-            jwtOptions.Issuer,
-            jwtOptions.Audience,
-            claims,
-            now.UtcDateTime,
-            expires.UtcDateTime,
-            credentials);
+        var raw = InternalJwt.Sign(jwtOptions, jwtOptions.Audience, claims, now, expires);
 
         return new TokenPair(
-            new JwtSecurityTokenHandler().WriteToken(token), refreshToken, expires, user.AccountId);
+            raw, refreshToken, expires, user.AccountId);
     }
 }
