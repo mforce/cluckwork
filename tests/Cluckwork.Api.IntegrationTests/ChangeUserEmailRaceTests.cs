@@ -1,7 +1,6 @@
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
-using Cluckwork.Application.Modules.Access.Users.ChangeUserEmail;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using System.Data.Common;
@@ -121,7 +120,7 @@ public sealed class ChangeUserEmailRaceTests(CluckworkWebApplicationFactory fact
     {
         using var scope = factory.Services.CreateScope();
         scope.ResolveTenantAndActor(accountId, actingUserId);
-        return await scope.ServiceProvider.GetRequiredService<ChangeUserEmailHandler>().HandleAsync(
+        return await scope.ServiceProvider.GetRequiredService<IAccessModule>().ChangeUserEmailAsync(
             new ChangeUserEmailCommand(userId, email, proof),
             accountId, actingUserId, CancellationToken.None);
     }
@@ -310,7 +309,7 @@ public sealed class ChangeUserEmailRaceTests(CluckworkWebApplicationFactory fact
         var tracked = await db.Users.SingleAsync(u => u.Id == targetId);
         var oldStamp = tracked.SecurityStamp;
         var oldConcurrency = tracked.ConcurrencyStamp;
-        var result = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+        var result = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
             .ChangeUserEmailAsync(accountId, targetId, existing, ownerId);
 
         Assert.True(result.IsFailure);
@@ -383,7 +382,7 @@ public sealed class ChangeUserEmailRaceTests(CluckworkWebApplicationFactory fact
         var changedEmail = Unique("changed");
         var oldUnrelatedDisplayName = unrelatedEntry.Property(user => user.DisplayName).OriginalValue;
 
-        var result = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+        var result = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
             .ChangeUserEmailAsync(accountId, targetId, changedEmail, ownerId);
 
         Assert.True(result.IsSuccess);
@@ -501,7 +500,7 @@ public sealed class ChangeUserEmailRaceTests(CluckworkWebApplicationFactory fact
         var expectedDeletedClaimState = Capture(deletedClaimEntry);
         injected.Interceptor.Arm();
 
-        var result = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+        var result = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
             .ChangeUserEmailAsync(accountId, targetId, Unique("changed"), ownerId);
 
         Assert.True(result.IsFailure);
@@ -646,13 +645,13 @@ public sealed class ChangeUserEmailRaceTests(CluckworkWebApplicationFactory fact
                 "detail", "hint", 0, 0, "query", "where", "public", "AspNetUsers",
                 "NormalizedEmail", "text", constraint, "file", "1", "routine"));
 
-        Assert.True(IdentityProvider.IsUserEmailConflict(
+        Assert.True(OwnerEmailChange.IsUserEmailConflict(
             Failure(PostgresErrorCodes.UniqueViolation, "EmailIndex")));
-        Assert.True(IdentityProvider.IsUserEmailConflict(
+        Assert.True(OwnerEmailChange.IsUserEmailConflict(
             Failure(PostgresErrorCodes.UniqueViolation, "UserNameIndex")));
-        Assert.False(IdentityProvider.IsUserEmailConflict(
+        Assert.False(OwnerEmailChange.IsUserEmailConflict(
             Failure(PostgresErrorCodes.UniqueViolation, "RoleNameIndex")));
-        Assert.False(IdentityProvider.IsUserEmailConflict(
+        Assert.False(OwnerEmailChange.IsUserEmailConflict(
             Failure(PostgresErrorCodes.ForeignKeyViolation, "EmailIndex")));
     }
 }

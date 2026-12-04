@@ -10,6 +10,8 @@
 **Status:** accepted design; #1284, #1285, #1443 and #1444 landed (amended 2026-12-03: #1444 simplified to SPA-only per-browser dismissal in `localStorage`)
 **Date:** 2026-11-17
 
+The code listings and line references record the original design. Session authentication, self-service factor changes, user administration and profile changes now have separate Access ports. `AccessModule` validates step-up grants before dispatch.
+
 ## What happened
 
 No incident. This record settles, before any slice writes code, how passkeys fit the login state machine, step-up and the Owner requirement that the TOTP milestone (#1273) built.
@@ -161,7 +163,7 @@ DELETE /api/v1/users/{id}/passkeys             X-Cluckwork-Step-Up; Owner only  
 
 `{id}` is the credential ID, base64url. `ceremony` is the id of a `passkey_ceremonies` row (decision 3). `credential` is the browser's `PublicKeyCredential` JSON, passed to Identity unparsed.
 
-Every route above under `/api/v1/auth/login`, `/api/v1/auth/step-up`, `/api/v1/auth/two-factor` and the new prefix `/api/v1/auth/passkeys` is outside `IdempotencyMiddleware` through `ResponseNotCacheable`: #1284 adds `/api/v1/auth/passkeys`, and the others are covered by today's prefixes (`IdempotencyMiddleware.cs:24-57`). So no passkey route needs an `Idempotency-Key`, a refusal's ceremony delete commits instead of rolling back, and no live token reaches `idempotency_records`. `DELETE /api/v1/users/{id}/passkeys` stays inside `IdempotentUnit`, as its sibling `DELETE /api/v1/users/{id}/two-factor` does: it runs no ceremony, answers 204 with no credential, and a prefix cannot match a path with the user id in the middle. The routes that answer through `StepUpRouteProblem`, which throws on a code it does not map (`AuthEndpoints.TwoFactor.cs:118-125`), gain `Passkeys.Off` (404), `Auth.PasskeyRefused` (400) and `Auth.PasskeyLimitReached` (409) in #1284, and `Auth.LastFactor` (409) and `Auth.OwnerCannotTurnOffTwoFactor` (403) in #1443, for the turn-off refusal decided under the lock (decision 10).
+Every route above under `/api/v1/auth/login`, `/api/v1/auth/step-up`, `/api/v1/auth/two-factor` and the new prefix `/api/v1/auth/passkeys` is outside `IdempotencyMiddleware` through `ResponseNotCacheable`: #1284 adds `/api/v1/auth/passkeys`, and the others are covered by today's prefixes (`IdempotencyMiddleware.cs:24-57`). So no passkey route needs an `Idempotency-Key`, a refusal's ceremony delete commits instead of rolling back, and no live token reaches `idempotency_records`. `DELETE /api/v1/users/{id}/passkeys` stays inside `IdempotentUnit`, as its sibling `DELETE /api/v1/users/{id}/two-factor` does: it runs no ceremony, answers 204 with no credential, and a prefix cannot match a path with the user id in the middle. The routes that answer through `AuthRouteProblem`, which throws on a code it does not map (`AuthEndpoints.TwoFactor.cs:118-125`), gain `Passkeys.Off` (404), `Auth.PasskeyRefused` (400) and `Auth.PasskeyLimitReached` (409) in #1284, and `Auth.LastFactor` (409) and `Auth.OwnerCannotTurnOffTwoFactor` (403) in #1443, for the turn-off refusal decided under the lock (decision 10).
 
 ### Sign-in state machine
 

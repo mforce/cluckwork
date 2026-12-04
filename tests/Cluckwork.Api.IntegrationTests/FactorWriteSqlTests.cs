@@ -18,14 +18,14 @@ public sealed class FactorWriteSqlTests(SecondFactorFactory factory, ITestOutput
     {
         var (accountId, userId, epoch) = await SeedAsync();
         var start = await CaptureAsync(accountId, userId, sp =>
-            sp.GetRequiredService<IIdentityProvider>().StartTwoFactorEnrolmentAsync(accountId, userId, epoch));
+            sp.GetRequiredService<IUserFactorManagementService>().StartTwoFactorEnrolmentAsync(accountId, userId, epoch));
         var code = TotpMatcher.Compute(TotpMatcher.DecodeBase32(start.Key), TotpMatcher.StepAt(factory.Clock.GetUtcNow()));
         await CaptureAsync(accountId, userId, sp =>
-            sp.GetRequiredService<IIdentityProvider>().ConfirmTwoFactorEnrolmentAsync(accountId, userId, code.ToString("D6")));
+            sp.GetRequiredService<IUserFactorManagementService>().ConfirmTwoFactorEnrolmentAsync(accountId, userId, code.ToString("D6")));
         await CaptureAsync(accountId, userId, sp =>
-            sp.GetRequiredService<IIdentityProvider>().RegenerateRecoveryCodesAsync(accountId, userId, epoch + 1));
+            sp.GetRequiredService<IUserFactorManagementService>().RegenerateRecoveryCodesAsync(accountId, userId, epoch + 1));
         await CaptureAsync(accountId, userId, sp =>
-            sp.GetRequiredService<IIdentityProvider>().TurnOffTwoFactorAsync(accountId, userId, epoch + 1, keepLastFactor: false));
+            sp.GetRequiredService<IUserFactorManagementService>().TurnOffTwoFactorAsync(accountId, userId, epoch + 1, keepLastFactor: false));
     }
 
     [Fact]

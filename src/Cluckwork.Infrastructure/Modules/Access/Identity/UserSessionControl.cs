@@ -12,10 +12,8 @@ using OpenIddict.Abstractions;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// The session and Owner checks that IdentityProvider, the passkey service and
-// PasswordChangeService share after UserRowLock.LoadLockedAsync: ending a user's sessions
-// and connected apps, the acting device's fresh pair, and the Owner re-check under
-// the account lock. The caller owns the transaction, saves and commits.
+// Access transactions share session revocation, token issuance and the active Owner
+// re-check under the account lock. The caller owns the transaction and commits.
 public sealed class UserSessionControl(
     AppDbContext db,
     UserManager<ApplicationUser> userManager,
@@ -23,9 +21,12 @@ public sealed class UserSessionControl(
     IOptions<JwtOptions> jwtOptions,
     TimeProvider timeProvider,
     IAccountRepository accounts,
-    // IdentityProvider's category, so Auth.RefreshRevocationFailed logs as before.
-    ILogger<IdentityProvider> logger)
+    ILoggerFactory loggerFactory)
 {
+    // Keep Auth.RefreshRevocationFailed under the category it used before the split.
+    private const string RefreshLogCategory = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider";
+    private readonly ILogger logger = loggerFactory.CreateLogger(RefreshLogCategory);
+
     // #1280, #1277: turn-off, start and regenerate spend their step-up grant before
     // they take the user-row lock, so a password reset, an enrolment or a disable
     // can land in between. Each bumps the epoch, so the session that asked is then
@@ -157,7 +158,7 @@ public sealed class UserSessionControl(
     }
 
     // #273 — hardening point for the BULK-UPDATE refresh-token revocations
-    // IdentityProvider performs (replay-triggered family revocation, logout,
+    // across Access (replay-triggered family revocation, logout,
     // password reset/change, break-glass — via RevokeAllActiveForUserAsync and
     // RevokeRefreshTokenAsync): if the bulk update itself throws instead of
     // completing, the safety action meant to lock a suspected attacker out of
@@ -171,8 +172,7 @@ public sealed class UserSessionControl(
     // OperationCanceledException is excluded: a client hangup/cancellation
     // aborting the update is not a security signal worth alerting on.
     //
-    // #273 codex review (P2e) — NOT the only revocation IdentityProvider performs:
-    // RefreshAsync's own token rotation also revokes (a tracked
+    // RefreshTokenRotation.RefreshAsync also revokes the token it rotates (a tracked
     // read-modify-save, not a bulk update — see its own try/catch), and that
     // path cannot funnel through this method's Func<Task> shape without also
     // swallowing the DbUpdateConcurrencyException it must handle differently
@@ -237,4 +237,66 @@ public sealed class UserSessionControl(
 
     internal static string Hash(string value) =>
         Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
+
+    // #269 — "did the save I just attempted actually commit?", answered by the
+    // one piece of evidence that cannot belong to anybody else: the hash of a
+    // 256-bit value THIS attempt generated moments ago and has not yet handed to
+    // a single caller. No other request, and no competing consumer of the same
+    // refresh token, can have written this row — they mint their own random
+    // token. So its presence is proof the attempt's transaction became durable,
+    // and its absence is proof nothing of ours did (EF's save is one transaction:
+    // the rotation UPDATE and the INSERT land together or not at all).
+    //
+    // Fails CLOSED by construction: the caller rethrows unless this returns true,
+    // so a probe that cannot reach the database reports the original error and
+    // the client retries — never a session invented from a failed read.
+    internal Task<bool> MintedTokenIsDurableAsync(string mintedHash) =>
+        // AnyAsync compiles to SELECT EXISTS (...) — a scalar. It therefore reads
+        // the DATABASE and can never be answered from the change tracker's own
+        // still-Added copy of the very row it is asking about, which a
+        // FirstOrDefaultAsync could be via identity resolution.
+        //
+        // CancellationToken.None deliberately: a client that has already
+        // disconnected must not leave a live token stranded, and this call is
+        // what decides whether one was minted. Same reasoning as
+        // IdempotencyMiddleware's post-failure claim probe.
+        db.RefreshTokens.AnyAsync(t => t.TokenHash == mintedHash, CancellationToken.None);
+
+    // The save threw, so EF still tracks these as Added/Modified even though the
+    // database has already accepted them. Detach exactly the entities this call
+    // touched, so any later SaveChanges cannot re-flush an already-durable row
+    // (a duplicate key or a phantom concurrency conflict, attributed to us).
+    //
+    // Per-entity, never db.ChangeTracker.Clear(): on the owned/CLI path this same
+    // AppDbContext can be shared by a longer-lived caller holding its own pending
+    // writes, and clearing drops them silently (the regression that broke
+    // SimulationDataSeeder — see SingleAttemptExecution). This is the same
+    // surgical detach IdempotencyMiddleware.TryClaimOrInspectAsync uses.
+    internal void DetachCommitted(params object[] entities)
+    {
+        foreach (var entity in entities)
+            db.Entry(entity).State = EntityState.Detached;
+    }
+
+    // Owners of this account, EXCLUDING `excludingUserId`, who are not disabled.
+    // Both callers of the last-Owner guard ask the same question, and the
+    // DisabledAt exclusion is the part that is easy to omit: a naive count sees
+    // an already-disabled co-Owner as a survivor and lets the only WORKING
+    // Owner be removed.
+    internal Task<int> CountOtherActiveOwnersAsync(
+        Guid accountId, Guid excludingUserId, CancellationToken token) => (
+            from userRole in db.UserRoles
+            join r in db.Roles on userRole.RoleId equals r.Id
+            join u in db.Users on userRole.UserId equals u.Id
+            where r.Name == Cluckwork.Domain.Modules.Farm.Contracts.Roles.Owner
+                && u.AccountId == accountId
+                && u.Id != excludingUserId
+                && u.DisabledAt == null
+            select u.Id).CountAsync(token);
+
+    internal void LogRefreshRefusal(string securityEvent, Guid userId, string clientIp) =>
+        logger.LogWarning("{SecurityEvent} user={UserId} client={ClientIp}", securityEvent, userId, clientIp);
+
+    internal TokenPair CreateTokenPair(ApplicationUser user, string[] roles, string rawToken) =>
+        jwtTokenService.CreateTokenPair(user, roles, rawToken);
 }

@@ -27,6 +27,8 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
     // same scope, and keeps no provider afterwards.
     private static readonly ReviewedFactory[] Reviewed =
     [
+        new(typeof(Microsoft.Extensions.Logging.ILoggerFactory), typeof(Serilog.SerilogServiceCollectionExtensions),
+            "wraps the host's singleton Serilog logger so session events retain their existing category"),
         new(typeof(ICurrentUser), typeof(CluckworkIdentityServiceCollectionExtensions),
             "forwards to the same scope's CurrentUserContext"),
         new(typeof(IClaimOnceStore), typeof(SharedStateRegistration),
@@ -53,7 +55,6 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
     private static readonly ReviewedRequestReader[] ReviewedReaders =
     [
         Bridge,
-        new(typeof(IdentityProvider), "reads the caller's IP address for security-event log lines"),
         new(typeof(AuthSecurityEventLogger), "reads the caller's IP address for security-event log lines"),
     ];
 

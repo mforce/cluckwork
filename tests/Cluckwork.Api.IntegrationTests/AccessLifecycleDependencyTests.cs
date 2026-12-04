@@ -3,7 +3,6 @@ using Cluckwork.Api.Hosting;
 using Cluckwork.Api.Hosting.Modules;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Modules.Access.Contracts;
-using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Builder;
@@ -81,12 +80,7 @@ public sealed class AccessLifecycleDependencyTests(CluckworkWebApplicationFactor
         }
         else
         {
-            builder.Services.RemoveAll<IIdentityProvider>();
-            builder.Services.AddScoped<IIdentityProvider>(_ =>
-            {
-                resolutions++;
-                throw new InvalidOperationException("Identity must not be constructed");
-            });
+            AccessIdentityDependencyProbe.Replace(builder.Services, () => resolutions++);
         }
         await using var app = builder.Build();
         ICliCommand command = verb switch

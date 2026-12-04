@@ -65,7 +65,7 @@ public sealed class AdminRecoveryServiceTests : IClassFixture<BreakGlassRecovery
         int originalCredentialEpoch;
         using (var s = Scope())
         {
-            var idp = s.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var idp = s.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
             var login = await idp.LoginAsync(SeedDefaults.AccountId, _factory.AdminEmail, _factory.AdminPassword);
             Assert.True(login.IsSuccess, "seeded admin should log in before recovery: " + (login.IsFailure ? login.Error.Code + " " + login.Error.Description : ""));
             oldRefreshToken = ((Cluckwork.Application.Modules.Access.Contracts.LoginStep.SignedIn)login.Value).Tokens.RefreshToken;
@@ -104,7 +104,7 @@ public sealed class AdminRecoveryServiceTests : IClassFixture<BreakGlassRecovery
         // old one no longer does.
         using (var s = Scope())
         {
-            var idp = s.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var idp = s.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
             Assert.True((await idp.LoginAsync(SeedDefaults.AccountId, _factory.AdminEmail, tempPassword)).IsSuccess,
                 "temporary password should log in (the reset must clear the lockout)");
             Assert.True((await idp.LoginAsync(SeedDefaults.AccountId, _factory.AdminEmail, _factory.AdminPassword)).IsFailure,
@@ -118,7 +118,7 @@ public sealed class AdminRecoveryServiceTests : IClassFixture<BreakGlassRecovery
         // The refresh token minted before recovery is dead.
         using (var s = Scope())
         {
-            var idp = s.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var idp = s.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
             // The UnescapeDataString is a NO-OP on purpose: this token never
             // came from a cookie — it is the raw string straight out of
             // LoginAsync's TokenPair record, not a percent-encoded Set-Cookie
@@ -207,7 +207,7 @@ public sealed class AdminRecoveryServiceTests : IClassFixture<BreakGlassRecovery
         Guid userId;
         using (var setup = Scope())
         {
-            var identity = setup.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var identity = setup.ServiceProvider.GetRequiredService<IUserAdministrationService>();
             setup.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
             userId = (await identity.ListUsersAsync(accountId)).Single(u => u.Email == email).Id;
         }

@@ -1,18 +1,8 @@
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Application.Modules.Access.Users.AssignFlock;
-using Cluckwork.Application.Modules.Access.Users.ChangeOwnPassword;
-using Cluckwork.Application.Modules.Access.Users.ChangeUserEmail;
-using Cluckwork.Application.Modules.Access.Users.ChangeUserRole;
 using Cluckwork.Application.Modules.Access.Users.CreateUser;
-using Cluckwork.Application.Modules.Access.Users.DisableUser;
-using Cluckwork.Application.Modules.Access.Users.EnableUser;
-using Cluckwork.Application.Modules.Access.Users.RemoveUserPasskeys;
-using Cluckwork.Application.Modules.Access.Users.ResetUserTwoFactor;
-using Cluckwork.Application.Modules.Access.Users.SetLanguage;
 using Cluckwork.Application.Modules.Access.Users.SetStepperUnit;
-using Cluckwork.Application.Modules.Access.Users.SetUserPassword;
-using Cluckwork.Application.Modules.Access.Users.UpdateUser;
 using Cluckwork.Application.Modules.FlockManagement.Contracts;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Modules.Access.OAuth;
@@ -20,25 +10,14 @@ using Microsoft.Extensions.Options;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// #857 — lives in Infrastructure because the session members read Identity
-// configuration and services. It takes IIdentityProvider from DI, never
-// the concrete provider, so a registered decorator stays in the path.
 public sealed class AccessModule(
-    CreateUserHandler createUser,
-    UpdateUserHandler updateUser,
-    SetUserPasswordHandler setUserPassword,
-    ChangeUserRoleHandler changeUserRole,
-    ChangeUserEmailHandler changeUserEmail,
-    DisableUserHandler disableUser,
-    EnableUserHandler enableUser,
-    ResetUserTwoFactorHandler resetUserTwoFactor,
-    RemoveUserPasskeysHandler removeUserPasskeys,
     AssignFlockHandler assignFlock,
     UnassignFlockHandler unassignFlock,
-    SetLanguageHandler setLanguage,
     SetStepperUnitHandler setStepperUnit,
-    ChangeOwnPasswordHandler changeOwnPassword,
-    IIdentityProvider identity,
+    ISessionAuthenticationService sessions,
+    IUserAdministrationService admin,
+    IUserFactorManagementService factors,
+    IUserProfileService profile,
     IPasskeyService passkeys,
     IStepUpGrantService stepUp,
     IOptions<PasskeyOptions> passkeyOrigins,
@@ -51,41 +30,54 @@ public sealed class AccessModule(
 {
     public Task<Result<Guid>> CreateUserAsync(
         CreateUserCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
-        createUser.HandleAsync(command, accountId, actingUserId, ct);
+        WithGrantAsync(accountId, actingUserId, command.StepUpToken,
+            () => admin.CreateUserAsync(accountId, command.Email.Trim(), command.Password,
+                command.Role == CreateUserValidator.WorkerRole ? null : command.Role, UserName.Normalize(command.Name), ct: ct), ct);
 
     public Task<IReadOnlyList<UserSummary>> ListUsersAsync(Guid accountId, CancellationToken ct) =>
-        identity.ListUsersAsync(accountId, ct);
+        admin.ListUsersAsync(accountId, ct);
 
     public Task<Result> UpdateUserAsync(UpdateUserCommand command, Guid accountId, CancellationToken ct) =>
-        updateUser.HandleAsync(command, accountId, ct);
+        admin.UpdateUserAsync(accountId, command.UserId, UserName.Normalize(command.Name), ct);
 
     public Task<Result> SetUserPasswordAsync(
         SetUserPasswordCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
-        setUserPassword.HandleAsync(command, accountId, actingUserId, ct);
+        WithGrantAsync(accountId, actingUserId, command.StepUpToken, async () =>
+            await profile.GetUserAsync(accountId, command.UserId, ct) is null
+                ? Result.Failure(Error.NotFound("Users", command.UserId))
+                : await admin.SetUserPasswordAsync(accountId, command.UserId, command.NewPassword, ct), ct);
 
     public Task<Result> ChangeUserRoleAsync(
         ChangeUserRoleCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
-        changeUserRole.HandleAsync(command, accountId, actingUserId, ct);
+        WithGrantAsync(accountId, actingUserId, command.StepUpToken,
+            () => admin.ChangeUserRoleAsync(accountId, command.UserId,
+                command.Role == CreateUserValidator.WorkerRole ? null : command.Role, actingUserId, ct), ct);
 
     public Task<Result> ChangeUserEmailAsync(
         ChangeUserEmailCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
-        changeUserEmail.HandleAsync(command, accountId, actingUserId, ct);
+        WithGrantAsync(accountId, actingUserId, command.StepUpToken,
+            () => admin.ChangeUserEmailAsync(accountId, command.UserId, command.Email.Trim(), actingUserId, ct), ct);
 
     public Task<Result> DisableUserAsync(
         DisableUserCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
-        disableUser.HandleAsync(command, accountId, actingUserId, ct);
+        WithGrantAsync(accountId, actingUserId, command.StepUpToken,
+            () => admin.DisableUserAsync(accountId, command.UserId, actingUserId,
+                string.IsNullOrWhiteSpace(command.Reason) ? null : command.Reason.Trim(), ct), ct);
 
     public Task<Result> EnableUserAsync(
         EnableUserCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
-        enableUser.HandleAsync(command, accountId, actingUserId, ct);
+        WithGrantAsync(accountId, actingUserId, command.StepUpToken,
+            () => admin.EnableUserAsync(accountId, command.UserId, actingUserId, ct), ct);
 
     public Task<Result> ResetUserTwoFactorAsync(
         ResetUserTwoFactorCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
-        resetUserTwoFactor.HandleAsync(command, accountId, actingUserId, ct);
+        WithGrantAsync(accountId, actingUserId, command.StepUpToken,
+            () => admin.ResetUserTwoFactorAsync(accountId, command.UserId, actingUserId, ct), ct);
 
     public Task<Result> RemoveUserPasskeysAsync(
         RemoveUserPasskeysCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
-        removeUserPasskeys.HandleAsync(command, accountId, actingUserId, ct);
+        WithGrantAsync(accountId, actingUserId, command.StepUpToken,
+            () => passkeys.RemoveUserPasskeysAsync(accountId, command.UserId, actingUserId, ct), ct);
 
     // #859 — names come from Flock Management's lookup, whose filtered read
     // decides which flocks this caller may see (#613): one bounded read for the
@@ -100,92 +92,97 @@ public sealed class AccessModule(
 
     public Task<Result<Guid>> AssignFlockAsync(
         AssignFlockCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
-        assignFlock.HandleAsync(command, accountId, actingUserId, ct);
+        WithGrantAsync(accountId, actingUserId, command.StepUpToken,
+            () => assignFlock.HandleAsync(command, accountId, ct), ct);
 
     public Task<Result> UnassignFlockAsync(
         UnassignFlockCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
-        unassignFlock.HandleAsync(command, accountId, actingUserId, ct);
+        WithGrantAsync(accountId, actingUserId, command.StepUpToken,
+            () => unassignFlock.HandleAsync(command, accountId, ct), ct);
 
     public Task<UserProfile?> GetUserAsync(Guid accountId, Guid userId, CancellationToken ct) =>
-        identity.GetUserAsync(accountId, userId, ct);
+        profile.GetUserAsync(accountId, userId, ct);
 
     public Task<Result> SetLanguageAsync(
         SetLanguageCommand command, Guid accountId, Guid userId, CancellationToken ct) =>
-        setLanguage.HandleAsync(command, accountId, userId, ct);
+        profile.SetLanguageAsync(accountId, userId, command.Language, ct);
 
     public Task<Result> SetStepperUnitAsync(
         SetStepperUnitCommand command, Guid accountId, Guid userId, CancellationToken ct) =>
         setStepperUnit.HandleAsync(command, accountId, userId, ct);
 
     public Task<FarmSignIn?> ResolveFarmCodeAsync(string farmCode, CancellationToken ct) =>
-        identity.ResolveFarmCodeAsync(farmCode, ct);
+        sessions.ResolveFarmCodeAsync(farmCode, ct);
 
     public Task<Result<LoginStep>> LoginAsync(Guid accountId, string email, string password, CancellationToken ct) =>
-        identity.LoginAsync(accountId, email, password, ct);
+        sessions.LoginAsync(accountId, email, password, ct);
 
     // A passkey answer runs a ceremony, so it is Passkeys.Off at a host no
     // origin names; a code is not.
     public Task<Result<TokenPair>> CompleteSecondFactorLoginAsync(string challenge, SecondFactorInput input, CancellationToken ct) =>
         input is SecondFactorInput.Passkey passkey
-            ? WhenPasskeysOnAsync(passkey.RequestHost, () => identity.CompleteSecondFactorLoginAsync(challenge, input, ct))
-            : identity.CompleteSecondFactorLoginAsync(challenge, input, ct);
+            ? WhenPasskeysOnAsync(passkey.RequestHost, () => sessions.CompleteSecondFactorLoginAsync(challenge, input, ct))
+            : sessions.CompleteSecondFactorLoginAsync(challenge, input, ct);
 
     public Task<Result<PasskeyCeremonyStart>> StartSecondFactorPasskeyAsync(string? challenge, string requestHost, CancellationToken ct) =>
-        WhenPasskeysOnAsync(requestHost, () => identity.StartSecondFactorPasskeyAsync(challenge, requestHost, ct));
+        WhenPasskeysOnAsync(requestHost, () => sessions.StartSecondFactorPasskeyAsync(challenge, requestHost, ct));
 
     public Task<Result<PasskeyCeremonyStart>> StartPasskeySignInAsync(string requestHost, CancellationToken ct) =>
-        WhenPasskeysOnAsync(requestHost, async () => Result.Success(await identity.StartPasskeySignInAsync(requestHost, ct)));
+        WhenPasskeysOnAsync(requestHost, async () => Result.Success(await sessions.StartPasskeySignInAsync(requestHost, ct)));
 
     public Task<Result<PasskeySignIn>> PasskeyLoginAsync(
         Guid ceremony, string credentialJson, string? farmCode, string requestHost, CancellationToken ct) =>
-        WhenPasskeysOnAsync(requestHost, () => identity.PasskeyLoginAsync(ceremony, credentialJson, farmCode, requestHost, ct));
+        WhenPasskeysOnAsync(requestHost, () => sessions.PasskeyLoginAsync(ceremony, credentialJson, farmCode, requestHost, ct));
 
     public Task<bool> IsFirstRunProvisionedAsync(CancellationToken ct) => firstRun.IsProvisionedAsync(ct);
 
     public void RecordLoginFailure() => securityEvents.LoginFailed();
 
     public Task<RefreshOutcome> RefreshAsync(string refreshToken, Guid? expectedAccountId, CancellationToken ct) =>
-        identity.RefreshAsync(refreshToken, ct, expectedAccountId);
+        sessions.RefreshAsync(refreshToken, ct, expectedAccountId);
 
     public Task<RefreshTokenRevocationOutcome> RevokeRefreshTokenAsync(
         string refreshToken, Guid? expectedAccountId, CancellationToken ct) =>
-        identity.RevokeRefreshTokenAsync(refreshToken, ct, expectedAccountId);
+        sessions.RevokeRefreshTokenAsync(refreshToken, ct, expectedAccountId);
 
-    public Task RecordLogoutAsync(Guid userId, CancellationToken ct) => identity.RecordLogoutAsync(userId, ct);
+    public Task RecordLogoutAsync(Guid userId, CancellationToken ct) => sessions.RecordLogoutAsync(userId, ct);
 
     public Task<Result<TokenPair>> ChangeOwnPasswordAsync(
-        ChangeOwnPasswordCommand command, Guid accountId, Guid userId, CancellationToken ct) =>
-        command.Passkey is { } passkey
-            ? WhenPasskeysOnAsync(passkey.RequestHost, () => changeOwnPassword.HandleAsync(command, accountId, userId, ct))
-            : changeOwnPassword.HandleAsync(command, accountId, userId, ct);
+        ChangeOwnPasswordCommand command, Guid accountId, Guid userId, CancellationToken ct)
+    {
+        Task<Result<TokenPair>> ChangePassword() => profile.ChangeOwnPasswordAsync(
+            accountId, userId, command.CurrentPassword, command.NewPassword, command.Code, command.Passkey, ct);
+
+        return command.Passkey is { } passkey ? WhenPasskeysOnAsync(passkey.RequestHost, ChangePassword) : ChangePassword();
+    }
 
     // #1274 decision 8, #1443: an Owner keeps at least one factor while
     // RequireForOwners is on. The untracked read refuses before the grant is
-    // spent; IdentityProvider.TurnOffTwoFactorAsync and
+    // spent; UserFactorManagementService.TurnOffTwoFactorAsync and
     // PasskeyService.RemovePasskeyAsync re-check under the user-row lock.
     public Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, bool keepLastFactor, CancellationToken ct) =>
         WithLastFactorGuardAsync(accountId, userId, stepUpToken, keepLastFactor: keepLastFactor,
             status => TwoFactorCredentials.TurnOffLeavesNoFactor(hasPasskey: status.Passkeys > 0),
             SecondFactorErrors.OwnerCannotTurnOff,
-            () => identity.TurnOffTwoFactorAsync(accountId, userId, credentialEpoch, keepLastFactor: keepLastFactor, ct), ct);
+            () => factors.TurnOffTwoFactorAsync(accountId, userId, credentialEpoch, keepLastFactor: keepLastFactor, ct), ct);
 
     public Task<TwoFactorStatus> GetTwoFactorStatusAsync(Guid accountId, Guid userId, CancellationToken ct) =>
-        identity.GetTwoFactorStatusAsync(accountId, userId, ct);
+        factors.GetTwoFactorStatusAsync(accountId, userId, ct);
 
     public Task<Result<EnrolmentStart>> StartTwoFactorEnrolmentAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, CancellationToken ct) =>
         WithGrantAsync(accountId, userId, stepUpToken,
-            () => identity.StartTwoFactorEnrolmentAsync(accountId, userId, credentialEpoch, ct), ct);
+            () => factors.StartTwoFactorEnrolmentAsync(accountId, userId, credentialEpoch, ct), ct);
 
     public Task<Result<EnrolmentConfirmation>> ConfirmTwoFactorEnrolmentAsync(
         Guid accountId, Guid userId, string? code, CancellationToken ct) =>
-        identity.ConfirmTwoFactorEnrolmentAsync(accountId, userId, code, ct);
+        factors.ConfirmTwoFactorEnrolmentAsync(accountId, userId, code, ct);
 
     public Task<Result<IReadOnlyList<string>>> RegenerateRecoveryCodesAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, CancellationToken ct) =>
         WithGrantAsync(accountId, userId, stepUpToken,
-            () => identity.RegenerateRecoveryCodesAsync(accountId, userId, credentialEpoch, ct), ct);
+            () => factors.RegenerateRecoveryCodesAsync(accountId, userId, credentialEpoch, ct), ct);
 
     public Task<Result<PasskeyCeremonyStart>> StartPasskeyRegistrationAsync(
         Guid accountId, Guid userId, string requestHost, CancellationToken ct) =>
@@ -225,19 +222,25 @@ public sealed class AccessModule(
         Func<TwoFactorStatus, bool> leavesNoFactor, Error refusal,
         Func<Task<Result<T>>> work, CancellationToken ct)
     {
-        if (keepLastFactor && leavesNoFactor(await identity.GetTwoFactorStatusAsync(accountId, userId, ct)))
+        if (keepLastFactor && leavesNoFactor(await factors.GetTwoFactorStatusAsync(accountId, userId, ct)))
             return Result.Failure<T>(refusal);
         return await WithGrantAsync(accountId, userId, stepUpToken, work, ct);
     }
 
-    // The caller's own two-factor routes check their step-up grant here, not
-    // in a handler. The grant is spent before the work starts, so the work
-    // itself must check that the session is still current.
+    // Spend the grant before any target lookup or mutation. Factor changes
+    // recheck the acting session under the user-row lock.
     private async Task<Result<T>> WithGrantAsync<T>(
         Guid accountId, Guid userId, string? stepUpToken, Func<Task<Result<T>>> work, CancellationToken ct)
     {
-        var proof = await stepUp.ValidateAsync(accountId, userId, stepUpToken, ct);
+        var proof = await ConsumeStepUpGrantAsync(accountId, userId, stepUpToken, ct);
         return proof.IsSuccess ? await work() : Result.Failure<T>(proof.Error);
+    }
+
+    private async Task<Result> WithGrantAsync(
+        Guid accountId, Guid userId, string? stepUpToken, Func<Task<Result>> work, CancellationToken ct)
+    {
+        var proof = await ConsumeStepUpGrantAsync(accountId, userId, stepUpToken, ct);
+        return proof.IsSuccess ? await work() : proof;
     }
 
     public Task<Result<StepUpGrant>> IssueStepUpGrantAsync(

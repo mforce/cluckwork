@@ -181,33 +181,9 @@ public sealed class DemoDataSeeder(
         }
     }
 
-    // #500 — the Owner that signs every demo record.
-    //
-    // UserManager.GetUsersInRoleAsync is NOT account-scoped: it takes a role
-    // name and returns Owners across EVERY account, so the AccountId filter
-    // here is load-bearing, not decoration. Without it the demo fixture would
-    // be attributed to another tenant's Owner and nothing would look wrong —
-    // the History line renders the email off the audit row, never a join.
-    // (SimulationDataSeeder.MissingBaseDataAsync filters the same way.)
-    //
-    // DISABLED Owners are excluded, and that filter is as load-bearing as the
-    // account one. Disabling a user keeps their Owner role row and only stamps
-    // DisabledAt — IdentityProvider says so itself: "a disabled actor retains
-    // its Owner ROLE ROW, only authentication is blocked" — so
-    // GetUsersInRoleAsync still returns them. Ordering by Id could then pick a
-    // disabled principal over a perfectly good active one, and attribute the
-    // whole fixture to an account that cannot log in: every History line would
-    // name somebody nobody can sign in as, to look at the very fixture they
-    // supposedly created. With ONLY a disabled Owner the preflight would pass
-    // and the seed report success, which is exactly the looks-fine-but-isn't
-    // shape #500 exists to remove.
-    //
-    // Ordered by Id so the choice is deterministic when an account has several
-    // Owners: a fixture whose attribution varies between runs would break the
-    // determinism the seeders rest on (#279).
-    //
-    // Returns the disabled count too, because the CALLER's advice depends on it:
-    // "no Owner at all" and "only disabled Owners" need different remedies.
+    // #500: disabled users keep their Owner role, so only an active Owner can sign the fixture.
+    // Choose the lowest Id for repeatable attribution (#279). The disabled count lets preflight
+    // distinguish a farm with no Owner from one whose Owners cannot sign in.
     private async Task<(AccessUserSummary? Owner, int DisabledOwners)> FindOwnerAsync(Guid accountId, CancellationToken ct)
     {
         // #532 — scoped at the query. GetUsersInRoleAsync loaded every Owner in

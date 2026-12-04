@@ -41,11 +41,11 @@ public sealed class TwoFactorOwnershipTests
     private static readonly OutsideReader[] OutsideReaders =
     [
         new(PasswordStepRead, "SecondFactorSignIns", "the challenge carries the count the code step compares (decision 2)"),
-        new(InInfrastructure + Identity + "IdentityProvider.PasskeyLoginCoreAsync",
+        new(InInfrastructure + Identity + "FactorSignIn.PasskeyLoginCoreAsync",
             "SecondFactorSignIns", "a passkey sign-in binds its proof to the count, as the password step does (#1282 decision 7, #1285)"),
         new(InInfrastructure + Identity + "JwtTokenService.CreateTokenPair",
             "TwoFactorEnabled", "the two_factor claim the SPA shows step-up's code field from"),
-        new(InInfrastructure + Identity + "IdentityProvider.ListUsersAsync",
+        new(InInfrastructure + Identity + "AccountUserEditor.ListUsersAsync",
             "TwoFactorEnabled", "the Users page offers the reset only for an enrolled user (decision 17)"),
         new(InInfrastructure + Identity + "PasskeyCredentials.RegisterAsync",
             "TwoFactorEnabled", "a first passkey with no app ends every other session; one beside the app ends nothing (#1282 decision 10)"),

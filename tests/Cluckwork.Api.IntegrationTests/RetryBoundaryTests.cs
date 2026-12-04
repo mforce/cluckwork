@@ -172,7 +172,7 @@ public sealed class RetryBoundaryTests : IClassFixture<RetryBoundaryFactory>, ID
 
         using var scope = _factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
 
         var newEmail = $"created-{Guid.NewGuid():N}@test.local";
         _factory.CommandFault.Arm("INSERT INTO \"AspNetUsers\"", afterExecution: false);
@@ -482,7 +482,7 @@ public sealed class RetryBoundaryTests : IClassFixture<RetryBoundaryFactory>, ID
         // reaching the compare-and-swap it exists to guard. (It did exactly that
         // until a mutation check caught it.)
         var result = await loser.ServiceProvider
-            .GetRequiredService<IIdentityProvider>()
+            .GetRequiredService<ISessionAuthenticationService>()
             .RefreshAsync(tokens.RefreshTokenForDirectCall);
 
         // Fails CLOSED — never a success synthesised by the probe.

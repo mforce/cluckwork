@@ -105,12 +105,8 @@ public sealed class DemoSeedAttributionTests(DemoSeedAttributionFactory factory)
 
 // #500 (codex review of PR #517) — a DISABLED Owner must never sign the fixture.
 //
-// Disabling a user keeps their Owner role row and only stamps DisabledAt —
-// IdentityProvider says so in its own words: "a disabled actor retains its Owner
-// ROLE ROW, only authentication is blocked". So GetUsersInRoleAsync still returns
-// them, and a FindOwnerAsync that ordered by Id alone could sign the whole
-// fixture with an account that login rejects: every History line naming somebody
-// nobody can sign in as, to look at the fixture they supposedly created.
+// Disabled users keep their Owner role. Ordering by Id alone could attribute
+// the fixture to an Owner who cannot sign in.
 //
 // Own factory/database, same reasoning as the two classes above.
 public sealed class DemoSeedDisabledOwnerFactory : CluckworkWebApplicationFactory;

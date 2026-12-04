@@ -6,7 +6,7 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
 // #273 codex review (P1b) — single emission point for the LoginFailed /
 // AccountLockedOut security events, shared by EVERY password-verification
-// oracle: IdentityProvider.LoginAsync AND StepUpGrantService.IssueAsync
+// oracle: PasswordSignIn.LoginAsync AND StepUpGrantService.IssueAsync
 // (#308's Owner-takeover re-confirmation, a SECOND password oracle). Before
 // this existed, the emit logic (event name, {ClientIp} shape, when
 // AccountLockedOut is allowed to fire) lived only as a private method on
@@ -23,7 +23,7 @@ public sealed class AuthSecurityEventLogger(
     // instance per request), but reading the accessor lazily here — rather
     // than in the constructor — keeps it honest for a hypothetical future
     // caller with no ambient HttpContext (null -> "unknown", never a throw).
-    private string ClientIp =>
+    internal string ClientIp =>
         httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
     // Fires on EVERY unsuccessful password check on either oracle — unknown

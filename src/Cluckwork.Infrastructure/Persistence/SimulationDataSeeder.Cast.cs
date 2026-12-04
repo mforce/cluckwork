@@ -178,7 +178,7 @@ public sealed partial class SimulationDataSeeder
         // run finds it by email. Disabling stamps DisabledAt and keeps every
         // role row, so FindByEmailAsync returns it and the role check below
         // passes — the seeder would then attribute newly written fixture history
-        // to a persona LoginAsync rejects (IdentityProvider line 41). The seed
+        // to a persona PasswordSignIn.LoginAsync rejects. The seed
         // reports success and the fixture is unusable in the one way nobody
         // checks, because the rows look perfectly well-formed.
         if (existing.DisabledAt is not null)

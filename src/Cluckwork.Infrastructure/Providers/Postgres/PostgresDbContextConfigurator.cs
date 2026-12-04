@@ -32,7 +32,7 @@ public sealed class PostgresDbContextConfigurator : IDbProviderConfigurator
             // touches the DbContext inside a manually-begun transaction that
             // was opened outside an execution strategy, retryable failure or
             // not. See AmbientTransaction (used by UnitOfWork and
-            // IdentityProvider), IdempotencyMiddleware's own request-wide
+            // Access transactions), IdempotencyMiddleware's own request-wide
             // transaction, ExportQueries.BeginConsistentReadAsync, and
             // DemoDataSeeder.CleanupPartialSeedAsync — every one of those was
             // updated for this (#269). Being inside a strategy is NOT the same

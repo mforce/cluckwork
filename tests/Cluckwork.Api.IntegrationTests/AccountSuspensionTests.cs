@@ -508,7 +508,7 @@ public sealed class AccountSuspensionTests(CluckworkWebApplicationFactory factor
 
         using (var scope = factory.Services.CreateScope())
         {
-            var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var identity = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
             // Uri.UnescapeDataString for the same reason as
             // ARefreshTokenWhoseEpochStillMatches…: the cookie value is
             // percent-encoded and RefreshAsync hashes whatever it is given.
@@ -667,7 +667,7 @@ public sealed class AccountSuspensionTests(CluckworkWebApplicationFactory factor
         // proved the suspended-farm guard was deletable with the whole suite
         // green because of exactly this. Same reason as RetryBoundaryTests.cs.
         using var scope = factory.Services.CreateScope();
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
         Assert.True((await identity.RefreshAsync(tokens.RefreshTokenForDirectCall)) is RefreshOutcome.Refused,
             "a suspended farm must not rotate a session, even when the epoch still matches");
     }
@@ -798,7 +798,7 @@ public sealed class AccountSuspensionTests(CluckworkWebApplicationFactory factor
         var tokens = await factory.LoginAsync(email);
 
         using var scope = factory.Services.CreateScope();
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
 
         // Raw (percent-encoded) value: the hash matches no stored row →
         // InvalidRefreshToken at the first branch.

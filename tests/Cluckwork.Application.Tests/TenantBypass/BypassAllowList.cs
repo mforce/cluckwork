@@ -61,22 +61,29 @@ internal static class BypassAllowList
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.RefreshAsync(string refreshToken, CancellationToken ct, Guid? expectedAccountId)",
-            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.Refresh.cs",
-            Hash = "8a108352",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.RefreshTokenRotation.RefreshAsync(string refreshToken, CancellationToken ct, Guid? expectedAccountId)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/RefreshTokenRotation.cs",
+            Hash = "b3299bc4",
             Justification = "Refresh-token rotation reads the account to verify it is active; scoped to the token's account id, IgnoreQueryFilters because TenantContext may be unresolved during the auth handshake. #1443 widens the session-cap check to TwoFactorCredentials.SecondFactorsOf, which does not touch the account bypass.",
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.CompleteSecondFactorCoreAsync(string challenge, SecondFactorInput input, CancellationToken ct)",
-            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.SecondFactor.cs",
-            Hash = "8fe865d4",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.FactorSignIn.CompleteSecondFactorCoreAsync(string challenge, SecondFactorInput input, CancellationToken ct)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/FactorSignIn.cs",
+            Hash = "4312cb73",
             Justification = "The login code step reads the challenge's account through AccountStateAsync to refuse a suspended farm (#579); scoped to the challenge's account id (#1278, #1285).",
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.AccountStateAsync(Guid accountId, CancellationToken ct)",
-            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.SecondFactor.cs",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.FactorSignIn.PasskeyLoginCoreAsync(Guid ceremony, string credentialJson, string? farmCode, string requestHost, CancellationToken ct)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/FactorSignIn.cs",
+            Hash = "e3f2ae70",
+            Justification = "Anonymous passkey sign-in checks the active farm through AccountStateAsync, using the account id on the credential's stored owner row.",
+        },
+        new()
+        {
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.FactorSignIn.AccountStateAsync(Guid accountId, CancellationToken ct)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/FactorSignIn.cs",
             Hash = "93c69f15",
             Justification = "The sign-in finishes' suspended-farm read, the read refresh uses, which also reads the farm's code that passkey sign-in hands back: by the account id the challenge or the passkey's row names, IgnoreQueryFilters because the code step and passkey sign-in are anonymous and TenantContext is unresolved (#1278, #1285).",
         },
@@ -103,8 +110,8 @@ internal static class BypassAllowList
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.ExecuteLineageFenceAsync(string currentHash, string[] ancestorHashes, Guid rootUserId, Guid rootAccountId, int rootIssuedEpoch, DateTimeOffset now, string rotatedStamp, CancellationToken ct)",
-            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.Logout.cs",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.SessionLogout.ExecuteLineageFenceAsync(string currentHash, string[] ancestorHashes, Guid rootUserId, Guid rootAccountId, int rootIssuedEpoch, DateTimeOffset now, string rotatedStamp, CancellationToken ct)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/SessionLogout.cs",
             Hash = "82fdf44e",
             Justification = "Low-level raw-SQL data-modifying CTE for logout lineage fencing. Both refresh-token UPDATE arms are explicitly constrained by UserId, AccountId, and IssuedEpoch; the dedicated atomic-logout CTE guard pins both arms and the builder-to-RelationalCommand execution seam.",
         },
