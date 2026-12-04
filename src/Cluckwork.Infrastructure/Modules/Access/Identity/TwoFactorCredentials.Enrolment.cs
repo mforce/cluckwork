@@ -28,10 +28,10 @@ internal sealed partial class TwoFactorCredentials
     }
 
     public async Task<ConfirmOutcome> ConfirmEnrolmentAsync(
-        Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct)
+        Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
-        var user = await UserRowLock.LoadUserAsync(db, accountId, userId, ct);
+        var user = await UserRowLock.LoadUserAsync(db, accountId, userId, ct, held);
         if (user is null) return new ConfirmOutcome.Superseded();
 
         var pendingRow = await Rows(accountId, userId)

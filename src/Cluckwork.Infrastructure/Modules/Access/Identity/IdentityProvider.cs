@@ -31,6 +31,7 @@ public sealed partial class IdentityProvider(
     IOptions<EnrolledSessionOptions> enrolledSessions,
     UserSessionControl sessions) : IIdentityProvider
 {
+    // The public IdentityProvider constructor cannot take the internal verifier type.
     private readonly SecondFactorVerifier factorVerifier = new(db, userManager, twoFactor, passkeys);
 
     // A control character inside the code names no farm, and Postgres refuses

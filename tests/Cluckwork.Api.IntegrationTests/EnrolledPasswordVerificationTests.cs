@@ -1,5 +1,6 @@
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Infrastructure.Persistence;
@@ -19,16 +20,27 @@ public sealed class EnrolledPasswordVerificationTests(SecondFactorFactory factor
         var accountId = await factory.SeedAccountWithUserAsync(email);
         var factor = await factory.EnrolTwoFactorAsync(email);
         using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, factor.UserId, email);
+        var grants = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
+        var grant = await grants.IssueAsync(accountId, factor.UserId, TestHarness.Password, factor.RecoveryCodes[1], null);
+        Assert.True(grant.IsSuccess, grant.Error.Code);
         var manager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var hasher = new CountingPasswordHasher();
         var validator = new CountingValidator();
         manager.PasswordHasher = hasher;
         manager.PasswordValidators.Add(validator);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var stamps = db.Users.Where(u => u.Id == factor.UserId).Select(u => new { u.SecurityStamp, u.ConcurrencyStamp });
+        var before = await stamps.SingleAsync();
         var passwords = scope.ServiceProvider.GetRequiredService<IPasswordChangeService>();
         var (result, commands) = await factory.BeforeCommand.CaptureAsync(db, () => passwords.ChangeOwnPasswordAsync(
             accountId, factor.UserId, TestHarness.Password, Guid.NewGuid().ToString("N") + "aA9!", factor.RecoveryCodes[0], null));
         Assert.True(result.IsSuccess, result.Error.Code);
+        var after = await stamps.SingleAsync();
+        var priorGrant = await grants.ValidateAsync(accountId, factor.UserId, grant.Value.Token);
+        Assert.Multiple(
+            () => Assert.False(before.SecurityStamp == after.SecurityStamp, "SecurityStamp did not rotate"),
+            () => Assert.False(before.ConcurrencyStamp == after.ConcurrencyStamp, "ConcurrencyStamp did not rotate"),
+            () => Assert.Equal(StepUpErrorCodes.Required, priorGrant.Error.Code));
         Assert.Equal(1, hasher.VerifyCount);
         Assert.Equal(1, hasher.HashCount);
         Assert.Equal(1, validator.Calls);

@@ -60,7 +60,7 @@ internal sealed class PasskeyService(
                 case RegisterOutcome.LimitReached:
                     return await RefuseAsync(PasskeyLimitReached);
                 case RegisterOutcome.Registered registered:
-                    var tokens = registered.FirstFactor ? await sessions.ReissueActingSessionAsync(held.User, markSignedIn: true, token) : null;
+                    var tokens = registered.FirstFactor ? await sessions.ReissueActingSessionAsync(held.HeldUser(db), markSignedIn: true, token) : null;
                     await audit.WriteAsync(AuditActions.UserPasskeyRegistered, "User", userId,
                         reason: null, details: new { firstFactor = registered.FirstFactor }, ct: token);
                     await db.SaveChangesAsync(token);
@@ -102,14 +102,15 @@ internal sealed class PasskeyService(
             // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
             if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
                 return Result.Failure<TokenPair>(UserSessionControl.CredentialsSuperseded);
+            var user = held.HeldUser(db);
             if (keepLastFactor && TwoFactorCredentials.PasskeyRemovalLeavesNoFactor(
-                hasAuthenticator: TwoFactorCredentials.SecondFactorsOf(held.User).Contains(SecondFactorKinds.Authenticator),
-                passkeyCount: held.User.PasskeyCount))
+                hasAuthenticator: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Authenticator),
+                passkeyCount: user.PasskeyCount))
                 return Result.Failure<TokenPair>(SecondFactorErrors.LastFactor);
             if (!await passkeys.RemoveAsync(accountId, userId, credentialId, token, held))
                 return Result.Failure<TokenPair>(PasskeyNotFound);
 
-            var pair = await sessions.ReissueActingSessionAsync(held.User, markSignedIn: true, token);
+            var pair = await sessions.ReissueActingSessionAsync(user, markSignedIn: true, token);
             await audit.WriteAsync(AuditActions.UserPasskeyRemoved, "User", userId, reason: null, details: null, ct: token);
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);

@@ -366,14 +366,12 @@ public sealed partial class SecondFactorLoginTests
     }
 
     // G4.4 over change-password. One change lands; the other is refused as a
-    // wrong current password. Three barriers stand behind it, in the order the
-    // loser meets them: the binding (the first change moves the epoch and
-    // rotates the stamp, so VerifyAsync answers Superseded), the watermark, and the
-    // current-password re-check under the lock. The first request waits at the
-    // user-row lock until the second arrives there, so both passed
-    // CredentialEpochMiddleware on the old epoch. Without that wait, a second
-    // request that starts after the first commits is refused there as
-    // superseded (401), as CredentialEpochTests pins (#1434).
+    // wrong current password. VerifyAsync checks the binding (the first change
+    // moves the epoch and rotates the stamp), then the code watermark.
+    // The first request waits at the user-row lock until the second arrives,
+    // so both pass CredentialEpochMiddleware on the old epoch. A request that
+    // starts after the first commits is refused there as superseded (401),
+    // as CredentialEpochTests pins (#1434).
     [Fact]
     public async Task TwoConcurrentChanges_WithOneCode_ChangeThePasswordOnce()
     {

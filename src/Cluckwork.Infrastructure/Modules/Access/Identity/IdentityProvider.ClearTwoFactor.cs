@@ -21,8 +21,9 @@ public sealed partial class IdentityProvider
             // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
             if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
                 return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
+            var user = held.HeldUser(db);
             if (keepLastFactor && TwoFactorCredentials.TurnOffLeavesNoFactor(
-                hasPasskey: TwoFactorCredentials.SecondFactorsOf(held.User).Contains(SecondFactorKinds.Passkey)))
+                hasPasskey: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Passkey)))
                 return Result.Failure<TokenPair?>(SecondFactorErrors.OwnerCannotTurnOff);
 
             var outcome = await twoFactor.ClearAsync(accountId, userId, token, held);
@@ -37,7 +38,7 @@ public sealed partial class IdentityProvider
             // Every other session and connected app ends; this one gets a fresh
             // pair from the new epoch, as a password change does. Step-up proved
             // both factors, so the lineage starts now (decision 8).
-            var pair = await sessions.ReissueActingSessionAsync(held.User, markSignedIn: true, token);
+            var pair = await sessions.ReissueActingSessionAsync(user, markSignedIn: true, token);
             await audit.WriteAsync(AuditActions.UserTwoFactorDisabled, "User", userId,
                 reason: null, details: null, ct: token);
             await db.SaveChangesAsync(token);

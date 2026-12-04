@@ -150,9 +150,9 @@ public sealed partial class SecondFactorLoginTests
             inner.StartEnrolmentAsync(accountId, userId, ct, held);
 
         public async Task<ConfirmOutcome> ConfirmEnrolmentAsync(
-            Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct)
+            Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct, UserRowLock? held = null)
         {
-            var outcome = await inner.ConfirmEnrolmentAsync(accountId, userId, code, ct);
+            var outcome = await inner.ConfirmEnrolmentAsync(accountId, userId, code, ct, held);
             await cancel.CancelAsync();
             return outcome;
         }

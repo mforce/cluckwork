@@ -11,9 +11,10 @@ internal sealed class SecondFactorVerifier(
         Guid accountId, Guid userId, FactorProof proof, ProofBinding binding, CancellationToken ct)
     {
         var held = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        if (held is null) return new FactorOutcome.Superseded();
+        var user = held.HeldUser(db);
         var kind = proof is FactorProof.Passkey ? FactorKind.Passkey : FactorKind.Authenticator;
-        if (held is null || !TwoFactorCredentials.Admits(held.User, binding, kind)) return new FactorOutcome.Superseded();
-        var user = held.User;
+        if (!TwoFactorCredentials.Admits(user, binding, kind)) return new FactorOutcome.Superseded();
         if (await userManager.IsLockedOutAsync(user)) return new FactorOutcome.Rejected(Charged: false);
 
         if (proof is FactorProof.Code code)

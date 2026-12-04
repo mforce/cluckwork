@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
@@ -189,16 +190,19 @@ public sealed class TwoFactorEnrolmentTests(SecondFactorFactory factory) : IDisp
         Assert.Empty(await PendingValuesAsync(user));
     }
 
+    private const BindingFlags InstanceMethods = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
     // G3.28: the lock reloads the row, which would discard the caller's change.
-    // Every port method is a write method except the one unlocked read.
     public static TheoryData<string> WriteMethods()
     {
-        var methods = typeof(ITwoFactorCredentials).GetMethods().Select(m => m.Name)
-            .Where(name => name != nameof(ITwoFactorCredentials.GetStatusAsync))
-            .Append(nameof(SecondFactorVerifier.VerifyAsync)).ToList();
-        if (methods.Count < 5)
-            throw new InvalidOperationException($"the walk found {methods.Count} write methods, below its floor of 5");
-        return [.. methods];
+        var methods = typeof(ITwoFactorCredentials).GetMethods(InstanceMethods).Select(m => m.Name)
+            .Where(name => name != nameof(ITwoFactorCredentials.GetStatusAsync)
+                // These operations require a UserRowLock held by VerifyAsync.
+                && name != nameof(ITwoFactorCredentials.VerifyCodeAsync)
+                && name != nameof(ITwoFactorCredentials.RecordAcceptanceAsync)).ToList();
+        if (methods.Count < 4)
+            throw new InvalidOperationException($"the walk found {methods.Count} credential write methods, below its floor of 4");
+        return [.. methods, nameof(SecondFactorVerifier.VerifyAsync)];
     }
 
     [Theory]
@@ -217,7 +221,7 @@ public sealed class TwoFactorEnrolmentTests(SecondFactorFactory factory) : IDisp
                     new ProofBinding(1, "", null), ct)));
             return;
         }
-        var write = typeof(ITwoFactorCredentials).GetMethod(method)!;
+        var write = typeof(ITwoFactorCredentials).GetMethod(method, InstanceMethods)!;
         await Assert.ThrowsAsync<InvalidOperationException>(() => InTenantAsync(user, async (credentials, db, ct) =>
         {
             (await db.Users.SingleAsync(u => u.Id == user.UserId, ct)).DisplayName = "Unsaved";

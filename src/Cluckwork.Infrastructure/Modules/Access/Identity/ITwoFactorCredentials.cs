@@ -22,7 +22,7 @@ public interface ITwoFactorCredentials
     Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null);
 
     Task<ConfirmOutcome> ConfirmEnrolmentAsync(
-        Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct);
+        Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct, UserRowLock? held = null);
 
     // Null when the user is missing or not enrolled. Replaces every code.
     Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null);
