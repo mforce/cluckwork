@@ -10,7 +10,7 @@
 **Status:** accepted design; #1284, #1285, #1443 and #1444 landed (amended 2026-12-03: #1444 simplified to SPA-only per-browser dismissal in `localStorage`)
 **Date:** 2026-11-17
 
-The code listings and line references record the original design. Session authentication, self-service factor changes, user administration and profile changes now have separate Access ports. `AccessModule` validates step-up grants before dispatch.
+The code listings and line references record the original design. For the current adapter contracts, see the [Access contract amendment](857-access-contract.md). Session authentication, self-service factor changes, user administration and profile changes now have separate Access ports. `AccessModule` validates step-up grants before dispatch.
 
 ## What happened
 
