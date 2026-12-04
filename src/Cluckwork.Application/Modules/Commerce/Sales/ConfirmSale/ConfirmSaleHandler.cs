@@ -154,6 +154,7 @@ public sealed class ConfirmSaleHandler(
             var demand = order.Items
                 .Select(i => new SaleDemandLine(i.Id, i.EggGradeId, i.QuantityBase)).ToList();
 
+            // 8 — select a plan over the already-locked lots.
             var selection = SaleStockPlanSelection.Select(stock, demand, assignedFlockIds, account.WorkerSaleAllocationPolicy);
             if (selection.IsFailure)
             {
@@ -170,7 +171,7 @@ public sealed class ConfirmSaleHandler(
                 return false;
             }
 
-            // 10 — apply ONLY the successful plan. The draw's Sale movement
+            // 9 — apply ONLY the successful plan. The draw's Sale movement
             // references the ALLOCATION, so its id exists first.
             var allocationRows = new List<SalesOrderAllocation>();
             foreach (var draw in plan.Draws)

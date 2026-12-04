@@ -18,7 +18,12 @@ public sealed class DurableJobWorkerSweepTests(NoHostWorkerFactory factory) : IC
             services.GetRequiredService<OAuthPurgeSweep>(),
             services.GetRequiredService<PasskeyCeremonyPurgeSweep>()
         ];
-        Assert.Equal(expected, services.GetServices<IRecurringSweep>());
+        var registered = services.GetServices<IRecurringSweep>().ToArray();
+        Assert.Equal(expected, registered);
+        var registeredTypes = registered.Select(sweep => sweep.GetType()).ToHashSet();
+        var concreteSweeps = typeof(IRecurringSweep).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && typeof(IRecurringSweep).IsAssignableFrom(type));
+        Assert.Equal(registeredTypes, concreteSweeps.ToHashSet());
     }
 
     [Fact]
@@ -54,12 +59,22 @@ public sealed class DurableJobWorkerSweepTests(NoHostWorkerFactory factory) : IC
             ]);
 
         var poll = worker.TryProcessPendingJobsAsync(cancellation.Token);
-        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        finishFirst.SetResult();
+        var timeout = TimeSpan.FromSeconds(30);
+        try
+        {
+            await firstStarted.Task.WaitAsync(timeout);
+            finishFirst.SetResult();
 
-        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => poll);
-        Assert.Equal(cancellation.Token, exception.CancellationToken);
-        Assert.Equal([(1, cancellation.Token), (2, cancellation.Token)], calls);
+            var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => poll.WaitAsync(timeout));
+            Assert.Equal(cancellation.Token, exception.CancellationToken);
+            Assert.Equal([(1, cancellation.Token), (2, cancellation.Token)], calls);
+        }
+        finally
+        {
+            cancellation.Cancel();
+            finishFirst.TrySetResult();
+            await Record.ExceptionAsync(() => poll.WaitAsync(timeout));
+        }
     }
 
     private sealed class Sweep(Func<CancellationToken, Task> run) : IRecurringSweep

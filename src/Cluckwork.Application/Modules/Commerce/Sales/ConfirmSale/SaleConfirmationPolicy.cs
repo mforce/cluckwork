@@ -17,6 +17,7 @@ public static class SaleConfirmationPolicy
         role is EffectiveAccountRole.Owner or EffectiveAccountRole.Manager
             or EffectiveAccountRole.Sales or EffectiveAccountRole.Worker;
 
+    // The seller may confirm sales (403 would deny that role), but this discount requires approval (422).
     public static Error CeilingRefusal(CeilingBreach breach, DiscountCeiling ceiling, string gradeName) =>
         breach.Status == LineCeilingStatus.Unmeasurable
             ? Error.Domain(

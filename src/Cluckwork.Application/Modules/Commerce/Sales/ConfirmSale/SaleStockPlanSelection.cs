@@ -5,6 +5,7 @@ namespace Cluckwork.Application.Modules.Commerce.Sales.ConfirmSale;
 
 public static class SaleStockPlanSelection
 {
+    // Only unrestricted callers receive an incomplete plan so the handler can look up the grade name asynchronously.
     public static Result<SaleAllocationPlan> Select(
         IEggStockReservation stock, IReadOnlyList<SaleDemandLine> demand,
         IReadOnlySet<Guid>? assignedFlocks, WorkerSaleAllocationPolicy policy)
@@ -31,6 +32,7 @@ public static class SaleStockPlanSelection
                 return farmWide;
         }
 
+        // A restricted worker may draw farm-wide under AllFarmFlocks but cannot see farm-wide shortages (#612).
         return Result.Failure<SaleAllocationPlan>(Error.Domain(
             "EggLot.InsufficientStock", "There is not enough stock available to confirm this sale."));
     }
