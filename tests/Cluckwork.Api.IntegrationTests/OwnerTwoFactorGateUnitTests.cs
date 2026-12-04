@@ -228,6 +228,8 @@ public sealed class OwnerTwoFactorGateUnitTests
             .Select(p => p.ParameterType).ToList();
 
         Assert.DoesNotContain(parameters, t => typeof(IConfiguration).IsAssignableFrom(t) || typeof(IHostEnvironment).IsAssignableFrom(t));
+        var options = parameters.Where(t => t.IsGenericType && t.GetGenericTypeDefinition().Namespace == typeof(IOptions<>).Namespace);
+        Assert.All(options, t => Assert.Equal(typeof(OwnerGraceOptions), Assert.Single(t.GenericTypeArguments)));
         Assert.Equal([nameof(OwnerGraceOptions.OwnerGraceDays), nameof(OwnerGraceOptions.RequireForOwners)],
             typeof(OwnerGraceOptions).GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).Select(p => p.Name).Order());
     }

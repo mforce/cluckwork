@@ -9,8 +9,8 @@ namespace Cluckwork.Application.Tests.Architecture;
 // #1278 G3.20: one oracle and one protect site (#1274 "The rule"). A symbol
 // walk of src/ binds every name, so an alias, a using static or a renamed
 // receiver cannot hide a reference. Each owned reference must sit in
-// TwoFactorCredentials, or in a member that OutsideReaders lists for that
-// property; read or write makes no difference. Identity's two-factor stores
+// its writer (OwnerGraceStart for the grace timestamp, TwoFactorCredentials
+// for factor state) or in a listed reader. Identity's two-factor stores
 // are banned outright, by their declaring interface, together with the
 // UserManager members that use them, and no method in src/ may take one of
 // their names.
