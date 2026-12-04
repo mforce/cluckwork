@@ -25,7 +25,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { UnauthorizedError, type OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { chromium, type Page } from "playwright";
+import { chromium, type Locator, type Page } from "playwright";
 import { en } from "../../../web/src/i18n/en.ts";
 import { es } from "../../../web/src/i18n/es.ts";
 import { withCodes } from "../../simulation/ui/src/totp.ts";
@@ -88,13 +88,21 @@ async function withPage<T>(run: (page: Page) => Promise<T>): Promise<T> {
   }
 }
 
+async function chooseCode(page: Page, field: Locator, switchLabel: string) {
+  const useCode = page.getByRole("button", { name: switchLabel, exact: true });
+  await field.or(useCode).first().waitFor();
+  if (await useCode.isVisible()) await useCode.click();
+}
+
 async function signIn(page: Page, member: Member) {
   await page.getByLabel(en.auth.farmCode).fill(member.farmCode);
   await page.getByLabel(en.auth.email).fill(member.email);
   await page.getByLabel(en.auth.password).fill(member.password);
-  await page.getByRole("button", { name: en.auth.signIn }).click();
-  if (member.totpKey)
+  await page.getByRole("button", { name: en.auth.signIn, exact: true }).click();
+  if (member.totpKey) {
+    await chooseCode(page, page.getByLabel(en.auth.secondFactorCode), en.auth.passkeySecondUseCode);
     await withCodes(member.totpKey, (code) => submitCode(page, code, en.auth.secondFactorCode, en.auth.secondFactorSubmit, "/api/v1/auth/login/second-factor"));
+  }
 }
 
 // #1281 — types one code from totp.ts, presses `submit` and answers the route's status.
@@ -162,6 +170,7 @@ function consent(url: URL, redirect: string, member: Member, shots?: string, del
       for (let i = 0; i < 100 && !returned; i++) await page.waitForTimeout(100);
       return "";
     }
+    if (member.totpKey) await chooseCode(page, password, CONSENT_AUTH.passkeyStepUpUsePasswordCode);
     // The password field is required, so this checks form validation only; the server's
     // step-up refusal is checked with a direct request (features/mcp.md).
     await page.getByRole("button", { name: CONSENT.allow }).click();

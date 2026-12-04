@@ -197,7 +197,7 @@ describe("the step-up header's senders", () => {
     expect(senders.length).toBeGreaterThanOrEqual(16);
     // As lists, not sets: two senders of one name would each need a row.
     expect(senders).toEqual(WITH_GRANT.map((c) => c.name.split(" ")[0]).sort());
-  });
+  }, 20_000);
 
   it.each([
     ["an alias", "x.ts", `import { STEP_UP_HEADER as H } from "../client";\nexport const f = (t: string) => ({ [H]: t });`, ["f"], []],

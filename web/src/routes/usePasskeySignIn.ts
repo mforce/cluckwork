@@ -153,10 +153,11 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
     } catch (err) {
       onError(messageFor(err));
       if (fromAutofill) setAutofillPaused(true);
-      // The server may have spent the ceremony: nothing uses it again. Off
-      // and a 429's wait, learned meanwhile, stand.
+      // The server may have spent the attempted ceremony. Keep a newer one,
+      // or a 429's wait, learned meanwhile.
       setState((s) => (s.kind === "off" || (err instanceof ApiError && err.title === PASSKEYS_OFF) ? { kind: "off" }
-        : s.kind === "limited" ? s : { kind: "waiting", due: nextDue(s) }));
+        : s.kind === "limited" || (s.kind === "ready" && s.current.ceremony !== answer.ceremony) ? s
+        : { kind: "waiting", due: nextDue(s) }));
       hold(false);
     }
   }
@@ -180,6 +181,9 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
   // A ceremony past its life is not offered even before the expiry timer
   // runs, as on return from a long second step.
   const fresh = state.kind === "ready" && Date.now() < state.expiresAt ? state.current : null;
+
+  const expired = active && !busy && state.kind === "ready" && fresh === null;
+  useVisibleDeadline(expired ? 0 : null, expire);
 
   // Autofill: a conditional request on the current ceremony, aborted and
   // started again whenever the ceremony changes.
