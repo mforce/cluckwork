@@ -456,8 +456,6 @@ public sealed class SecurityEventLoggingTests(SecurityEventLoggingFactory factor
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<Cluckwork.Application.Modules.Farm.Accounts.IAccountRepository>(),
             services.GetRequiredService<ILoggerFactory>());
-
-
 }
 
 [CollectionDefinition(Name)]

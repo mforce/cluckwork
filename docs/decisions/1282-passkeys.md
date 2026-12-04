@@ -10,6 +10,8 @@
 **Status:** accepted design; #1284, #1285, #1443 and #1444 landed (amended 2026-12-03: #1444 simplified to SPA-only per-browser dismissal in `localStorage`)
 **Date:** 2026-11-17
 
+The code listings and line references record the original design. Session authentication, self-service factor changes, user administration and profile changes now have separate Access ports. `AccessModule` validates step-up grants before dispatch.
+
 ## What happened
 
 No incident. This record settles, before any slice writes code, how passkeys fit the login state machine, step-up and the Owner requirement that the TOTP milestone (#1273) built.

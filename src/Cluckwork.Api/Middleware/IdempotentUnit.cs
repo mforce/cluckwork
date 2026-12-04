@@ -93,9 +93,8 @@ public sealed class IdempotentUnit(AppDbContext db, IOptions<IdempotencyOptions>
         // is not replayable, and no amount of database-state re-checking
         // makes it so:
         //
-        //   * it consumes single-use, non-database claim state: the #308/#360
-        //     step-up grant is consumed by CreateUserHandler,
-        //     SetUserPasswordHandler, or ChangeUserRoleHandler, so a second
+        //   * it consumes single-use, non-database claim state: AccessModule
+        //     spends the step-up grant before user administration, so a second
         //     pass over the user mutation is denied outright;
         //   * for a state transition (daily-entry submit, order confirm) a
         //     second pass observes the FIRST pass's committed transition and

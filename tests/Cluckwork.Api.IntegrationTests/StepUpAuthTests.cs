@@ -715,7 +715,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         {
             var original = s.Single(d => d.ServiceType == typeof(ISessionAuthenticationService));
             s.AddScoped<ISessionAuthenticationService>(sp =>
-                new RevokeRefreshTokenThrowsDecorator((ISessionAuthenticationService)original.ImplementationFactory!(sp)));
+                new RevokeRefreshTokenThrowsDecorator((ISessionAuthenticationService)ActivatorUtilities.CreateInstance(sp, original.ImplementationType!)));
         }));
 
         var owner = faulted.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = false });

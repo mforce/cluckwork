@@ -23,10 +23,11 @@ public sealed class UserSessionControl(
     IOptions<JwtOptions> jwtOptions,
     TimeProvider timeProvider,
     IAccountRepository accounts,
-    // IdentityProvider's category, so Auth.RefreshRevocationFailed logs as before.
     ILoggerFactory loggerFactory)
 {
-    private readonly ILogger logger = loggerFactory.CreateLogger("Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider");
+    // Existing alert filters use this category for refresh-token security events.
+    private const string RefreshLogCategory = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider";
+    private readonly ILogger logger = loggerFactory.CreateLogger(RefreshLogCategory);
 
     // #1280, #1277: turn-off, start and regenerate spend their step-up grant before
     // they take the user-row lock, so a password reset, an enrolment or a disable

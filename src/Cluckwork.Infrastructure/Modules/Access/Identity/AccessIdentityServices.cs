@@ -18,18 +18,8 @@ public static class AccessIdentityServices
         services.AddScoped<OwnerEmailChange>();
         services.AddScoped<AccountUserActivation>();
         services.AddScoped<AdminPasswordReset>();
-        services.AddScoped<ISessionAuthenticationService>(sp => new SessionAuthenticationService(
-            sp.GetRequiredService<FarmSignInLookup>(),
-            sp.GetRequiredService<PasswordSignIn>(),
-            sp.GetRequiredService<FactorSignIn>(),
-            sp.GetRequiredService<RefreshTokenRotation>(),
-            sp.GetRequiredService<SessionLogout>()));
-        services.AddScoped<IUserAdministrationService>(sp => new UserAdministrationService(
-            sp.GetRequiredService<AccountUserEditor>(),
-            sp.GetRequiredService<OwnerRoleChange>(),
-            sp.GetRequiredService<OwnerEmailChange>(),
-            sp.GetRequiredService<AccountUserActivation>(),
-            sp.GetRequiredService<AdminPasswordReset>()));
+        services.AddScoped<ISessionAuthenticationService, SessionAuthenticationService>();
+        services.AddScoped<IUserAdministrationService, UserAdministrationService>();
         services.AddScoped<IUserFactorManagementService, UserFactorManagementService>();
         services.AddScoped<IUserProfileService, UserProfileService>();
     }

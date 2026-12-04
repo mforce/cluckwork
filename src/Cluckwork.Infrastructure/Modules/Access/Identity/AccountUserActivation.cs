@@ -15,16 +15,9 @@ internal sealed class AccountUserActivation(
     IAccountRepository accounts,
     UserSessionControl sessions)
 {
-    // #356 — deliberately NOT the role path's bare "Reload and retry." wording.
-    // Disable/enable require step-up UNCONDITIONALLY, and the grant is
-    // single-use and is spent BEFORE the account lock is taken (see
-    // DisableUserHandler's note), so by the time this conflict is raised the
-    // caller's password proof is already gone and resubmitting the identical
-    // request answers 403, not success. The copy says so rather than promising
-    // a retry that cannot work.
-    // Used ONLY by the disable/enable paths, where that sentence is always
-    // true. The password-reset paths use ResetConcurrencyConflict in
-    // AdminPasswordReset.cs.
+    // AccessModule spends the single-use grant before the account lock. A conflict (409)
+    // or last-Owner refusal (422) leaves the grant spent, so repeating the request gets
+    // 403. The Owner must confirm again. This trade-off keeps step-up outside the transaction.
     private static Error ConcurrencyConflict() => Error.Conflict(
         "Users.Conflict",
         "The user was modified by another request, and your password confirmation has already been used. "

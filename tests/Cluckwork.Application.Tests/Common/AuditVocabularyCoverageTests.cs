@@ -58,12 +58,13 @@ public sealed class AuditVocabularyCoverageTests
     public void Audit_calls_in_every_Access_identity_file_are_walked()
     {
         var srcRoot = Path.Combine(RepositoryRoot, "src");
+        // Each Access identity file that writes an audit event must appear in the call-site walk.
         var parts = Directory.GetFiles(
                 Path.Combine(srcRoot, "Cluckwork.Infrastructure", "Modules", "Access", "Identity"), "*.cs")
             .Where(file => StripComments(File.ReadAllText(file)).Contains("audit.WriteAsync("))
             .Select(file => Path.GetRelativePath(srcRoot, file).Replace(Path.DirectorySeparatorChar, '/'))
             .ToList();
-        Assert.True(parts.Count >= 5, $"expected at least 5 Access identity files calling audit.WriteAsync, found {parts.Count}");
+        Assert.True(parts.Count >= 13, $"expected at least 13 Access identity files calling audit.WriteAsync, found {parts.Count}");
 
         var walked = FindCallSites().Select(c => c.File).ToHashSet();
         Assert.All(parts, part => Assert.Contains(part, walked));

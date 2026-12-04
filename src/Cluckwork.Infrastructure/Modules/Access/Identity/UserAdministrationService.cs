@@ -4,28 +4,13 @@ using Cluckwork.Domain.Common;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-public sealed class UserAdministrationService : IUserAdministrationService
+internal sealed class UserAdministrationService(
+    AccountUserEditor accountUserEditor,
+    OwnerRoleChange ownerRoleChange,
+    OwnerEmailChange ownerEmailChange,
+    AccountUserActivation accountUserActivation,
+    AdminPasswordReset adminPasswordReset) : IUserAdministrationService
 {
-    private readonly AccountUserEditor accountUserEditor;
-    private readonly OwnerRoleChange ownerRoleChange;
-    private readonly OwnerEmailChange ownerEmailChange;
-    private readonly AccountUserActivation accountUserActivation;
-    private readonly AdminPasswordReset adminPasswordReset;
-
-    internal UserAdministrationService(
-        AccountUserEditor accountUserEditor,
-        OwnerRoleChange ownerRoleChange,
-        OwnerEmailChange ownerEmailChange,
-        AccountUserActivation accountUserActivation,
-        AdminPasswordReset adminPasswordReset)
-    {
-        this.accountUserEditor = accountUserEditor;
-        this.ownerRoleChange = ownerRoleChange;
-        this.ownerEmailChange = ownerEmailChange;
-        this.accountUserActivation = accountUserActivation;
-        this.adminPasswordReset = adminPasswordReset;
-    }
-
     public Task<Result<Guid>> CreateUserAsync(
         Guid accountId, string email, string password, string? role,
         string? name = null, bool mustChangePassword = false, CancellationToken ct = default) =>

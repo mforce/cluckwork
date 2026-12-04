@@ -11,8 +11,7 @@ public sealed class UserFactorManagementService(
     ITwoFactorCredentials twoFactor,
     UserSessionControl sessions,
     IAuditWriter audit,
-    AuthSecurityEventLogger securityEvents,
-    IPasskeyService passkeyService) : IUserFactorManagementService
+    AuthSecurityEventLogger securityEvents) : IUserFactorManagementService
 {
     private static readonly Error EnrolmentExpired =
         new(EnrolmentErrorCodes.Expired, "This setup has expired. Start again.");
@@ -125,26 +124,4 @@ public sealed class UserFactorManagementService(
             await transaction.CommitAsync(token);
             return Result.Success<TokenPair?>(pair);
         }, ct);
-
-    // The role, email and disable pattern: the account lock, then the actor
-
-    public Task<PasskeyCeremonyStart> StartPasskeyRegistrationAsync(
-        Guid accountId, Guid userId, string requestHost, CancellationToken ct = default) =>
-        passkeyService.StartPasskeyRegistrationAsync(accountId, userId, requestHost, ct);
-
-    public Task<Result<PasskeyRegistration>> RegisterPasskeyAsync(
-        Guid accountId, Guid userId, int credentialEpoch, Guid ceremony, string credentialJson, string name,
-        string requestHost, CancellationToken ct = default) =>
-        passkeyService.RegisterPasskeyAsync(accountId, userId, credentialEpoch, ceremony, credentialJson, name, requestHost, ct);
-
-    public Task<IReadOnlyList<PasskeySummary>> ListPasskeysAsync(Guid accountId, Guid userId, CancellationToken ct = default) =>
-        passkeyService.ListPasskeysAsync(accountId, userId, ct);
-
-    public Task<Result> RenamePasskeyAsync(
-        Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct = default) =>
-        passkeyService.RenamePasskeyAsync(accountId, userId, credentialId, name, ct);
-
-    public Task<Result<TokenPair>> RemovePasskeyAsync(
-        Guid accountId, Guid userId, int credentialEpoch, byte[] credentialId, bool keepLastFactor, CancellationToken ct = default) =>
-        passkeyService.RemovePasskeyAsync(accountId, userId, credentialEpoch, credentialId, keepLastFactor, ct);
 }

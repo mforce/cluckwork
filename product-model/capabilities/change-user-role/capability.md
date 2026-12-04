@@ -11,7 +11,7 @@ references:
   target: web/src/routes/UsersPage.tsx
 - kind: code
   role: implementation
-  target: src/Cluckwork.Application/Modules/Access/Users/ChangeUserRole/ChangeUserRoleHandler.cs
+  target: src/Cluckwork.Infrastructure/Modules/Access/Identity/OwnerRoleChange.cs
 ---
 
 # Change a user's role

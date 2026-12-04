@@ -1,8 +1,8 @@
 namespace Cluckwork.Application.Modules.Access.Contracts;
 
 // Simulation fixture write; registered beside the seeders outside Production.
-// The trusted seeder holds no step-up grant, so this skips the interactive
-// AssignFlockHandler's step-up and Worker-role checks, and nothing else.
+// The trusted seeder holds no step-up grant, so this skips AccessModule's
+// step-up check and AssignFlockHandler's Worker-role check.
 public interface IAccessFixture
 {
     // Assigns the flock to the farm's user unless already assigned, writes the

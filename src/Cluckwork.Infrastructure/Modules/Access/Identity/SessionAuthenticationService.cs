@@ -4,28 +4,13 @@ using Cluckwork.Domain.Common;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-public sealed class SessionAuthenticationService : ISessionAuthenticationService
+internal sealed class SessionAuthenticationService(
+    FarmSignInLookup farms,
+    PasswordSignIn passwordSignIn,
+    FactorSignIn factorSignIn,
+    RefreshTokenRotation refreshTokenRotation,
+    SessionLogout sessionLogout) : ISessionAuthenticationService
 {
-    private readonly FarmSignInLookup farms;
-    private readonly PasswordSignIn passwordSignIn;
-    private readonly FactorSignIn factorSignIn;
-    private readonly RefreshTokenRotation refreshTokenRotation;
-    private readonly SessionLogout sessionLogout;
-
-    internal SessionAuthenticationService(
-        FarmSignInLookup farms,
-        PasswordSignIn passwordSignIn,
-        FactorSignIn factorSignIn,
-        RefreshTokenRotation refreshTokenRotation,
-        SessionLogout sessionLogout)
-    {
-        this.farms = farms;
-        this.passwordSignIn = passwordSignIn;
-        this.factorSignIn = factorSignIn;
-        this.refreshTokenRotation = refreshTokenRotation;
-        this.sessionLogout = sessionLogout;
-    }
-
     public Task<FarmSignIn?> ResolveFarmCodeAsync(string farmCode, CancellationToken ct = default) =>
         farms.ResolveFarmCodeAsync(farmCode, ct);
 

@@ -1,4 +1,3 @@
-using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Api.Hosting;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Mcp;
@@ -28,10 +27,6 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
     // same scope, and keeps no provider afterwards.
     private static readonly ReviewedFactory[] Reviewed =
     [
-        new(typeof(ISessionAuthenticationService), typeof(AccessIdentityServices),
-            "constructs SessionAuthenticationService from scoped transaction owners"),
-        new(typeof(IUserAdministrationService), typeof(AccessIdentityServices),
-            "constructs UserAdministrationService from scoped transaction owners"),
         new(typeof(Microsoft.Extensions.Logging.ILoggerFactory), typeof(Serilog.SerilogServiceCollectionExtensions),
             "wraps the host's singleton Serilog logger so session events retain their existing category"),
         new(typeof(ICurrentUser), typeof(CluckworkIdentityServiceCollectionExtensions),
@@ -82,9 +77,6 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
         var tools = McpToolSurface.ToolTypes(typeof(McpCallContext).Assembly.GetTypes()).SelectMany(McpToolSurface.Injections);
         var report = SecondaryScopeWalk.Walk(services,
             contracts.Select(c => ("contract", c))
-                .Concat(new[] { typeof(SessionAuthenticationService), typeof(UserAdministrationService) }
-                    .SelectMany(type => type.GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-                        .SelectMany(ctor => ctor.GetParameters().Select(parameter => (type.Name, parameter.ParameterType)))))
                 .Concat(tools)
                 .Append(("bridge", typeof(McpCallContext))),
             Reviewed, ReviewedReaders);

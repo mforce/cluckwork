@@ -11,10 +11,10 @@ appliesTo:
 references:
 - kind: code
   role: implementation
-  target: src/Cluckwork.Application/Modules/Access/Users/ChangeUserRole/ChangeUserRoleHandler.cs
+  target: src/Cluckwork.Infrastructure/Modules/Access/Identity/OwnerRoleChange.cs
 - kind: code
   role: implementation
-  target: src/Cluckwork.Application/Modules/Access/Users/DisableUser/DisableUserHandler.cs
+  target: src/Cluckwork.Infrastructure/Modules/Access/Identity/AccountUserActivation.cs
 ---
 
 # Nobody targets themselves, and the farm always keeps an active Owner

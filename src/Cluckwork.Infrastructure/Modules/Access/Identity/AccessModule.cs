@@ -93,12 +93,12 @@ public sealed class AccessModule(
     public Task<Result<Guid>> AssignFlockAsync(
         AssignFlockCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
         WithGrantAsync(accountId, actingUserId, command.StepUpToken,
-            () => assignFlock.HandleAsync(command, accountId, actingUserId, ct), ct);
+            () => assignFlock.HandleAsync(command, accountId, ct), ct);
 
     public Task<Result> UnassignFlockAsync(
         UnassignFlockCommand command, Guid accountId, Guid actingUserId, CancellationToken ct) =>
         WithGrantAsync(accountId, actingUserId, command.StepUpToken,
-            () => unassignFlock.HandleAsync(command, accountId, actingUserId, ct), ct);
+            () => unassignFlock.HandleAsync(command, accountId, ct), ct);
 
     public Task<UserProfile?> GetUserAsync(Guid accountId, Guid userId, CancellationToken ct) =>
         profile.GetUserAsync(accountId, userId, ct);
@@ -187,32 +187,32 @@ public sealed class AccessModule(
     public Task<Result<PasskeyCeremonyStart>> StartPasskeyRegistrationAsync(
         Guid accountId, Guid userId, string requestHost, CancellationToken ct) =>
         WhenPasskeysOnAsync(requestHost,
-            async () => Result.Success(await factors.StartPasskeyRegistrationAsync(accountId, userId, requestHost, ct)));
+            async () => Result.Success(await passkeys.StartPasskeyRegistrationAsync(accountId, userId, requestHost, ct)));
 
     // Decision 15: the grant is spent at the finish, before the transaction.
     public Task<Result<PasskeyRegistration>> RegisterPasskeyAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken,
         Guid ceremony, string credentialJson, string name, string requestHost, CancellationToken ct) =>
         WhenPasskeysOnAsync(requestHost, () => WithGrantAsync(accountId, userId, stepUpToken,
-            () => factors.RegisterPasskeyAsync(accountId, userId, credentialEpoch, ceremony, credentialJson, name, requestHost, ct), ct));
+            () => passkeys.RegisterPasskeyAsync(accountId, userId, credentialEpoch, ceremony, credentialJson, name, requestHost, ct), ct));
 
     private Task<Result<T>> WhenPasskeysOnAsync<T>(string requestHost, Func<Task<Result<T>>> work) =>
         passkeyOrigins.Value.IsOnFor(requestHost) ? work() : Task.FromResult(Result.Failure<T>(SecondFactorErrors.PasskeysOff));
 
     // Enabled: this host runs passkey ceremonies. The list itself works while off.
     public async Task<PasskeyList> ListPasskeysAsync(Guid accountId, Guid userId, string requestHost, CancellationToken ct) =>
-        new(passkeyOrigins.Value.IsOnFor(requestHost), await factors.ListPasskeysAsync(accountId, userId, ct));
+        new(passkeyOrigins.Value.IsOnFor(requestHost), await passkeys.ListPasskeysAsync(accountId, userId, ct));
 
     public Task<Result> RenamePasskeyAsync(
         Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct) =>
-        factors.RenamePasskeyAsync(accountId, userId, credentialId, name, ct);
+        passkeys.RenamePasskeyAsync(accountId, userId, credentialId, name, ct);
 
     public Task<Result<TokenPair>> RemovePasskeyAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, byte[] credentialId, bool keepLastFactor, CancellationToken ct) =>
         WithLastFactorGuardAsync(accountId, userId, stepUpToken, keepLastFactor: keepLastFactor,
             status => TwoFactorCredentials.PasskeyRemovalLeavesNoFactor(hasAuthenticator: status.Enabled, passkeyCount: status.Passkeys),
             SecondFactorErrors.LastFactor,
-            () => factors.RemovePasskeyAsync(accountId, userId, credentialEpoch, credentialId, keepLastFactor: keepLastFactor, ct), ct);
+            () => passkeys.RemovePasskeyAsync(accountId, userId, credentialEpoch, credentialId, keepLastFactor: keepLastFactor, ct), ct);
 
     // Reuses GetTwoFactorStatusAsync (which runs an extra recovery-code count
     // for an app user) because avoiding it would widen a frozen contract or

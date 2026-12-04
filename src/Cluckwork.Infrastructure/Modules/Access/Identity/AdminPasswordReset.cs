@@ -144,6 +144,7 @@ internal sealed class AdminPasswordReset(
         }, ct);
     }
 
+    // Recheck the actor under the account lock before ClearAsync writes anything.
     public Task<Result> ResetUserTwoFactorAsync(
         Guid accountId, Guid userId, Guid actingUserId, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>

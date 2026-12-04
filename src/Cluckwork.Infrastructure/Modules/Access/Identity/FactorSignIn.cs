@@ -109,7 +109,6 @@ internal sealed class FactorSignIn(
         return SecondFactorErrors.ChallengeExpired;
     }
 
-
     public Task<PasskeyCeremonyStart> StartPasskeySignInAsync(string requestHost, CancellationToken ct = default) =>
         passkeys.StartSignInAsync(requestHost, ct);
 

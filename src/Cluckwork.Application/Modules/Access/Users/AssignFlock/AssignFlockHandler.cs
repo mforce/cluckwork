@@ -8,11 +8,7 @@ namespace Cluckwork.Application.Modules.Access.Users.AssignFlock;
 
 // #103 (spec §5.2/§5.3) — narrow a worker to assigned flocks. The FIRST
 // assignment flips the user from account-wide (grandfathered) to scoped.
-// #606 — every interactive assignment requires a fresh step-up grant, the
-// same unconditional gating as the other durable user-access actions
-// (#308/#360). Proof is validated FIRST, before any target/flock/duplicate
-// lookup, so a missing/invalid grant discloses nothing about which targets
-// exist.
+// AccessModule validates the grant before this handler looks up the worker or flock.
 public sealed class AssignFlockHandler(
     IUserRoleAssignmentRepository assignments,
     IFlockLookup flocks,
@@ -22,7 +18,7 @@ public sealed class AssignFlockHandler(
     IAuditWriter audit)
 {
     public async Task<Result<Guid>> HandleAsync(
-        AssignFlockCommand command, Guid accountId, Guid actingUserId, CancellationToken ct)
+        AssignFlockCommand command, Guid accountId, CancellationToken ct)
     {
         var userId = command.UserId;
         var flockId = command.FlockId;
@@ -63,15 +59,14 @@ public sealed class AssignFlockHandler(
     }
 }
 
-// #606 — unconditional step-up, same as AssignFlockHandler above. The
-// endpoint is the ONLY caller: there is no trusted non-HTTP unassignment path.
+// AccessModule validates the grant before this handler looks up the assignment.
 public sealed class UnassignFlockHandler(
     IUserRoleAssignmentRepository assignments,
     IUnitOfWork unitOfWork,
     IAuditWriter audit)
 {
     public async Task<Result> HandleAsync(
-        UnassignFlockCommand command, Guid accountId, Guid actingUserId, CancellationToken ct)
+        UnassignFlockCommand command, Guid accountId, CancellationToken ct)
     {
         var userId = command.UserId;
         var assignmentId = command.AssignmentId;
