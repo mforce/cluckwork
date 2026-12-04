@@ -452,6 +452,17 @@ describe("ConfirmItsYou, StepUpProofFields and StepUpDialog", () => {
     expect(screen.queryByRole("button", { name: i18n.t("auth:passkeyStepUpUsePasswordCode") })).not.toBeInTheDocument();
   });
 
+  it.each([true, false])("sets the required mark from the explicit flag (%s)", (marked) => {
+    auth.twoFactor = true;
+    function Fields() {
+      const proof = useStepUpProof(OPTS);
+      return <StepUpProofFields proof={proof} label={marked ? "Password" : "Password *"} showRequiredMark={marked} />;
+    }
+    render(<Fields />);
+    const label = i18n.t("auth:secondFactorCode");
+    expect(screen.getByLabelText(marked ? label + " *" : label)).toBeRequired();
+  });
+
   it("StepUpProofFields renders switch link back to passkey from password+code", () => {
     auth.hasPasskey = true;
     auth.twoFactor = true;

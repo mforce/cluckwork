@@ -46,6 +46,7 @@ export function ConfirmItsYou({ proof, disabled = false, ruled = true, primaryAc
       <StepUpProofFields
         proof={proof}
         label={t("stepUpFieldLabel")}
+        showRequiredMark
         codeLabel={t("stepUpCodeFieldLabel")}
         disabled={disabled}
         primaryActionRef={primaryActionRef}
@@ -59,11 +60,12 @@ export function ConfirmItsYou({ proof, disabled = false, ruled = true, primaryAc
 // passkey-only and blocked, or current password (+ authenticator/recovery code
 // and switch back to passkey when available).
 export function StepUpProofFields({
-  proof, disabled, codeLabel, inputRef, primaryActionRef, ...field
+  proof, disabled, codeLabel, showRequiredMark = false, inputRef, primaryActionRef, ...field
 }: Omit<TextFieldProps, "type" | "value" | "onChange" | "slotProps"> & {
   proof: StepUpProofView;
   // A shorter code label, for a dialog too narrow for the full one at 390px.
   codeLabel?: string;
+  showRequiredMark?: boolean;
   // Focus target after switching back to passkey when the dialog has no form
   // submit button (e.g. FlockAccessDialog's Assign button).
   primaryActionRef?: RefObject<HTMLButtonElement | null>;
@@ -104,10 +106,6 @@ export function StepUpProofFields({
     else if (inputRef && "current" in inputRef) (inputRef as { current: HTMLInputElement | null }).current = el;
   };
 
-  // The code field marks itself required the way the caller's password label
-  // does: the Users dialogs write a literal asterisk, /connect writes none.
-  const marked = typeof field.label === "string" && field.label.trimEnd().endsWith("*");
-
   if (proof.state.kind === "unavailable") {
     // role="note": persistent state explanation, not a page error (the E2E suite
     // reads role="alert" as an error); the disabled submit button points here.
@@ -140,7 +138,7 @@ export function StepUpProofFields({
       />
       {proof.state.needsCode && (
         <SecondFactorCodeField
-          required={marked}
+          required={showRequiredMark}
           {...(codeLabel !== undefined && { label: codeLabel })}
           value={proof.state.code}
           disabled={disabled}
