@@ -144,7 +144,7 @@ public sealed class AccessModule(
 
     public void RecordLoginFailure() => securityEvents.LoginFailed();
 
-    public Task<Result<TokenPair>> RefreshAsync(string refreshToken, Guid? expectedAccountId, CancellationToken ct) =>
+    public Task<RefreshOutcome> RefreshAsync(string refreshToken, Guid? expectedAccountId, CancellationToken ct) =>
         identity.RefreshAsync(refreshToken, ct, expectedAccountId);
 
     public Task<RefreshTokenRevocationOutcome> RevokeRefreshTokenAsync(

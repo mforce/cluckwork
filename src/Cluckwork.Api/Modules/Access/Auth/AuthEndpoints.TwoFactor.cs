@@ -74,17 +74,22 @@ public static partial class AuthEndpoints
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
 
         var result = await access.ConfirmTwoFactorEnrolmentAsync(tenant.AccountId, currentUser.UserId, request.Code, ct);
-        if (result.Error is EnrolmentCodeIncorrectError incorrect)
+        if (result.IsFailure) return ConfirmEnrolmentProblem(result.Error);
+        var pair = result.Value.Tokens;
+        AuthCookies.SetRefreshCookie(response, pair.AccountId, pair.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
+        return Results.Ok(new EnrolmentConfirmedResponse(pair.AccessToken, pair.AccessTokenExpiry, result.Value.RecoveryCodes));
+    }
+
+    internal static IResult ConfirmEnrolmentProblem(Error error)
+    {
+        if (error is EnrolmentCodeIncorrectError incorrect)
             return Results.Problem(incorrect.Description, statusCode: StatusCodes.Status400BadRequest, title: incorrect.Code,
                 extensions: incorrect.AttemptsLeft is { } left
                     ? new Dictionary<string, object?> { ["attemptsLeft"] = left }
                     : null);
-        if (!result.IsSuccess)
-            return Results.Problem(result.Error.Description, statusCode: StatusCodes.Status409Conflict, title: result.Error.Code);
-
-        var pair = result.Value.Tokens;
-        AuthCookies.SetRefreshCookie(response, pair.AccountId, pair.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
-        return Results.Ok(new EnrolmentConfirmedResponse(pair.AccessToken, pair.AccessTokenExpiry, result.Value.RecoveryCodes));
+        if (error.Code == EnrolmentErrorCodes.Expired)
+            return Results.Problem(error.Description, statusCode: StatusCodes.Status409Conflict, title: error.Code);
+        throw new InvalidOperationException($"No enrolment answer is mapped for {error.Code}.");
     }
 
     // #1277 — ten new recovery codes; the old ones stop working. No session ends.

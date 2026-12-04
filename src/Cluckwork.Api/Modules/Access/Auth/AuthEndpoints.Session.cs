@@ -100,8 +100,8 @@ public static partial class AuthEndpoints
             if (legacy is not null && legacy.Length <= MaxRefreshTokenLength)
             {
                 var legacyResult = await access.RefreshAsync(legacy, accountId, ct);
-                if (legacyResult.IsSuccess)
-                    return LegacyUpgradeResult(response, legacyResult.Value, access.RefreshTokenLifetimeDays, CookieSecure(env));
+                if (legacyResult is RefreshOutcome.Issued legacyPair)
+                    return LegacyUpgradeResult(response, legacyPair.Tokens, access.RefreshTokenLifetimeDays, CookieSecure(env));
                 // A dead legacy cookie (rotated elsewhere / expired) is not
                 // this farm's to clear on the legacy name — it is not per-farm.
                 // Leave it; it is inert. Fall through to the no-cookie 401.
@@ -109,7 +109,7 @@ public static partial class AuthEndpoints
                 // user ended that session, so its cookie goes. Another farm's
                 // token never gets here: RefreshAsync refuses it on the farm
                 // check first.
-                if (legacyResult.Error.Code == CredentialErrorCodes.RetiredByLogout)
+                if (legacyResult is RefreshOutcome.RetiredByLogout)
                     AuthCookies.ClearLegacyRefreshCookie(response, CookieSecure(env));
             }
 
@@ -138,7 +138,7 @@ public static partial class AuthEndpoints
         }
 
         var result = await access.RefreshAsync(refreshToken, selectedAccountId, ct);
-        if (!result.IsSuccess)
+        if (result is not RefreshOutcome.Issued issued)
         {
             // The cookie's token is invalid / already rotated / expired — expire
             // it so the browser stops presenting a dead token on every load.
@@ -147,8 +147,12 @@ public static partial class AuthEndpoints
             // unrepresentable here, not guarded.
             AuthCookies.ClearRefreshCookie(response, selectedAccountId, CookieSecure(env));
             // A token logout retired answers as any other invalid one (#1277).
-            var title = result.Error.Code == CredentialErrorCodes.RetiredByLogout ? "Identity.InvalidRefreshToken" : result.Error.Code;
-            return Results.Problem(result.Error.Description, statusCode: 401, title: title);
+            return result switch
+            {
+                RefreshOutcome.Refused(var error) => Results.Problem(error.Description, statusCode: 401, title: error.Code),
+                RefreshOutcome.RetiredByLogout => Results.Problem("Refresh token is invalid.", statusCode: 401, title: "Identity.InvalidRefreshToken"),
+                _ => throw new InvalidOperationException("Unexpected refresh outcome."),
+            };
         }
 
         // #547 — RefreshAsync's expectedAccountId check above is
@@ -157,8 +161,8 @@ public static partial class AuthEndpoints
         // always match it. If it ever does not, something is wrong and we want
         // to fail closed on it.
 
-        AuthCookies.SetRefreshCookie(response, selectedAccountId, result.Value.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
-        return Results.Ok(new AccessTokenResponse(result.Value.AccessToken, result.Value.AccessTokenExpiry));
+        AuthCookies.SetRefreshCookie(response, selectedAccountId, issued.Tokens.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
+        return Results.Ok(new AccessTokenResponse(issued.Tokens.AccessToken, issued.Tokens.AccessTokenExpiry));
     }
 
     // #532 — the legacy upgrade response: the new per-farm cookie AND the legacy

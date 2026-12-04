@@ -461,6 +461,10 @@ public sealed partial class SecondFactorLoginTests
     }
 
     [Fact]
+    public void UnknownConfirmEnrolmentError_Throws() =>
+        Assert.Throws<InvalidOperationException>(() => AuthEndpoints.ConfirmEnrolmentProblem(new Error("Users.Conflict", "unexpected")));
+
+    [Fact]
     public void AGrantSpendingRoutesUnmappedError_IsNeverA401()
     {
         Assert.Throws<InvalidOperationException>(() => AuthEndpoints.StepUpRouteProblem(new Error("Users.Conflict", "unexpected")));
