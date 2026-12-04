@@ -15,7 +15,7 @@ namespace Cluckwork.Infrastructure.Jobs;
 // the Version race simply leaves nothing for the sweep to lock.
 public sealed class DailyEntryLockSweep(
     IServiceScopeFactory scopeFactory,
-    ILogger<DailyEntryLockSweep> logger)
+    ILogger<DailyEntryLockSweep> logger) : IRecurringSweep
 {
     public const int LockAfterDays = 7;
 
@@ -25,6 +25,8 @@ public sealed class DailyEntryLockSweep(
     // behind it (SimulationDataSeeder) must drain instead, and derives its own
     // pass bound from this number rather than guessing one.
     public const int BatchSize = 200;
+
+    Task IRecurringSweep.RunAsync(CancellationToken ct) => RunAsync(ct);
 
     /// <summary>
     /// Runs one lock pass over every account.

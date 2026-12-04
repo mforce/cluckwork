@@ -41,7 +41,7 @@ public static class Roles
     /// is one of these two.
     /// </summary>
     /// <remarks>
-    /// Lives here rather than beside ConfirmSaleHandler's own AllowedToConfirm
+    /// Lives here rather than beside SaleConfirmationPolicy.AllowedToConfirm
     /// because two layers ask it and they must not drift: the handler decides
     /// the OUTCOME from a fresh in-transaction role read, and GET /account
     /// derives a display HINT from the caller's claims. Two copies would let a

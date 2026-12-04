@@ -42,7 +42,6 @@ public sealed class TypeShapeRatchetTests
         ["Cluckwork.Application: Cluckwork.Application.Modules.Farm.Accounts.FarmModule"] = 9,
         ["Cluckwork.Application: Cluckwork.Application.Modules.GeneralInventory.Inventory.InventoryModule"] = 13,
         ["Cluckwork.Application: Cluckwork.Application.Modules.GeneralInventory.Inventory.RecordFeedUsage.RecordFeedUsageHandler"] = 11,
-        ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Jobs.DurableJobWorker"] = 11,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.AccessModule"] = 24,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider"] = 19,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyCredentials"] = 10,
