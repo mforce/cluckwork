@@ -25,7 +25,7 @@ const modules = {
   [resolve(SRC, "api/cluckwork.ts")]: 'export * from "./cluckwork/passkeys";',
   [resolve(SRC, "auth/passkey.ts")]: "export function assertStepUpPasskey() {}",
   [resolve(SRC, "components/useStepUpProof.ts")]: "function useStepUpProofCore() {} export function useStepUpProof() {} export function useStepUpPasskey() {}",
-  [resolve(SRC, "components/useStepUpDialog.ts")]: "export function useStepUpDialog() {}",
+  [resolve(SRC, "components/useStepUpDialog.ts")]: "export function useStepUpDialog<T>(_value?: T) {}",
 };
 function fixture<T>(files: Record<string, string>, check: (project: ReferenceProject) => T) {
   const project = openReferences({ ...modules, ...files });
@@ -55,6 +55,34 @@ const flagged = (source: string) => uses(source).violations.length;
 
 const DIRECT = 'import { stepUp } from "../../api/client";\n';
 const NAMESPACE = 'import * as api from "../../api/client";\n';
+
+describe("runtime and erased step-up references", () => {
+  const dialogImport = 'import { useStepUpDialog } from "../../components/useStepUpDialog";';
+
+  it("rejects a runtime instantiation used as a value", () => {
+    const source = dialogImport + '\nexport const special = useStepUpDialog<{ kind: "reset" }>;';
+    expect(stepUpDialogCallers(source, FILE).violations).toHaveLength(1);
+  });
+
+  it("finds the call evaluated by a class extends clause", () => {
+    expect(uses(DIRECT + 'function make() { return class Extra extends (stepUp({ password: "" }), Object) {}; }'))
+      .toEqual({ sites: ["make"], violations: [] });
+  });
+
+  it("allows a namespace type query", () => {
+    expect(uses(NAMESPACE + "export type Api = typeof api;")).toEqual({ sites: [], violations: [] });
+  });
+
+  it("allows a type query on a destructured action", () => {
+    const result = stepUpActions("function f(proof: { prove(): void }) { const { prove } = proof; type Action = typeof prove; }", FILE);
+    expect(result).toEqual({ sites: [], assertPasskeySites: [], violations: [] });
+  });
+
+  it("allows a generic hook type query in a type argument", () => {
+    expect(stepUpDialogCallers(dialogImport + "\nexport type Hook<T> = ReturnType<typeof useStepUpDialog<T>>;", FILE))
+      .toEqual({ sites: [], violations: [] });
+  });
+});
 
 describe("stepUpUses: calls", () => {
   it.each([

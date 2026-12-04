@@ -3,6 +3,7 @@ import { relative, resolve, sep } from "node:path";
 import * as ts from "typescript/unstable/ast";
 import { line, productionReferences, SRC, walk, type ReferenceProject } from "./references";
 
+// Computed property reads such as proof[k] and URLs assembled by concatenation can escape this guard.
 const session = resolve(SRC, "api/session.ts");
 const client = resolve(SRC, "api/client.ts");
 const passkeys = resolve(SRC, "api/cluckwork/passkeys.ts");
@@ -117,6 +118,17 @@ function directCall(node: ts.Node) {
   return ts.isCallExpression(node.parent) && node.parent.expression === node;
 }
 
+function isErasedReference(node: ts.Node): boolean {
+  for (let child = node; !ts.isSourceFile(child); child = child.parent) {
+    const parent = child.parent;
+    if (ts.isExpressionWithTypeArguments(parent) && parent.expression === child) continue;
+    if (ts.isTypeNode(parent)) return true;
+    if (ts.isHeritageClause(parent)
+      && !(parent.token === ts.SyntaxKind.ExtendsKeyword && ts.isClassLikeDeclaration(parent.parent))) return true;
+  }
+  return false;
+}
+
 export function callerInventory(project: ReferenceProject, files: string[], target: Target): StepUpUses {
   const { nodes, moduleExports } = project.references(targets[target], target);
   const sites: string[] = [];
@@ -137,7 +149,7 @@ export function callerInventory(project: ReferenceProject, files: string[], targ
         : ts.isImportEqualsDeclaration(statement) ? statement.name : undefined;
       if (!namespace || !moduleExports(namespace)) continue;
       for (const ref of project.referencesTo(namespace)) {
-        if (ref === namespace || ref.getSourceFile() !== tree) continue;
+        if (ref === namespace || ref.getSourceFile() !== tree || isErasedReference(ref)) continue;
         const p = ref.parent;
         if (ts.isQualifiedName(p) || ts.isPropertyAccessExpression(p)) continue;
         if (ts.isElementAccessExpression(p) && ts.isStringLiteralLikeNode(p.argumentExpression)) continue;
@@ -158,13 +170,10 @@ export function callerInventory(project: ReferenceProject, files: string[], targ
         if (target === "stepUp" && file !== session && file !== passkeys && node.text.includes("/auth/step-up")) fail(node, "direct step-up URL");
         if (target === "listPasskeys" && file !== passkeys && node.text.includes("/auth/passkeys")) fail(node, "direct passkeys URL");
       }
-      if (!nodes.has(node)) return;
+      if (!nodes.has(node) || isErasedReference(node)) return;
       const p = node.parent;
       if (ts.isImportSpecifier(p) || ts.isNamespaceImport(p)
         || ((ts.isVariableDeclaration(p) || ts.isFunctionDeclaration(p)) && p.name === node && file === targets[target])) return;
-      for (let a = p; !ts.isSourceFile(a); a = a.parent) {
-        if (ts.isTypeNode(a)) return;
-      }
       if (ts.isExportSpecifier(p)) {
         if (node === (p.propertyName ?? p.name) && (file !== facade || p.name.text !== target)) fail(node, "re-exports tracked binding");
         return;
@@ -219,7 +228,7 @@ export function actionInventory(project: ReferenceProject, file: string): StepUp
       return;
     }
     for (const ref of project.referencesTo(node.name)) {
-      if (ref !== node.name) bindings.set(ref, name);
+      if (ref !== node.name && !isErasedReference(ref)) bindings.set(ref, name);
     }
   });
   walk(tree, (node) => {

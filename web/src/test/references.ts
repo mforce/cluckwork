@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll } from "vitest";
+// TypeScript 7.0.2 exposes its synchronous checker and AST through the unstable subpaths.
 import * as ts from "typescript/unstable/ast";
 import { createVirtualFileSystem } from "typescript/unstable/fs";
 import { API, SymbolFlags, type Symbol } from "typescript/unstable/sync";
