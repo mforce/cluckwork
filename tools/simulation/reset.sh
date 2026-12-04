@@ -334,7 +334,9 @@ echo "== Sim reset: project ${COMPOSE_PROJECT_NAME} =="
 # exported SIM_DIR pointing at another checkout would verify that harness and
 # then wipe this one (PR #371 review). Same class of ambient-override bug the
 # verifier itself was just fixed for — reintroduced one line into the caller.
-bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/verify-harness.sh"
+bash "$SCRIPT_DIR/verify-harness.sh"
+VITE_BUILD_SHA="$(bash "$SCRIPT_DIR/build-sha.sh")"
+export VITE_BUILD_SHA
 
 echo "-- down -v (cluckwork-sim volumes only) --"
 compose down -v --remove-orphans

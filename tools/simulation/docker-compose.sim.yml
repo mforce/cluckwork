@@ -72,10 +72,11 @@ services:
 
   app:
     build:
-      # Repo root — same build context the real deploy stack uses, so the
-      # image is byte-for-byte the same artifact (prod-config fidelity).
+      # Use the same Dockerfile and build context as the deploy stack.
       context: ../..
       dockerfile: src/Cluckwork.Api/Dockerfile
+      args:
+        VITE_BUILD_SHA: ${VITE_BUILD_SHA:-}
     # Config comes ONLY from --env-file tools/simulation/.env.sim (project
     # interpolation, used by every ${...} below) plus this explicit
     # environment: block — no env_file: on this service, so nothing can leak

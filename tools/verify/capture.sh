@@ -21,6 +21,8 @@ route_re='^/[A-Za-z0-9._/?=&-]*$'
 [[ "$route" =~ $route_re ]] || { echo "route must be an absolute app path like /daily-entry" >&2; exit 2; }
 
 root="$(git rev-parse --show-toplevel)"
+expected_sha="$(bash "$root/tools/simulation/build-sha.sh")"
+[[ -n "$expected_sha" ]] || { echo "capture requires clean source at a committed SHA" >&2; exit 1; }
 ui="$root/tools/simulation/ui"
 out="/tmp/$slug"
 spec="$ui/specs-screenshots/verify-capture-$slug-screenshots.spec.ts"
@@ -36,15 +38,19 @@ curl -fsS -o /dev/null http://127.0.0.1:8081/health/ready || { echo "stack not r
 [ -d "$ui/node_modules" ] || (cd "$ui" && npm ci --silent)
 
 mkdir -p "$out"
-cleanup() { rm -f "$spec"; }
+frames=("$prefix-1280-light.png" "$prefix-1280-dark.png" "$prefix-390-light.png" "$prefix-390-dark.png")
+for frame in "${frames[@]}"; do rm -f "$out/$frame"; done
+staged="$(mktemp -d "$out/.capture.XXXXXXXX")"
+cleanup() { rm -f "$spec"; rm -r "$staged"; }
 trap cleanup EXIT
 
 cat > "$spec" <<EOF
-import { test } from "../src/fixtures";
+import { expect, test } from "../src/fixtures";
 import { owner, readmeFarmOwner } from "../src/cast";
 
-const OUT = "$out/";
+const OUT = "$staged/";
 const ROUTE = "$route";
+const EXPECTED_SHA = "$expected_sha";
 const SHOTS: Array<[number, number, "light" | "dark"]> = [
   [1280, 800, "light"], [1280, 800, "dark"], [390, 844, "light"], [390, 844, "dark"],
 ];
@@ -62,6 +68,10 @@ test.describe("verify capture $slug", () => {
       await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
       await page.waitForTimeout(800);
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await expect.poll(
+        () => page.evaluate(() => document.querySelector("#root")?.getAttribute("data-build-sha") ?? "<missing>"),
+        { message: "Served SPA build SHA must match the capture checkout" },
+      ).toBe(EXPECTED_SHA);
       await page.screenshot({ path: \`\${OUT}$prefix-\${w}-\${theme}.png\`, animations: "disabled" });
       if (errors.length) console.log(\`[console errors at \${w} \${theme}] \` + errors.join(" | "));
     });
@@ -70,11 +80,13 @@ test.describe("verify capture $slug", () => {
 EOF
 
 set +e
-(cd "$ui" && npx playwright test --config playwright.screenshots.config.ts --grep "verify-capture" --project=chromium 2>&1 | grep -E "passed|failed|console errors|Error")
+(cd "$ui" && npx playwright test --config playwright.screenshots.config.ts --grep "verify-capture" --project=chromium) 2>&1 |
+  grep -E "passed|failed|console errors|Error|Expected:|Received:"
 status=${PIPESTATUS[0]}
 set -e
-for f in "$out/$prefix-1280-light.png" "$out/$prefix-1280-dark.png" "$out/$prefix-390-light.png" "$out/$prefix-390-dark.png"; do
-  [ -s "$f" ] || { echo "missing evidence: $f" >&2; exit 1; }
-done
 [ "$status" -eq 0 ] || { echo "playwright exited $status" >&2; exit "$status"; }
+for frame in "${frames[@]}"; do
+  [ -s "$staged/$frame" ] || { echo "missing evidence: $frame" >&2; exit 1; }
+done
+mv -- "$staged/"*.png "$out/"
 ls -1 "$out"

@@ -12,6 +12,7 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+ARG VITE_BUILD_SHA
 RUN npm run build
 # #217 — sourcemaps are an OPERATOR tool, not a public asset. The build emits
 # them "hidden" (no sourceMappingURL comment), but anything left in dist/ ends
