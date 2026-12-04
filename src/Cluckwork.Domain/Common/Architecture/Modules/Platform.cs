@@ -24,7 +24,9 @@ namespace Cluckwork.Domain.Common.Architecture;
     Types = [
         "Cluckwork.Infrastructure.Persistence.DemoDataSeeder",
         "Cluckwork.Infrastructure.Persistence.DemoSalesSeed",
+        "Cluckwork.Infrastructure.Persistence.DemoEggHistorySeed",
         "Cluckwork.Infrastructure.Persistence.SimulationSalesSeed",
+        "Cluckwork.Infrastructure.Persistence.SimulationEggHistorySeed",
         "Cluckwork.Infrastructure.Persistence.SimulationDataSeeder",
     ],
     TopLevelPrograms = ["Cluckwork.Api"],

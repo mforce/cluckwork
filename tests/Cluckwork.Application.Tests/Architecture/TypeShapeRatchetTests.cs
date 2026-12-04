@@ -37,7 +37,6 @@ public sealed class TypeShapeRatchetTests
         ["Cluckwork.Application: Cluckwork.Application.Modules.EggOperations.DailyEntries.AdjustDailyEntry.AdjustDailyEntryHandler"] = 9,
         ["Cluckwork.Application: Cluckwork.Application.Modules.EggOperations.DailyEntries.SubmitDailyEntry.SubmitDailyEntryHandler"] = 10,
         ["Cluckwork.Application: Cluckwork.Application.Modules.EggOperations.DailyEntries.VoidDailyEntry.VoidDailyEntryHandler"] = 9,
-        ["Cluckwork.Application: Cluckwork.Application.Modules.EggOperations.Eggs.EggOperationsModule"] = 13,
         ["Cluckwork.Application: Cluckwork.Application.Modules.Farm.Accounts.FarmModule"] = 9,
         ["Cluckwork.Application: Cluckwork.Application.Modules.GeneralInventory.Inventory.InventoryModule"] = 13,
         ["Cluckwork.Application: Cluckwork.Application.Modules.GeneralInventory.Inventory.RecordFeedUsage.RecordFeedUsageHandler"] = 11,
@@ -48,7 +47,6 @@ public sealed class TypeShapeRatchetTests
 
     private static readonly Dictionary<string, int> LegacyInterfaces = new(StringComparer.Ordinal)
     {
-        ["Cluckwork.Application: Cluckwork.Application.Modules.EggOperations.Contracts.IEggOperationsModule"] = 18,
         ["Cluckwork.Application: Cluckwork.Application.Modules.Farm.Contracts.IFarmModule"] = 15,
         ["Cluckwork.Application: Cluckwork.Application.Modules.GeneralInventory.Contracts.IInventoryModule"] = 14,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IPasskeyCredentials"] = 14,
@@ -61,7 +59,7 @@ public sealed class TypeShapeRatchetTests
         ["Cluckwork.Domain: Cluckwork.Domain.Modules.Farm.Media.ImageSanitizer"] = 5,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.TwoFactorCredentials"] = 4,
         ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Insights.Repositories.ReportQueries"] = 2,
-        ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Persistence.SimulationDataSeeder"] = 9,
+        ["Cluckwork.Infrastructure: Cluckwork.Infrastructure.Persistence.SimulationDataSeeder"] = 8,
     };
 
     internal sealed record TypeShape(int? ConstructorParameters, int? InterfaceMembers, int Files);
@@ -231,7 +229,7 @@ public sealed class TypeShapeRatchetTests
 
     [Theory]
     [InlineData("constructor", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.PasskeyCredentials", "a new class that takes the new dependency")]
-    [InlineData("interface", "Cluckwork.Application: Cluckwork.Application.Modules.EggOperations.Contracts.IEggOperationsModule", "a new small contract interface in the module's Contracts folder")]
+    [InlineData("interface", "Cluckwork.Application: Cluckwork.Application.Modules.EggOperations.Contracts.IDailyEntriesContract", "a new small contract interface in the module's Contracts folder")]
     [InlineData("interface", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Access.Identity.IPasskeyCredentials", "a new small interface beside this one, in the same module")]
     [InlineData("interface", "Cluckwork.Infrastructure: Cluckwork.Infrastructure.Modules.Farm.Contracts.IFarmLookAlike", "a new small interface beside this one, in the same module")]
     [InlineData("interface", "Cluckwork.Api: IGlobalNamespace", "a new small interface beside this one, in the same module")]

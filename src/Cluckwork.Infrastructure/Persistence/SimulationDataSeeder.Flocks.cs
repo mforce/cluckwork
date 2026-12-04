@@ -178,7 +178,7 @@ public sealed partial class SimulationDataSeeder
     private const int ExplicitBirdMovementCount = 51;
     // The 51st non-multiple of five (51 rows + 12 skipped offsets); the bound
     // `LiveBirdsOnDay` walks the same band by.
-    private const int ExplicitBirdMovementLastOffset = 63;
+    internal const int ExplicitBirdMovementLastOffset = 63;
     private const string BirdMovementPageTwoSentinelNote = "Sim bird movement page two sentinel";
 
     private async Task SeedExplicitBirdMovementsAsync(

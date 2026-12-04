@@ -184,7 +184,7 @@ public sealed class DemoSeedCleanupTests(DemoSeedCleanupFactory factory) : IClas
     {
         using var scope = await OwnerScopeAsync(accountId);
         var services = scope.ServiceProvider;
-        var gradeId = (await services.GetRequiredService<IEggOperationsModule>()
+        var gradeId = (await services.GetRequiredService<IEggGradesContract>()
             .ListActiveGradesAsync(SeedDefaults.FarmId, CancellationToken.None)).Single(g => g.Name == grade).Id;
         var catalog = services.GetRequiredService<ICatalogContract>();
         var customers = services.GetRequiredService<ICustomersContract>();
@@ -234,7 +234,7 @@ public sealed class DemoSeedCleanupTests(DemoSeedCleanupFactory factory) : IClas
             Assert.True(order.IsSuccess);
             Assert.True((await sales.AddOrderItemAsync(
                 new AddOrderItemCommand(order.Value, productId, 12, null, null), accountId, CancellationToken.None)).IsSuccess);
-            var eggs = services.GetRequiredService<IEggOperationsModule>();
+            var eggs = services.GetRequiredService<IEggGradesContract>();
             var small = (await eggs.ListActiveGradesAsync(SeedDefaults.FarmId, CancellationToken.None)).Single(g => g.Name == "Small");
             Assert.True((await eggs.SetGradeActiveAsync(small.Id, false, CancellationToken.None)).IsSuccess);
         }
