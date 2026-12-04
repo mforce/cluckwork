@@ -31,7 +31,7 @@ internal abstract class ForwardingIdentityProvider(IIdentityProvider inner) : II
         Guid ceremony, string credentialJson, string? farmCode, string requestHost, CancellationToken ct = default) =>
         inner.PasskeyLoginAsync(ceremony, credentialJson, farmCode, requestHost, ct);
 
-    public virtual Task<Result<TokenPair>> RefreshAsync(string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null) =>
+    public virtual Task<RefreshOutcome> RefreshAsync(string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null) =>
         inner.RefreshAsync(refreshToken, ct, expectedAccountId);
 
     public virtual Task<RefreshTokenRevocationOutcome> RevokeRefreshTokenAsync(

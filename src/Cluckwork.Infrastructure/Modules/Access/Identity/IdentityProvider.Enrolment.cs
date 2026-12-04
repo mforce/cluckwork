@@ -23,10 +23,10 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
+            if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
                 return Result.Failure<EnrolmentStart>(UserSessionControl.CredentialsSuperseded);
 
-            var start = await twoFactor.StartEnrolmentAsync(accountId, userId, token);
+            var start = await twoFactor.StartEnrolmentAsync(accountId, userId, token, held);
             await transaction.CommitAsync(token);
             securityEvents.TwoFactorEnrolmentStarted(userId);
             return Result.Success(start);
@@ -43,7 +43,9 @@ public sealed partial class IdentityProvider
         // the wrong-confirm count back.
         return AmbientTransaction.RunOwnedAsync(db.Database, async (transaction, token) =>
         {
-            var outcome = await twoFactor.ConfirmEnrolmentAsync(accountId, userId, totp, token);
+            if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token) is not { } held)
+                return Result.Failure<EnrolmentConfirmation>(EnrolmentExpired);
+            var outcome = await twoFactor.ConfirmEnrolmentAsync(accountId, userId, totp, token, held);
             if (outcome is ConfirmOutcome.Rejected or ConfirmOutcome.Superseded)
             {
                 // The wrong-confirm count, or the deletion of an unreadable
@@ -58,7 +60,7 @@ public sealed partial class IdentityProvider
             // one gets a fresh pair from the new epoch. The new key's code was
             // the second factor, so the lineage starts now (G3.31).
             var recoveryCodes = (outcome as ConfirmOutcome.Enrolled)?.RecoveryCodes;
-            var pair = await sessions.ReissueActingSessionAsync(accountId, userId, token);
+            var pair = await sessions.ReissueActingSessionAsync(held.HeldUser(db), markSignedIn: true, token);
             await audit.WriteAsync(AuditActions.UserTwoFactorEnabled, "User", userId,
                 reason: null, details: new { replaced = recoveryCodes is null }, ct: token);
             await db.SaveChangesAsync(token);
@@ -72,9 +74,9 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            if (!await sessions.ActingSessionIsCurrentAsync(accountId, userId, credentialEpoch, token))
+            if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
                 return Result.Failure<IReadOnlyList<string>>(UserSessionControl.CredentialsSuperseded);
-            if (await twoFactor.RegenerateRecoveryCodesAsync(accountId, userId, token) is not { } codes)
+            if (await twoFactor.RegenerateRecoveryCodesAsync(accountId, userId, token, held) is not { } codes)
                 return Result.Failure<IReadOnlyList<string>>(TwoFactorNotEnabled);
 
             await audit.WriteAsync(AuditActions.UserRecoveryCodesRegenerated, "User", userId,

@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Users;
@@ -124,7 +125,7 @@ public sealed class AdminRecoveryServiceTests : IClassFixture<BreakGlassRecovery
             // value like RetryBoundaryTests captures. No decode needed; kept
             // so this call site reads identically to the cookie-sourced ones
             // and nobody "fixes" it by removing a decode that was never there.
-            Assert.True((await idp.RefreshAsync(oldRefreshToken)).IsFailure,
+            Assert.True((await idp.RefreshAsync(oldRefreshToken)) is RefreshOutcome.Refused,
                 "the refresh token minted before recovery must be revoked");
         }
 

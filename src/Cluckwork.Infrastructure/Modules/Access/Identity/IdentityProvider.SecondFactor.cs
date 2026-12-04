@@ -50,7 +50,7 @@ public sealed partial class IdentityProvider
                 (_, { } parsedCode) => parsedCode,
                 _ => throw new UnreachableException(),
             };
-            var outcome = await twoFactor.VerifyAsync(claims.AccountId, claims.UserId, proof, claims.Binding, token);
+            var outcome = await factorVerifier.VerifyAsync(claims.AccountId, claims.UserId, proof, claims.Binding, token);
             return outcome is FactorOutcome.Accepted accepted
                 ? Result.Success(new AcceptedSignIn<NoPayload>(claims.AccountId, claims.UserId, accepted, default))
                 : Result.Failure<AcceptedSignIn<NoPayload>>(Refusal(outcome, proof));

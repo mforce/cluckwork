@@ -958,7 +958,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
             securityEvents,
             new SecondFactorProof(
                 db,
-                services.GetRequiredService<ITwoFactorCredentials>(),
+                services.GetRequiredService<SecondFactorVerifier>(),
                 services.GetRequiredService<IPasskeyCredentials>(),
                 securityEvents),
             services.GetRequiredService<IAuditWriter>(),
@@ -987,7 +987,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
             securityEvents,
             new SecondFactorProof(
                 db,
-                services.GetRequiredService<ITwoFactorCredentials>(),
+                services.GetRequiredService<SecondFactorVerifier>(),
                 services.GetRequiredService<IPasskeyCredentials>(),
                 securityEvents),
             services.GetRequiredService<IAuditWriter>(),
@@ -1023,7 +1023,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
             securityEvents,
             new SecondFactorProof(
                 db,
-                scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(),
+                scope.ServiceProvider.GetRequiredService<SecondFactorVerifier>(),
                 scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>(),
                 securityEvents),
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
@@ -1133,7 +1133,7 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
             securityEvents,
             new SecondFactorProof(
                 db,
-                repeatedServices.GetRequiredService<ITwoFactorCredentials>(),
+                repeatedServices.GetRequiredService<SecondFactorVerifier>(),
                 repeatedServices.GetRequiredService<IPasskeyCredentials>(),
                 securityEvents),
             repeatedServices.GetRequiredService<IAuditWriter>(),

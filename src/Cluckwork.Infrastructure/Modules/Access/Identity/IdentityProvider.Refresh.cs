@@ -9,13 +9,13 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
 public sealed partial class IdentityProvider
 {
-    public async Task<Result<TokenPair>> RefreshAsync(string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null)
+    public async Task<RefreshOutcome> RefreshAsync(string refreshToken, CancellationToken ct = default, Guid? expectedAccountId = null)
     {
         var presentedHash = UserSessionControl.Hash(refreshToken);
 
         var stored = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == presentedHash, ct);
         if (stored is null)
-            return Result.Failure<TokenPair>(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
+            return new RefreshOutcome.Refused(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
 
         // #547/#532 — the tab told us which farm it expects; the stored token
         // says which farm it actually belongs to. Per-farm names prevent this
@@ -31,7 +31,7 @@ public sealed partial class IdentityProvider
         // recoverable by re-bootstrapping the tab, not by signing in again, and
         // the SPA needs to tell those apart.
         if (expectedAccountId is not null && stored.AccountId != expectedAccountId)
-            return Result.Failure<TokenPair>(Error.Validation(
+            return new RefreshOutcome.Refused(Error.Validation(
                 "Auth.SessionChanged", "This session now belongs to a different farm."));
 
         // #468 — the clock is read AFTER the lookup, and this ordering is load-
@@ -57,7 +57,7 @@ public sealed partial class IdentityProvider
         // epoch below 1.
         if (user is null || user.DisabledAt is not null || user.CredentialEpoch < 1
             || stored.IssuedEpoch != user.CredentialEpoch)
-            return Result.Failure<TokenPair>(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
+            return new RefreshOutcome.Refused(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
 
         // #532 — a suspended farm cannot rotate a session. Deliberately the SAME
         // generic error every other refresh rejection uses, not Auth.FarmSuspended:
@@ -72,7 +72,7 @@ public sealed partial class IdentityProvider
             .Select(account => (bool?)account.IsActive)
             .FirstOrDefaultAsync(ct);
         if (accountIsActive != true)
-            return Result.Failure<TokenPair>(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
+            return new RefreshOutcome.Refused(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
 
         // Presenting an already-rotated/revoked token normally means it was replayed —
         // treat as a possible theft and revoke every active token for the user.
@@ -86,7 +86,7 @@ public sealed partial class IdentityProvider
         {
             logger.LogWarning("{SecurityEvent} user={UserId} client={ClientIp}",
                 SecurityEvents.RefreshTokenAfterLogout, stored.UserId, ClientIp);
-            return Result.Failure<TokenPair>(Error.Validation(CredentialErrorCodes.RetiredByLogout, "Refresh token is invalid."));
+            return new RefreshOutcome.RetiredByLogout();
         }
         if (stored.RevokedAt is not null)
         {
@@ -111,7 +111,7 @@ public sealed partial class IdentityProvider
                 // keep revoking unrelated sessions — ones minted after the new
                 // version took over, or ones a disagreeing clock made look
                 // impossible.
-                return Result.Failure<TokenPair>(Error.Validation(
+                return new RefreshOutcome.Refused(Error.Validation(
                     "Identity.InvalidRefreshToken", "Refresh token is invalid."));
             }
             if (graced is null)
@@ -130,14 +130,14 @@ public sealed partial class IdentityProvider
                 // token could keep killing sessions created by a password reset
                 // that already superseded it.
                 await sessions.RevokeAllActiveForUserAsync(stored.UserId, stored.IssuedEpoch, now, RefreshRevocationReason.ReplayDetected, ct);
-                return Result.Failure<TokenPair>(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
+                return new RefreshOutcome.Refused(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
             }
             stored = graced;
             viaGrace = true;
         }
 
         if (stored.ExpiresAt <= now)
-            return Result.Failure<TokenPair>(Error.Validation("Identity.ExpiredRefreshToken", "Refresh token has expired."));
+            return new RefreshOutcome.Refused(Error.Validation("Identity.ExpiredRefreshToken", "Refresh token has expired."));
 
         // #1274 decision 8, #1443 (record 1282 decision 18): rotation slides
         // ExpiresAt, so a lineage for a user with the app or a passkey also
@@ -147,7 +147,7 @@ public sealed partial class IdentityProvider
         if (TwoFactorCredentials.SecondFactorsOf(user).Count > 0
             && (stored.SignedInAt is not { } signedInAt
                 || signedInAt.AddDays(enrolledSessions.Value.EnrolledSessionMaxDays) < now))
-            return Result.Failure<TokenPair>(Error.Validation("Identity.ExpiredRefreshToken", "Refresh token has expired."));
+            return new RefreshOutcome.Refused(Error.Validation("Identity.ExpiredRefreshToken", "Refresh token has expired."));
 
         // Rotate: revoke the presented token and issue a fresh one. Marking the
         // revocation as grace-sourced (#176) bounds the grace to a single hop: the
@@ -246,7 +246,7 @@ public sealed partial class IdentityProvider
                 // genuine race, never our own replay wearing its costume. Benign
                 // and EXPECTED under normal traffic, so — unlike the branch below —
                 // this is not itself worth an Auth.RefreshRevocationFailed alert.
-                return Result.Failure<TokenPair>(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
+                return new RefreshOutcome.Refused(Error.Validation("Identity.InvalidRefreshToken", "Refresh token is invalid."));
             }
             else
             {
@@ -276,7 +276,7 @@ public sealed partial class IdentityProvider
         // Roles re-read on every refresh so a demotion takes effect within one
         // access-token lifetime, not at next login.
         var roles = await userManager.GetRolesAsync(user);
-        return Result.Success(jwtTokenService.CreateTokenPair(user, [.. roles], rawToken));
+        return new RefreshOutcome.Issued(jwtTokenService.CreateTokenPair(user, [.. roles], rawToken));
     }
 
     // #176/#364/#468 — identifies five distinct states for a revoked token from
