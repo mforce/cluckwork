@@ -117,3 +117,7 @@ DI. Moving validation behind the contract changes both.
 ## Amendment · split adapter contracts (#1489)
 
 A module can publish several adapter interfaces in its Application Contracts folder. Access groups operations by actor and workflow. Commerce groups them by catalog, customers, sales and payments. Each adapter takes the interfaces it calls. The namespace and surface guards apply to every interface in the folder.
+
+## Amendment, 2026-12-04: split Egg Operations adapter contracts
+
+Egg Operations adapters now inject the daily-entry, egg-grade and stock contracts they call. Each has its own scoped implementation. Other modules continue to use the existing peer ports.

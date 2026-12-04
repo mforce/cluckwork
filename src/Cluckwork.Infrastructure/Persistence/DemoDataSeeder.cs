@@ -33,7 +33,7 @@ public sealed class DemoDataSeeder(
     CurrentUserContext currentUser,
     IAccessSeedLookup access,
     IFarmFixture farmFixture,
-    IEggOperationsModule eggs,
+    DemoEggHistorySeed eggHistory,
     IEggOperationsFixture eggsFixture,
     IFlockModule flocks,
     IFlockFixture flockFixture,
@@ -139,9 +139,7 @@ public sealed class DemoDataSeeder(
             return SeedResult.Failed("Demo seed: the selected Owner cannot be read back.");
         currentUser.Resolve(actor.Id, actor.Email!, actor.Roles);
 
-        var grades = (await eggs.ListActiveGradesAsync(SeedDefaults.FarmId, ct))
-            .Where(g => g.IsSaleable)
-            .ToDictionary(g => g.Name, g => g.Id);
+        var grades = await eggHistory.LoadSaleableGradesAsync(ct);
 
         // Outside the try on purpose: a failure there runs the cleanup, which
         // purges every customer and order of the farm, the Owner's included.
@@ -256,25 +254,8 @@ public sealed class DemoDataSeeder(
         }
     }
 
-    private const int House1Birds = 500;
-    private const int House2Birds = 400;
-
-    // #943 — birds at the start of the day `d` days before today: the
-    // placement less the one mortality the loop below submits on every past
-    // day whose offset is a multiple of three. House 1 recorded 430–452 eggs
-    // a day from the 420 birds left after eight months, which rated the
-    // README farm's Reports page over 100%.
-    private static int LiveBirdsOnDay(int initialCount, int d, int days)
-    {
-        var removed = 0;
-        for (var earlier = d + 1; earlier <= days; earlier++)
-            if (earlier % 3 == 0) removed++;
-        return initialCount - removed;
-    }
-
-    // Live birds at an 86–94% hen-day rate that varies day to day — a hen lays
-    // at most one egg a day. Deterministic: no Random, reproducible demos.
-    private static int EggsOnDay(int liveBirds, int d) => liveBirds * (86 + (d * 7) % 9) / 100;
+    internal const int House1Birds = 500;
+    internal const int House2Birds = 400;
 
     private async Task SeedDemoAsync(
         Guid accountId, Dictionary<string, Guid> grades, Dictionary<string, Guid> products, CancellationToken ct)
@@ -303,48 +284,7 @@ public sealed class DemoDataSeeder(
         // would block the historical entries below).
         Check(await flockFixture.DepleteAsync(oldBatch, today.AddDays(-30), ct));
 
-        // --- Submitted entries per active flock, deterministic variation (no
-        // Random: reproducible demos). Both active houses carry ~8 months of history so
-        // every per-grade lot list OUT-PAGES the stock drill-down's 50-lot
-        // page (#465 — the load-more pager and date filter are exercisable
-        // straight from a demo farm). Today stays unrecorded for House 2 so the
-        // dashboard shows the "no entry" flag.
-        foreach (var (flockId, initialCount, days) in new[] { (house1, House1Birds, 240), (house2, House2Birds, 240) })
-        {
-            for (var d = days; d >= 0; d--)
-            {
-                if (d == 0 && flockId == house2) continue;
-                var date = today.AddDays(-d);
-                var total = EggsOnDay(LiveBirdsOnDay(initialCount, d, days), d);
-                var cracked = 4 + d % 3;
-                var dirty = 2 + d % 2;
-                var mortality = d % 3 == 0 ? 1 : 0;
-                var sellable = total - cracked - dirty - 1;
-                var large = sellable * 55 / 100;
-                var medium = sellable * 30 / 100;
-                var small = sellable - large - medium;
-
-                var entry = Require(await eggs.RecordDailyEntryAsync(new RecordDailyEntryCommand(
-                    SeedDefaults.FarmId, SeedDefaults.HouseId, flockId, date,
-                    total, cracked, dirty, DiscardedEggs: 1, mortality,
-                    [
-                        new GradeQuantityDto(grades["Large"], large),
-                        new GradeQuantityDto(grades["Medium"], medium),
-                        new GradeQuantityDto(grades["Small"], small),
-                    ]), accountId, ct));
-
-                // Leave today's House 1 entry as a Draft so both entry states
-                // are visible; everything older is submitted (lots + movements).
-                if (d > 0)
-                    Require(await eggs.SubmitDailyEntryAsync(entry, accountId, ct));
-
-                // Every handler has saved by here and the next day re-loads by
-                // id, so release the day's entities: SaveChanges and the tenant
-                // interceptor each rescan the whole tracker, which otherwise
-                // grows to ~8k entities and dominates the seed (#1007).
-                db.ChangeTracker.Clear();
-            }
-        }
+        await eggHistory.SeedAsync(accountId, today, house1, house2, grades, ct);
 
         // --- A manual cull on the depleted flock's final days.
         Require(await flocks.RecordMovementAsync(new RecordBirdMovementCommand(
@@ -359,9 +299,6 @@ public sealed class DemoDataSeeder(
         Check(result.IsSuccess ? Result.Success() : Result.Failure(result.Error));
         return result.Value;
     }
-
-    private static void Require(Result<SubmitDailyEntryResponse> result) =>
-        Check(result.IsSuccess ? Result.Success() : Result.Failure(result.Error));
 
     internal static void Check(Result result)
     {

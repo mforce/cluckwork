@@ -71,7 +71,7 @@ public sealed partial class SimulationDataSeeder(
     IFlockLookup flocks,
     IFarmModule farm,
     IFarmFixture farmFixture,
-    IEggOperationsModule eggs,
+    SimulationEggHistorySeed eggHistory,
     IEggOperationsFixture eggsFixture,
     SimulationSalesSeed sales,
     ICommerceFixture commerceFixture,
@@ -96,7 +96,7 @@ public sealed partial class SimulationDataSeeder(
     // regardless of how short Simulation:HistoryDays is configured.
     internal const int MinSentinelAgeDays = DailyEntryLockSweep.LockAfterDays + 2;
 
-    // Shared by production history and the inventory opening purchase in the ProductionHistory and Inventory partials
+    // Shared by production history and the inventory opening purchase
     // (#243 Task 3c) — both need "how many days of history actually exist"
     // to anchor dates safely before it, regardless of how short
     // Simulation:HistoryDays is configured for a test.
@@ -104,17 +104,7 @@ public sealed partial class SimulationDataSeeder(
 
     // The most recent couple of seeded days per flock stay Draft so both
     // lifecycle states exist in the seed; everything older is submitted.
-    private const int DraftWindowDays = 2;
-
-    // #500 — how often a MANAGER, rather than the worker who recorded the day,
-    // submits the entry. Real farms have both shapes and #494's History line
-    // renders them differently ("created and last changed by X" against
-    // "created by X, last changed by Y"), so a fixture producing only one of
-    // them leaves the other unexercised by every screen and every E2E spec.
-    //
-    // The ratio is a guess at a farm's approval rate, not a contract: no test
-    // asserts 1-in-3 specifically, only that BOTH shapes occur.
-    private const int SubmittedByManagerEvery = 3;
+    internal const int DraftWindowDays = 2;
 
     // Deterministic id for the second, pristine tenant — mirrors
     // SeedDefaults.AccountId's fixed-GUID convention (…001) so both read as
@@ -344,11 +334,13 @@ public sealed partial class SimulationDataSeeder(
                 RestrictedWorkerId = restrictedWorkerId,
                 RestrictedFlockId = restrictedFlockId,
             };
-            await SeedProductionHistoryAsync(accountId, today, flockIds, cast, sim, ct);
+            await eggHistory.SeedAsync(accountId, today, flockIds, OperationalFlockInitialCounts, EffectiveHistoryDays(sim),
+                (flockId, day) => ActAs(WorkerFor(cast, flockId, day)),
+                day => ActAs(Pick(cast.Managers, day, cast.Owner, "Managers")), ct);
             // Inventory before feed usage: feed usage draws down a feed lot, so
             // the item + opening purchase must exist first (#243 Task 3c).
             await SeedInventoryOperationsAsync(accountId, today, flockIds, cast, sim, ct);
-            await sales.SeedAsync(accountId, today, await LoadSaleableGradesAsync(ct), EffectiveHistoryDays(sim),
+            await sales.SeedAsync(accountId, today, await eggHistory.LoadSaleableGradesAsync(ct), EffectiveHistoryDays(sim),
                 () => Pick(cast.Managers, 0, cast.Owner, "Managers"),
                 index => Pick(cast.Sales, index, cast.Owner, "Sales"), ct);
             await SeedSecondAccountAsync(ct);
@@ -405,7 +397,7 @@ public sealed partial class SimulationDataSeeder(
         }
     }
 
-    private static void Require(Result result, string what)
+    internal static void Require(Result result, string what)
     {
         if (result.IsFailure)
             throw new InvalidOperationException(
@@ -413,9 +405,6 @@ public sealed partial class SimulationDataSeeder(
     }
 
     internal static void Require(Result<Guid> result, string what) =>
-        Require(result.IsSuccess ? Result.Success() : Result.Failure(result.Error), what);
-
-    private static void Require(Result<SubmitDailyEntryResponse> result, string what) =>
         Require(result.IsSuccess ? Result.Success() : Result.Failure(result.Error), what);
 
     internal static void Require(Result<ConfirmSaleResponse> result, string what) =>
