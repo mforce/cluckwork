@@ -22,13 +22,18 @@ function checkout(t) {
   return { cwd, git, options, out };
 }
 
-for (const path of ["web/src/node_modules/react/index.js", "web/public/coverage/logo.svg", "web/src/App.js"]) {
+for (const path of [
+  "web/src/node_modules/react/index.js",
+  "web/public/coverage/logo.svg",
+  "web/src/App.js",
+  "web/.env.production.local",
+]) {
   test(`the simulation withholds the build SHA for ignored input ${path}`, (t) => {
     const { cwd, git, options } = checkout(t);
     const buildSha = () => execFileSync("bash", ["tools/simulation/build-sha.sh"], options).trim();
     for (const scratch of [
       "web/node_modules/dependency", "web/lint/node_modules/dependency", "web/dist/bundle.js",
-      "web/dev-dist/sw.js", "web/coverage/report", "web/.vite/cache", "web/tsconfig.app.tsbuildinfo", "tools/scratch",
+      "web/dev-dist/sw.js", "web/coverage/report", "web/.vite/cache", "web/tsconfig.app.tsbuildinfo", "web/.env", "tools/scratch",
     ]) {
       mkdirSync(dirname(join(cwd, scratch)), { recursive: true });
       writeFileSync(join(cwd, scratch), "scratch");
