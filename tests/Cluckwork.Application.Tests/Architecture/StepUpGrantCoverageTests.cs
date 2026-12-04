@@ -1,7 +1,9 @@
+using System.Reflection;
 using Cluckwork.Application.Tests.TenantBypass;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.MSBuild;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace Cluckwork.Application.Tests.Architecture;
@@ -15,32 +17,42 @@ public sealed class StepUpGrantCoverageTests
     private static Compilation Production => PasskeyOwnershipTests.Compilations.Value.Infrastructure;
 
     [Fact]
-    public void EveryTokenBearingAccessMethodDefersWorkUntilValidationSucceeds()
+    public async Task EveryTokenBearingAccessMethodDefersWorkUntilValidationSucceeds()
     {
-        var (infrastructure, dependents) = PasskeyOwnershipTests.Compilations.Value;
-        var projects = dependents.Prepend(infrastructure).ToDictionary(c => c.AssemblyName!);
         const string application = "Cluckwork.Application";
         var src = Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)!, "src");
-        foreach (var project in CompatibilityExceptionScanner.ProjectsReferencing(src, application).Prepend(application))
-            if (!projects.ContainsKey(project))
-                projects.Add(project, CompatibilityExceptionScanner.Compile(project,
-                    GuardScanner.EnumerateSourceFiles(Path.Combine(src, project)).Select(CompatibilityExceptionScanner.Parse),
-                    CompatibilityExceptionScanner.ImplicitUsings, CompatibilityExceptionScanner.References(project)));
-        var (methods, missing) = Candidates([.. projects.Values]);
-        Assert.Empty(missing);
+        var configuration = typeof(StepUpGrantCoverageTests).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
+        using var workspace = MSBuildWorkspace.Create(new Dictionary<string, string> { ["Configuration"] = configuration });
+        var names = CompatibilityExceptionScanner.ProjectsReferencing(src, application).Prepend(application).ToList();
+        foreach (var name in names)
+            if (!workspace.CurrentSolution.Projects.Any(p => p.AssemblyName == name))
+                await workspace.OpenProjectAsync(Path.Combine(src, name, name + ".csproj"));
+
+        var projects = new List<Compilation>();
+        foreach (var name in names)
+        {
+            var loaded = workspace.CurrentSolution.Projects.Single(p => p.AssemblyName == name);
+            var project = (await loaded.GetCompilationAsync())!;
+            projects.Add(project);
+            var errors = project.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+            Assert.True(errors.Count == 0, $"{project.AssemblyName} failed to bind:{Environment.NewLine}{string.Join(Environment.NewLine, errors)}");
+        }
+        var (methods, missing) = Candidates([.. projects]);
+        Assert.True(missing.Count == 0, "Missing Access implementations:" + Environment.NewLine + string.Join(Environment.NewLine, missing));
         Assert.True(methods.Count >= 16, $"Only {methods.Count} gated methods found.");
         var ungated = methods.Where(entry => !Gated(entry)).Select(e => $"{e.Method.ContainingType.Name}.{e.Method.Name}").Order().ToList();
         Assert.True(ungated.Count == 0, "Ungated step-up Access methods:" + Environment.NewLine + string.Join(Environment.NewLine, ungated));
 
-        var extensions = Production.GetTypeByMetadataName(Identity + "StepUpGrantExtensions")!;
+        var infrastructure = projects.Single(p => p.AssemblyName == CompatibilityExceptionScanner.SemanticProject);
+        var extensions = infrastructure.GetTypeByMetadataName(Identity + "StepUpGrantExtensions")!;
         var gates = extensions.GetMembers("WithGrantAsync").OfType<IMethodSymbol>().ToList();
         Assert.Equal(2, gates.Count);
-        Assert.All(gates, gate => Assert.True(ValidGrantBody(Production, gate), gate.ToDisplayString()));
+        Assert.All(gates, gate => Assert.True(ValidGrantBody(infrastructure, gate), gate.ToDisplayString()));
     }
 
     private sealed record Entry(Compilation Compilation, IMethodSymbol Method, IParameterSymbol Token, IPropertySymbol? Property, bool Consume);
 
-    private static (IReadOnlyCollection<Entry> Methods, IEnumerable<string> Missing) Candidates(params Compilation[] projects)
+    private static (IReadOnlyCollection<Entry> Methods, IReadOnlyCollection<string> Missing) Candidates(params Compilation[] projects)
     {
         var required = new HashSet<string>();
         var implemented = new HashSet<string>();
@@ -72,7 +84,7 @@ public sealed class StepUpGrantCoverageTests
                 entries[body] = new(project, body, parameter, property, consume);
             }
         }
-        return (entries.Values, required.Except(implemented));
+        return (entries.Values, required.Except(implemented).Order().ToList());
     }
 
     private static IEnumerable<(IMethodSymbol Signature, IMethodSymbol? Implementation)> AccessMethods(
@@ -179,7 +191,8 @@ public sealed class StepUpGrantCoverageTests
 
     private static bool BindsIdentity(IInvocationOperation call, IMethodSymbol caller) =>
         Arg(call, "accountId") is IParameterReferenceOperation { Parameter.Name: "accountId" } account
-        && Arg(call, "userId") is IParameterReferenceOperation { Parameter.Name: "userId" or "actingUserId" } user
+        && Arg(call, "userId") is IParameterReferenceOperation user
+        && user.Parameter.Name == (caller.Parameters.Any(p => p.Name == "actingUserId") ? "actingUserId" : "userId")
         && Same(account.Parameter.ContainingSymbol, caller) && Same(user.Parameter.ContainingSymbol, caller);
 
     private static bool IsGate(IInvocationOperation call) =>
@@ -286,6 +299,8 @@ public sealed class StepUpGrantCoverageTests
                     stepUp: service, accountId: accountId, userId: userId, stepUpToken: command.StepUpToken);
                 public Task<Result> Constrained<T>(T command, Guid accountId, Guid userId) where T : ITokenCommand =>
                     service.WithGrantAsync(accountId, userId, command.StepUpToken, () => Write(), ct);
+                public Task<Result> TargetGrant(string stepUpToken, Guid accountId, Guid actingUserId, Guid userId) =>
+                    service.WithGrantAsync(accountId, userId, stepUpToken, () => Write(), ct);
                 public Task<Result> WrongActor(string stepUpToken, Guid accountId, Guid userId) =>
                     service.WithGrantAsync(userId, accountId, stepUpToken, () => Write(), ct);
                 public Task<Result> Missing(string StepUpToken) => Write();
@@ -323,9 +338,9 @@ public sealed class StepUpGrantCoverageTests
         var compilation = Production.AddSyntaxTrees(tree);
         Assert.Empty(compilation.GetSemanticModel(tree).GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
         var fixture = Candidates(compilation).Methods.Where(e => e.Method.ContainingType.Name == "Probe").ToList();
-        Assert.Equal(13, fixture.Count);
+        Assert.Equal(14, fixture.Count);
         Assert.NotEmpty(Candidates(Production.RemoveAllSyntaxTrees()).Missing);
-        Assert.Equal(["Dead", "Different", "EagerArgument", "Early", "Impostor", "Indirect", "Late", "Local", "Missing", "WrongActor"],
+        Assert.Equal(["Dead", "Different", "EagerArgument", "Early", "Impostor", "Indirect", "Late", "Local", "Missing", "TargetGrant", "WrongActor"],
             fixture.Where(e => !Gated(e)).Select(e => e.Method.Name).Order(StringComparer.Ordinal));
     }
 
@@ -358,7 +373,7 @@ public sealed class StepUpGrantCoverageTests
             CompatibilityExceptionScanner.ImplicitUsings, CompatibilityExceptionScanner.References(project));
         Assert.Empty(other.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
         var (methods, missing) = Candidates(Production, other);
-        Assert.Empty(missing);
+        Assert.True(missing.Count == 0, "Missing Access implementations:" + Environment.NewLine + string.Join(Environment.NewLine, missing));
         Assert.Contains(methods, e => e.Compilation == Production && e.Consume && Gated(e));
         Assert.Equal(["OtherCeremonies.Direct", "OtherCeremonies.WriteAsync", "OtherGrant.ConsumeStepUpGrantAsync"],
             methods.Where(e => !Gated(e)).Select(e => $"{e.Method.ContainingType.Name}.{e.Method.Name}").Order());
