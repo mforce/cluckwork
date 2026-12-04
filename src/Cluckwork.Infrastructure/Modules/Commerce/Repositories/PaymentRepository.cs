@@ -11,6 +11,9 @@ namespace Cluckwork.Infrastructure.Modules.Commerce.Repositories;
 public sealed class PaymentRepository(AppDbContext db) : IPaymentRepository,
     ICurrencyBoundRowSource
 {
+    int ICurrencyBoundRowSource.ProbeOrder => 20;
+    Type ICurrencyBoundRowSource.EntityType => typeof(Payment);
+
     Task<bool> ICurrencyBoundRowSource.AnyAsync(CancellationToken ct) =>
         db.Payments.AnyAsync(ct);
 
