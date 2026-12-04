@@ -1,5 +1,4 @@
 using System.Net;
-using System.Security.Cryptography;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
@@ -14,22 +13,21 @@ namespace Cluckwork.Api.IntegrationTests;
 
 // #1274 decisions 3, 4 and 14: what changes between the two steps, replays,
 // and the commit the code step cannot see land.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorRacesTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
-    private static readonly string NewPassword = "Aa1!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(12));
-
     // G3.3
     [Fact]
     public async Task OneChallengeAndOneCode_ThroughTwoInstances_GiveOneSession()
     {
         var (email, factor) = await SeedEnrolledAsync();
-        var pending = await factory.PasswordStepAsync(email);
+        var pending = await Factory.PasswordStepAsync(email);
         var code = CodeAt(factor, 1);
-        using var secondInstance = factory.WithWebHostBuilder(_ => { });
+        using var secondInstance = Factory.WithWebHostBuilder(_ => { });
         var body = new { challenge = pending.Challenge, code };
 
         var answers = await Task.WhenAll(
-            factory.CreateClient().PostAsJsonAsync(TestHarness.SecondFactorPath, body),
+            Factory.CreateClient().PostAsJsonAsync(TestHarness.SecondFactorPath, body),
             secondInstance.CreateClient().PostAsJsonAsync(TestHarness.SecondFactorPath, body));
 
         Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.OK);
@@ -42,11 +40,11 @@ public sealed partial class SecondFactorLoginTests
         var (email, factor) = await SeedEnrolledAsync();
         var atConfirm = CodeAt(factor, 0);
         Assert.Equal(SecondFactorErrorCodes.Incorrect,
-            (await ProblemOf(await PostCodeAsync((await factory.PasswordStepAsync(email)).Challenge, atConfirm))).Title);
+            (await ProblemOf(await PostCodeAsync((await Factory.PasswordStepAsync(email)).Challenge, atConfirm))).Title);
 
         var code = CodeAt(factor, 1);
-        Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync((await factory.PasswordStepAsync(email)).Challenge, code)).StatusCode);
-        var reuse = await PostCodeAsync((await factory.PasswordStepAsync(email)).Challenge, code);
+        Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync((await Factory.PasswordStepAsync(email)).Challenge, code)).StatusCode);
+        var reuse = await PostCodeAsync((await Factory.PasswordStepAsync(email)).Challenge, code);
 
         Assert.Equal(SecondFactorErrorCodes.Incorrect, (await ProblemOf(reuse)).Title);
     }
@@ -56,7 +54,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnEpochOnlyChange_BetweenTheSteps_EndsTheChallenge()
     {
         var (email, factor) = await SeedEnrolledAsync();
-        var pending = await factory.PasswordStepAsync(email);
+        var pending = await Factory.PasswordStepAsync(email);
         await SupersedeAsync(email);
 
         await AssertEndedAsync(factor, pending, HttpStatusCode.Unauthorized);
@@ -66,8 +64,8 @@ public sealed partial class SecondFactorLoginTests
     public async Task AStampOnlyChange_BetweenTheSteps_EndsTheChallenge()
     {
         var (email, factor) = await SeedEnrolledAsync();
-        var pending = await factory.PasswordStepAsync(email);
-        using (var scope = factory.Services.CreateScope())
+        var pending = await Factory.PasswordStepAsync(email);
+        using (var scope = Factory.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
             Assert.True((await users.UpdateSecurityStampAsync((await users.FindByIdAsync(factor.UserId.ToString()))!)).Succeeded);
@@ -89,13 +87,13 @@ public sealed partial class SecondFactorLoginTests
     {
         var ownerEmail = $"tf-owner-{Guid.NewGuid():N}@test.local";
         var email = $"tf-{Guid.NewGuid():N}@test.local";
-        var accountId = await factory.SeedAccountWithUserAsync(ownerEmail);
-        await factory.SeedUserAsync(accountId, email, Roles.Manager);
-        var factor = await factory.EnrolTwoFactorAsync(email);
-        var ownerId = await factory.WithTenantScopeAsync(accountId, db => db.Users.Where(u => u.Email == ownerEmail).Select(u => u.Id).SingleAsync());
-        var pending = await factory.PasswordStepAsync(email);
+        var accountId = await Factory.SeedAccountWithUserAsync(ownerEmail);
+        await Factory.SeedUserAsync(accountId, email, Roles.Manager);
+        var factor = await Factory.EnrolTwoFactorAsync(email);
+        var ownerId = await Factory.WithTenantScopeAsync(accountId, db => db.Users.Where(u => u.Email == ownerEmail).Select(u => u.Id).SingleAsync());
+        var pending = await Factory.PasswordStepAsync(email);
 
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
         {
             scope.ResolveTenantAndActor(accountId, ownerId, ownerEmail);
             var userAdministration = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
@@ -150,16 +148,16 @@ public sealed partial class SecondFactorLoginTests
     public async Task ALostCommitAcknowledgement_StillDeliversTheSession()
     {
         var (email, factor) = await SeedEnrolledAsync();
-        var pending = await factory.PasswordStepAsync(email);
+        var pending = await Factory.PasswordStepAsync(email);
         var code = CodeAt(factor, 1);
 
-        factory.CommitFault.ArmOnce();
+        Factory.CommitFault.ArmOnce();
         var response = await PostCodeAsync(pending.Challenge, code);
 
-        Assert.True(factory.CommitFault.Commits >= 1, "the code step committed nothing");
+        Assert.True(Factory.CommitFault.Commits >= 1, "the code step committed nothing");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var tokens = await TestHarness.ReadTokensAsync(response);
-        var refresh = await factory.CreateClient(TestHarness.Cookieless(factory))
+        var refresh = await Factory.CreateClient(TestHarness.Cookieless(Factory))
             .PostRefreshAsync(tokens.RefreshToken, expectedAccount: factor.AccountId.ToString());
         Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
     }
@@ -172,17 +170,17 @@ public sealed partial class SecondFactorLoginTests
     {
         var ownerEmail = $"tf-owner-{Guid.NewGuid():N}@test.local";
         var email = $"tf-{Guid.NewGuid():N}@test.local";
-        var accountId = await factory.SeedAccountWithUserAsync(ownerEmail);
-        await factory.SeedUserAsync(accountId, email, Roles.Manager);
-        var factor = await factory.EnrolTwoFactorAsync(email);
-        var tokens = await factory.LoginAsync(email);
+        var accountId = await Factory.SeedAccountWithUserAsync(ownerEmail);
+        await Factory.SeedUserAsync(accountId, email, Roles.Manager);
+        var factor = await Factory.EnrolTwoFactorAsync(email);
+        var tokens = await Factory.LoginAsync(email);
 
-        using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId))
+        using (var scope = Factory.Services.CreateScope().ResolveTenantAndActor(accountId))
             Assert.True((await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
                 .SetUserPasswordAsync(accountId, factor.UserId, NewPassword)).IsSuccess);
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await GetMeAsync(tokens.AccessToken)).StatusCode);
-        var refresh = await factory.CreateClient(TestHarness.Cookieless(factory))
+        var refresh = await Factory.CreateClient(TestHarness.Cookieless(Factory))
             .PostRefreshAsync(tokens.RefreshToken, expectedAccount: accountId.ToString());
         Assert.Equal(HttpStatusCode.Unauthorized, refresh.StatusCode);
     }
@@ -192,11 +190,11 @@ public sealed partial class SecondFactorLoginTests
     public async Task AStaleFullEntityWrite_CannotLowerTheWatermarkOrTheSignInCount()
     {
         var (email, factor) = await SeedEnrolledAsync();
-        using var staleScope = factory.Services.CreateScope();
+        using var staleScope = Factory.Services.CreateScope();
         var staleUsers = staleScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var stale = (await staleUsers.FindByIdAsync(factor.UserId.ToString()))!;
 
-        await factory.LoginAsync(email);
+        await Factory.LoginAsync(email);
         var signedIn = await CountersAsync(factor);
         stale.DisplayName = "Stale write";
         var write = await staleUsers.UpdateAsync(stale);
@@ -212,12 +210,12 @@ public sealed partial class SecondFactorLoginTests
     public async Task AStaleFullEntityWrite_CannotClearTheGraceStart()
     {
         var email = $"tf-grace-{Guid.NewGuid():N}@test.local";
-        var accountId = await factory.SeedAccountWithUserAsync(email);
+        var accountId = await Factory.SeedAccountWithUserAsync(email);
         var userId = await UserIdAsync(accountId, email);
-        var token = await factory.LoginForAccessTokenAsync(email);
-        await factory.WithTenantScopeAsync(accountId, db => db.Users.Where(u => u.Id == userId)
+        var token = await Factory.LoginForAccessTokenAsync(email);
+        await Factory.WithTenantScopeAsync(accountId, db => db.Users.Where(u => u.Id == userId)
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.SecondFactorRequiredSince, (DateTimeOffset?)null)));
-        using var staleScope = factory.Services.CreateScope();
+        using var staleScope = Factory.Services.CreateScope();
         var staleUsers = staleScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var stale = (await staleUsers.FindByIdAsync(userId.ToString()))!;
         Assert.Null(stale.SecondFactorRequiredSince);
@@ -227,7 +225,7 @@ public sealed partial class SecondFactorLoginTests
         var write = await staleUsers.UpdateAsync(stale);
 
         Assert.False(write.Succeeded, "the stale write was not fenced");
-        Assert.NotNull(await factory.WithTenantScopeAsync(accountId, db => db.Users.AsNoTracking()
+        Assert.NotNull(await Factory.WithTenantScopeAsync(accountId, db => db.Users.AsNoTracking()
             .Where(u => u.Id == userId).Select(u => u.SecondFactorRequiredSince).SingleAsync()));
     }
 
@@ -237,11 +235,11 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnEnrolledUserWhoMustChangeTheirPassword_GetsTheCodeStepFirst_ThenTheForcedChange()
     {
         var (email, factor) = await SeedEnrolledAsync();
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.Where(u => u.Id == factor.UserId)
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.MustChangePassword, true));
 
-        var pending = await factory.PasswordStepAsync(email);
+        var pending = await Factory.PasswordStepAsync(email);
         Assert.Equal(0, await RefreshRowsAsync(factor));
         var signedIn = await PostCodeAsync(pending.Challenge, CodeAt(factor, 1));
         Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
@@ -252,7 +250,7 @@ public sealed partial class SecondFactorLoginTests
         var gated = await GetMeAsync(tokens.AccessToken);
         Assert.Equal((HttpStatusCode.Forbidden, "Auth.MustChangePassword"), (gated.StatusCode, (await ProblemOf(gated)).Title));
 
-        var client = factory.CreateClient(TestHarness.Cookieless(factory));
+        var client = Factory.CreateClient(TestHarness.Cookieless(Factory));
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokens.AccessToken);
         // An enrolled user's change needs a code too (decision 11).
         var changed = await client.PostAsJsonAsync("/api/v1/auth/change-password",

@@ -10,7 +10,8 @@ namespace Cluckwork.Api.IntegrationTests;
 
 // #1284: the origin rules, the stamp rotation that ends
 // earlier step-up grants, and the ceremony sweep's wiring.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorPasskeyGuardsTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
     // G7.3: a request whose host is no configured origin's host
     // runs no ceremony; the list still answers, with enabled false.
@@ -44,7 +45,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(finished));
         Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
         Assert.False((await listed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("enabled").GetBoolean());
-        Assert.Equal((0, 0), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((0, 0), await Factory.PasskeyStateAsync(accountId, userId));
         Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refusal before the transaction consumed the ceremony");
     }
 
@@ -91,7 +92,7 @@ public sealed partial class SecondFactorLoginTests
         var expired = new PasskeyCeremony
         {
             Id = Guid.NewGuid(), Purpose = CeremonyPurpose.Registration, State = "state",
-            ExpiresAt = factory.Clock.GetUtcNow() - TimeSpan.FromSeconds(1),
+            ExpiresAt = Factory.Clock.GetUtcNow() - TimeSpan.FromSeconds(1),
         };
         await CeremoniesAsync(db =>
         {
@@ -99,7 +100,7 @@ public sealed partial class SecondFactorLoginTests
             return db.SaveChangesAsync();
         });
         var lease = new SignallingLease(LeaseStatus.Leader);
-        var worker = ActivatorUtilities.CreateInstance<DurableJobWorker>(factory.Services, lease, (TimeSpan?)TimeSpan.FromMilliseconds(20));
+        var worker = ActivatorUtilities.CreateInstance<DurableJobWorker>(Factory.Services, lease, (TimeSpan?)TimeSpan.FromMilliseconds(20));
 
         await lease.RunWorkerThroughOneIterationAsync(worker);
 

@@ -38,7 +38,7 @@ internal sealed partial class TwoFactorCredentials
 
     // #1443 (record 1282 decisions 10 and 18): the two last-factor rules,
     // shared by AccessModule's pre-grant read and the locked checks in
-    // IdentityProvider.TurnOffTwoFactorAsync and PasskeyService.RemovePasskeyAsync
+    // UserFactorManagementService.TurnOffTwoFactorAsync and PasskeyService.RemovePasskeyAsync
     // so each rule lives in one place.
     internal static bool TurnOffLeavesNoFactor(bool hasPasskey) => !hasPasskey;
 

@@ -10,24 +10,9 @@ namespace Cluckwork.Api.IntegrationTests;
 // #1443 (record 1282 decisions 9 and 12): change-password with a passkey, G9.2
 // and the 2026-11-30 event rule (Auth.PasskeyFailed when the passkey step
 // refused the proof).
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorPasskeyChangePasswordTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
-    private static Task<HttpResponseMessage> ChangePasswordWithPasskeyAsync(
-        HttpClient client, string currentPassword, string newPassword, Guid ceremony, string credentialJson) =>
-        client.PostWithKeyAsync(ChangePasswordPath, Guid.NewGuid().ToString(), new
-        {
-            currentPassword,
-            newPassword,
-            passkey = new { ceremony, credential = Credential(credentialJson) },
-        });
-
-    private static async Task<HttpResponseMessage> ChangePasswordWithKeyAsync(
-        HttpClient client, string currentPassword, string newPassword, SoftwareAuthenticator key)
-    {
-        var ceremony = await StartStepUpPasskeyAsync(client);
-        return await ChangePasswordWithPasskeyAsync(client, currentPassword, newPassword, ceremony.Id, key.Assert(ceremony.Options));
-    }
-
     // G9.2: a user with a passkey and no app changes the password with the
     // current password and a StepUp passkey ceremony.
     [Fact]
@@ -36,7 +21,7 @@ public sealed partial class SecondFactorLoginTests
         var (user, client, _) = await SignedInPasskeyUserAsync(counts: true);
         var otherTokens = await TestHarness.ReadTokensAsync(await SignInWithPasskeyAsync(user.Key));
         await SetUserAsync(user.AccountId, user.UserId, u => u.AccessFailedCount = 2);
-        var epochBefore = await factory.WithTenantScopeAsync(user.AccountId, db => db.Users.AsNoTracking()
+        var epochBefore = await Factory.WithTenantScopeAsync(user.AccountId, db => db.Users.AsNoTracking()
             .Where(u => u.Id == user.UserId).Select(u => u.CredentialEpoch).SingleAsync());
         var countBefore = await SignCountOfAsync(user.AccountId, user.UserId);
         var ceremony = await StartStepUpPasskeyAsync(client);
@@ -48,7 +33,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.False(string.IsNullOrEmpty((await TestHarness.ReadTokensAsync(response)).AccessToken));
         Assert.False(await CeremonyExistsAsync(ceremony.Id), "the finish kept the ceremony");
         Assert.Equal(0, (await CountersAsync(user.AccountId, user.UserId)).AccessFailed);
-        var epochAfter = await factory.WithTenantScopeAsync(user.AccountId, db => db.Users.AsNoTracking()
+        var epochAfter = await Factory.WithTenantScopeAsync(user.AccountId, db => db.Users.AsNoTracking()
             .Where(u => u.Id == user.UserId).Select(u => u.CredentialEpoch).SingleAsync());
         Assert.Equal(epochBefore + 1, epochAfter);
         var countAfter = await SignCountOfAsync(user.AccountId, user.UserId);
@@ -96,14 +81,14 @@ public sealed partial class SecondFactorLoginTests
     public async Task AUserWithTheAppAndAPasskey_ChangesPasswordWithEither()
     {
         var user = await AppAndPasskeyUserAsync();
-        var firstClient = factory.CreateAuthedClient((await factory.LoginAsync(user.Email)).AccessToken);
+        var firstClient = Factory.CreateAuthedClient((await Factory.LoginAsync(user.Email)).AccessToken);
 
         var byPasskey = await ChangePasswordWithKeyAsync(firstClient, TestHarness.Password, NewPassword, user.Key);
         Assert.Equal(HttpStatusCode.OK, byPasskey.StatusCode);
 
-        var secondClient = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(byPasskey)).AccessToken);
-        factory.Clock.Advance(TimeSpan.FromSeconds(30));
-        var byCode = await ChangePasswordAsync(secondClient, NewPassword, TestHarness.Password, await factory.NextTotpCodeAsync(user.Email));
+        var secondClient = Factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(byPasskey)).AccessToken);
+        Factory.Clock.Advance(TimeSpan.FromSeconds(30));
+        var byCode = await ChangePasswordAsync(secondClient, NewPassword, TestHarness.Password, await Factory.NextTotpCodeAsync(user.Email));
         Assert.Equal(HttpStatusCode.OK, byCode.StatusCode);
     }
 
@@ -120,14 +105,14 @@ public sealed partial class SecondFactorLoginTests
         var (user, client, _) = await SignedInPasskeyUserAsync();
         var (ceremony, credential, other) = await RefusedStepUpProofAsync(kind, user, client);
         var before = await CountersAsync(user.AccountId, user.UserId);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await ChangePasswordWithPasskeyAsync(client, TestHarness.Password, NewPassword, ceremony, credential);
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
         AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, ceremony, credential, ForeignSecretsOf(kind, user, other));
-        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.LoginFailed));
         Assert.False(await CeremonyExistsAsync(ceremony), "a refused finish kept the ceremony");
         Assert.True(await PasswordSignsInAsync(user.Email, TestHarness.Password));
         Assert.False(await PasswordSignsInAsync(user.Email, NewPassword));
@@ -142,13 +127,13 @@ public sealed partial class SecondFactorLoginTests
         var (user, client, _) = await SignedInPasskeyUserAsync();
         var ceremony = await StartStepUpPasskeyAsync(client);
         var assertion = user.Key.Assert(ceremony.Options);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await ChangePasswordWithPasskeyAsync(client, WrongPassword, NewPassword, ceremony.Id, assertion);
 
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
-        Assert.Single(factory.EventsFor(SecurityEvents.LoginFailed));
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Single(Factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
         Assert.True(await CeremonyExistsAsync(ceremony.Id), "a wrong current password consumed the ceremony");
     }
 
@@ -161,14 +146,14 @@ public sealed partial class SecondFactorLoginTests
         var ceremony = await StartStepUpPasskeyAsync(client);
         var assertion = user.Key.Assert(ceremony.Options);
         var before = await CountersAsync(user.AccountId, user.UserId);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await ChangePasswordWithPasskeyAsync(client, TestHarness.Password, WeakPassword(), ceremony.Id, assertion);
 
         Assert.Equal((HttpStatusCode.BadRequest, "Users.PasswordRejected"), await TitleOf(response));
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
-        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
         Assert.True(await CeremonyExistsAsync(ceremony.Id), "a weak new password consumed the ceremony");
     }
 
@@ -188,13 +173,13 @@ public sealed partial class SecondFactorLoginTests
             "noCredential" => new { currentPassword = TestHarness.Password, newPassword = NewPassword, passkey = new { ceremony = ceremony.Id } },
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
         };
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await client.PostWithKeyAsync(ChangePasswordPath, Guid.NewGuid().ToString(), body);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // An empty or whitespace-only code beside a passkey counts as absent and changes the password.
@@ -224,10 +209,10 @@ public sealed partial class SecondFactorLoginTests
     public async Task AUserWithNoPasskey_IsRefusedAtChangePassword_WhenSendingAPasskey()
     {
         var (plainEmail, plainAccountId, plainUserId, plainClient, _) = await SignedInPlainAsync(asOwner: false);
-        var plainOtherTokens = await factory.LoginAsync(plainEmail);
+        var plainOtherTokens = await Factory.LoginAsync(plainEmail);
         var (appEmail, appFactor, appClient) = await SignedInEnrolledAsync();
-        factory.Clock.Advance(TimeSpan.FromSeconds(30));
-        var appOtherTokens = await factory.LoginAsync(appEmail);
+        Factory.Clock.Advance(TimeSpan.FromSeconds(30));
+        var appOtherTokens = await Factory.LoginAsync(appEmail);
         var assertion = await UnboundPasskeyAssertionAsync();
 
         foreach (var (email, accountId, userId, client, otherRefresh) in new[]
@@ -238,14 +223,14 @@ public sealed partial class SecondFactorLoginTests
         {
             var ceremonyId = await SeedStepUpCeremonyAsync(userId);
             var before = await CountersAsync(accountId, userId);
-            factory.Sink.Events.Clear();
+            Factory.Sink.Events.Clear();
 
             var response = await ChangePasswordWithPasskeyAsync(client, TestHarness.Password, NewPassword, ceremonyId, assertion);
 
             await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
             Assert.Equal(before, await CountersAsync(accountId, userId));
             AssertPasskeyFailedIdentityFree(before: 0, email, userId, ceremonyId, assertion);
-            Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+            Assert.Empty(Factory.EventsFor(SecurityEvents.LoginFailed));
             Assert.False(await CeremonyExistsAsync(ceremonyId), "a refused finish kept the ceremony");
             Assert.Equal(HttpStatusCode.OK, (await Anonymous()
                 .PostRefreshAsync(otherRefresh, expectedAccount: accountId.ToString())).StatusCode);
@@ -265,14 +250,14 @@ public sealed partial class SecondFactorLoginTests
         var ceremonyId = await SeedStepUpCeremonyAsync(userId);
         var assertion = await UnboundPasskeyAssertionAsync();
         var before = await CountersAsync(accountId, userId);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await ChangePasswordWithPasskeyAsync(client, WrongPassword, NewPassword, ceremonyId, assertion);
 
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
         Assert.Equal(before.AccessFailed + 1, (await CountersAsync(accountId, userId)).AccessFailed);
-        Assert.Single(factory.EventsFor(SecurityEvents.LoginFailed));
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Single(Factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
         Assert.True(await CeremonyExistsAsync(ceremonyId), "a wrong current password consumed the ceremony");
         Assert.True(await PasswordSignsInAsync(email, TestHarness.Password));
         Assert.False(await PasswordSignsInAsync(email, NewPassword));
@@ -289,7 +274,7 @@ public sealed partial class SecondFactorLoginTests
         var ceremony = await StartStepUpPasskeyAsync(client);
         var passkey = new SecondFactorInput.Passkey(ceremony.Id, user.Key.Assert(ceremony.Options), "localhost");
 
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
         var passwords = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IPasswordChangeService>();
 
@@ -307,7 +292,7 @@ public sealed partial class SecondFactorLoginTests
         var ceremony = await StartStepUpPasskeyAsync(client);
         var passkey = new SecondFactorInput.Passkey(ceremony.Id, user.Key.Assert(ceremony.Options), "localhost");
 
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
         var passwords = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IPasswordChangeService>();
 

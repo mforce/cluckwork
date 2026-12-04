@@ -13,7 +13,8 @@ namespace Cluckwork.Api.IntegrationTests;
 
 // #1279: SecondFactorProof's commit and transaction rules, and the step-up
 // commit warning (adapted from the round-2 reviewer's probes).
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorProofTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
     // The record keeps the unenrolled change as today: it joins a caller's
     // transaction, and rolls back with it.
@@ -22,7 +23,7 @@ public sealed partial class SecondFactorLoginTests
     {
         var (session, _) = await PasswordSessionAsync("unenrolled");
         var before = await PasswordStateAsync(session);
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
         {
             scope.ResolveTenantAndActor(session.AccountId, session.UserId, session.Email);
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -50,12 +51,12 @@ public sealed partial class SecondFactorLoginTests
         var (session, code) = await PasswordSessionAsync(kind == "recovery" ? "recovery" : "totp");
         var before = await CountersAsync(session.Factor!);
         using var cancel = new CancellationTokenSource();
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         scope.ResolveTenantAndActor(session.AccountId, session.UserId, session.Email);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var user = await db.Users.SingleAsync(u => u.Id == session.UserId);
         var credentials = new CancelAfterCheck(scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(), cancel);
-        var commitsBefore = factory.CommitFault.Commits;
+        var commitsBefore = Factory.CommitFault.Commits;
 
         var proof = new SecondFactorProof(
             db, ActivatorUtilities.CreateInstance<SecondFactorVerifier>(scope.ServiceProvider, credentials),
@@ -67,7 +68,7 @@ public sealed partial class SecondFactorLoginTests
             (_, _) => Task.FromResult(Result.Success(true)), commitFailed: null, cancel.Token);
 
         Assert.True(cancel.IsCancellationRequested, "the request was not cancelled after the code check");
-        Assert.Equal(commitsBefore + 1, factory.CommitFault.Commits);
+        Assert.Equal(commitsBefore + 1, Factory.CommitFault.Commits);
         Assert.Equal(kind != "wrong", result.IsSuccess);
         var after = await CountersAsync(session.Factor!);
         if (kind == "wrong")
@@ -87,8 +88,8 @@ public sealed partial class SecondFactorLoginTests
     {
         var (session, code) = await PasswordSessionAsync(kind);
         var before = await CountersAsync(session.Factor!);
-        var commitsBefore = factory.CommitFault.Commits;
-        using (var scope = factory.Services.CreateScope())
+        var commitsBefore = Factory.CommitFault.Commits;
+        using (var scope = Factory.Services.CreateScope())
         {
             scope.ResolveTenantAndActor(session.AccountId, session.UserId, session.Email);
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -101,7 +102,7 @@ public sealed partial class SecondFactorLoginTests
             Assert.True(result.IsFailure);
         }
 
-        Assert.Equal(commitsBefore, factory.CommitFault.Commits);
+        Assert.Equal(commitsBefore, Factory.CommitFault.Commits);
         Assert.Equal(before, await CountersAsync(session.Factor!));
         if (kind == "recovery")
             Assert.Equal(10, await RecoveryCodesLeftAsync(session.Factor!));
@@ -115,13 +116,13 @@ public sealed partial class SecondFactorLoginTests
     {
         var (_, factor, client) = await SignedInEnrolledAsync();
         var code = factor.RecoveryCodes[0];
-        factory.Sink.Events.Clear();
-        factory.CommitFault.ArmOnce();
+        Factory.Sink.Events.Clear();
+        Factory.CommitFault.ArmOnce();
 
         var response = await StepUpAsync(client, TestHarness.Password, code);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        var warning = Assert.Single(factory.Sink.Events, e =>
+        var warning = Assert.Single(Factory.Sink.Events, e =>
             e.Level == LogEventLevel.Warning
             && e.Properties.TryGetValue("SourceContext", out var source)
             && source.ToString().Contains(nameof(StepUpGrantService), StringComparison.Ordinal));
@@ -129,41 +130,5 @@ public sealed partial class SecondFactorLoginTests
         var logged = warning.RenderMessage() + warning.Exception + string.Join(';', warning.Properties);
         Assert.DoesNotContain(code, logged, StringComparison.Ordinal);
         Assert.DoesNotContain(TestHarness.Password, logged, StringComparison.Ordinal);
-    }
-
-    // Cancels the request right after the code check or the confirm, before
-    // the commit.
-    private sealed class CancelAfterCheck(ITwoFactorCredentials inner, CancellationTokenSource cancel) : ITwoFactorCredentials
-    {
-        public async Task<FactorOutcome> VerifyCodeAsync(
-            UserRowLock held, SecondFactorCode code, ProofBinding binding, CancellationToken ct)
-        {
-            var outcome = await inner.VerifyCodeAsync(held, code, binding, ct);
-            await cancel.CancelAsync();
-            return outcome;
-        }
-
-        public Task RecordAcceptanceAsync(UserRowLock held, ProofBinding binding) =>
-            inner.RecordAcceptanceAsync(held, binding);
-
-        public Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
-            inner.StartEnrolmentAsync(accountId, userId, ct, held);
-
-        public async Task<ConfirmOutcome> ConfirmEnrolmentAsync(
-            Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct, UserRowLock? held = null)
-        {
-            var outcome = await inner.ConfirmEnrolmentAsync(accountId, userId, code, ct, held);
-            await cancel.CancelAsync();
-            return outcome;
-        }
-
-        public Task<TwoFactorStatus> GetStatusAsync(Guid accountId, Guid userId, CancellationToken ct) =>
-            inner.GetStatusAsync(accountId, userId, ct);
-
-        public Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
-            inner.RegenerateRecoveryCodesAsync(accountId, userId, ct, held);
-
-        public Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
-            inner.ClearAsync(accountId, userId, ct, held);
     }
 }

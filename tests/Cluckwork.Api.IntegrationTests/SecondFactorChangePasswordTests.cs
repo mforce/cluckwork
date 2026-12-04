@@ -1,4 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -15,72 +14,9 @@ namespace Cluckwork.Api.IntegrationTests;
 // #1279: an enrolled user changes the password with a code (#1274 decision 11),
 // guards G4.5 and G4.6, and G4.1 and G4.4 over /auth/change-password. An
 // unenrolled user's change is unchanged apart from the missing-user answer.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
-    private const string ChangePasswordPath = "/api/v1/auth/change-password";
-
-    private sealed record PasswordSession(
-        string Email, Guid AccountId, Guid UserId, EnrolledFactor? Factor, TokenPairDto Tokens, HttpClient Client);
-
-    // What a change writes, read before any follow-up request rotates a row.
-    private sealed record PasswordState(
-        int Epoch, string? PasswordHash, int RefreshRows, int Revoked, int AccessFailed, int DailyFailures);
-
-    private async Task<PasswordSession> PasswordSessionAsync(bool enrolled)
-    {
-        var email = $"cp-{Guid.NewGuid():N}@test.local";
-        var accountId = await factory.SeedAccountWithUserAsync(email);
-        var factor = enrolled ? await factory.EnrolTwoFactorAsync(email) : null;
-        var tokens = await factory.LoginAsync(email);
-        var userId = Guid.Parse(new JwtSecurityTokenHandler().ReadJwtToken(tokens.AccessToken).Subject);
-        return new(email, accountId, userId, factor, tokens, factory.CreateAuthedClient(tokens.AccessToken));
-    }
-
-    // "unenrolled" sends no code; "totp" and "recovery" are an enrolled user's two factors.
-    private async Task<(PasswordSession Session, string? Code)> PasswordSessionAsync(string kind)
-    {
-        var session = await PasswordSessionAsync(enrolled: kind != "unenrolled");
-        return (session, kind switch
-        {
-            "unenrolled" => null,
-            "totp" => CodeAt(session.Factor!, 2),
-            "recovery" => session.Factor!.RecoveryCodes[0],
-            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
-        });
-    }
-
-    private Task<PasswordState> PasswordStateAsync(PasswordSession session) =>
-        factory.WithTenantScopeAsync(session.AccountId, async db =>
-        {
-            var user = await db.Users.AsNoTracking().Where(u => u.Id == session.UserId)
-                .Select(u => new { u.CredentialEpoch, u.PasswordHash, u.AccessFailedCount, u.SecondFactorFailures })
-                .SingleAsync();
-            var rows = db.RefreshTokens.Where(t => t.UserId == session.UserId);
-            return new PasswordState(user.CredentialEpoch, user.PasswordHash, await rows.CountAsync(),
-                await rows.CountAsync(t => t.RevokedAt != null), user.AccessFailedCount, user.SecondFactorFailures);
-        });
-
-    private static Task<HttpResponseMessage> ChangePasswordAsync(
-        HttpClient client, string currentPassword, string newPassword, string? code) =>
-        client.PostWithKeyAsync(ChangePasswordPath, Guid.NewGuid().ToString(), code is null
-            ? new { currentPassword, newPassword }
-            : new { currentPassword, newPassword, code });
-
-    // For an enrolled user a right password answers the code step's 401.
-    private async Task<bool> PasswordSignsInAsync(string email, string password)
-    {
-        var response = await factory.TryLoginAsync(email, password);
-        return response.StatusCode == HttpStatusCode.OK
-            || (await TestHarness.ReadProblemAsync(response)).GetProperty("title").GetString() == SecondFactorErrorCodes.Required;
-    }
-
-    private async Task<HttpStatusCode> RefreshStatusAsync(PasswordSession session, string refreshToken) =>
-        (await factory.CreateClient(TestHarness.Cookieless(factory))
-            .PostRefreshAsync(refreshToken, expectedAccount: session.AccountId.ToString())).StatusCode;
-
-    private static string WeakPassword() =>
-        Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
-
     [Theory]
     [InlineData("unenrolled")]
     [InlineData("totp")]
@@ -92,7 +28,7 @@ public sealed partial class SecondFactorLoginTests
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var (activeTokens, auditCount) = await factory.WithTenantScopeAsync(session.AccountId, async db =>
+        var (activeTokens, auditCount) = await Factory.WithTenantScopeAsync(session.AccountId, async db =>
         {
             var active = await db.RefreshTokens.AsNoTracking()
                 .Where(t => t.UserId == session.UserId && t.RevokedAt == null)
@@ -122,13 +58,13 @@ public sealed partial class SecondFactorLoginTests
     public async Task AWrongCurrentPassword_ForAnUnenrolledUser_ChargesNothing()
     {
         var (session, _) = await PasswordSessionAsync("unenrolled");
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await ChangePasswordAsync(session.Client, WrongPassword, NewPassword, code: null);
 
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (response.StatusCode, (await ProblemOf(response)).Title));
         Assert.Equal(0, (await PasswordStateAsync(session)).AccessFailed);
-        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.LoginFailed));
     }
 
     // G4.6
@@ -192,12 +128,12 @@ public sealed partial class SecondFactorLoginTests
     public async Task AWrongCurrentPassword_ForAnEnrolledUser_IsChargedAndFiresOneLoginFailed()
     {
         var (session, code) = await PasswordSessionAsync("totp");
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await ChangePasswordAsync(session.Client, WrongPassword, NewPassword, code);
 
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (response.StatusCode, (await ProblemOf(response)).Title));
-        var failed = Assert.Single(factory.EventsFor(SecurityEvents.LoginFailed));
+        var failed = Assert.Single(Factory.EventsFor(SecurityEvents.LoginFailed));
         Assert.False(failed.Properties.ContainsKey("UserId"));
         Assert.False(failed.Properties.ContainsKey("Email"));
         Assert.True(failed.Properties.ContainsKey("ClientIp"));
@@ -223,9 +159,9 @@ public sealed partial class SecondFactorLoginTests
     public async Task ASupersededAttempt_IsAWrongCurrentPassword_NeverA401()
     {
         var (session, code) = await PasswordSessionAsync("totp");
-        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
+        Factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
-            using var scope = factory.Services.CreateScope();
+            using var scope = Factory.Services.CreateScope();
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.Where(u => u.Id == session.UserId)
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.CredentialEpoch, u => u.CredentialEpoch + 1));
         });
@@ -242,9 +178,9 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnUnenrolledHashWrite_ThatLosesItsCheck_Is400UsersConflict()
     {
         var (session, _) = await PasswordSessionAsync("unenrolled");
-        factory.BeforeCommand.Arm("UPDATE \"AspNetUsers\"", async () =>
+        Factory.BeforeCommand.Arm("UPDATE \"AspNetUsers\"", async () =>
         {
-            using var scope = factory.Services.CreateScope();
+            using var scope = Factory.Services.CreateScope();
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlInterpolatedAsync(
                 $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {Guid.NewGuid().ToString()} WHERE "Id" = {session.UserId}""");
         });
@@ -259,7 +195,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task ASpentDailyBudget_AtChangePassword_Is429WithRetryAfter()
     {
         var (session, code) = await PasswordSessionAsync("totp");
-        await SpendBudgetAsync(session.Factor!, factory.Clock.GetUtcNow());
+        await SpendBudgetAsync(session.Factor!, Factory.Clock.GetUtcNow());
 
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code);
 
@@ -273,7 +209,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnUnreadableKey_RefusesAnAuthenticatorCode_AndARecoveryCodeStillWorks()
     {
         var (session, code) = await PasswordSessionAsync("totp");
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().UserTokens
                 .Where(t => t.UserId == session.UserId && t.LoginProvider == "Cluckwork" && t.Name == "AuthenticatorKey")
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.Value, Convert.ToBase64String(RandomNumberGenerator.GetBytes(48))));
@@ -289,7 +225,7 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task AMissingUser_IsAWrongCurrentPassword()
     {
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var passwords = scope.ServiceProvider.GetRequiredService<IPasswordChangeService>();
 
         var result = await passwords.ChangeOwnPasswordAsync(Guid.NewGuid(), Guid.NewGuid(), TestHarness.Password, NewPassword, code: null, passkey: null);
@@ -302,16 +238,16 @@ public sealed partial class SecondFactorLoginTests
     public async Task AChangeWithACode_StartsTheEnrolledSessionCapAgain()
     {
         var (session, _) = await PasswordSessionAsync("totp");
-        factory.Clock.Advance(TimeSpan.FromDays(10));
+        Factory.Clock.Advance(TimeSpan.FromDays(10));
         var changed = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, CodeAt(session.Factor!, 1));
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
 
-        factory.Clock.Advance(TimeSpan.FromDays(29));
-        var inside = await factory.CreateClient(TestHarness.Cookieless(factory)).PostRefreshAsync(
+        Factory.Clock.Advance(TimeSpan.FromDays(29));
+        var inside = await Factory.CreateClient(TestHarness.Cookieless(Factory)).PostRefreshAsync(
             TestHarness.ExtractRefreshCookie(changed, session.AccountId), expectedAccount: session.AccountId.ToString());
         Assert.Equal(HttpStatusCode.OK, inside.StatusCode);
 
-        factory.Clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
+        Factory.Clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
         Assert.Equal(HttpStatusCode.Unauthorized,
             await RefreshStatusAsync(session, TestHarness.ExtractRefreshCookie(inside, session.AccountId)));
     }
@@ -336,7 +272,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task FourWrongCodesAtLogin_APasswordOnlyChange_AndOneWrongCode_LockTheAccount()
     {
         var (session, _) = await PasswordSessionAsync("totp");
-        var pending = await factory.PasswordStepAsync(session.Email);
+        var pending = await Factory.PasswordStepAsync(session.Email);
         for (var i = 0; i < 4; i++) await PostCodeAsync(pending.Challenge, WrongCode(session.Factor!));
 
         var passwordOnly = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code: null);
@@ -392,7 +328,7 @@ public sealed partial class SecondFactorLoginTests
     {
         var arrived = 0;
         var bothAtTheLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", () =>
+        Factory.BeforeCommand.Arm("FOR NO KEY UPDATE", () =>
         {
             if (Interlocked.Increment(ref arrived) == 2)
                 bothAtTheLock.SetResult();
@@ -423,7 +359,7 @@ public sealed partial class SecondFactorLoginTests
 
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code);
 
-        Assert.True(factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
@@ -461,8 +397,8 @@ public sealed partial class SecondFactorLoginTests
     {
         var (email, factor) = await SeedEnrolledAsync();
         var code = CodeAt(factor, 1);
-        var signedIn = await PostCodeAsync((await factory.PasswordStepAsync(email)).Challenge, code);
-        var client = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(signedIn)).AccessToken);
+        var signedIn = await PostCodeAsync((await Factory.PasswordStepAsync(email)).Challenge, code);
+        var client = Factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(signedIn)).AccessToken);
 
         var reuse = await ChangePasswordAsync(client, TestHarness.Password, NewPassword, code);
 
@@ -488,13 +424,13 @@ public sealed partial class SecondFactorLoginTests
     {
         var (session, code) = await PasswordSessionAsync(kind);
         var before = await PasswordStateAsync(session);
-        factory.CommandFault.Arm(command, afterExecution: false);
+        Factory.CommandFault.Arm(command, afterExecution: false);
 
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code);
 
         Assert.Equal(expected, response.StatusCode);
         Assert.Equal(before, await PasswordStateAsync(session));
-        Assert.Equal(0, await factory.WithTenantScopeAsync(session.AccountId, db =>
+        Assert.Equal(0, await Factory.WithTenantScopeAsync(session.AccountId, db =>
             db.AuditEvents.AsNoTracking().CountAsync(e => e.EntityId == session.UserId && e.Action == AuditActions.UserPasswordChanged)));
         Assert.True(await PasswordSignsInAsync(session.Email, TestHarness.Password));
         Assert.Equal(HttpStatusCode.OK, (await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code)).StatusCode);
@@ -508,11 +444,11 @@ public sealed partial class SecondFactorLoginTests
     public async Task ACommitFailure_AtChangePassword_Is500WithNoPair(string kind)
     {
         var (session, code) = await PasswordSessionAsync(kind);
-        factory.CommitFault.ArmOnce();
+        Factory.CommitFault.ArmOnce();
 
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code);
         // Read before any follow-up request commits or signs in.
-        var commits = factory.CommitFault.Commits;
+        var commits = Factory.CommitFault.Commits;
         int? codesLeft = kind == "recovery" ? await RecoveryCodesLeftAsync(session.Factor!) : null;
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
@@ -534,10 +470,10 @@ public sealed partial class SecondFactorLoginTests
         var (session, _) = await PasswordSessionAsync("totp");
         var before = await PasswordStateAsync(session);
         Assert.Equal((0, 0), (before.AccessFailed, before.DailyFailures));
-        factory.CommitFault.ArmOnce();
+        Factory.CommitFault.ArmOnce();
 
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, WrongCode(session.Factor!));
-        var commits = factory.CommitFault.Commits;
+        var commits = Factory.CommitFault.Commits;
         var after = await PasswordStateAsync(session);
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);

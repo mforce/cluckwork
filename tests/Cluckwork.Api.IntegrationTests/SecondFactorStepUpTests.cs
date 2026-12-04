@@ -5,55 +5,27 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
-using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 using Serilog.Events;
 
 namespace Cluckwork.Api.IntegrationTests;
 
 // #1279: an enrolled user steps up with the password and a code (#1274
 // decisions 5, 11, 12 and 14), guards G4.1 to G4.5 at /auth/step-up.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorStepUpTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
-    private const string StepUpPath = "/api/v1/auth/step-up";
-
-    // An enrolled user signed in through the code step, with that session's client.
-    private async Task<(string Email, EnrolledFactor Factor, HttpClient Client)> SignedInEnrolledAsync()
-    {
-        var (email, factor) = await SeedEnrolledAsync();
-        var session = await factory.LoginAsync(email);
-        return (email, factor, factory.CreateAuthedClient(session.AccessToken));
-    }
-
-    // With an Idempotency-Key, so the route's not-cacheable entry is what keeps
-    // a refused attempt's charge (G4.1).
-    private static Task<HttpResponseMessage> StepUpAsync(HttpClient client, string password, string? code = null) =>
-        client.PostWithKeyAsync(StepUpPath, Guid.NewGuid().ToString(),
-            code is null ? new { password } : new { password, code });
-
-    private static async Task<string?> GrantOf(HttpResponseMessage response) =>
-        response.StatusCode == HttpStatusCode.OK
-            ? (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()
-            : null;
-
-    private async Task<Result> ValidateGrantAsync(Guid accountId, Guid userId, string grant)
-    {
-        using var scope = factory.Services.CreateScope();
-        return await scope.ServiceProvider.GetRequiredService<IStepUpGrantService>().ValidateAsync(accountId, userId, grant);
-    }
-
     [Fact]
     public async Task AnEnrolledUser_StepsUpWithThePasswordAndACode_AndGetsAPasswordGrantsShape()
     {
         var (_, factor, client) = await SignedInEnrolledAsync();
         var unenrolledEmail = $"tf-plain-{Guid.NewGuid():N}@test.local";
-        await factory.SeedAccountWithUserAsync(unenrolledEmail);
-        var unenrolled = factory.CreateAuthedClient((await factory.LoginAsync(unenrolledEmail)).AccessToken);
+        await Factory.SeedAccountWithUserAsync(unenrolledEmail);
+        var unenrolled = Factory.CreateAuthedClient((await Factory.LoginAsync(unenrolledEmail)).AccessToken);
 
         var withCode = await GrantOf(await StepUpAsync(client, TestHarness.Password, CodeAt(factor, 2)));
         var withPassword = await GrantOf(await StepUpAsync(unenrolled, TestHarness.Password));
@@ -130,7 +102,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task FourWrongCodesAtLogin_APasswordOnlyStepUp_AndOneWrongCode_LockTheAccount()
     {
         var (email, factor, client) = await SignedInEnrolledAsync();
-        var pending = await factory.PasswordStepAsync(email);
+        var pending = await Factory.PasswordStepAsync(email);
         for (var i = 0; i < 4; i++) await PostCodeAsync(pending.Challenge, WrongCode(factor));
 
         Assert.Equal(HttpStatusCode.BadRequest, (await StepUpAsync(client, TestHarness.Password)).StatusCode);
@@ -173,12 +145,12 @@ public sealed partial class SecondFactorLoginTests
         Assert.False((await ValidateGrantAsync(Guid.NewGuid(), factor.UserId, foreign)).IsSuccess);
 
         var loggedOut = await MintAsync(factor.RecoveryCodes[1]);
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
             await scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>().RecordLogoutAsync(factor.UserId);
         Assert.False((await ValidateGrantAsync(factor.AccountId, factor.UserId, loggedOut)).IsSuccess);
 
         var stamped = await MintAsync(factor.RecoveryCodes[2]);
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
         {
             var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
             Assert.True((await users.UpdateSecurityStampAsync((await users.FindByIdAsync(factor.UserId.ToString()))!)).Succeeded);
@@ -207,8 +179,8 @@ public sealed partial class SecondFactorLoginTests
     {
         var (email, factor) = await SeedEnrolledAsync();
         var code = CodeAt(factor, 2);
-        var signedIn = await PostCodeAsync((await factory.PasswordStepAsync(email)).Challenge, code);
-        var client = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(signedIn)).AccessToken);
+        var signedIn = await PostCodeAsync((await Factory.PasswordStepAsync(email)).Challenge, code);
+        var client = Factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(signedIn)).AccessToken);
 
         var reuse = await StepUpAsync(client, TestHarness.Password, code);
 
@@ -221,7 +193,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task EightConcurrentWrongCodesAtStepUp_ChargeFive_AndLockOnce()
     {
         var (_, factor, client) = await SignedInEnrolledAsync();
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var answers = await Task.WhenAll(Enumerable.Range(0, 8)
             .Select(_ => StepUpAsync(client, TestHarness.Password, WrongCode(factor))));
@@ -231,7 +203,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(0, counters.AccessFailed);
         Assert.NotNull(counters.LockoutEnd);
         Assert.Equal(5, counters.DailyFailures);
-        Assert.Single(factory.EventsFor(SecurityEvents.AccountLockedOut),
+        Assert.Single(Factory.EventsFor(SecurityEvents.AccountLockedOut),
             e => e.Properties["UserId"] is ScalarValue { Value: var id } && id?.ToString() == factor.UserId.ToString());
     }
 
@@ -245,7 +217,7 @@ public sealed partial class SecondFactorLoginTests
 
         var response = await StepUpAsync(client, TestHarness.Password, CodeAt(factor, 2));
 
-        Assert.True(factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
@@ -260,7 +232,7 @@ public sealed partial class SecondFactorLoginTests
 
         var response = await StepUpAsync(client, TestHarness.Password, CodeAt(factor, 2));
 
-        Assert.True(factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (response.StatusCode, (await ProblemOf(response)).Title));
         Assert.Equal(before, await CountersAsync(factor));
     }
@@ -276,43 +248,12 @@ public sealed partial class SecondFactorLoginTests
         var response = await StepUpAsync(client, TestHarness.Password, CodeAt(factor, 2));
 
         Assert.NotNull(await GrantOf(response));
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var user = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
             .SingleAsync(u => u.Id == factor.UserId);
         Assert.NotEqual(weakHash, user.PasswordHash);
         Assert.Equal(PasswordVerificationResult.Success, scope.ServiceProvider
             .GetRequiredService<IPasswordHasher<ApplicationUser>>().VerifyHashedPassword(user, user.PasswordHash!, TestHarness.Password));
-    }
-
-    // Stores a hash of the test password with fewer iterations than the host
-    // uses, so the next password check rehashes it and saves.
-    private async Task<string> SeedWeakHashAsync(EnrolledFactor factor)
-    {
-        var weaker = new PasswordHasher<ApplicationUser>(Options.Create(new PasswordHasherOptions { IterationCount = 1_000 }));
-        var hash = weaker.HashPassword(new ApplicationUser(), TestHarness.Password);
-        using var scope = factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.Where(u => u.Id == factor.UserId)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.PasswordHash, hash));
-        return hash;
-    }
-
-    // A weaker stored hash makes the next password check rehash and save; a
-    // concurrent writer lands just before that save, so it loses.
-    private async Task ArmALostRehashSaveAsync(EnrolledFactor factor, bool rotateSecurityStamp)
-    {
-        await SeedWeakHashAsync(factor);
-        factory.BeforeCommand.Arm("UPDATE \"AspNetUsers\"", async () =>
-        {
-            using var scope = factory.Services.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
-            var concurrencyStamp = Guid.NewGuid().ToString();
-            if (rotateSecurityStamp)
-                await db.ExecuteSqlInterpolatedAsync(
-                    $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp}, "SecurityStamp" = {Guid.NewGuid().ToString("N")} WHERE "Id" = {factor.UserId}""");
-            else
-                await db.ExecuteSqlInterpolatedAsync(
-                    $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp} WHERE "Id" = {factor.UserId}""");
-        });
     }
 
     [Fact]
@@ -333,7 +274,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task ASpentDailyBudget_AtStepUp_Is429WithRetryAfter()
     {
         var (_, factor, client) = await SignedInEnrolledAsync();
-        var since = factory.Clock.GetUtcNow();
+        var since = Factory.Clock.GetUtcNow();
         await SpendBudgetAsync(factor, since);
 
         var throttled = await StepUpAsync(client, TestHarness.Password, CodeAt(factor, 2));
@@ -344,14 +285,6 @@ public sealed partial class SecondFactorLoginTests
         Assert.InRange(retryAfter, TimeSpan.FromHours(24) - TimeSpan.FromMinutes(1), TimeSpan.FromHours(24));
     }
 
-    // Seeded directly: twenty wrong codes over HTTP would lock the account at the fifth.
-    private async Task SpendBudgetAsync(EnrolledFactor factor, DateTimeOffset since)
-    {
-        using var scope = factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.Where(u => u.Id == factor.UserId)
-            .ExecuteUpdateAsync(s => s.SetProperty(u => u.SecondFactorFailures, 20).SetProperty(u => u.SecondFactorFailuresSince, since));
-    }
-
     // G4.5: a lost commit acknowledgement hands out no grant, and the code it
     // spent stays spent.
     [Fact]
@@ -360,13 +293,13 @@ public sealed partial class SecondFactorLoginTests
         var (_, factor, client) = await SignedInEnrolledAsync();
         var code = CodeAt(factor, 2);
         var before = await CountersAsync(factor);
-        factory.CommitFault.ArmOnce();
+        Factory.CommitFault.ArmOnce();
 
         var response = await StepUpAsync(client, TestHarness.Password, code);
 
         Assert.Equal((HttpStatusCode.ServiceUnavailable, StepUpErrorCodes.Retry), (response.StatusCode, (await ProblemOf(response)).Title));
         Assert.Equal("30", response.Headers.GetValues("Retry-After").Single());
-        Assert.Equal(1, factory.CommitFault.Commits);
+        Assert.Equal(1, Factory.CommitFault.Commits);
         Assert.True((await CountersAsync(factor)).Watermark > before.Watermark, "the commit that landed raised the watermark");
         Assert.Equal(SecondFactorErrorCodes.Incorrect,
             (await ProblemOf(await StepUpAsync(client, TestHarness.Password, code))).Title);
@@ -378,7 +311,7 @@ public sealed partial class SecondFactorLoginTests
         var (_, factor, client) = await SignedInEnrolledAsync();
         var code = CodeAt(factor, 2);
         var before = await CountersAsync(factor);
-        factory.CommandFault.Arm("UPDATE \"AspNetUsers\"", afterExecution: false);
+        Factory.CommandFault.Arm("UPDATE \"AspNetUsers\"", afterExecution: false);
 
         var response = await StepUpAsync(client, TestHarness.Password, code);
 
@@ -393,8 +326,8 @@ public sealed partial class SecondFactorLoginTests
     public async Task TheLoginCodeStep_RefusesToRunInACallersTransaction()
     {
         var (email, factor) = await SeedEnrolledAsync();
-        var pending = await factory.PasswordStepAsync(email);
-        using var scope = factory.Services.CreateScope();
+        var pending = await Factory.PasswordStepAsync(email);
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var identity = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
 
@@ -406,7 +339,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnEnrolledStepUp_RefusesToRunInACallersTransaction()
     {
         var (_, factor) = await SeedEnrolledAsync();
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
 
@@ -418,7 +351,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnEnrolledChangePassword_RefusesToRunInACallersTransaction()
     {
         var (_, factor) = await SeedEnrolledAsync();
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var passwords = scope.ServiceProvider.GetRequiredService<IPasswordChangeService>();
 
@@ -430,7 +363,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnEnrolmentConfirm_RefusesToRunInACallersTransaction()
     {
         var (_, factor) = await SeedEnrolledAsync();
-        using var scope = factory.Services.CreateScope().ResolveTenantAndActor(factor.AccountId, factor.UserId);
+        using var scope = Factory.Services.CreateScope().ResolveTenantAndActor(factor.AccountId, factor.UserId);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var identity = scope.ServiceProvider.GetRequiredService<IUserFactorManagementService>();
 

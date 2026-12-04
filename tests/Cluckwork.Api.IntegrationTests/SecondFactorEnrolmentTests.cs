@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.TestHost;
 using System.Net;
 using System.Reflection;
 using System.Text.Json;
@@ -21,47 +22,13 @@ namespace Cluckwork.Api.IntegrationTests;
 // #1277: the enrolment routes (#1274 "Enrolling and replacing a key"), G2.1 to
 // G2.5, the confirm-pair case of G3.31, and the stale-session rule that
 // turn-off set (#1280).
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorEnrolmentTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
-    private const string TwoFactorPath = "/api/v1/auth/two-factor";
-    private const string StartPath = TwoFactorPath + "/start";
-    private const string ConfirmPath = TwoFactorPath + "/confirm";
     private const string RecoveryCodesPath = TwoFactorPath + "/recovery-codes";
 
-    private sealed record StartedEnrolment(string Key, string OtpauthUri);
-
-    private static Task<HttpResponseMessage> PostWithGrantAsync(HttpClient client, string path, string grant)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Post, path);
-        request.Headers.Add(AuthEndpoints.StepUpHeaderName, grant);
-        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
-        return client.SendAsync(request);
-    }
-
-    private static Task<HttpResponseMessage> ConfirmAsync(HttpClient client, string code) =>
-        client.PostWithKeyAsync(ConfirmPath, Guid.NewGuid().ToString(), new { code });
-
-    private static async Task<StartedEnrolment> ReadStartAsync(HttpResponseMessage response)
-    {
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        return new StartedEnrolment(body.GetProperty("key").GetString()!, body.GetProperty("otpauthUri").GetString()!);
-    }
-
-    private string CurrentCode(string key) =>
-        TotpMatcher.Compute(TotpMatcher.DecodeBase32(key), TotpMatcher.StepAt(factory.Clock.GetUtcNow())).ToString("D6");
-
     private async Task<StartedEnrolment> StartWithPasswordAsync(HttpClient client) =>
-        await ReadStartAsync(await PostWithGrantAsync(client, StartPath, (await GrantOf(await StepUpAsync(client, TestHarness.Password)))!));
-
-    // Six digits that match the key at no step from -3 to +3.
-    private string WrongCodeFor(string key)
-    {
-        var near = Enumerable.Range(-3, 7)
-            .Select(offset => TotpMatcher.Compute(TotpMatcher.DecodeBase32(key), TotpMatcher.StepAt(factory.Clock.GetUtcNow()) + offset))
-            .ToHashSet();
-        return Enumerable.Range(0, 1_000_000).First(code => !near.Contains(code)).ToString("D6");
-    }
+        await ReadStartAsync(await SendWithGrantAsync(client, HttpMethod.Post, StartPath, (await GrantOf(await StepUpAsync(client, TestHarness.Password)))!));
 
     private static async Task<(bool Enabled, int Left)> StatusOf(HttpClient client)
     {
@@ -71,24 +38,8 @@ public sealed partial class SecondFactorLoginTests
         return (body.GetProperty("enabled").GetBoolean(), body.GetProperty("recoveryCodesLeft").GetInt32());
     }
 
-    // The status and the problem title, read tolerantly, so a wrong answer
-    // with an empty body or a JSON body that is not a problem shows its
-    // status; a body that is not JSON at all still throws.
-    private static async Task<(HttpStatusCode Status, string? Title)> TitleOf(HttpResponseMessage response) =>
-        (response.StatusCode, await TitleIfAnyAsync(response));
-
     private static string[] RecoveryCodesOf(JsonElement body) =>
         [.. body.GetProperty("recoveryCodes").EnumerateArray().Select(code => code.GetString()!)];
-
-    // An unenrolled user, signed in, with the HTTP enrolment's key and codes
-    // registered so the harness signs them in with a code from then on.
-    private async Task<(string Email, Guid AccountId, Guid UserId, HttpClient Client, TokenPairDto Session)> SignedInPlainAsync(bool asOwner = true)
-    {
-        var email = $"tf-enrol-{Guid.NewGuid():N}@test.local";
-        var accountId = await factory.SeedAccountWithUserAsync(email, asAdmin: asOwner);
-        var session = await factory.LoginAsync(email);
-        return (email, accountId, await UserIdAsync(accountId, email), factory.CreateAuthedClient(session.AccessToken), session);
-    }
 
     private async Task<int> PendingRowsAsync(Guid accountId, Guid userId) =>
         (await TwoFactorRowsAsync(accountId, userId)).Count(name => name == "PendingAuthenticator");
@@ -98,33 +49,33 @@ public sealed partial class SecondFactorLoginTests
     public async Task EnrollingThroughTheRoutes_TurnsTwoFactorOn_AndKeepsOnlyTheActingSession()
     {
         var (email, accountId, userId, client, acting) = await SignedInPlainAsync();
-        var other = await factory.LoginAsync(email);
-        var app = await ConnectedAppToken.IssueAsync(factory, other.AccessToken);
+        var other = await Factory.LoginAsync(email);
+        var app = await ConnectedAppToken.IssueAsync(Factory, other.AccessToken);
         Assert.Equal((false, 0), await StatusOf(client));
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var start = await StartWithPasswordAsync(client);
-        var response = await ConfirmAsync(client, CurrentCode(start.Key));
+        var response = await ConfirmAsync(client, CodeAt(start.Key));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
         var codes = RecoveryCodesOf(body);
         Assert.Equal(10, codes.Length);
-        var fresh = factory.CreateAuthedClient(body.GetProperty("accessToken").GetString()!);
+        var fresh = Factory.CreateAuthedClient(body.GetProperty("accessToken").GetString()!);
         Assert.Equal((true, 10), await StatusOf(fresh));
         Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(accountId, TestHarness.ExtractRefreshCookie(response, accountId))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await GetMeAsync(acting.AccessToken)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await RefreshAsync(accountId, other.RefreshToken)).StatusCode);
         await AssertEverySessionAndAppEndedAsync(accountId, userId, freshRefreshRows: 1);
         Assert.Equal(HttpStatusCode.Unauthorized, await AppProbeAsync(app));
-        Assert.Equal(SecondFactorErrorCodes.Required, await factory.LoginRefusalTitleAsync(email, TestHarness.Password));
+        Assert.Equal(SecondFactorErrorCodes.Required, await Factory.LoginRefusalTitleAsync(email, TestHarness.Password));
         var row = Assert.Single(await AuditRowsAsync(accountId, userId, AuditActions.UserTwoFactorEnabled));
         Assert.Equal(userId, row.Actor);
         Assert.False(JsonDocument.Parse(row.Details!).RootElement.GetProperty("replaced").GetBoolean());
 
         foreach (var securityEvent in new[] { SecurityEvents.TwoFactorEnrolmentStarted, SecurityEvents.TwoFactorEnrolled })
         {
-            var emitted = Assert.Single(factory.EventsFor(securityEvent));
+            var emitted = Assert.Single(Factory.EventsFor(securityEvent));
             Assert.StartsWith("`UserId`, `ClientIp`", PolicyFieldsFor(securityEvent));
             // TenantResolutionMiddleware's scope puts the farm on every event
             // of a signed-in request.
@@ -133,7 +84,7 @@ public sealed partial class SecondFactorLoginTests
         }
         // A key, its URI and a code are credentials: nothing logged during the
         // enrolment holds one.
-        foreach (var logged in factory.Sink.Events)
+        foreach (var logged in Factory.Sink.Events)
         {
             var everything = $"{logged.RenderMessage()} {string.Join(" ", logged.Properties.Select(p => $"{p.Key}={p.Value}"))} {logged.Exception}";
             foreach (var secret in codes.Append(start.Key).Append(start.OtpauthUri))
@@ -147,16 +98,16 @@ public sealed partial class SecondFactorLoginTests
     public async Task ConfirmsFreshPair_RefreshesUntilTheCap_CountedFromTheConfirm()
     {
         var (_, accountId, _, client, _) = await SignedInPlainAsync();
-        factory.Clock.Advance(TimeSpan.FromDays(10));
+        Factory.Clock.Advance(TimeSpan.FromDays(10));
         var start = await StartWithPasswordAsync(client);
-        var confirmed = await ConfirmAsync(client, CurrentCode(start.Key));
+        var confirmed = await ConfirmAsync(client, CodeAt(start.Key));
         Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
 
-        factory.Clock.Advance(TimeSpan.FromDays(30) - TimeSpan.FromMinutes(1));
+        Factory.Clock.Advance(TimeSpan.FromDays(30) - TimeSpan.FromMinutes(1));
         var lastInside = await RefreshAsync(accountId, TestHarness.ExtractRefreshCookie(confirmed, accountId));
         Assert.Equal(HttpStatusCode.OK, lastInside.StatusCode);
 
-        factory.Clock.Advance(TimeSpan.FromMinutes(2));
+        Factory.Clock.Advance(TimeSpan.FromMinutes(2));
         var refused = await RefreshAsync(accountId, TestHarness.ExtractRefreshCookie(lastInside, accountId));
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
         Assert.Equal("Identity.ExpiredRefreshToken", (await TestHarness.ReadProblemAsync(refused)).GetProperty("title").GetString());
@@ -168,22 +119,22 @@ public sealed partial class SecondFactorLoginTests
     {
         var (email, accountId, userId, client, _) = await SignedInPlainAsync();
         var start = await StartWithPasswordAsync(client);
-        var first = await ConfirmAsync(client, CurrentCode(start.Key));
+        var first = await ConfirmAsync(client, CodeAt(start.Key));
         var body = await first.Content.ReadFromJsonAsync<JsonElement>();
         var codes = RecoveryCodesOf(body);
-        factory.EnrolledFactors[email] = new EnrolledFactor(accountId, userId, start.Key, codes);
-        var fresh = factory.CreateAuthedClient(body.GetProperty("accessToken").GetString()!);
+        Factory.EnrolledFactors[email] = new EnrolledFactor(accountId, userId, start.Key, codes);
+        var fresh = Factory.CreateAuthedClient(body.GetProperty("accessToken").GetString()!);
 
         var status = await fresh.GetAsync(TwoFactorPath);
         var grant = await GrantOf(await StepUpAsync(fresh, TestHarness.Password, codes[0]));
-        var replacement = await ReadStartAsync(await PostWithGrantAsync(fresh, StartPath, grant!));
-        var replaced = await ConfirmAsync(fresh, CurrentCode(replacement.Key));
+        var replacement = await ReadStartAsync(await SendWithGrantAsync(fresh, HttpMethod.Post, StartPath, grant!));
+        var replaced = await ConfirmAsync(fresh, CodeAt(replacement.Key));
 
         Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
         var replacedBody = await replaced.Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(replacedBody.TryGetProperty("recoveryCodes", out _), "a replacement returned recovery codes");
         var later = new[] { await status.Content.ReadAsStringAsync(), replacedBody.GetRawText() };
-        var stored = await factory.WithTenantScopeAsync(accountId, db => db.UserTokens
+        var stored = await Factory.WithTenantScopeAsync(accountId, db => db.UserTokens
             .Where(t => t.UserId == userId).Select(t => new { t.Name, t.Value }).ToListAsync());
         Assert.Equal(9, stored.Count(row => row.Name.StartsWith("RecoveryCode:", StringComparison.Ordinal)));
         foreach (var code in codes)
@@ -203,7 +154,7 @@ public sealed partial class SecondFactorLoginTests
     {
         var (_, accountId, userId, client, _) = await SignedInPlainAsync();
         var start = await StartWithPasswordAsync(client);
-        var wrong = WrongCodeFor(start.Key);
+        var wrong = WrongCode(start.Key);
         var records = await IdempotencyRecordsAsync(accountId);
 
         var attemptsLeft = new List<int>();
@@ -213,7 +164,7 @@ public sealed partial class SecondFactorLoginTests
             Assert.Equal((HttpStatusCode.BadRequest, EnrolmentErrorCodes.CodeIncorrect), await TitleOf(response));
             attemptsLeft.Add((await TestHarness.ReadProblemAsync(response)).GetProperty("attemptsLeft").GetInt32());
         }
-        var afterFifth = await ConfirmAsync(client, CurrentCode(start.Key));
+        var afterFifth = await ConfirmAsync(client, CodeAt(start.Key));
 
         Assert.Equal([4, 3, 2, 1, 0], attemptsLeft);
         Assert.Equal((HttpStatusCode.Conflict, EnrolmentErrorCodes.Expired), await TitleOf(afterFifth));
@@ -231,17 +182,20 @@ public sealed partial class SecondFactorLoginTests
         var (_, accountId, userId, client, _) = await SignedInPlainAsync();
         var start = await StartWithPasswordAsync(client);
         using var cancel = new CancellationTokenSource();
-        using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, userId))
+        using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
-            var identity = ActivatorUtilities.CreateInstance<UserFactorManagementService>(scope.ServiceProvider,
-                new CancelAfterCheck(scope.ServiceProvider.GetRequiredService<ITwoFactorCredentials>(), cancel));
-
-            var result = await identity.ConfirmTwoFactorEnrolmentAsync(accountId, userId, WrongCodeFor(start.Key), cancel.Token);
+            services.AddScoped<ITwoFactorCredentials>(sp => new CancelAfterCheck(
+                ActivatorUtilities.CreateInstance<TwoFactorCredentials>(sp), cancel));
+        }));
+        using (var scope = host.Services.CreateScope().ResolveTenantAndActor(accountId, userId))
+        {
+            var identity = scope.ServiceProvider.GetRequiredService<IUserFactorManagementService>();
+            var result = await identity.ConfirmTwoFactorEnrolmentAsync(accountId, userId, WrongCode(start.Key), cancel.Token);
 
             Assert.True(cancel.IsCancellationRequested, "the request was not cancelled after the confirm");
             Assert.Equal(4, Assert.IsType<EnrolmentCodeIncorrectError>(result.Error).AttemptsLeft);
         }
-        var next = await ConfirmAsync(client, WrongCodeFor(start.Key));
+        var next = await ConfirmAsync(client, WrongCode(start.Key));
         Assert.Equal(3, (await TestHarness.ReadProblemAsync(next)).GetProperty("attemptsLeft").GetInt32());
     }
 
@@ -262,9 +216,9 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal((HttpStatusCode.BadRequest, EnrolmentErrorCodes.CodeIncorrect), await TitleOf(response));
         Assert.False((await TestHarness.ReadProblemAsync(response)).TryGetProperty("attemptsLeft", out _));
         Assert.Equal(1, await PendingRowsAsync(accountId, userId));
-        var wrong = await ConfirmAsync(client, WrongCodeFor(start.Key));
+        var wrong = await ConfirmAsync(client, WrongCode(start.Key));
         Assert.Equal(4, (await TestHarness.ReadProblemAsync(wrong)).GetProperty("attemptsLeft").GetInt32());
-        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(client, CurrentCode(start.Key))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await ConfirmAsync(client, CodeAt(start.Key))).StatusCode);
     }
 
     [Fact]
@@ -273,7 +227,7 @@ public sealed partial class SecondFactorLoginTests
         var (_, accountId, userId, client, _) = await SignedInPlainAsync();
 
         var confirm = await ConfirmAsync(client, "123456");
-        var start = await PostWithGrantAsync(client, StartPath, "not-a-grant");
+        var start = await SendWithGrantAsync(client, HttpMethod.Post, StartPath, "not-a-grant");
 
         Assert.Equal((HttpStatusCode.Conflict, EnrolmentErrorCodes.Expired), await TitleOf(confirm));
         Assert.Equal((HttpStatusCode.Forbidden, StepUpErrorCodes.Required), await TitleOf(start));
@@ -302,8 +256,8 @@ public sealed partial class SecondFactorLoginTests
     public async Task AStartRegenerateOrTurnOff_WithAnythingButTheCallersGrant_Is403_AndChangesNothing(string path, WrongGrant grant)
     {
         var (email, factor) = await SeedEnrolledAsync(asOwner: false);
-        var session = await factory.LoginAsync(email);
-        var client = factory.CreateAuthedClient(session.AccessToken);
+        var session = await Factory.LoginAsync(email);
+        var client = Factory.CreateAuthedClient(session.AccessToken);
         var donor = grant is WrongGrant.SameFarmGrant or WrongGrant.OtherFarmGrant
             ? await DonorGrantAsync(factor.AccountId, sameFarm: grant == WrongGrant.SameFarmGrant)
             : null;
@@ -333,18 +287,6 @@ public sealed partial class SecondFactorLoginTests
                 "the refused donor grant no longer works in its own farm");
     }
 
-    // The problem title, or null when the body is empty or is JSON that is
-    // not a problem, as when the route ran. A body that is not JSON throws.
-    private static async Task<string?> TitleIfAnyAsync(HttpResponseMessage response)
-    {
-        var text = await response.Content.ReadAsStringAsync();
-        if (string.IsNullOrWhiteSpace(text)) return null;
-        using var body = JsonDocument.Parse(text);
-        return body.RootElement.ValueKind == JsonValueKind.Object && body.RootElement.TryGetProperty("title", out var title)
-            ? title.GetString()
-            : null;
-    }
-
     private sealed record Donor(Guid AccountId, Guid UserId, string Grant);
 
     // A valid, unspent grant of an unenrolled user in the given farm or a new one.
@@ -352,9 +294,9 @@ public sealed partial class SecondFactorLoginTests
     {
         var email = $"tf-donor-{Guid.NewGuid():N}@test.local";
         var donorAccountId = accountId;
-        if (sameFarm) await factory.SeedUserAsync(accountId, email, asAdmin: false);
-        else donorAccountId = await factory.SeedAccountWithUserAsync(email);
-        var client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+        if (sameFarm) await Factory.SeedUserAsync(accountId, email, asAdmin: false);
+        else donorAccountId = await Factory.SeedAccountWithUserAsync(email);
+        var client = Factory.CreateAuthedClient((await Factory.LoginAsync(email)).AccessToken);
         var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password));
         Assert.NotNull(grant);
         return new Donor(donorAccountId, await UserIdAsync(donorAccountId, email), grant);
@@ -367,12 +309,12 @@ public sealed partial class SecondFactorLoginTests
     {
         var (email, accountId, userId, client, _) = await SignedInPlainAsync();
         var earlier = await GrantOf(await StepUpAsync(client, TestHarness.Password));
-        var other = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+        var other = Factory.CreateAuthedClient((await Factory.LoginAsync(email)).AccessToken);
         var start = await StartWithPasswordAsync(other);
-        var confirmed = await ConfirmAsync(other, CurrentCode(start.Key));
-        var fresh = factory.CreateAuthedClient((await confirmed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!);
+        var confirmed = await ConfirmAsync(other, CodeAt(start.Key));
+        var fresh = Factory.CreateAuthedClient((await confirmed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!);
 
-        var response = await PostWithGrantAsync(fresh, StartPath, earlier!);
+        var response = await SendWithGrantAsync(fresh, HttpMethod.Post, StartPath, earlier!);
 
         Assert.Equal((HttpStatusCode.Forbidden, StepUpErrorCodes.Required), await TitleOf(response));
         Assert.Equal(0, await PendingRowsAsync(accountId, userId));
@@ -385,12 +327,12 @@ public sealed partial class SecondFactorLoginTests
     public async Task TwoConcurrentConfirms_OfOnePayload_EnrolOnce()
     {
         var (_, accountId, userId, client, acting) = await SignedInPlainAsync();
-        var other = factory.CreateAuthedClient(acting.AccessToken);
+        var other = Factory.CreateAuthedClient(acting.AccessToken);
         var start = await StartWithPasswordAsync(client);
-        var code = CurrentCode(start.Key);
+        var code = CodeAt(start.Key);
         var reachedLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resumeFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
+        Factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
             reachedLock.SetResult();
             await resumeFirst.Task;
@@ -431,7 +373,7 @@ public sealed partial class SecondFactorLoginTests
         var rowsBefore = (await TwoFactorRowsAsync(victim.AccountId, victim.UserId)).Order().ToList();
         var epoch = (await FactorStateAsync(victim.AccountId, victim.UserId)).Epoch;
         var (_, otherAccount, otherUser, _, _) = await SignedInPlainAsync();
-        using var scope = factory.Services.CreateScope().ResolveTenantAndActor(otherAccount, otherUser);
+        using var scope = Factory.Services.CreateScope().ResolveTenantAndActor(otherAccount, otherUser);
         var identity = scope.ServiceProvider.GetRequiredService<IUserFactorManagementService>();
 
         var status = await identity.GetTwoFactorStatusAsync(otherAccount, victim.UserId);
@@ -477,22 +419,22 @@ public sealed partial class SecondFactorLoginTests
         // Recovery codes sign in and step up, so the live key's watermark
         // leaves room in the window for one code from each key below.
         var (email, factor) = await SeedEnrolledAsync();
-        var signedIn = await factory.LoginWithSecondFactorAsync(email, factor.RecoveryCodes[1]);
-        var client = factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(signedIn)).AccessToken);
+        var signedIn = await Factory.LoginWithSecondFactorAsync(email, factor.RecoveryCodes[1]);
+        var client = Factory.CreateAuthedClient((await TestHarness.ReadTokensAsync(signedIn)).AccessToken);
         var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password, factor.RecoveryCodes[0]));
-        var replacement = await ReadStartAsync(await PostWithGrantAsync(client, StartPath, grant!));
+        var replacement = await ReadStartAsync(await SendWithGrantAsync(client, HttpMethod.Post, StartPath, grant!));
 
-        Assert.Equal(HttpStatusCode.OK, (await factory.LoginWithSecondFactorAsync(email)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Factory.LoginWithSecondFactorAsync(email)).StatusCode);
 
-        var confirmed = await ConfirmAsync(client, CurrentCode(replacement.Key));
+        var confirmed = await ConfirmAsync(client, CodeAt(replacement.Key));
         Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
-        var oldKeyCode = await factory.NextTotpCodeAsync(email);
-        factory.EnrolledFactors[email] = factor with { Key = replacement.Key };
-        var newKeyCode = await factory.NextTotpCodeAsync(email);
-        var pending = await factory.PasswordStepAsync(email);
+        var oldKeyCode = await Factory.NextTotpCodeAsync(email);
+        Factory.EnrolledFactors[email] = factor with { Key = replacement.Key };
+        var newKeyCode = await Factory.NextTotpCodeAsync(email);
+        var pending = await Factory.PasswordStepAsync(email);
         Assert.Equal(HttpStatusCode.BadRequest, (await PostCodeAsync(pending.Challenge, oldKeyCode)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync(pending.Challenge, newKeyCode)).StatusCode);
-        var fresh = factory.CreateAuthedClient((await confirmed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!);
+        var fresh = Factory.CreateAuthedClient((await confirmed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!);
         Assert.Equal((true, 8), await StatusOf(fresh));
     }
 
@@ -501,12 +443,12 @@ public sealed partial class SecondFactorLoginTests
     public async Task RegeneratingRecoveryCodes_ReplacesThem_AndKeepsEverySession()
     {
         var (email, factor, client) = await SignedInEnrolledAsync();
-        var other = await factory.LoginAsync(email);
+        var other = await Factory.LoginAsync(email);
         var epoch = (await FactorStateAsync(factor.AccountId, factor.UserId)).Epoch;
         var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password, factor.RecoveryCodes[0]));
         var records = await IdempotencyRecordsAsync(factor.AccountId);
 
-        var response = await PostWithGrantAsync(client, RecoveryCodesPath, grant!);
+        var response = await SendWithGrantAsync(client, HttpMethod.Post, RecoveryCodesPath, grant!);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var codes = RecoveryCodesOf(await response.Content.ReadFromJsonAsync<JsonElement>());
@@ -518,7 +460,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal((true, 10), await StatusOf(client));
         var row = Assert.Single(await AuditRowsAsync(factor.AccountId, factor.UserId, AuditActions.UserRecoveryCodesRegenerated));
         Assert.Null(row.Details);
-        var pending = await factory.PasswordStepAsync(email);
+        var pending = await Factory.PasswordStepAsync(email);
         Assert.Equal(HttpStatusCode.BadRequest, (await PostCodeAsync(pending.Challenge, factor.RecoveryCodes[1])).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync(pending.Challenge, codes[0])).StatusCode);
     }
@@ -530,7 +472,7 @@ public sealed partial class SecondFactorLoginTests
         var (_, accountId, userId, client, _) = await SignedInPlainAsync();
         var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password));
 
-        var response = await PostWithGrantAsync(client, RecoveryCodesPath, grant!);
+        var response = await SendWithGrantAsync(client, HttpMethod.Post, RecoveryCodesPath, grant!);
 
         Assert.Equal((HttpStatusCode.Conflict, EnrolmentErrorCodes.NotEnabled), await TitleOf(response));
         Assert.Empty(await TwoFactorRowsAsync(accountId, userId));
@@ -547,20 +489,20 @@ public sealed partial class SecondFactorLoginTests
     {
         var (accountId, ownerId, _) = await FarmWithOwnerAsync();
         var (email, factor) = await EnrolledManagerAsync(accountId);
-        var client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+        var client = Factory.CreateAuthedClient((await Factory.LoginAsync(email)).AccessToken);
         var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password, factor.RecoveryCodes[0]));
         var rowsBefore = await TwoFactorRowsAsync(accountId, factor.UserId);
-        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
+        Factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
-            using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, ownerId);
+            using var scope = Factory.Services.CreateScope().ResolveTenantAndActor(accountId, ownerId);
             var done = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
                 .SetUserPasswordAsync(accountId, factor.UserId, NewPassword);
             Assert.True(done.IsSuccess);
         });
 
-        var response = await PostWithGrantAsync(client, path, grant!);
+        var response = await SendWithGrantAsync(client, HttpMethod.Post, path, grant!);
 
-        Assert.True(factory.BeforeCommand.Fired, "the concurrent reset never ran");
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent reset never ran");
         Assert.Equal((HttpStatusCode.Unauthorized, CredentialErrorCodes.Superseded), await TitleOf(response));
         var body = await response.Content.ReadAsStringAsync();
         Assert.DoesNotContain("recoveryCodes", body, StringComparison.Ordinal);
@@ -660,7 +602,7 @@ public sealed partial class SecondFactorLoginTests
     {
         var notCacheable = (string[])typeof(IdempotencyMiddleware)
             .GetField("ResponseNotCacheable", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-        var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+        var routes = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText is { } raw
                 && notCacheable.Any(entry => new PathString("/" + raw.TrimStart('/')).StartsWithSegments(entry, StringComparison.OrdinalIgnoreCase)))
             .ToList();
@@ -686,7 +628,7 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task EveryTwoFactorRoute_TheCodeStepAndStepUp_StoreNoIdempotencyRecord()
     {
-        var walked = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+        var walked = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText is { } raw && raw.StartsWith(TwoFactorPath, StringComparison.Ordinal))
             .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? []).Select(m => $"{m} {e.RoutePattern.RawText}"))
             .Append($"POST {StepUpPath}").Append($"POST {TestHarness.SecondFactorPath}")
@@ -704,19 +646,19 @@ public sealed partial class SecondFactorLoginTests
         }
 
         await Send($"GET {TwoFactorPath}", client.GetAsync(TwoFactorPath));
-        var start = await ReadStartAsync(await Send($"POST {StartPath}", PostWithGrantAsync(client, StartPath,
+        var start = await ReadStartAsync(await Send($"POST {StartPath}", SendWithGrantAsync(client, HttpMethod.Post, StartPath,
             (await GrantOf(await Send($"POST {StepUpPath}", StepUpAsync(client, TestHarness.Password))))!)));
-        var confirmed = await (await Send($"POST {ConfirmPath}", ConfirmAsync(client, CurrentCode(start.Key)))).Content.ReadFromJsonAsync<JsonElement>();
+        var confirmed = await (await Send($"POST {ConfirmPath}", ConfirmAsync(client, CodeAt(start.Key)))).Content.ReadFromJsonAsync<JsonElement>();
         var codes = RecoveryCodesOf(confirmed);
-        factory.EnrolledFactors[email] = new EnrolledFactor(accountId, userId, start.Key, codes);
-        client = factory.CreateAuthedClient(confirmed.GetProperty("accessToken").GetString()!);
-        var regenerated = await Send($"POST {RecoveryCodesPath}", PostWithGrantAsync(client, RecoveryCodesPath,
+        Factory.EnrolledFactors[email] = new EnrolledFactor(accountId, userId, start.Key, codes);
+        client = Factory.CreateAuthedClient(confirmed.GetProperty("accessToken").GetString()!);
+        var regenerated = await Send($"POST {RecoveryCodesPath}", SendWithGrantAsync(client, HttpMethod.Post, RecoveryCodesPath,
             (await GrantOf(await StepUpAsync(client, TestHarness.Password, codes[0])))!));
         codes = RecoveryCodesOf(await regenerated.Content.ReadFromJsonAsync<JsonElement>());
-        var pending = await factory.PasswordStepAsync(email);
-        await Send($"POST {TestHarness.SecondFactorPath}", factory.CreateClient(TestHarness.Cookieless(factory))
+        var pending = await Factory.PasswordStepAsync(email);
+        await Send($"POST {TestHarness.SecondFactorPath}", Factory.CreateClient(TestHarness.Cookieless(Factory))
             .PostWithKeyAsync(TestHarness.SecondFactorPath, Guid.NewGuid().ToString(), new { challenge = pending.Challenge, code = codes[1] }));
-        await Send($"DELETE {TwoFactorPath}", DeleteWithGrantAsync(client, TwoFactorPath,
+        await Send($"DELETE {TwoFactorPath}", SendWithGrantAsync(client, HttpMethod.Delete, TwoFactorPath,
             (await GrantOf(await StepUpAsync(client, TestHarness.Password, codes[2])))!));
 
         Assert.Equal(walked.Order(), sent.Keys.Order());

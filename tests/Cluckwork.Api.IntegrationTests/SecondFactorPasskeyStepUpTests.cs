@@ -12,71 +12,9 @@ namespace Cluckwork.Api.IntegrationTests;
 // #1443 (record 1282 decisions 9 and 12): step-up with a passkey, G9.1 to G9.3.
 // A refused passkey answers 400 Auth.PasskeyRefused, charges nothing, mints
 // nothing, and logs Auth.PasskeyFailed once.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorPasskeyStepUpTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
-    private const string StepUpPasskeyOptionsPath = StepUpPath + "/passkey-options";
-
-    // A user with no app and one passkey, signed in with the passkey, and that
-    // session's client.
-    private async Task<(PasskeyUser User, HttpClient Client, string Jwt)> SignedInPasskeyUserAsync(
-        bool counts = false, bool asOwner = false)
-    {
-        var user = await PasskeyUserAsync(counts: counts, asOwner: asOwner);
-        var jwt = (await TestHarness.ReadTokensAsync(await SignInWithPasskeyAsync(user.Key))).AccessToken;
-        return (user, factory.CreateAuthedClient(jwt), jwt);
-    }
-
-    private static async Task<Ceremony> StartStepUpPasskeyAsync(HttpClient client) =>
-        await CeremonyOf(await client.PostAsync(StepUpPasskeyOptionsPath, null));
-
-    private static Task<HttpResponseMessage> StepUpWithPasskeyAsync(HttpClient client, Guid ceremony, string credentialJson) =>
-        client.PostWithKeyAsync(StepUpPath, Guid.NewGuid().ToString(),
-            new { passkey = new { ceremony, credential = Credential(credentialJson) } });
-
-    private static async Task<HttpResponseMessage> StepUpWithKeyAsync(HttpClient client, SoftwareAuthenticator key)
-    {
-        var ceremony = await StartStepUpPasskeyAsync(client);
-        return await StepUpWithPasskeyAsync(client, ceremony.Id, key.Assert(ceremony.Options));
-    }
-
-    // One refused passkey of each kind for a finish that takes a step-up
-    // ceremony: a replay of a used ceremony and its assertion (the key reports
-    // sign count 0, as a synced passkey does), another user's ceremony,
-    // another user's passkey, and an assertion without user verification.
-    private async Task<(Guid Ceremony, string CredentialJson, PasskeyUser? Other)> RefusedStepUpProofAsync(
-        string kind, PasskeyUser user, HttpClient client)
-    {
-        switch (kind)
-        {
-            case "replay":
-            {
-                var used = await StartStepUpPasskeyAsync(client);
-                var assertion = user.Key.Assert(used.Options);
-                Assert.Equal(HttpStatusCode.OK, (await StepUpWithPasskeyAsync(client, used.Id, assertion)).StatusCode);
-                return (used.Id, assertion, null);
-            }
-            case "foreignCeremony":
-            {
-                var (otherUser, other, _) = await SignedInPasskeyUserAsync();
-                var theirs = await StartStepUpPasskeyAsync(other);
-                return (theirs.Id, user.Key.Assert(theirs.Options), otherUser);
-            }
-            case "foreignPasskey":
-            {
-                var (other, _, _) = await SignedInPasskeyUserAsync();
-                var mine = await StartStepUpPasskeyAsync(client);
-                return (mine.Id, other.Key.Assert(mine.Options), other);
-            }
-            case "noUserVerification":
-            {
-                var mine = await StartStepUpPasskeyAsync(client);
-                return (mine.Id, user.Key.Assert(mine.Options, uv: false), null);
-            }
-            default:
-                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
-        }
-    }
-
     // Decision 3 & 9: the step-up options route issues a StepUp ceremony bound
     // to the caller, listing their passkeys in allowCredentials.
     [Fact]
@@ -101,7 +39,7 @@ public sealed partial class SecondFactorLoginTests
     {
         var (_, _, plainUserId, plainClient, _) = await SignedInPlainAsync(asOwner: false);
         var (_, appFactor, appClient) = await SignedInEnrolledAsync();
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var plain = await plainClient.PostAsync(StepUpPasskeyOptionsPath, null);
         var appOnly = await appClient.PostAsync(StepUpPasskeyOptionsPath, null);
@@ -109,7 +47,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal((HttpStatusCode.BadRequest, PasskeyErrorCodes.Refused), await TitleOf(plain));
         Assert.Equal((HttpStatusCode.BadRequest, PasskeyErrorCodes.Refused), await TitleOf(appOnly));
         Assert.Equal(0, await CeremoniesAsync(db => db.PasskeyCeremonies.CountAsync(c => c.UserId == plainUserId || c.UserId == appFactor.UserId)));
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // Maintainer, 2026-11-30 ("Refuse in all three"): a user with no passkey
@@ -130,38 +68,16 @@ public sealed partial class SecondFactorLoginTests
         {
             var ceremonyId = await SeedStepUpCeremonyAsync(userId);
             var before = await CountersAsync(accountId, userId);
-            factory.Sink.Events.Clear();
+            Factory.Sink.Events.Clear();
 
             var response = await StepUpWithPasskeyAsync(client, ceremonyId, assertion);
 
             await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
             Assert.Equal(before, await CountersAsync(accountId, userId));
             AssertPasskeyFailedIdentityFree(before: 0, email, userId, ceremonyId, assertion);
-            Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+            Assert.Empty(Factory.EventsFor(SecurityEvents.LoginFailed));
             Assert.False(await CeremonyExistsAsync(ceremonyId), "a refused finish kept the ceremony");
         }
-    }
-
-    private async Task<string> UnboundPasskeyAssertionAsync()
-    {
-        var key = new SoftwareAuthenticator();
-        var unbound = await StartPasskeySignInAsync();
-        return key.Assert(unbound.Options);
-    }
-
-    private async Task<Guid> SeedStepUpCeremonyAsync(Guid userId)
-    {
-        var id = Guid.NewGuid();
-        await CeremoniesAsync(async db =>
-        {
-            db.PasskeyCeremonies.Add(new PasskeyCeremony
-            {
-                Id = id, Purpose = CeremonyPurpose.StepUp, UserId = userId,
-                State = "state", ExpiresAt = factory.Clock.GetUtcNow().AddMinutes(5),
-            });
-            return await db.SaveChangesAsync();
-        });
-        return id;
     }
 
     // G9.1: a passkey alone mints the #308 grant, which passes ValidateAsync
@@ -187,13 +103,6 @@ public sealed partial class SecondFactorLoginTests
         Assert.True((await ValidateGrantAsync(user.AccountId, user.UserId, grant!)).IsFailure, "the grant was not single-use");
     }
 
-    // Extra secrets beyond the caller's email/id and the signed credential's id
-    // (which AssertPasskeyFailedIdentityFree parses from the assertion itself).
-    private static string[] ForeignSecretsOf(string kind, PasskeyUser user, PasskeyUser? other) =>
-        other is null ? [] : kind == "foreignPasskey"
-            ? [other.Email, other.UserId.ToString(), other.UserId.ToString("N"), user.Key.Id]
-            : [other.Email, other.UserId.ToString(), other.UserId.ToString("N"), other.Key.Id];
-
     // G9.1: each kind of refused passkey answers the one 400 body, mints no
     // grant, charges nothing, consumes the ceremony and logs one PasskeyFailed.
     [Theory]
@@ -206,14 +115,14 @@ public sealed partial class SecondFactorLoginTests
         var (user, client, _) = await SignedInPasskeyUserAsync();
         var (ceremony, credential, other) = await RefusedStepUpProofAsync(kind, user, client);
         var before = await CountersAsync(user.AccountId, user.UserId);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await StepUpWithPasskeyAsync(client, ceremony, credential);
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
         AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, ceremony, credential, ForeignSecretsOf(kind, user, other));
-        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.LoginFailed));
         Assert.False(await CeremonyExistsAsync(ceremony), "a refused finish kept the ceremony");
     }
 
@@ -222,11 +131,11 @@ public sealed partial class SecondFactorLoginTests
     public async Task ASecondStepCeremony_IsRefusedAtStepUp_AndSpent()
     {
         var (user, client, _) = await SignedInPasskeyUserAsync();
-        var pending = await factory.PasswordStepAsync(user.Email);
+        var pending = await Factory.PasswordStepAsync(user.Email);
         var secondStep = await StartSecondStepAsync(pending.Challenge);
         var assertion = user.Key.Assert(secondStep.Options);
         var before = await CountersAsync(user.AccountId, user.UserId);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await StepUpWithPasskeyAsync(client, secondStep.Id, assertion);
 
@@ -242,18 +151,18 @@ public sealed partial class SecondFactorLoginTests
     public async Task ALockedPasskeyUser_IsRefusedAtStepUp_AndChargesNothing()
     {
         var (user, client, _) = await SignedInPasskeyUserAsync();
-        await SetUserAsync(user.AccountId, user.UserId, u => u.LockoutEnd = factory.Clock.GetUtcNow().AddMinutes(15));
+        await SetUserAsync(user.AccountId, user.UserId, u => u.LockoutEnd = Factory.Clock.GetUtcNow().AddMinutes(15));
         var ceremony = await StartStepUpPasskeyAsync(client);
         var assertion = user.Key.Assert(ceremony.Options);
         var before = await CountersAsync(user.AccountId, user.UserId);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await StepUpWithPasskeyAsync(client, ceremony.Id, assertion);
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
         AssertPasskeyFailedIdentityFree(before: 0, user.Email, user.UserId, ceremony.Id, assertion);
-        Assert.Empty(factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.LoginFailed));
         Assert.False(await CeremonyExistsAsync(ceremony.Id), "a refused finish kept the ceremony");
     }
 
@@ -265,7 +174,7 @@ public sealed partial class SecondFactorLoginTests
         var unbound = await StartPasskeySignInAsync();
         var assertion = user.Key.Assert(unbound.Options);
         var before = await CountersAsync(user.AccountId, user.UserId);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await StepUpWithPasskeyAsync(client, unbound.Id, assertion);
 
@@ -310,11 +219,11 @@ public sealed partial class SecondFactorLoginTests
     public async Task AUserWithTheAppAndAPasskey_StepsUpWithEither()
     {
         var user = await AppAndPasskeyUserAsync();
-        var client = factory.CreateAuthedClient((await factory.LoginAsync(user.Email)).AccessToken);
+        var client = Factory.CreateAuthedClient((await Factory.LoginAsync(user.Email)).AccessToken);
 
         var byPasskey = await GrantOf(await StepUpWithKeyAsync(client, user.Key));
-        factory.Clock.Advance(TimeSpan.FromSeconds(30));
-        var byCode = await GrantOf(await StepUpAsync(client, TestHarness.Password, await factory.NextTotpCodeAsync(user.Email)));
+        Factory.Clock.Advance(TimeSpan.FromSeconds(30));
+        var byCode = await GrantOf(await StepUpAsync(client, TestHarness.Password, await Factory.NextTotpCodeAsync(user.Email)));
 
         Assert.NotNull(byPasskey);
         Assert.NotNull(byCode);
@@ -386,7 +295,7 @@ public sealed partial class SecondFactorLoginTests
         var ceremony = await StartStepUpPasskeyAsync(client);
         var passkey = new SecondFactorInput.Passkey(ceremony.Id, user.Key.Assert(ceremony.Options), "localhost");
 
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
         var stepUp = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IStepUpGrantService>();
 
@@ -409,7 +318,7 @@ public sealed partial class SecondFactorLoginTests
         var ceremony = await StartStepUpPasskeyAsync(client);
         var passkey = new SecondFactorInput.Passkey(ceremony.Id, user.Key.Assert(ceremony.Options), "localhost");
 
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
         var stepUp = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IStepUpGrantService>();
 
@@ -441,7 +350,7 @@ public sealed partial class SecondFactorLoginTests
             return await db.SaveChangesAsync();
         });
         var assertion = user.Key.Assert(unbound.Options);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await StepUpWithPasskeyAsync(client, foreignRowId, assertion);
 
@@ -461,8 +370,8 @@ public sealed partial class SecondFactorLoginTests
         var countBefore = await SignCountOfAsync(user.AccountId, user.UserId);
         var ceremony = await StartStepUpPasskeyAsync(client);
         var assertion = user.Key.Assert(ceremony.Options);
-        factory.Sink.Events.Clear();
-        factory.CommitFault.ArmOnce();
+        Factory.Sink.Events.Clear();
+        Factory.CommitFault.ArmOnce();
 
         var response = await StepUpWithPasskeyAsync(client, ceremony.Id, assertion);
 
@@ -471,10 +380,10 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(StepUpErrorCodes.Retry, body.GetProperty("title").GetString());
         Assert.False(body.TryGetProperty("token", out _), "a failed commit handed out a step-up grant");
         Assert.Equal("30", response.Headers.GetValues("Retry-After").Single());
-        Assert.Equal(1, factory.CommitFault.Commits);
+        Assert.Equal(1, Factory.CommitFault.Commits);
         Assert.False(await CeremonyExistsAsync(ceremony.Id), "the commit that landed did not spend the ceremony");
         Assert.True(await SignCountOfAsync(user.AccountId, user.UserId) > countBefore, "the commit that landed did not save the new sign count");
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // G9.3: consent approves with a passkey grant, spends it, and refuses a
@@ -486,7 +395,7 @@ public sealed partial class SecondFactorLoginTests
         var grant = await GrantOf(await StepUpWithKeyAsync(client, user.Key));
         Assert.NotNull(grant);
 
-        var app = await ConnectedAppToken.IssueAsync(factory, jwt, grant: grant);
+        var app = await ConnectedAppToken.IssueAsync(Factory, jwt, grant: grant);
         var passwordOnly = await StepUpAsync(client, TestHarness.Password);
 
         Assert.False(string.IsNullOrEmpty(app));
@@ -501,14 +410,14 @@ public sealed partial class SecondFactorLoginTests
     public async Task AWrongPasswordAtStepUp_LogsLoginFailedOnly_AndNoPasskeyEvent()
     {
         var (user, client, _) = await SignedInPasskeyUserAsync();
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await StepUpAsync(client, WrongPassword);
 
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), await TitleOf(response));
         AssertIdentityFree(SecurityEvents.LoginFailed, before: 0, allowAccountId: true,
             user.Email, user.UserId.ToString(), user.UserId.ToString("N"));
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // VerifyAsync itself logs nothing for a refused passkey (neither on a
@@ -520,9 +429,9 @@ public sealed partial class SecondFactorLoginTests
         var (user, client, _) = await SignedInPasskeyUserAsync();
         var ceremony = await StartStepUpPasskeyAsync(client);
         var assertion = user.Key.Assert(ceremony.Options, uv: false);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         scope.ResolveTenantAndActor(user.AccountId, user.UserId, user.Email);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var row = await db.Users.IgnoreQueryFilters().AsNoTracking().SingleAsync(u => u.Id == user.UserId);
@@ -542,6 +451,6 @@ public sealed partial class SecondFactorLoginTests
 
         Assert.IsType<FactorOutcome.Rejected>(refusedNull);
         Assert.IsType<FactorOutcome.Rejected>(refusedAssertion);
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 }

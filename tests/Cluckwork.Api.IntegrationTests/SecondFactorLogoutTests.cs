@@ -13,10 +13,11 @@ namespace Cluckwork.Api.IntegrationTests;
 
 // #1277: a logout finishes its writes even when the client stops waiting,
 // so a late answer never has to be awaited to end the session.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorLogoutTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
     private Task<(int Epoch, int LiveRows)> LogoutStateAsync(Guid accountId, Guid userId) =>
-        factory.WithTenantScopeAsync(accountId, async db => (
+        Factory.WithTenantScopeAsync(accountId, async db => (
             await db.Users.Where(u => u.Id == userId).Select(u => u.StepUpLogoutEpoch).SingleAsync(),
             await db.RefreshTokens.CountAsync(t => t.UserId == userId && t.RevokedAt == null)));
 
@@ -30,9 +31,9 @@ public sealed partial class SecondFactorLoginTests
         using var cancel = new CancellationTokenSource();
         var abortedAtStart = true;
         var abortSeen = false;
-        factory.BeforeCommand.Arm("\"StepUpLogoutEpoch\" + 1", async () =>
+        Factory.BeforeCommand.Arm("\"StepUpLogoutEpoch\" + 1", async () =>
         {
-            var aborted = factory.Services.GetRequiredService<IHttpContextAccessor>().HttpContext!.RequestAborted;
+            var aborted = Factory.Services.GetRequiredService<IHttpContextAccessor>().HttpContext!.RequestAborted;
             abortedAtStart = aborted.IsCancellationRequested;
             await cancel.CancelAsync();
             try
@@ -54,9 +55,9 @@ public sealed partial class SecondFactorLoginTests
         }
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => factory.CreateClient(TestHarness.Cookieless(factory)).SendAsync(request, cancel.Token));
+            () => Factory.CreateClient(TestHarness.Cookieless(Factory)).SendAsync(request, cancel.Token));
 
-        Assert.True(factory.BeforeCommand.Fired, "the logout never reached its first write");
+        Assert.True(Factory.BeforeCommand.Fired, "the logout never reached its first write");
         Assert.False(abortedAtStart, "the client gave up before the handler started");
         Assert.True(abortSeen, "the server never saw the client give up");
         var after = before;
@@ -78,15 +79,15 @@ public sealed partial class SecondFactorLoginTests
     public async Task ALogout_WhoseClientGivesUp_StillRevokesAndRecords(string cookies)
     {
         var email = $"tf-logout-{Guid.NewGuid():N}@test.local";
-        var accountId = await factory.SeedAccountWithUserAsync(email);
+        var accountId = await Factory.SeedAccountWithUserAsync(email);
         var userId = await UserIdAsync(accountId, email);
-        var session = await factory.LoginAsync(email);
+        var session = await Factory.LoginAsync(email);
         var selected = $"{AuthCookies.RefreshCookieNameFor(accountId)}={session.RefreshToken}";
         var (cookie, bearer) = cookies switch
         {
             "selected" => (selected, session.AccessToken),
             "legacy alone" => ($"{AuthCookies.LegacyRefreshCookieName}={session.RefreshToken}", null),
-            "legacy beside selected" => ($"{selected}; {AuthCookies.LegacyRefreshCookieName}={(await factory.LoginAsync(email)).RefreshToken}", session.AccessToken),
+            "legacy beside selected" => ($"{selected}; {AuthCookies.LegacyRefreshCookieName}={(await Factory.LoginAsync(email)).RefreshToken}", session.AccessToken),
             _ => throw new ArgumentOutOfRangeException(nameof(cookies)),
         };
 
@@ -100,15 +101,15 @@ public sealed partial class SecondFactorLoginTests
     public async Task AWorkersLogout_WhoseClientGivesUpDuringTheFlockRead_StillRevokesAndRecords()
     {
         var ownerEmail = $"tf-logout-owner-{Guid.NewGuid():N}@test.local";
-        var accountId = await factory.SeedAccountWithUserAsync(ownerEmail);
+        var accountId = await Factory.SeedAccountWithUserAsync(ownerEmail);
         var email = $"tf-logout-worker-{Guid.NewGuid():N}@test.local";
-        await factory.SeedUserAsync(accountId, email, role: null);
+        await Factory.SeedUserAsync(accountId, email, role: null);
         var userId = await UserIdAsync(accountId, email);
-        var session = await factory.LoginAsync(email);
+        var session = await Factory.LoginAsync(email);
         var before = await LogoutStateAsync(accountId, userId);
         Assert.Equal(1, before.LiveRows);
         using var cancel = new CancellationTokenSource();
-        factory.BeforeCommand.Arm("\"UserRoleAssignments\"", async () =>
+        Factory.BeforeCommand.Arm("\"UserRoleAssignments\"", async () =>
         {
             await cancel.CancelAsync();
             await Task.Delay(TimeSpan.FromMilliseconds(200));
@@ -121,15 +122,15 @@ public sealed partial class SecondFactorLoginTests
 
         try
         {
-            using var response = await factory.CreateClient(TestHarness.Cookieless(factory)).SendAsync(request, cancel.Token);
+            using var response = await Factory.CreateClient(TestHarness.Cookieless(Factory)).SendAsync(request, cancel.Token);
         }
         catch (OperationCanceledException)
         {
             // The hook gave up for the client; the server must carry on.
         }
 
-        Assert.False(factory.BeforeCommand.Fired, "logout read the Worker's flock assignments");
-        factory.BeforeCommand.Disarm();
+        Assert.False(Factory.BeforeCommand.Fired, "logout read the Worker's flock assignments");
+        Factory.BeforeCommand.Disarm();
         var after = before;
         for (var wait = 0; wait < 50 && (after.Epoch == before.Epoch || after.LiveRows != 0); wait++)
         {
@@ -153,31 +154,31 @@ public sealed partial class SecondFactorLoginTests
     public async Task ACookieThatLogoutRetired_FailsQuietly_AndLeavesTheOtherSessionsAlone(bool expired, bool legacy)
     {
         var email = $"tf-logout-{Guid.NewGuid():N}@test.local";
-        var accountId = await factory.SeedAccountWithUserAsync(email);
+        var accountId = await Factory.SeedAccountWithUserAsync(email);
         var userId = await UserIdAsync(accountId, email);
-        var retired = await factory.LoginAsync(email);
-        var other = await factory.LoginAsync(email);
+        var retired = await Factory.LoginAsync(email);
+        var other = await Factory.LoginAsync(email);
         var name = legacy ? AuthCookies.LegacyRefreshCookieName : AuthCookies.RefreshCookieNameFor(accountId);
         await AbortedLogoutAsync(accountId, userId, $"{name}={retired.RefreshToken}", legacy ? null : retired.AccessToken, remaining: 1);
         if (expired)
         {
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(retired.RefreshTokenForDirectCall))).ToLowerInvariant();
-            var past = factory.Clock.GetUtcNow().AddMinutes(-1);
-            Assert.Equal(1, await factory.WithTenantScopeAsync(accountId, db => db.RefreshTokens
+            var past = Factory.Clock.GetUtcNow().AddMinutes(-1);
+            Assert.Equal(1, await Factory.WithTenantScopeAsync(accountId, db => db.RefreshTokens
                 .Where(t => t.TokenHash == hash).ExecuteUpdateAsync(s => s.SetProperty(t => t.ExpiresAt, past))));
         }
-        var replays = factory.EventsFor(SecurityEvents.RefreshTokenReplayDetected).Count;
-        var afterLogout = factory.EventsFor(SecurityEvents.RefreshTokenAfterLogout).Count;
+        var replays = Factory.EventsFor(SecurityEvents.RefreshTokenReplayDetected).Count;
+        var afterLogout = Factory.EventsFor(SecurityEvents.RefreshTokenAfterLogout).Count;
 
         using var again = legacy
-            ? await factory.CreateClient(TestHarness.Cookieless(factory)).PostRefreshRawAsync($"{name}={retired.RefreshToken}")
+            ? await Factory.CreateClient(TestHarness.Cookieless(Factory)).PostRefreshRawAsync($"{name}={retired.RefreshToken}")
             : await RefreshAsync(accountId, retired.RefreshToken);
 
         Assert.Equal(HttpStatusCode.Unauthorized, again.StatusCode);
         Assert.Equal("Identity.InvalidRefreshToken", (await TitleOf(again)).Title);
         Assert.True(ClearsCookie(again, name), $"the refusal did not clear {name}");
-        Assert.Equal(replays, factory.EventsFor(SecurityEvents.RefreshTokenReplayDetected).Count);
-        var events = factory.EventsFor(SecurityEvents.RefreshTokenAfterLogout);
+        Assert.Equal(replays, Factory.EventsFor(SecurityEvents.RefreshTokenReplayDetected).Count);
+        var events = Factory.EventsFor(SecurityEvents.RefreshTokenAfterLogout);
         Assert.Equal(afterLogout + 1, events.Count);
         Assert.StartsWith("`UserId`, `ClientIp`.", PolicyFieldsFor(SecurityEvents.RefreshTokenAfterLogout));
         Assert.Equal(["ClientIp", "SecurityEvent", "UserId"], events[^1].Properties.Keys.Where(key => !HostMetadata.Contains(key)).Order());
@@ -191,13 +192,13 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnotherFarmsLegacyCookie_IsNotCleared()
     {
         var email = $"tf-legacy-a-{Guid.NewGuid():N}@test.local";
-        var accountId = await factory.SeedAccountWithUserAsync(email);
+        var accountId = await Factory.SeedAccountWithUserAsync(email);
         var foreignEmail = $"tf-legacy-b-{Guid.NewGuid():N}@test.local";
-        var foreignAccountId = await factory.SeedAccountWithUserAsync(foreignEmail);
-        var foreign = await factory.LoginAsync(foreignEmail);
+        var foreignAccountId = await Factory.SeedAccountWithUserAsync(foreignEmail);
+        var foreign = await Factory.LoginAsync(foreignEmail);
         var cookie = $"{AuthCookies.LegacyRefreshCookieName}={foreign.RefreshToken}";
 
-        using var refused = await factory.CreateClient(TestHarness.Cookieless(factory))
+        using var refused = await Factory.CreateClient(TestHarness.Cookieless(Factory))
             .PostRefreshRawAsync(cookie, expectedAccount: accountId.ToString());
 
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);

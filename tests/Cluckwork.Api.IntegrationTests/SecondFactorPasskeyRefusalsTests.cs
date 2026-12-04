@@ -14,7 +14,8 @@ namespace Cluckwork.Api.IntegrationTests;
 // #1285: refusals at the edges of passkey sign-in and the second step (record
 // 1282 decisions 3, 11, 12 and 13): malformed input, a ceremony of another
 // purpose, a dead challenge, and the per-address limits.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorPasskeyRefusalsTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
     private Task<HttpResponseMessage> RawPostAsync(string path, string json) =>
         Anonymous().PostAsync(path, new StringContent(json, Encoding.UTF8, "application/json"));
@@ -34,14 +35,14 @@ public sealed partial class SecondFactorLoginTests
     {
         var user = await PasskeyUserAsync();
         var ceremony = await StartPasskeySignInAsync();
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await RawPostAsync(PasskeyLoginPath,
             $"{{\"ceremony\":\"{ceremony.Id}\",\"credential\":{LoneSurrogateCredential(where, user.Key)}}}");
 
         await AssertPasskeyRefusedAsync(response);
         Assert.False(await CeremonyExistsAsync(ceremony.Id));
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Single(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     [Theory]
@@ -50,16 +51,16 @@ public sealed partial class SecondFactorLoginTests
     public async Task ALoneSurrogateInTheCredential_IsTheOneRefusal_AtTheSecondStep(string where)
     {
         var user = await AppAndPasskeyUserAsync();
-        var pending = await factory.PasswordStepAsync(user.Email);
+        var pending = await Factory.PasswordStepAsync(user.Email);
         var ceremony = await StartSecondStepAsync(pending.Challenge);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await RawPostAsync(TestHarness.SecondFactorPath,
             $"{{\"challenge\":\"{pending.Challenge}\",\"passkey\":{{\"ceremony\":\"{ceremony.Id}\",\"credential\":{LoneSurrogateCredential(where, user.Key)}}}}}");
 
         await AssertPasskeyRefusedAsync(response, HttpStatusCode.BadRequest);
         Assert.False(await CeremonyExistsAsync(ceremony.Id));
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Single(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // A registration ceremony's challenge and relying party ID, in the shape
@@ -77,15 +78,15 @@ public sealed partial class SecondFactorLoginTests
     public async Task ACeremonyOfAnotherPurpose_IsRefused_AndSpent()
     {
         var user = await AppAndPasskeyUserAsync();
-        var client = factory.CreateAuthedClient((await factory.LoginAsync(user.Email)).AccessToken);
-        var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password, factory.EnrolledFactors[user.Email].RecoveryCodes[1]));
+        var client = Factory.CreateAuthedClient((await Factory.LoginAsync(user.Email)).AccessToken);
+        var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password, Factory.EnrolledFactors[user.Email].RecoveryCodes[1]));
         var signInAtSecondStep = await StartPasskeySignInAsync();
-        var pending = await factory.PasswordStepAsync(user.Email);
-        var secondStepAtSignIn = await StartSecondStepAsync((await factory.PasswordStepAsync(user.Email)).Challenge);
+        var pending = await Factory.PasswordStepAsync(user.Email);
+        var secondStepAtSignIn = await StartSecondStepAsync((await Factory.PasswordStepAsync(user.Email)).Challenge);
         var signInAtRegistration = await StartPasskeySignInAsync();
         var registration = await StartPasskeyAsync(client);
         var registrationAtSecondStep = await StartPasskeyAsync(client);
-        var pendingForRegistration = await factory.PasswordStepAsync(user.Email);
+        var pendingForRegistration = await Factory.PasswordStepAsync(user.Email);
 
         await AssertPasskeyRefusedAsync(await PostPasskeyAnswerAsync(
             pending.Challenge, signInAtSecondStep.Id, user.Key.Assert(signInAtSecondStep.Options)), HttpStatusCode.BadRequest);
@@ -109,15 +110,15 @@ public sealed partial class SecondFactorLoginTests
     public async Task TheSecondStepOptions_RefuseAUsedChallenge_AndADisabledUsersChallenge()
     {
         var user = await AppAndPasskeyUserAsync();
-        var used = await factory.PasswordStepAsync(user.Email);
-        Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync(used.Challenge, await factory.NextTotpCodeAsync(user.Email))).StatusCode);
-        var pending = await factory.PasswordStepAsync(user.Email);
+        var used = await Factory.PasswordStepAsync(user.Email);
+        Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync(used.Challenge, await Factory.NextTotpCodeAsync(user.Email))).StatusCode);
+        var pending = await Factory.PasswordStepAsync(user.Email);
 
         // The used challenge is asked while its user is still enabled, so only
         // the challenge's binding can refuse it.
         var afterUse = await Anonymous().PostAsJsonAsync(SecondStepOptionsPath, new { challenge = used.Challenge });
         var beforeDisable = await Anonymous().PostAsJsonAsync(SecondStepOptionsPath, new { challenge = pending.Challenge });
-        await SetUserAsync(user.AccountId, user.UserId, u => u.DisabledAt = factory.Clock.GetUtcNow());
+        await SetUserAsync(user.AccountId, user.UserId, u => u.DisabledAt = Factory.Clock.GetUtcNow());
         var afterDisable = await Anonymous().PostAsJsonAsync(SecondStepOptionsPath, new { challenge = pending.Challenge });
 
         Assert.Equal(HttpStatusCode.OK, beforeDisable.StatusCode);
@@ -153,7 +154,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task APaddedFarmCode_SignsIn_OnBothSignInRoutes(string padded)
     {
         var user = await PasskeyUserAsync();
-        var farmCode = string.Format(System.Globalization.CultureInfo.InvariantCulture, padded, await factory.FarmCodeForAsync(user.Email));
+        var farmCode = string.Format(System.Globalization.CultureInfo.InvariantCulture, padded, await Factory.FarmCodeForAsync(user.Email));
         var password = await Anonymous().PostAsJsonAsync("/api/v1/auth/login",
             new { farmCode, email = user.Email, password = TestHarness.Password });
 
@@ -169,23 +170,23 @@ public sealed partial class SecondFactorLoginTests
     public async Task APasskeyAnswerForADeadChallengeOrASuspendedFarm_LogsOneEvent()
     {
         var user = await AppAndPasskeyUserAsync();
-        var pending = await factory.PasswordStepAsync(user.Email);
+        var pending = await Factory.PasswordStepAsync(user.Email);
         var ceremony = await StartSecondStepAsync(pending.Challenge);
         var json = user.Key.Assert(ceremony.Options);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
         var dead = await PostPasskeyAnswerAsync("not-a-challenge", ceremony.Id, json);
-        var deadEvents = factory.EventsFor(SecurityEvents.PasskeyFailed).Count;
-        using (var scope = factory.Services.CreateScope())
+        var deadEvents = Factory.EventsFor(SecurityEvents.PasskeyFailed).Count;
+        using (var scope = Factory.Services.CreateScope())
             Assert.True((await scope.ServiceProvider.GetRequiredService<Cluckwork.Infrastructure.Modules.Access.Identity.AccountSuspensionService>()
                 .SuspendAsync(user.AccountId, "test")).IsSuccess);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var suspended = await PostPasskeyAnswerAsync(pending.Challenge, ceremony.Id, json);
 
         Assert.Equal((HttpStatusCode.Unauthorized, SecondFactorErrorCodes.ChallengeExpired), await TitleOf(dead));
         Assert.Equal(1, deadEvents);
         Assert.Equal((HttpStatusCode.Unauthorized, SecondFactorErrorCodes.FarmSuspended), await TitleOf(suspended));
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Single(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // The same refusals for a code log no Auth.PasskeyFailed: the event is a
@@ -194,12 +195,12 @@ public sealed partial class SecondFactorLoginTests
     public async Task ACodeRefusedBeforeVerification_LogsNoPasskeyEvent()
     {
         var (email, factor) = await SeedEnrolledAsync();
-        var pending = await factory.PasswordStepAsync(email);
-        factory.Sink.Events.Clear();
+        var pending = await Factory.PasswordStepAsync(email);
+        Factory.Sink.Events.Clear();
 
         var dead = await PostCodeAsync("not-a-challenge", CodeAt(factor, 1));
         var malformed = await PostCodeAsync(pending.Challenge, "not-a-code");
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
             Assert.True((await scope.ServiceProvider.GetRequiredService<Cluckwork.Infrastructure.Modules.Access.Identity.AccountSuspensionService>()
                 .SuspendAsync(factor.AccountId, "test")).IsSuccess);
         var suspended = await PostCodeAsync(pending.Challenge, CodeAt(factor, 1));
@@ -207,7 +208,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal((HttpStatusCode.Unauthorized, SecondFactorErrorCodes.ChallengeExpired), await TitleOf(dead));
         Assert.Equal((HttpStatusCode.BadRequest, SecondFactorErrorCodes.Incorrect), await TitleOf(malformed));
         Assert.Equal((HttpStatusCode.Unauthorized, SecondFactorErrorCodes.FarmSuspended), await TitleOf(suspended));
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // A body that sends both a code and a passkey is refused before anything is
@@ -216,19 +217,19 @@ public sealed partial class SecondFactorLoginTests
     public async Task ASecondStepWithACodeAndAPasskey_IsRefused()
     {
         var user = await AppAndPasskeyUserAsync();
-        var pending = await factory.PasswordStepAsync(user.Email);
+        var pending = await Factory.PasswordStepAsync(user.Email);
         var ceremony = await StartSecondStepAsync(pending.Challenge);
 
         var response = await Anonymous().PostAsJsonAsync(TestHarness.SecondFactorPath, new
         {
             challenge = pending.Challenge,
-            code = await factory.NextTotpCodeAsync(user.Email),
+            code = await Factory.NextTotpCodeAsync(user.Email),
             passkey = new { ceremony = ceremony.Id, credential = Credential(user.Key.Assert(ceremony.Options)) },
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
-        Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync(pending.Challenge, await factory.NextTotpCodeAsync(user.Email))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PostCodeAsync(pending.Challenge, await Factory.NextTotpCodeAsync(user.Email))).StatusCode);
     }
 
     // An empty or whitespace-only code beside a passkey counts as absent,
@@ -239,7 +240,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task ASecondStepWithABlankCodeBesideAPasskey_CountsCodeAsAbsent_AndSignsIn(string code)
     {
         var user = await AppAndPasskeyUserAsync();
-        var pending = await factory.PasswordStepAsync(user.Email);
+        var pending = await Factory.PasswordStepAsync(user.Email);
         var ceremony = await StartSecondStepAsync(pending.Challenge);
 
         var response = await Anonymous().PostAsJsonAsync(TestHarness.SecondFactorPath, new
@@ -259,9 +260,9 @@ public sealed partial class SecondFactorLoginTests
     public async Task ASecondStepWithNoCredential_Is400_AndKeepsTheCeremony()
     {
         var user = await AppAndPasskeyUserAsync();
-        var pending = await factory.PasswordStepAsync(user.Email);
+        var pending = await Factory.PasswordStepAsync(user.Email);
         var ceremony = await StartSecondStepAsync(pending.Challenge);
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await Anonymous().PostAsJsonAsync(TestHarness.SecondFactorPath, new
         {
@@ -271,7 +272,7 @@ public sealed partial class SecondFactorLoginTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.True(await CeremonyExistsAsync(ceremony.Id), "a refused body consumed the ceremony");
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // #143, #1274 decision 6, #1282 decision 13, #1443: every route under
@@ -314,7 +315,7 @@ public sealed partial class SecondFactorLoginTests
             // Removal requires a single-use step-up grant, already rate-limited at step-up.
             ["DELETE /api/v1/auth/passkeys/{id}"] = null,
         };
-        var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+        var routes = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/auth/", StringComparison.Ordinal) == true)
             .SelectMany(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Select(method => new KeyValuePair<string, string?>(
                 $"{method} {e.RoutePattern.RawText}", e.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName)))

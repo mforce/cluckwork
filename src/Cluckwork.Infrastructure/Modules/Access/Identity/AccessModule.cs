@@ -148,14 +148,17 @@ public sealed class AccessModule(
     public Task RecordLogoutAsync(Guid userId, CancellationToken ct) => sessions.RecordLogoutAsync(userId, ct);
 
     public Task<Result<TokenPair>> ChangeOwnPasswordAsync(
-        ChangeOwnPasswordCommand command, Guid accountId, Guid userId, CancellationToken ct) =>
-        command.Passkey is { } passkey
-            ? WhenPasskeysOnAsync(passkey.RequestHost, () => profile.ChangeOwnPasswordAsync(accountId, userId, command.CurrentPassword, command.NewPassword, command.Code, command.Passkey, ct))
-            : profile.ChangeOwnPasswordAsync(accountId, userId, command.CurrentPassword, command.NewPassword, command.Code, command.Passkey, ct);
+        ChangeOwnPasswordCommand command, Guid accountId, Guid userId, CancellationToken ct)
+    {
+        Task<Result<TokenPair>> ChangePassword() => profile.ChangeOwnPasswordAsync(
+            accountId, userId, command.CurrentPassword, command.NewPassword, command.Code, command.Passkey, ct);
+
+        return command.Passkey is { } passkey ? WhenPasskeysOnAsync(passkey.RequestHost, ChangePassword) : ChangePassword();
+    }
 
     // #1274 decision 8, #1443: an Owner keeps at least one factor while
     // RequireForOwners is on. The untracked read refuses before the grant is
-    // spent; IdentityProvider.TurnOffTwoFactorAsync and
+    // spent; UserFactorManagementService.TurnOffTwoFactorAsync and
     // PasskeyService.RemovePasskeyAsync re-check under the user-row lock.
     public Task<Result<TokenPair?>> TurnOffTwoFactorAsync(
         Guid accountId, Guid userId, int credentialEpoch, string? stepUpToken, bool keepLastFactor, CancellationToken ct) =>
@@ -224,9 +227,8 @@ public sealed class AccessModule(
         return await WithGrantAsync(accountId, userId, stepUpToken, work, ct);
     }
 
-    // The caller's own two-factor routes check their step-up grant here, not
-    // in a handler. The grant is spent before the work starts, so the work
-    // itself must check that the session is still current.
+    // Spend the grant before any target lookup or mutation. Factor changes
+    // recheck the acting session under the user-row lock.
     private async Task<Result<T>> WithGrantAsync<T>(
         Guid accountId, Guid userId, string? stepUpToken, Func<Task<Result<T>>> work, CancellationToken ct)
     {

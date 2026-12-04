@@ -24,13 +24,13 @@ internal sealed class AccountUserActivation(
     // a retry that cannot work.
     // Used ONLY by the disable/enable paths, where that sentence is always
     // true. The password-reset paths use ResetConcurrencyConflict in
-    // IdentityProvider.Passwords.cs.
+    // AdminPasswordReset.cs.
     private static Error ConcurrencyConflict() => Error.Conflict(
         "Users.Conflict",
         "The user was modified by another request, and your password confirmation has already been used. "
         + "Reload, confirm your password again, and retry.");
 
-    // #356 — disable a user. See IIdentityProvider for the full contract; the
+    // #356 — disable a user. See IUserAdministrationService for the full contract; the
     // load-bearing part is that this is NOT just a flag write. The flag is what
     // CredentialEpochMiddleware reads today (#364); the EPOCH BUMP is what
     // makes a later re-enable safe, because it leaves every pre-disable access

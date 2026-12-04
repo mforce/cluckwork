@@ -7,7 +7,8 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 namespace Cluckwork.Api.IntegrationTests;
 
 // #1284: what a finish refuses in the browser's credential and at the origin.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorPasskeyInputTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
     // The finish refuses a credential that holds \u0000 anywhere, with the one
     // body, and the ceremony stays spent. The transports case guards the
@@ -24,7 +25,7 @@ public sealed partial class SecondFactorLoginTests
         var response = await FinishPasskeyAsync(client, grant, ceremony.Id, credential.ToJsonString());
 
         Assert.Equal((HttpStatusCode.BadRequest, "Auth.PasskeyRefused"), await TitleOf(response));
-        Assert.Equal((0, 0), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((0, 0), await Factory.PasskeyStateAsync(accountId, userId));
         Assert.False(await CeremonyExistsAsync(ceremony.Id), "a refused finish left its ceremony");
     }
 
@@ -42,7 +43,7 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task APasskeyMadeAtTheOtherConfiguredOrigin_IsRefused()
     {
-        using var twoOrigins = factory.WithWebHostBuilder(builder => builder.UseSetting("Passkeys:Origins:1", "https://cluckwork.test"));
+        using var twoOrigins = Factory.WithWebHostBuilder(builder => builder.UseSetting("Passkeys:Origins:1", "https://cluckwork.test"));
         var (_, accountId, userId, _, session) = await SignedInPlainAsync(asOwner: false);
         var client = twoOrigins.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
@@ -58,6 +59,6 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.OK, atOwn.StatusCode);
         Assert.Equal("https://localhost",
             (await atOwn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("passkey").GetProperty("address").GetString());
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((1, 1), await Factory.PasskeyStateAsync(accountId, userId));
     }
 }

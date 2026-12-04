@@ -10,7 +10,7 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // Identity lookup is either wrong or a crash:
 //
 //   * UserStore.FindByEmailAsync uses SingleOrDefaultAsync, so it THROWS the
-//     moment two farms share an address — and IdentityProvider.LoginAsync's
+//     moment two farms share an address — and PasswordSignIn.LoginAsync's
 //     very first statement was one of these, so the first shared email broke
 //     login for BOTH farms' users, not merely the duplicate-create path.
 //   * UserStore.FindByNameAsync uses FirstOrDefaultAsync, so it silently

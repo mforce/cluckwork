@@ -11,7 +11,8 @@ namespace Cluckwork.Api.IntegrationTests;
 // resolved tenant, as TwoFactorCredentials' enrolment does: under another
 // farm's tenant it throws before it reads or writes, and the user's passkey,
 // count and ceremonies stay as they were.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorPasskeyTenantTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
     [Theory]
     [InlineData("StartRegistration")]
@@ -26,11 +27,11 @@ public sealed partial class SecondFactorLoginTests
     {
         var (_, accountId, userId, _, _) = await SignedInPlainAsync(asOwner: false);
         var key = new SoftwareAuthenticator();
-        await factory.SeedPasskeyAsync(accountId, userId, key);
-        var otherFarm = await factory.SeedAccountWithUserAsync($"pk-other-{Guid.NewGuid():N}@test.local", asAdmin: false);
+        await Factory.SeedPasskeyAsync(accountId, userId, key);
+        var otherFarm = await Factory.SeedAccountWithUserAsync($"pk-other-{Guid.NewGuid():N}@test.local", asAdmin: false);
         var ceremoniesBefore = await CeremoniesAsync(db => db.PasskeyCeremonies.CountAsync());
 
-        using var scope = factory.Services.CreateScope().ResolveTenantAndActor(otherFarm, userId);
+        using var scope = Factory.Services.CreateScope().ResolveTenantAndActor(otherFarm, userId);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var passkeys = scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>();
         Task Run(CancellationToken ct) => operation switch
@@ -54,8 +55,8 @@ public sealed partial class SecondFactorLoginTests
             return 0;
         }));
 
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
-        var row = await factory.WithTenantScopeAsync(accountId, d => d.UserPasskeys.AsNoTracking()
+        Assert.Equal((1, 1), await Factory.PasskeyStateAsync(accountId, userId));
+        var row = await Factory.WithTenantScopeAsync(accountId, d => d.UserPasskeys.AsNoTracking()
             .Where(p => p.UserId == userId).Select(p => new { p.Data.Name, p.Data.SignCount, p.Data.IsBackedUp }).SingleAsync());
         Assert.Equal(new { Name = (string?)"Seeded", SignCount = 0u, IsBackedUp = true }, row);
         Assert.Equal(ceremoniesBefore, await CeremoniesAsync(d => d.PasskeyCeremonies.CountAsync()));
@@ -66,15 +67,15 @@ public sealed partial class SecondFactorLoginTests
     public async Task APasskeyOperation_WithNoTenantResolved_Throws_AndChangesNothing()
     {
         var (_, accountId, userId, _, _) = await SignedInPlainAsync(asOwner: false);
-        await factory.SeedPasskeyAsync(accountId, userId, new SoftwareAuthenticator());
+        await Factory.SeedPasskeyAsync(accountId, userId, new SoftwareAuthenticator());
 
-        using var scope = factory.Services.CreateScope();
+        using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var passkeys = scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TestHarness.InTransactionAsync(db, ct => passkeys.RemoveAllAsync(accountId, userId, ct)));
 
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((1, 1), await Factory.PasskeyStateAsync(accountId, userId));
     }
 }

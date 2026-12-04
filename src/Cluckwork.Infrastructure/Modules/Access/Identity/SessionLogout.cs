@@ -106,7 +106,7 @@ internal sealed class SessionLogout(
 
     // #336 review — the access-token half of logout revocation. The cookie owner
     // above and the caller's authenticated identity can be DIFFERENT users (see
-    // IIdentityProvider.RecordLogoutAsync), so the cookie alone cannot identify
+    // ISessionAuthenticationService.RecordLogoutAsync), so the cookie alone cannot identify
     // who logged out. Advances the user's StepUpLogoutEpoch; refresh tokens are
     // untouched.
     public async Task RecordLogoutAsync(Guid userId, CancellationToken ct = default)

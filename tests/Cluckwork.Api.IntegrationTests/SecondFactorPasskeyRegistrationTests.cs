@@ -2,79 +2,27 @@ using Cluckwork.Application.Modules.Access.Users;
 using System.Net;
 using System.Text.Json;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
-using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Application.Common;
 using Cluckwork.Infrastructure.Jobs;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
-using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Api.IntegrationTests;
 
 // #1284: registering a passkey (record 1282 decisions 3, 10, 15, 16), G7.3 to G7.5.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorPasskeyRegistrationTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
-    private const string PasskeysPath = "/api/v1/auth/passkeys";
-
-    private sealed record Ceremony(Guid Id, JsonElement Options);
-
-    // An options route's answer: the ceremony row's id and the browser's options.
-    private static async Task<Ceremony> CeremonyOf(HttpResponseMessage response)
-    {
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        return new Ceremony(body.GetProperty("ceremony").GetGuid(), body.GetProperty("options").Clone());
-    }
-
-    private static JsonElement Credential(string json) => JsonDocument.Parse(json).RootElement;
-
-    private static async Task<Ceremony> StartPasskeyAsync(HttpClient client) =>
-        await CeremonyOf(await client.PostAsync(PasskeysPath + "/options", null));
-
-    // No Idempotency-Key: the prefix is on ResponseNotCacheable.
-    private static Task<HttpResponseMessage> FinishPasskeyAsync(
-        HttpClient client, string? grant, Guid ceremony, string credentialJson, string name = "Phone")
-    {
-        var request = new HttpRequestMessage(HttpMethod.Post, PasskeysPath)
-        {
-            Content = JsonContent.Create(new { ceremony, credential = Credential(credentialJson), name }),
-        };
-        if (grant is not null) request.Headers.Add(AuthEndpoints.StepUpHeaderName, grant);
-        return client.SendAsync(request);
-    }
-
-    // The whole flow for a user who steps up with a passkey, or with the
-    // password (and a code when they have the app).
-    private async Task<HttpResponseMessage> RegisterPasskeyAsync(
-        HttpClient client, SoftwareAuthenticator authenticator, string? code = null, SoftwareAuthenticator? passkey = null)
-    {
-        var grant = await GrantOf(passkey is not null
-            ? await StepUpWithKeyAsync(client, passkey)
-            : await StepUpAsync(client, TestHarness.Password, code));
-        var ceremony = await StartPasskeyAsync(client);
-        return await FinishPasskeyAsync(client, grant, ceremony.Id, authenticator.Attest(ceremony.Options));
-    }
-
-    // The ceremony table has no tenant, so a plain scope reads it.
-    private async Task<T> CeremoniesAsync<T>(Func<AppDbContext, Task<T>> work)
-    {
-        using var scope = factory.Services.CreateScope();
-        return await work(scope.ServiceProvider.GetRequiredService<AppDbContext>());
-    }
-
-    private Task<bool> CeremonyExistsAsync(Guid ceremony) =>
-        CeremoniesAsync(db => db.PasskeyCeremonies.AnyAsync(c => c.Id == ceremony));
-
     // G7.3, G7.5: a first passkey with no app ends every other session and
     // connected app, and this device gets a fresh pair.
     [Fact]
     public async Task AFirstPasskey_WithNoApp_EndsEveryOtherSession_AndKeepsThisDevice()
     {
         var (_, accountId, userId, client, acting) = await SignedInPlainAsync(asOwner: false);
-        var email = await factory.WithTenantScopeAsync(accountId, db => db.Users.Where(u => u.Id == userId).Select(u => u.Email!).SingleAsync());
-        var other = await factory.LoginAsync(email);
-        var app = await ConnectedAppToken.IssueAsync(factory, other.AccessToken);
+        var email = await Factory.WithTenantScopeAsync(accountId, db => db.Users.Where(u => u.Id == userId).Select(u => u.Email!).SingleAsync());
+        var other = await Factory.LoginAsync(email);
+        var app = await ConnectedAppToken.IssueAsync(Factory, other.AccessToken);
         var records = await IdempotencyRecordsAsync(accountId);
         var authenticator = new SoftwareAuthenticator();
 
@@ -85,7 +33,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(authenticator.Id, body.GetProperty("passkey").GetProperty("id").GetString());
         Assert.True(body.GetProperty("passkey").GetProperty("synced").GetBoolean());
         var fresh = body.GetProperty("accessToken").GetString()!;
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((1, 1), await Factory.PasskeyStateAsync(accountId, userId));
         Assert.Equal(records, await IdempotencyRecordsAsync(accountId));
         Assert.Equal(HttpStatusCode.Unauthorized, (await GetMeAsync(other.AccessToken)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await GetMeAsync(acting.AccessToken)).StatusCode);
@@ -103,10 +51,10 @@ public sealed partial class SecondFactorLoginTests
     {
         var (_, accountId, userId, client, acting) = await SignedInPlainAsync(asOwner: false);
         var existing = new SoftwareAuthenticator();
-        await factory.SeedPasskeyAsync(accountId, userId, existing);
+        await Factory.SeedPasskeyAsync(accountId, userId, existing);
         var (email, factor) = await SeedEnrolledAsync(asOwner: false);
-        var appUser = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
-        var appOther = await factory.LoginAsync(email);
+        var appUser = Factory.CreateAuthedClient((await Factory.LoginAsync(email)).AccessToken);
+        var appOther = await Factory.LoginAsync(email);
 
         var second = await RegisterPasskeyAsync(client, new SoftwareAuthenticator(), passkey: existing);
         var besideApp = await RegisterPasskeyAsync(appUser, new SoftwareAuthenticator(), factor.RecoveryCodes[0]);
@@ -114,28 +62,11 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.Created, second.StatusCode);
         Assert.Equal(HttpStatusCode.Created, besideApp.StatusCode);
         Assert.False((await second.Content.ReadFromJsonAsync<JsonElement>()).TryGetProperty("accessToken", out _));
-        Assert.Equal((2, 2), await factory.PasskeyStateAsync(accountId, userId));
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(factor.AccountId, factor.UserId));
+        Assert.Equal((2, 2), await Factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((1, 1), await Factory.PasskeyStateAsync(factor.AccountId, factor.UserId));
         Assert.Equal(HttpStatusCode.OK, (await GetMeAsync(acting.AccessToken)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await GetMeAsync(appOther.AccessToken)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await RefreshAsync(factor.AccountId, appOther.RefreshToken)).StatusCode);
-    }
-
-    // G7.3: the refusals after the ceremony is consumed answer 400 with the
-    // one body, register nothing, and leave the ceremony gone (G7.4).
-    private async Task AssertRefusedPasskeyAttestationAsync(Func<JsonElement, string> attest)
-    {
-        var (_, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: false);
-        var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password));
-        var ceremony = await StartPasskeyAsync(client);
-        var failed = factory.EventsFor(SecurityEvents.PasskeyFailed).Count;
-
-        var response = await FinishPasskeyAsync(client, grant, ceremony.Id, attest(ceremony.Options));
-
-        Assert.Equal((HttpStatusCode.BadRequest, "Auth.PasskeyRefused"), await TitleOf(response));
-        Assert.Equal((0, 0), await factory.PasskeyStateAsync(accountId, userId));
-        Assert.False(await CeremonyExistsAsync(ceremony.Id));
-        Assert.Equal(failed + 1, factory.EventsFor(SecurityEvents.PasskeyFailed).Count);
     }
 
     [Fact]
@@ -153,7 +84,7 @@ public sealed partial class SecondFactorLoginTests
         var (_, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: false);
         var (_, otherAccount, otherUser, otherClient, _) = await SignedInPlainAsync(asOwner: false);
         var existing = new SoftwareAuthenticator();
-        await factory.SeedPasskeyAsync(accountId, userId, existing);
+        await Factory.SeedPasskeyAsync(accountId, userId, existing);
 
         // Used: the first finish registers, the same ceremony again is refused.
         var used = await StartPasskeyAsync(client);
@@ -186,7 +117,7 @@ public sealed partial class SecondFactorLoginTests
 
         // Expired: five minutes and a second later.
         var expired = await StartPasskeyAsync(client);
-        factory.Clock.Advance(TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1));
+        Factory.Clock.Advance(TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1));
         var grant = await GrantOf(await StepUpWithKeyAsync(client, existing));
         var late = await FinishPasskeyAsync(client, grant, expired.Id, new SoftwareAuthenticator().Attest(expired.Options));
 
@@ -194,8 +125,8 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal((HttpStatusCode.BadRequest, "Auth.PasskeyRefused"), await TitleOf(foreign));
         Assert.Equal((HttpStatusCode.BadRequest, "Auth.PasskeyRefused"), await TitleOf(late));
         Assert.Equal((HttpStatusCode.BadRequest, "Auth.PasskeyRefused"), await TitleOf(wrongPurpose));
-        Assert.Equal((2, 2), await factory.PasskeyStateAsync(accountId, userId));
-        Assert.Equal((0, 0), await factory.PasskeyStateAsync(otherAccount, otherUser));
+        Assert.Equal((2, 2), await Factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((0, 0), await Factory.PasskeyStateAsync(otherAccount, otherUser));
         Assert.False(await CeremonyExistsAsync(alices.Id));
         Assert.False(await CeremonyExistsAsync(expired.Id));
     }
@@ -206,14 +137,14 @@ public sealed partial class SecondFactorLoginTests
     {
         var (_, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: false);
         var existing = new SoftwareAuthenticator();
-        await factory.SeedPasskeyAsync(accountId, userId, existing);
+        await Factory.SeedPasskeyAsync(accountId, userId, existing);
         var authenticator = new SoftwareAuthenticator();
         Assert.Equal(HttpStatusCode.Created, (await RegisterPasskeyAsync(client, authenticator, passkey: existing)).StatusCode);
 
         var twice = await RegisterPasskeyAsync(client, authenticator, passkey: existing);
 
         Assert.Equal((HttpStatusCode.BadRequest, "Auth.PasskeyRefused"), await TitleOf(twice));
-        Assert.Equal((2, 2), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((2, 2), await Factory.PasskeyStateAsync(accountId, userId));
     }
 
     // G7.3: a sixth passkey is 409 and the count stays 5.
@@ -222,13 +153,13 @@ public sealed partial class SecondFactorLoginTests
     {
         var (_, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: false);
         var existing = new SoftwareAuthenticator();
-        await factory.SeedPasskeysAsync(accountId, userId, 4);
-        await factory.SeedPasskeyAsync(accountId, userId, existing);
+        await Factory.SeedPasskeysAsync(accountId, userId, 4);
+        await Factory.SeedPasskeyAsync(accountId, userId, existing);
 
         var response = await RegisterPasskeyAsync(client, new SoftwareAuthenticator(), passkey: existing);
 
         Assert.Equal((HttpStatusCode.Conflict, "Auth.PasskeyLimitReached"), await TitleOf(response));
-        Assert.Equal((5, 5), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((5, 5), await Factory.PasskeyStateAsync(accountId, userId));
     }
 
     // G7.3: two concurrent sixth registrations leave 5. The first pauses
@@ -239,15 +170,15 @@ public sealed partial class SecondFactorLoginTests
     {
         var (_, accountId, userId, client, session) = await SignedInPlainAsync(asOwner: false);
         var existing = new SoftwareAuthenticator();
-        await factory.SeedPasskeysAsync(accountId, userId, 3);
-        await factory.SeedPasskeyAsync(accountId, userId, existing);
-        var other = factory.CreateAuthedClient(session.AccessToken);
+        await Factory.SeedPasskeysAsync(accountId, userId, 3);
+        await Factory.SeedPasskeyAsync(accountId, userId, existing);
+        var other = Factory.CreateAuthedClient(session.AccessToken);
         var (grantA, grantB) = (await GrantOf(await StepUpWithKeyAsync(client, existing)),
             await GrantOf(await StepUpWithKeyAsync(other, existing)));
         var (a, b) = (await StartPasskeyAsync(client), await StartPasskeyAsync(other));
         var reachedInsert = new TaskCompletionSource();
         var resumeFirst = new TaskCompletionSource();
-        factory.BeforeCommand.Arm("INSERT INTO \"AspNetUserPasskeys\"", async () =>
+        Factory.BeforeCommand.Arm("INSERT INTO \"AspNetUserPasskeys\"", async () =>
         {
             reachedInsert.SetResult();
             await resumeFirst.Task;
@@ -265,7 +196,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(
             [(HttpStatusCode.Created, (string?)null), (HttpStatusCode.Conflict, "Auth.PasskeyLimitReached")],
             answers.OrderBy(a => a.Item1));
-        Assert.Equal((5, 5), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((5, 5), await Factory.PasskeyStateAsync(accountId, userId));
     }
 
     // G7.4: two concurrent finishes of one ceremony register once. Two
@@ -276,14 +207,14 @@ public sealed partial class SecondFactorLoginTests
     {
         var (_, accountId, userId, client, session) = await SignedInPlainAsync(asOwner: false);
         var existing = new SoftwareAuthenticator();
-        await factory.SeedPasskeyAsync(accountId, userId, existing);
-        var other = factory.CreateAuthedClient(session.AccessToken);
+        await Factory.SeedPasskeyAsync(accountId, userId, existing);
+        var other = Factory.CreateAuthedClient(session.AccessToken);
         var (grantA, grantB) = (await GrantOf(await StepUpWithKeyAsync(client, existing)),
             await GrantOf(await StepUpWithKeyAsync(other, existing)));
         var ceremony = await StartPasskeyAsync(client);
         var reachedConsume = new TaskCompletionSource();
         var resumeFirst = new TaskCompletionSource();
-        factory.BeforeCommand.Arm("DELETE FROM passkey_ceremonies", async () =>
+        Factory.BeforeCommand.Arm("DELETE FROM passkey_ceremonies", async () =>
         {
             reachedConsume.SetResult();
             await resumeFirst.Task;
@@ -296,7 +227,7 @@ public sealed partial class SecondFactorLoginTests
 
         Assert.Equal(HttpStatusCode.Created, second.StatusCode);
         Assert.Equal((HttpStatusCode.BadRequest, "Auth.PasskeyRefused"), await TitleOf(await first));
-        Assert.Equal((2, 2), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((2, 2), await Factory.PasskeyStateAsync(accountId, userId));
     }
 
     // G7.4: a superseded session's finish is refused and still spends the
@@ -307,9 +238,9 @@ public sealed partial class SecondFactorLoginTests
         var (_, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: false);
         var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password));
         var ceremony = await StartPasskeyAsync(client);
-        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
+        Factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
-            using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, userId);
+            using var scope = Factory.Services.CreateScope().ResolveTenantAndActor(accountId, userId);
             var done = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
                 .SetUserPasswordAsync(accountId, userId, NewPassword);
             Assert.True(done.IsSuccess);
@@ -317,9 +248,9 @@ public sealed partial class SecondFactorLoginTests
 
         var response = await FinishPasskeyAsync(client, grant, ceremony.Id, new SoftwareAuthenticator().Attest(ceremony.Options));
 
-        Assert.True(factory.BeforeCommand.Fired, "the concurrent password change never ran");
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent password change never ran");
         Assert.Equal((HttpStatusCode.Unauthorized, "Auth.CredentialsSuperseded"), await TitleOf(response));
-        Assert.Equal((0, 0), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((0, 0), await Factory.PasskeyStateAsync(accountId, userId));
         Assert.False(await CeremonyExistsAsync(ceremony.Id));
     }
 
@@ -327,7 +258,7 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task ThePasskeyCeremonySweep_DeletesOnlyExpiredRows()
     {
-        var now = factory.Clock.GetUtcNow();
+        var now = Factory.Clock.GetUtcNow();
         PasskeyCeremony Row(TimeSpan fromNow) => new()
         {
             Id = Guid.NewGuid(), Purpose = CeremonyPurpose.Registration, State = "state", ExpiresAt = now + fromNow,
@@ -339,7 +270,7 @@ public sealed partial class SecondFactorLoginTests
             return db.SaveChangesAsync();
         });
 
-        await factory.Services.GetRequiredService<PasskeyCeremonyPurgeSweep>().RunAsync(CancellationToken.None);
+        await Factory.Services.GetRequiredService<PasskeyCeremonyPurgeSweep>().RunAsync(CancellationToken.None);
 
         Assert.False(await CeremonyExistsAsync(expired.Id));
         Assert.True(await CeremonyExistsAsync(live.Id));
@@ -351,7 +282,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task EveryPasskeyRoute_NeedsNoIdempotencyKey_AndStoresNoRecord()
     {
         var (_, accountId, _, client, _) = await SignedInPlainAsync(asOwner: false);
-        var routes = factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+        var routes = Factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
             .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText is { } raw && raw.StartsWith("/api/v1/auth/", StringComparison.Ordinal)
                 && raw.Contains("passkey", StringComparison.Ordinal))
@@ -383,8 +314,8 @@ public sealed partial class SecondFactorLoginTests
     {
         var (accountId, _, _) = await FarmWithOwnerAsync();
         var email = $"pk-forced-{Guid.NewGuid():N}@test.local";
-        var userId = await factory.SeedUserPendingPasswordChangeAsync(accountId, email, Cluckwork.Domain.Modules.Farm.Contracts.Roles.Manager);
-        var client = factory.CreateAuthedClient((await factory.LoginAsync(email)).AccessToken);
+        var userId = await Factory.SeedUserPendingPasswordChangeAsync(accountId, email, Cluckwork.Domain.Modules.Farm.Contracts.Roles.Manager);
+        var client = Factory.CreateAuthedClient((await Factory.LoginAsync(email)).AccessToken);
         var routes = new (HttpMethod Method, string Path)[]
         {
             (HttpMethod.Post, PasskeysPath + "/options"), (HttpMethod.Post, PasskeysPath), (HttpMethod.Get, PasskeysPath),
@@ -400,6 +331,6 @@ public sealed partial class SecondFactorLoginTests
             });
             Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{method} {path} answered {(int)response.StatusCode}");
         }
-        Assert.Equal((0, 0), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((0, 0), await Factory.PasskeyStateAsync(accountId, userId));
     }
 }

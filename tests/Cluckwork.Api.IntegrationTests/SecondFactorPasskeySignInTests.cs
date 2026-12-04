@@ -1,4 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
@@ -17,42 +16,9 @@ namespace Cluckwork.Api.IntegrationTests;
 
 // #1285: a passkey alone signs in (record 1282 decisions 3, 7, 11, 12), G8.1 to
 // G8.3, G8.6 and G8.7.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorPasskeySignInTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
-    private const string PasskeyLoginPath = "/api/v1/auth/login/passkey";
-
-    private sealed record PasskeyUser(string Email, Guid AccountId, Guid UserId, SoftwareAuthenticator Key);
-
-    // A user with no app and one passkey, registered through the routes, in a
-    // farm of their own.
-    private async Task<PasskeyUser> PasskeyUserAsync(bool counts = false, bool asOwner = false)
-    {
-        var (email, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: asOwner);
-        var key = new SoftwareAuthenticator(counts: counts);
-        Assert.Equal(HttpStatusCode.OK, (await RegisterPasskeyAsync(client, key)).StatusCode);
-        return new PasskeyUser(email, accountId, userId, key);
-    }
-
-    private Task<uint> SignCountOfAsync(Guid accountId, Guid userId) =>
-        factory.WithTenantScopeAsync(accountId, db => db.UserPasskeys.AsNoTracking()
-            .Where(p => p.UserId == userId).Select(p => p.Data.SignCount).SingleAsync());
-
-    private HttpClient Anonymous() => factory.CreateClient(TestHarness.Cookieless(factory));
-
-    private async Task<Ceremony> StartPasskeySignInAsync() =>
-        await CeremonyOf(await Anonymous().PostAsync(PasskeyLoginPath + "/options", null));
-
-    private Task<HttpResponseMessage> PasskeySignInAsync(
-        Guid ceremony, string credentialJson, string? farmCode = null, HttpClient? client = null) =>
-        (client ?? Anonymous()).PostAsJsonAsync(PasskeyLoginPath,
-            new { ceremony, credential = Credential(credentialJson), farmCode });
-
-    private async Task<HttpResponseMessage> SignInWithPasskeyAsync(SoftwareAuthenticator key, string? farmCode = null)
-    {
-        var ceremony = await StartPasskeySignInAsync();
-        return await PasskeySignInAsync(ceremony.Id, key.Assert(ceremony.Options), farmCode);
-    }
-
     // The farm code a passkey sign-in's 200 hands back (decision 11). The body
     // is buffered, so the tokens can be read from it after.
     private static async Task<string?> FarmCodeOf(HttpResponseMessage response)
@@ -61,27 +27,6 @@ public sealed partial class SecondFactorLoginTests
         return System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement
             .TryGetProperty("farmCode", out var code) ? code.GetString() : null;
     }
-
-    private static (Guid UserId, Guid AccountId) SubjectOf(string accessToken)
-    {
-        var claims = new JwtSecurityTokenHandler().ReadJwtToken(accessToken).Claims.ToList();
-        return (Guid.Parse(claims.Single(c => c.Type == "sub").Value), Guid.Parse(claims.Single(c => c.Type == "account_id").Value));
-    }
-
-    private static async Task AssertPasskeyRefusedAsync(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.Unauthorized)
-    {
-        Assert.Equal(status, response.StatusCode);
-        var (code, title, detail) = await ProblemOf(response);
-        Assert.Equal((status, PasskeyErrorCodes.Refused, "That passkey did not work. Try again."), (code, title, detail));
-        Assert.False(response.Headers.Contains("Set-Cookie"), "a refused passkey set a cookie");
-    }
-
-    private Task SetUserAsync(Guid accountId, Guid userId, Action<ApplicationUser> change) =>
-        factory.WithTenantScopeAsync(accountId, async db =>
-        {
-            change(await db.Users.SingleAsync(u => u.Id == userId));
-            await db.SaveChangesAsync();
-        });
 
     // G8.1, G8.6: a blank farm code, sent as null, empty or spaces, signs in
     // to the passkey's farm, sets SignedInAt, clears AccessFailedCount and
@@ -95,25 +40,25 @@ public sealed partial class SecondFactorLoginTests
         var user = await PasskeyUserAsync();
         await SetUserAsync(user.AccountId, user.UserId, u => u.AccessFailedCount = 2);
         var before = await CountersAsync(user.AccountId, user.UserId);
-        factory.Clock.Advance(TimeSpan.FromHours(1));
-        factory.Clock.Freeze();
-        factory.Sink.Events.Clear();
+        Factory.Clock.Advance(TimeSpan.FromHours(1));
+        Factory.Clock.Freeze();
+        Factory.Sink.Events.Clear();
 
         var response = await SignInWithPasskeyAsync(user.Key, farmCode);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(await factory.FarmCodeForAsync(user.Email), await FarmCodeOf(response));
+        Assert.Equal(await Factory.FarmCodeForAsync(user.Email), await FarmCodeOf(response));
         var tokens = await TestHarness.ReadTokensAsync(response);
         Assert.Equal((user.UserId, user.AccountId), SubjectOf(tokens.AccessToken));
         Assert.False(string.IsNullOrEmpty(tokens.RefreshToken), "a passkey sign-in set no refresh cookie");
         var after = await CountersAsync(user.AccountId, user.UserId);
         Assert.Equal((0, before.SignIns + 1), (after.AccessFailed, after.SignIns));
-        var signedInAt = await factory.WithTenantScopeAsync(user.AccountId, db => db.RefreshTokens
+        var signedInAt = await Factory.WithTenantScopeAsync(user.AccountId, db => db.RefreshTokens
             .Where(t => t.UserId == user.UserId).MaxAsync(t => t.SignedInAt));
-        Assert.Equal(factory.Clock.GetUtcNow(), signedInAt);
-        var signIn = Assert.Single(factory.EventsFor(SecurityEvents.PasskeySignIn));
+        Assert.Equal(Factory.Clock.GetUtcNow(), signedInAt);
+        var signIn = Assert.Single(Factory.EventsFor(SecurityEvents.PasskeySignIn));
         Assert.Equal(user.UserId.ToString(), (signIn.Properties["UserId"] as ScalarValue)?.Value?.ToString());
-        Assert.Empty(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Empty(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // Decision 11: a typed code in another case, with spaces, signs in and
@@ -122,7 +67,7 @@ public sealed partial class SecondFactorLoginTests
     public async Task ATypedFarmCode_SignsIn_AndReturnsTheStoredFarmCode()
     {
         var user = await PasskeyUserAsync();
-        var stored = await factory.FarmCodeForAsync(user.Email);
+        var stored = await Factory.FarmCodeForAsync(user.Email);
 
         var response = await SignInWithPasskeyAsync(user.Key, "  " + stored.ToUpperInvariant() + " ");
 
@@ -137,28 +82,28 @@ public sealed partial class SecondFactorLoginTests
     public async Task AnotherFarmsCode_OrAnUnknownOne_IsTheOneRefusal_AndChecksNoSignature()
     {
         var user = await PasskeyUserAsync();
-        var otherFarmCode = await factory.FarmCodeForAsync((await SignedInPlainAsync(asOwner: false)).Email);
+        var otherFarmCode = await Factory.FarmCodeForAsync((await SignedInPlainAsync(asOwner: false)).Email);
         var other = await StartPasskeySignInAsync();
         var unknown = await StartPasskeySignInAsync();
         var reads = 0;
-        factory.BeforeCommand.Arm("\"AspNetUserPasskeys\"", () =>
+        Factory.BeforeCommand.Arm("\"AspNetUserPasskeys\"", () =>
         {
             Interlocked.Increment(ref reads);
             return Task.CompletedTask;
         }, times: 100);
 
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
         var atOtherFarm = await PasskeySignInAsync(other.Id, user.Key.Assert(other.Options), otherFarmCode);
-        var (readsAtOtherFarm, eventsAtOtherFarm) = (reads, factory.EventsFor(SecurityEvents.PasskeyFailed).Count);
-        factory.Sink.Events.Clear();
+        var (readsAtOtherFarm, eventsAtOtherFarm) = (reads, Factory.EventsFor(SecurityEvents.PasskeyFailed).Count);
+        Factory.Sink.Events.Clear();
         var atUnknownFarm = await PasskeySignInAsync(unknown.Id, user.Key.Assert(unknown.Options), "no-such-farm-" + Guid.NewGuid().ToString("N")[..8]);
-        factory.BeforeCommand.Disarm();
+        Factory.BeforeCommand.Disarm();
 
         await AssertPasskeyRefusedAsync(atOtherFarm);
         await AssertPasskeyRefusedAsync(atUnknownFarm);
         Assert.Equal((1, 1), (readsAtOtherFarm, eventsAtOtherFarm));
         Assert.Equal(1, reads);
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Single(Factory.EventsFor(SecurityEvents.PasskeyFailed));
         Assert.False(await CeremonyExistsAsync(other.Id));
         Assert.True(await CeremonyExistsAsync(unknown.Id), "an unknown farm code is refused before the ceremony is consumed");
     }
@@ -209,7 +154,7 @@ public sealed partial class SecondFactorLoginTests
         {
             var ceremony = await StartPasskeySignInAsync();
             var json = bob.Key.Assert(ceremony.Options);
-            using var scope = factory.Services.CreateScope();
+            using var scope = Factory.Services.CreateScope();
             var passkeys = scope.ServiceProvider.GetRequiredService<IPasskeyCredentials>();
             return await TestHarness.InTransactionAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), async ct =>
                 await passkeys.AssertAsync(
@@ -243,15 +188,15 @@ public sealed partial class SecondFactorLoginTests
         var user = await PasskeyUserAsync();
         var ceremony = await StartPasskeySignInAsync();
         var json = user.Key.Assert(ceremony.Options);
-        var rows = await factory.WithTenantScopeAsync(user.AccountId, db => db.RefreshTokens.CountAsync(t => t.UserId == user.UserId));
-        using var secondInstance = factory.WithWebHostBuilder(_ => { });
+        var rows = await Factory.WithTenantScopeAsync(user.AccountId, db => db.RefreshTokens.CountAsync(t => t.UserId == user.UserId));
+        using var secondInstance = Factory.WithWebHostBuilder(_ => { });
 
         var answers = await Task.WhenAll(
             PasskeySignInAsync(ceremony.Id, json),
             PasskeySignInAsync(ceremony.Id, json, client: secondInstance.CreateClient()));
 
         Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.OK);
-        Assert.Equal(rows + 1, await factory.WithTenantScopeAsync(user.AccountId, db => db.RefreshTokens.CountAsync(t => t.UserId == user.UserId)));
+        Assert.Equal(rows + 1, await Factory.WithTenantScopeAsync(user.AccountId, db => db.RefreshTokens.CountAsync(t => t.UserId == user.UserId)));
     }
 
     // G8.3: the server requires user verification at sign-in.
@@ -273,13 +218,13 @@ public sealed partial class SecondFactorLoginTests
         await SetUserAsync(user.AccountId, user.UserId, u => (u.AccessFailedCount, u.SecondFactorFailures) = (2, 3));
         var before = await CountersAsync(user.AccountId, user.UserId);
         var ceremony = await StartPasskeySignInAsync();
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await PasskeySignInAsync(ceremony.Id, user.Key.Assert(ceremony.Options, origin: "https://localhost:8443"));
 
         await AssertPasskeyRefusedAsync(response);
         Assert.Equal(before, await CountersAsync(user.AccountId, user.UserId));
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Single(Factory.EventsFor(SecurityEvents.PasskeyFailed));
         Assert.False(await CeremonyExistsAsync(ceremony.Id));
     }
 
@@ -288,13 +233,13 @@ public sealed partial class SecondFactorLoginTests
     public async Task ALockedUser_IsRefusedWithAValidPasskey()
     {
         var user = await PasskeyUserAsync();
-        await SetUserAsync(user.AccountId, user.UserId, u => u.LockoutEnd = factory.Clock.GetUtcNow().AddMinutes(15));
+        await SetUserAsync(user.AccountId, user.UserId, u => u.LockoutEnd = Factory.Clock.GetUtcNow().AddMinutes(15));
         var ceremony = await StartPasskeySignInAsync();
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         await AssertPasskeyRefusedAsync(await PasskeySignInAsync(ceremony.Id, user.Key.Assert(ceremony.Options)));
 
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Single(Factory.EventsFor(SecurityEvents.PasskeyFailed));
         Assert.False(await CeremonyExistsAsync(ceremony.Id));
     }
 
@@ -305,12 +250,12 @@ public sealed partial class SecondFactorLoginTests
     public async Task ADisabledUser_IsRefused()
     {
         var user = await PasskeyUserAsync();
-        await SetUserAsync(user.AccountId, user.UserId, u => u.DisabledAt = factory.Clock.GetUtcNow());
-        factory.Sink.Events.Clear();
+        await SetUserAsync(user.AccountId, user.UserId, u => u.DisabledAt = Factory.Clock.GetUtcNow());
+        Factory.Sink.Events.Clear();
 
         await AssertPasskeyRefusedAsync(await SignInWithPasskeyAsync(user.Key));
 
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Single(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // G8.6: the passkey's farm is read before any session is minted.
@@ -318,15 +263,15 @@ public sealed partial class SecondFactorLoginTests
     public async Task APasskeyOfASuspendedFarm_IsRefusedAsSuspended()
     {
         var user = await PasskeyUserAsync();
-        using (var scope = factory.Services.CreateScope())
+        using (var scope = Factory.Services.CreateScope())
             Assert.True((await scope.ServiceProvider.GetRequiredService<AccountSuspensionService>().SuspendAsync(user.AccountId, "test")).IsSuccess);
 
-        factory.Sink.Events.Clear();
+        Factory.Sink.Events.Clear();
 
         var response = await SignInWithPasskeyAsync(user.Key);
 
         Assert.Equal((HttpStatusCode.Unauthorized, SecondFactorErrorCodes.FarmSuspended), await TitleOf(response));
-        Assert.Single(factory.EventsFor(SecurityEvents.PasskeyFailed));
+        Assert.Single(Factory.EventsFor(SecurityEvents.PasskeyFailed));
     }
 
     // G8.6: the sign count is written back, so a cloned counter authenticator,
@@ -350,7 +295,7 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task ThePasskeyLoginRoutes_IgnoreTheAmbientPrincipal()
     {
-        var routes = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+        var routes = Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/auth/login", StringComparison.Ordinal) == true
                 && e.RoutePattern.RawText.Contains("passkey", StringComparison.Ordinal))
             .ToList();

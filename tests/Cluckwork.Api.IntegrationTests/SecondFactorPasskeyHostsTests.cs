@@ -9,7 +9,8 @@ namespace Cluckwork.Api.IntegrationTests;
 // #1284: how the passkey routes read the request's host. They take it from
 // Request.Host.Host, which drops the port and decodes punycode, so the Off
 // check, Identity's relying party ID and the origin hook all read one value.
-public sealed partial class SecondFactorLoginTests
+[Collection(SecondFactorCollection.Name)]
+public sealed class SecondFactorPasskeyHostsTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
     private static HttpRequestMessage AtHost(HttpMethod method, string path, string host, object? body = null, string? grant = null)
     {
@@ -40,7 +41,7 @@ public sealed partial class SecondFactorLoginTests
         }, grant));
 
         Assert.Equal(HttpStatusCode.OK, finish.StatusCode);
-        Assert.Equal((1, 1), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((1, 1), await Factory.PasskeyStateAsync(accountId, userId));
         Assert.True((await listed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("enabled").GetBoolean());
     }
 
@@ -52,7 +53,7 @@ public sealed partial class SecondFactorLoginTests
     [Fact]
     public async Task APasskeyRequestAtAPunycodeHost_IsOff()
     {
-        using var idn = factory.WithWebHostBuilder(builder => builder
+        using var idn = Factory.WithWebHostBuilder(builder => builder
             .UseSetting("Passkeys:Origins:1", "https://xn--hhner-kva.example")
             .UseSetting("AllowedHosts", "cluckwork.test;localhost;xn--hhner-kva.example"));
         var (_, accountId, userId, _, session) = await SignedInPlainAsync(asOwner: false);
@@ -70,7 +71,7 @@ public sealed partial class SecondFactorLoginTests
         Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
         Assert.False((await listed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("enabled").GetBoolean());
         Assert.Equal((HttpStatusCode.NotFound, "Passkeys.Off"), await TitleOf(finish));
-        Assert.Equal((0, 0), await factory.PasskeyStateAsync(accountId, userId));
+        Assert.Equal((0, 0), await Factory.PasskeyStateAsync(accountId, userId));
 
         // The refused finish left the grant unspent: it still registers a
         // passkey through the same app, at its default host, localhost.

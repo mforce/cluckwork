@@ -32,6 +32,8 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
             "constructs SessionAuthenticationService from scoped transaction owners"),
         new(typeof(IUserAdministrationService), typeof(AccessIdentityServices),
             "constructs UserAdministrationService from scoped transaction owners"),
+        new(typeof(Microsoft.Extensions.Logging.ILoggerFactory), typeof(Serilog.SerilogServiceCollectionExtensions),
+            "wraps the host's singleton Serilog logger so session events retain their existing category"),
         new(typeof(ICurrentUser), typeof(CluckworkIdentityServiceCollectionExtensions),
             "forwards to the same scope's CurrentUserContext"),
         new(typeof(IClaimOnceStore), typeof(SharedStateRegistration),
