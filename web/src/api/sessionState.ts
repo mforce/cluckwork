@@ -1,3 +1,4 @@
+import { getAccessToken } from "../auth/tokenStore";
 import { raw, CSRF_HEADER, ACCOUNT_HEADER } from "./request";
 import { accountIdFromToken } from "../auth/claims";
 
@@ -75,4 +76,41 @@ export async function revokeSupersededCookie(discardedAccessToken: string): Prom
     // never surface it to the caller whose result was already discarded.
     console.error("discarded response: revoking its refresh cookie failed", err);
   }
+}
+
+interface SessionCoordination {
+  // #310 — Login and logout advance the generation. A completion may commit only in the generation it captured.
+  generation: number;
+  // #1277 — Logout blocks refresh until a login commits its own response, even if a new login has advanced the generation.
+  signOutIntent: boolean;
+  // #438 — signIn publishes this flight before its first await so parked requests can wait for it.
+  loginInFlight: Promise<unknown> | null;
+  // Concurrent refresh callers in this tab share one request.
+  refreshInFlight: Promise<string> | null;
+}
+
+export const session: SessionCoordination = {
+  generation: 0, signOutIntent: false, loginInFlight: null, refreshInFlight: null,
+};
+
+export const currentSessionGeneration = () => session.generation;
+
+// Whether the session a caller captured with currentSessionGeneration() is
+// still the live one: no logout or new sign-in since, and a refused refresh
+// has not cleared its token.
+export const isSessionLive = (generation: number) => session.generation === generation && getAccessToken() !== null;
+
+// #648 — session.ts clears only the flight that settled. If a newer login replaced it, wait for that one too.
+export async function settledLogin(): Promise<void> {
+  while (session.loginInFlight) {
+    await session.loginInFlight.catch(() => undefined);
+  }
+}
+
+export const isSignedOut = () => session.signOutIntent;
+
+// A test that signs out must not leave the next test signed out: tests seed
+// tokens directly instead of signing in, which would end the refusal.
+export function resetSignOutForTests(): void {
+  session.signOutIntent = false;
 }

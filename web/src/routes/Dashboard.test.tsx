@@ -18,7 +18,7 @@ import { daysBefore, todayIso } from "../lib/dates";
 import { bindAccount, clearBoundAccount } from "../auth/tokenStore";
 import { DEFAULT_LOCALE, formatDate } from "../lib/format";
 import i18n from "../i18n";
-import { NO_RECORD_HISTORY, account } from "../test/fixtures";
+import { authState, NO_RECORD_HISTORY, account } from "../test/fixtures";
 import { stubMatchMedia } from "../test/matchMedia";
 import { getRowByCellText } from "../test/rows";
 
@@ -28,12 +28,10 @@ import { getRowByCellText } from "../test/rows";
 // too heavy to simulate for one generation-boundary test.
 function AuthOverride({ role, children }: { role: Role; children: ReactNode }) {
   return (
-    <AuthContext.Provider value={{
-      isAuthenticated: true, isLoading: false,
+    <AuthContext.Provider value={authState({
       isAdmin: role === "Admin" || role === "Manager",
-      role, userId: "u1", mustChangePassword: false, twoFactor: false, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {}, credentialKey: null, unauthenticatedReason: null,
-      login: async () => ({ kind: "signedIn" as const }), completeSecondFactor: async () => {}, passkeyLogin: async () => {}, logout: async () => {},
-    }}>
+      role, userId: "u1",
+    })}>
       {/* As in App: the slot sits above every route, and the Dashboard's status read follows it (#1281). */}
       <RecoveryCodesProvider>
         <PasskeysAvailabilityProvider>{children}</PasskeysAvailabilityProvider>
@@ -47,6 +45,7 @@ vi.mock("../api/cluckwork", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/cluckwork")>();
   return {
     ...actual,
+    getTwoFactorStatus: vi.fn().mockResolvedValue({ enabled: false, passkeys: 0, recoveryCodesLeft: 0 }),
     listFlocks: vi.fn(),
     listDailyEntries: vi.fn(),
     getStock: vi.fn(),

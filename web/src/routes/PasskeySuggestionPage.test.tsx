@@ -1,3 +1,4 @@
+import { authState } from "../test/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
@@ -674,14 +675,12 @@ describe("PasskeySuggestionPage (#1444 G10.1)", () => {
     const clear = vi.fn();
     render(
       <MemoryRouter initialEntries={["/reports"]}>
-        <AuthContext.Provider value={{
-          isAuthenticated: true, isLoading: false, isAdmin: true, role: "Manager",
-          userId: "u-manager", twoFactor: false, hasPasskey: false, credentialKey: "u-manager:1",
-          mustChangePassword: false, mustEnrolTwoFactor: false, passkeySuggestionPending: true,
-          unauthenticatedReason: null, login: vi.fn(), completeSecondFactor: vi.fn(),
-          passkeyLogin: vi.fn(), logout: vi.fn(), setMustEnrolTwoFactor: vi.fn(),
+        <AuthContext.Provider value={authState({
+          isAdmin: true, role: "Manager",
+          userId: "u-manager", credentialKey: "u-manager:1",
+          passkeySuggestionPending: true,
           clearPasskeySuggestion: clear,
-        }}>
+        })}>
           <PasskeysAvailabilityProvider>
             {appTree()}
           </PasskeysAvailabilityProvider>
@@ -702,14 +701,12 @@ describe("PasskeySuggestionPage (#1444 G10.1)", () => {
       const clear = vi.fn();
       render(
         <MemoryRouter initialEntries={["/reports"]}>
-          <AuthContext.Provider value={{
-            isAuthenticated: true, isLoading: false, isAdmin: true, role: "Manager",
-            userId: "u-manager", twoFactor: false, hasPasskey: false, credentialKey: "u-manager:1",
-            mustChangePassword: false, mustEnrolTwoFactor: false, passkeySuggestionPending: true,
-            unauthenticatedReason: null, login: vi.fn(), completeSecondFactor: vi.fn(),
-            passkeyLogin: vi.fn(), logout: vi.fn(), setMustEnrolTwoFactor: vi.fn(),
+          <AuthContext.Provider value={authState({
+            isAdmin: true, role: "Manager",
+            userId: "u-manager", credentialKey: "u-manager:1",
+            passkeySuggestionPending: true,
             clearPasskeySuggestion: clear,
-          }}>
+          })}>
             <PasskeysAvailabilityProvider>
               {appTree()}
             </PasskeysAvailabilityProvider>
@@ -787,14 +784,12 @@ describe("PasskeySuggestionPage (#1444 G10.1)", () => {
     const clear = vi.fn();
     const tree = (userId: string) => (
       <MemoryRouter initialEntries={["/reports"]}>
-        <AuthContext.Provider value={{
-          isAuthenticated: true, isLoading: false, isAdmin: true, role: "Manager",
-          userId, twoFactor: false, hasPasskey: false, credentialKey: `${userId}:1`,
-          mustChangePassword: false, mustEnrolTwoFactor: false, passkeySuggestionPending: true,
-          unauthenticatedReason: null, login: vi.fn(), completeSecondFactor: vi.fn(),
-          passkeyLogin: vi.fn(), logout: vi.fn(), setMustEnrolTwoFactor: vi.fn(),
+        <AuthContext.Provider value={authState({
+          isAdmin: true, role: "Manager",
+          userId, credentialKey: `${userId}:1`,
+          passkeySuggestionPending: true,
           clearPasskeySuggestion: clear,
-        }}>
+        })}>
           <PasskeysAvailabilityProvider>
             {appTree()}
           </PasskeysAvailabilityProvider>

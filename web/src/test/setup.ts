@@ -36,7 +36,7 @@ afterEach(async () => {
   clearAccessToken();
   // Imported here, not at the top, so a test file's vi.mock of the token path
   // still takes effect.
-  (await import("../api/session")).resetSignOutForTests();
+  (await import("../api/sessionState")).resetSignOutForTests();
   // A test that switches the UI language (e.g. via changeLanguage or the
   // LanguageSelector) must not leak that language into the next test file's
   // shared i18next singleton — reset to the default so every test starts en.

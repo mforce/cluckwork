@@ -1,16 +1,25 @@
 import { describe, expect, it } from "vitest";
+import { freshCode } from "../test/codes";
 import { ApiError } from "../api/errors";
 import i18n from "../i18n";
-import { secondFactorMessage } from "./secondFactorMessage";
+import { isAuthenticatorCode, secondFactorMessage } from "./secondFactorMessage";
 
-// #1279 — every answer to a request that carried an authenticator code is
-// marked, but only a wrong code gets the clock hint.
 describe("secondFactorMessage with an authenticator code sent", () => {
-  const marked = (status: number, title: string) =>
-    secondFactorMessage(new ApiError(status, title, "server text", { sentAuthenticatorCode: true }));
+  const withAuthenticator = (status: number, title: string) =>
+    secondFactorMessage(new ApiError(status, title, "server text"), true);
+
+  const code = freshCode();
+  it.each([
+    [`${code.slice(0, 3)} ${code.slice(3)}`, true],
+    [code + "0", false],
+    ["", false],
+    [crypto.randomUUID(), false],
+  ] as const)("classifies the submitted code %s", (typed, expected) => {
+    expect(isAuthenticatorCode(typed)).toBe(expected);
+  });
 
   it("adds the clock hint to a wrong code", () => {
-    expect(marked(400, "Auth.SecondFactorIncorrect"))
+    expect(withAuthenticator(400, "Auth.SecondFactorIncorrect"))
       .toBe(`${i18n.t("auth:secondFactorIncorrect")} ${i18n.t("auth:secondFactorClockHint")}`);
   });
 
@@ -22,7 +31,7 @@ describe("secondFactorMessage with an authenticator code sent", () => {
     [429, "Auth.SecondFactorThrottled", "auth:secondFactorThrottled"],
     [503, "Auth.StepUpRetry", "auth:stepUpRetry"],
   ] as const)("answers %i %s with its own text and no hint", (status, title, key) => {
-    expect(marked(status, title)).toBe(i18n.t(key));
+    expect(withAuthenticator(status, title)).toBe(i18n.t(key));
   });
 
   it.each([
@@ -33,6 +42,6 @@ describe("secondFactorMessage with an authenticator code sent", () => {
   });
 
   it("leaves a wrong password to its surface", () => {
-    expect(marked(400, "Users.CurrentPasswordIncorrect")).toBeNull();
+    expect(withAuthenticator(400, "Users.CurrentPasswordIncorrect")).toBeNull();
   });
 });

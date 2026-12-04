@@ -1,18 +1,18 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { currentUserIsAdmin } from "../auth/claims";
+import { readTokenClaims } from "../auth/claims";
 import { setStoredToken } from "./jwt";
 
 // Harness smoke test: proves the jsdom + Testing Library setup can render a
 // React tree, query it, and that a role-gated element reacts to the decoded
-// token. It mirrors the `currentUserIsAdmin` predicate the real nav uses — it
+// token. It mirrors the `isAdmin` claim the real nav uses — it
 // does not render the production nav or AuthContext (that stays the manual
 // Playwright drill). localStorage is reset per test in src/test/setup.ts.
 function AdminNav() {
   return (
     <nav>
       <a href="/daily">Daily</a>
-      {currentUserIsAdmin() && <a href="/users">Manage users</a>}
+      {readTokenClaims().isAdmin && <a href="/users">Manage users</a>}
     </nav>
   );
 }

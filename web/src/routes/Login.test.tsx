@@ -894,10 +894,9 @@ describe("Login code step (#1278)", () => {
     expect(await screen.findByText("connect ?client_id=abc&scope=farm%3Aread")).toBeInTheDocument();
   });
 
-  // completeSecondFactor marks which kind of code was refused (client.test.ts).
-  it("adds the clock hint when the refusal is marked as an authenticator code, and not otherwise", async () => {
+  it("adds the clock hint only for a submitted authenticator code", async () => {
     mockApiCompleteSecondFactor
-      .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work.", { sentAuthenticatorCode: true }))
+      .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work."))
       .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work."));
     await reachCodeStep();
 

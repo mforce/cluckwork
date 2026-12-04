@@ -11,65 +11,10 @@ import { newId } from "../lib/ids";
 import type { AccessTokenResponse, LoginRequest } from "./types";
 import { raw, CSRF_HEADER, ACCOUNT_HEADER } from "./request";
 import { ApiError } from "./errors";
-import { StaleSessionError, revokeSupersededCookie, onTokensChanged } from "./sessionState";
+import { session, StaleSessionError, revokeSupersededCookie, onTokensChanged } from "./sessionState";
 import { withAuthCookieLock, REFRESH_TIMEOUT_MS, abortInFlightAuthCookieOperation } from "./authCookieLock";
-import { apiFetch, apiPost, refreshInFlight } from "./refresh";
-
-// --- Auth endpoints -------------------------------------------------------
-
-// #310 — login, the load-time bootstrap refresh, an explicit (401-triggered)
-// refresh, and logout are treated as ONE browser-session state machine, not
-// four independent calls racing each other. Every entry into that machine
-// captures the CURRENT generation before its own await; login and logout each
-// bump it (login because it is by definition a newer session than anything
-// already in flight, logout because ending the session must supersede
-// everything). A completion — success OR failure — may only commit tokens or
-// user state while the generation it captured is still the current one;
-// otherwise it is stale and must be discarded rather than resurrecting or
-// clobbering whatever the (newer) generation already did.
-export let sessionGeneration = 0;
-
-// #1277 — read through a call, so a module spread (a test's partial mock)
-// still sees the live value.
-export const currentSessionGeneration = () => sessionGeneration;
-
-// Whether the session a caller captured with currentSessionGeneration() is
-// still the live one: no logout or new sign-in since, and a refused refresh
-// has not cleared its token.
-export const isSessionLive = (generation: number) => sessionGeneration === generation && getAccessToken() !== null;
-
-// #438 — the settlement handle of the login currently in flight, or null. A
-// request parked on a refresh that came back superseded cannot simply peek at
-// the token store any more: since login joins the cross-tab cookie lock below,
-// the login that superseded that refresh may still be QUEUED behind it and
-// therefore hold nothing yet. The parked caller awaits this instead, the same
-// way concurrent 401s share refreshInFlight.
-let loginInFlight: Promise<unknown> | null = null;
-
-// #438 — resolve once there is no login still pending. Its FAILURE is the login
-// caller's to report; a parked request only needs to know no login is on its way
-// before it decides whether a session exists.
-//
-// #648 review — LOOP ON IDENTITY, not on a single snapshot. A snapshot returns
-// as soon as the login it happened to observe settles, and logins replace one
-// another: with A pending, B replacing it, and A then settling as stale, the
-// parked caller would resume while B is still queued, read no token, and 401 —
-// the same premature 401 this function exists to prevent, one layer out. Each
-// pass consumes exactly one settled flight, so this terminates; re-reading after
-// the await and comparing IDENTITY (never truthiness) is the same rule the
-// generation check follows. The identity guard on `loginInFlight`'s clear below
-// is what makes the re-read meaningful: without it a stale settle nulls a newer
-// flight's handle and this loop exits early on the `!flight` branch.
-export async function settledLogin(): Promise<void> {
-  for (;;) {
-    const flight = loginInFlight;
-    if (!flight) return;
-    // A rejection is as much a settlement as a success, and just as stale: the
-    // caller must re-read rather than conclude anything from it.
-    await flight.catch(() => undefined);
-    if (loginInFlight === flight) return;
-  }
-}
+import { adoptingWrite } from "./adoptingWrite";
+import { apiPost } from "./refresh";
 
 // #1274 decision 10 — an enrolled user's correct password answers 401 with
 // this title and a challenge for the code step.
@@ -137,19 +82,8 @@ export async function passkeyLogin(farmCode: string, answer: PasskeyAnswer): Pro
 // cookie revoke. #1285 — it also takes a passkey.
 export async function completeSecondFactor(challenge: string, answer: string | PasskeyAnswer): Promise<void> {
   await (typeof answer === "string"
-    ? noteCode(signIn("/auth/login/second-factor", { challenge, code: answer }), answer)
+    ? signIn("/auth/login/second-factor", { challenge, code: answer })
     : signIn("/auth/login/second-factor", { challenge, passkey: answer }));
-}
-
-// #1279 — marks a refusal with the kind of code it answered, so every
-// surface words a wrong authenticator code the same way.
-async function noteCode<T>(request: Promise<T>, code: string | undefined): Promise<T> {
-  try {
-    return await request;
-  } catch (err) {
-    if (err instanceof ApiError) err.sentAuthenticatorCode = isAuthenticatorCode(code ?? "");
-    throw err;
-  }
 }
 
 function signIn<T extends AccessTokenResponse = AccessTokenResponse>(path: string, body: unknown): Promise<T> {
@@ -157,18 +91,18 @@ function signIn<T extends AccessTokenResponse = AccessTokenResponse>(path: strin
   // lock: login is a NEWER session than anything already in flight (a
   // bootstrap refresh, say), so its resolution must be the one that wins, and
   // any earlier flight must see its captured generation go stale.
-  const generation = ++sessionGeneration;
+  const generation = ++session.generation;
   // #438 — published before the first await, so a request that parks while
   // this login is still queued can find it.
   const flight = performLogin<T>(path, body, generation).finally(() => {
-    if (loginInFlight === flight) loginInFlight = null;
+    if (session.loginInFlight === flight) session.loginInFlight = null;
   });
-  loginInFlight = flight;
+  session.loginInFlight = flight;
   return flight;
 }
 
 // #438 — login takes the SAME cross-tab cookie lock as refresh/changePassword.
-// sessionGeneration and the token store are per-tab module state, so a refresh
+// session.generation and the token store are per-tab module state, so a refresh
 // in another tab cannot see this login's generation bump: its completion looks
 // uncontested there and #393's stale branch never fires, leaving real network
 // arrival order to decide whose Set-Cookie survives. Ordering is the fix a
@@ -197,15 +131,15 @@ async function performLogin<T extends AccessTokenResponse>(path: string, body: u
       // did change. Failing closed is the right instinct for a write that might
       // not have landed; this one has landed.
       //
-      // Two conditions, and both are load-bearing. `sessionGeneration ===
+      // Two conditions, and both are load-bearing. `session.generation ===
       // generation` means nothing bumped after us, so this rollback restores
-      // exactly the value every earlier flight captured. `refreshInFlight ===
+      // exactly the value every earlier flight captured. `session.refreshInFlight ===
       // null` means no refresh can have captured OUR value while we waited —
       // one that had would be discarded by the rollback and have its own valid
       // cookie revoked, trading this bug for a forced re-auth. When either
       // fails we keep the conservative behaviour rather than guess.
-      if (sessionGeneration === generation && refreshInFlight === null)
-        sessionGeneration = generation - 1;
+      if (session.generation === generation && session.refreshInFlight === null)
+        session.generation = generation - 1;
       reject(
         new DOMException("Timed out waiting for the auth cookie lock.", "AbortError"),
       );
@@ -218,7 +152,7 @@ async function performLogin<T extends AccessTokenResponse>(path: string, body: u
     (signal) =>
       // Superseded while queued (a logout, or a newer login on another form) —
       // never send the credentials at all, exactly as changePassword does.
-      sessionGeneration !== generation
+      session.generation !== generation
         ? Promise.reject(new StaleSessionError())
         : abandoned
           ? Promise.reject(
@@ -253,11 +187,11 @@ async function performLogin<T extends AccessTokenResponse>(path: string, body: u
   // Superseded while in flight (e.g. a logout landed before this resolved) —
   // do not resurrect a session the user already ended. The response already
   // set a refresh cookie, so revoke it too, not just the in-memory token.
-  if (sessionGeneration !== generation) {
+  if (session.generation !== generation) {
     await revokeSupersededCookie(res.accessToken);
     throw new StaleSessionError();
   }
-  signOutIntent = false;
+  session.signOutIntent = false;
   setAccessToken(res.accessToken);
   // #532 — a tab that logged in must be bound to its farm before its first
   // refresh, or that refresh is treated as a cold restore and could adopt a
@@ -281,10 +215,6 @@ interface StepUpProof {
 
 export type StepUpInput = StepUpProof | { passkey: PasskeyAnswer };
 
-// The clock hint helps only an authenticator code, not a recovery code
-// (maintainer, #1278; at step-up and change-password too, 2026-11-02).
-const isAuthenticatorCode = (typed: string) => /^\d{6}$/.test(typed.replace(/ /g, ""));
-
 // A code of only spaces is no code: the server would answer it with
 // Auth.SecondFactorRequired, uncharged.
 const withCode = <T extends object>(body: T, code: string | undefined): T & { code?: string } =>
@@ -307,65 +237,11 @@ export async function changePassword(
   { code, passkey, ...passwords }: { currentPassword: string; newPassword: string; code?: string; passkey?: PasskeyAnswer },
 ): Promise<void> {
   const body = passkey ? { ...passwords, passkey } : withCode(passwords, code);
-  await noteCode(adoptingWrite<AccessTokenResponse>("/auth/change-password", {
+  await adoptingWrite<AccessTokenResponse>("/auth/change-password", {
     method: "POST",
     headers: { "Idempotency-Key": newId() },
     body: JSON.stringify(body),
-  }), passkey ? undefined : code);
-}
-
-// A write whose answer rotates this farm's refresh cookie and hands this tab a
-// fresh pair. allow names the one answer without a pair that a caller takes,
-// which rotates nothing: a 204 (turn-off) or a body with no access token
-// (passkey registration). Any other answer without a pair is broken and throws.
-export function adoptingWrite<T extends AccessTokenResponse>(path: string, init: RequestInit): Promise<T>;
-export function adoptingWrite<T extends AccessTokenResponse>(path: string, init: RequestInit, options: { allow: "no-content" }): Promise<T | undefined>;
-export function adoptingWrite<T extends Partial<AccessTokenResponse>>(path: string, init: RequestInit, options: { allow: "no-pair" }): Promise<T>;
-export async function adoptingWrite<T extends Partial<AccessTokenResponse>>(
-  path: string, init: RequestInit, { allow }: { allow?: "no-content" | "no-pair" } = {},
-): Promise<T | undefined> {
-  // #310 — this is a token-store writer like login/refresh, so it needs the
-  // same generation guard: logout is reachable from every screen (AppLayout's
-  // persistent button), so a user who submits and logs out before the answer
-  // lands would otherwise have the response write a fresh token back over the
-  // cleared session.
-  const generation = sessionGeneration;
-  // Refresh and these writes all replace this farm's HttpOnly cookie. Keep the
-  // write inside the same cross-tab lock as refresh, or an already-started
-  // old-epoch refresh can answer last and overwrite the E+1 cookie this request
-  // just issued. Passing the held lock context lets apiFetch do its normal 401
-  // refresh-and-retry inside this lock without trying to acquire the
-  // non-reentrant Web Lock a second time.
-  const res = await withAuthCookieLock((signal) => {
-    // The operation may have waited behind another tab's refresh. Logout or a
-    // newer login that happened while queued wins before this request sends a
-    // byte; never let the stale form act on the superseding session.
-    if (sessionGeneration !== generation) throw new StaleSessionError();
-    return apiFetch<T | undefined>(path, { ...init, signal }, { generation, signal });
   });
-  if (!res?.accessToken) {
-    if (allow !== (res === undefined ? "no-content" : "no-pair"))
-      throw new Error(`${path} answered ${res === undefined ? "204" : "with no access token"} instead of a fresh pair.`);
-    // No cookie to revoke, but a session that ended meanwhile is not told the
-    // write happened, as the 200 path below does not tell it either.
-    if (sessionGeneration !== generation) throw new StaleSessionError();
-    return res;
-  }
-  // This response rotates the refresh cookie too, so a discarded one needs that
-  // cookie revoked, not merely the in-memory token dropped.
-  if (sessionGeneration !== generation) {
-    await revokeSupersededCookie(res.accessToken);
-    throw new StaleSessionError();
-  }
-  setAccessToken(res.accessToken);
-  // #532 — the write adopts a token (the server hands this device a fresh
-  // pair after revoking every other session), so like login it must bind the
-  // tab to its farm. Without this, the tab's next refresh would omit
-  // X-Cluckwork-Account and fall into the bootstrap path instead of naming
-  // the farm it just authenticated.
-  bindAccount(accountIdFromToken(res.accessToken));
-  onTokensChanged?.();
-  return res;
 }
 
 // #308/#360/#606 — re-confirms the CURRENT password to mint a short-lived
@@ -395,22 +271,7 @@ export async function adoptingWrite<T extends Partial<AccessTokenResponse>>(
 export async function stepUp(proof: StepUpInput): Promise<{ token: string; expiresAt: string }> {
   if ("passkey" in proof) return apiPost<{ token: string; expiresAt: string }>("/auth/step-up", { passkey: proof.passkey });
   const body = withCode({ password: proof.password }, proof.code);
-  return noteCode(apiPost<{ token: string; expiresAt: string }>("/auth/step-up", body), proof.code);
-}
-
-// #1277 — set by logout(), and cleared only where a login's own answer
-// commits its tokens. Until then this tab is signed out: no refresh sends, so
-// no new token is issued, and the recovery-codes slot starts no code-issuing
-// work. A request that already holds a bearer still sends with
-// it. A generation bump is not a sign-in: a login abandoned at its deadline,
-// or superseded, leaves the tab signed out, and so does a failed revoke.
-let signOutIntent = false;
-export const isSignedOut = () => signOutIntent;
-
-// A test that signs out must not leave the next test signed out: tests seed
-// tokens directly instead of signing in, which would end the refusal.
-export function resetSignOutForTests(): void {
-  signOutIntent = false;
+  return apiPost<{ token: string; expiresAt: string }>("/auth/step-up", body);
 }
 
 export async function logout(): Promise<void> {
@@ -422,8 +283,8 @@ export async function logout(): Promise<void> {
   // controller yet, and the sign-out intent refuses it before it sends.
   // Correctness rests on the generation and the intent, not on the abort; the
   // abort is only an optimisation so it stops sooner.
-  signOutIntent = true;
-  sessionGeneration++;
+  session.signOutIntent = true;
+  session.generation++;
   abortInFlightAuthCookieOperation?.();
   // #336/#532 — capture BEFORE clearing: the bearer identifies the actor and
   // the farm binding selects this tab's refresh cookie. The clears below are

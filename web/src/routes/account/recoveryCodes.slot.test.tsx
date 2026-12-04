@@ -10,6 +10,17 @@ vi.mock("../../auth/useAuth", () => ({ useAuth: () => auth }));
 
 beforeEach(() => { auth.isAuthenticated = true; });
 
+it("discards a pending setup request when the user signs out", () => {
+  const { result, rerender } = renderHook(useRecoveryCodesSlot, { wrapper: RecoveryCodesProvider });
+  const request = result.current.requestSetUp();
+  auth.isAuthenticated = false;
+  rerender();
+  auth.isAuthenticated = true;
+  rerender();
+  expect(result.current.takeSetUpRequest(request)).toBe(false);
+  expect(result.current.takeSetUpRequest(result.current.requestSetUp())).toBe(true);
+});
+
 describe("expect()", () => {
   it("refuses a request once sign-out has started", () => {
     vi.mocked(fetch).mockReturnValue(new Promise<Response>(() => undefined));

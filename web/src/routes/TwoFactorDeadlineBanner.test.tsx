@@ -169,6 +169,32 @@ describe("the two-factor deadline banner", () => {
       new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(status.requiredBy as string)));
   });
 
+  it.each([{ credential_epoch: "2" }, { two_factor: "true" }])("refreshes dashboard status on %j", async (claims) => {
+    render("/");
+    await waitFor(() => expect(banner()).not.toBeNull());
+    const reads = requests.filter(r => r === "GET /auth/two-factor").length;
+    status = { ...status, enabled: true };
+    refreshClaimsOverride = claims;
+    tokenExpired = true;
+    await act(async () => { await apiGet("/flocks"); });
+    await waitFor(() => expect(requests.filter(r => r === "GET /auth/two-factor")).toHaveLength(reads + 1));
+    expect(banner()).toBeNull();
+  });
+
+  it("hands over to mandatory setup when a displayed deadline expires", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      status.requiredBy = new Date(Date.now() + 10_000).toISOString();
+      render("/account");
+      await waitFor(() => expect(banner()).not.toBeNull());
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      await act(() => vi.advanceTimersByTimeAsync(8_000));
+      expect(await screen.findByRole("button", { name: t("ownerSetUpAppButton") })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not show on a ledger screen", async () => {
     render("/water");
     await screen.findByRole("heading", { name: i18n.t("water:title") });

@@ -15,7 +15,7 @@ import { BusyButton } from "../components/BusyButton";
 import { StepUpProofFields } from "../components/StepUpProofFields";
 import { usePasskeysEnabled } from "../components/usePasskeysEnabled";
 import { useStepUpProof } from "../components/useStepUpProof";
-import { secondFactorMessage } from "../lib/secondFactorMessage";
+import { IncorrectAuthenticatorCodeError, secondFactorMessage } from "../lib/secondFactorMessage";
 import { usePendingAction } from "../components/usePendingAction";
 import { useLatestLoad } from "../components/useLatestLoad";
 import { useFarm } from "../farm/useFarm";
@@ -101,11 +101,11 @@ export function ConnectPage() {
 
   // A second-factor or passkey answer first, so a wrong code is not called a wrong password.
   function stepUpMessage(err: unknown): string {
-    if (err instanceof PasskeyCancelledError || err instanceof PasskeyBrowserError) return err.message;
+    if (err instanceof PasskeyCancelledError || err instanceof PasskeyBrowserError || err instanceof IncorrectAuthenticatorCodeError) return err.message;
     if (!(err instanceof ApiError)) return t("failed");
     const secondFactor = secondFactorMessage(err);
     if (secondFactor !== null) return secondFactor;
-    if (err.status === 400) return t("wrongPassword");
+    if (err.status === 400 && err.title === "Users.CurrentPasswordIncorrect") return t("wrongPassword");
     if (err.status === 429) return t("tooManyAttempts");
     return t("failed");
   }

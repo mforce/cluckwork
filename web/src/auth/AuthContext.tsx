@@ -6,8 +6,8 @@ import {
   setOnTokensChanged, setOnTwoFactorEnrolmentRequired, setOnUnauthenticated,
 } from "../api/client";
 import type { LoginOutcome, PasskeyAnswer } from "../api/client";
-import { currentCredentialKey, currentUserHasPasskey, currentUserHasTwoFactor, currentUserId, currentUserIsAdmin, currentUserMustChangePassword, currentUserRole } from "./claims";
-import type { Role } from "./claims";
+import { EMPTY_CLAIMS, readTokenClaims } from "./claims";
+import type { TokenClaims } from "./claims";
 import { bindFarm, clearAccessToken, getAccessToken, getBoundAccountId, purgeLegacyTokens } from "./tokenStore";
 import { clearSplashSeenMarker } from "../session/SessionContext";
 import { purgeUnscopedAccountState } from "../lib/accountStorage";
@@ -15,30 +15,12 @@ import { canonicalFarmCode, readFarmCodes, rememberFarmCode } from "./farmCodeCa
 import { applyDeviceBrand } from "../lib/brand";
 import { clearBannerIfWrongAccount } from "../lib/bannerCache";
 
-interface AuthState {
+export interface AuthState extends TokenClaims {
   isAuthenticated: boolean;
   // True until the load-time session bootstrap (silent refresh) resolves, so the
   // router can hold rendering instead of flashing /login before the cookie is
   // exchanged (#145).
   isLoading: boolean;
-  // UI visibility only (#73/#103) — every gated endpoint re-checks the role.
-  // isAdmin = Owner OR Manager (the operations and corrective tier).
-  isAdmin: boolean;
-  role: Role;
-  // #356 — the token's own "sub" claim, for guards that must not depend on
-  // /me succeeding (SessionProvider keeps the shell up with me === null on
-  // a failed /me).
-  userId: string | null;
-  // #283 — true while the signed-in user must set a new password before
-  // anything else works (the first-run admin, until they do). ProtectedRoute
-  // reads this to show the set-password screen instead of the app shell; the
-  // API's MustChangePasswordMiddleware is the actual enforcement.
-  mustChangePassword: boolean;
-  // #1279 — two-factor authentication is on, so step-up asks for a code too.
-  twoFactor: boolean;
-  // #1443 — at least one passkey is registered, so step-up and change-password
-  // can offer a passkey proof.
-  hasPasskey: boolean;
   // #1281 — the API refused a request with 403 Auth.TwoFactorEnrolmentRequired,
   // or the status route put the deadline in the past: ProtectedRoute shows the
   // setup screen until the status route reads two-factor on or sends no
@@ -51,10 +33,6 @@ interface AuthState {
   // settles. Never set on passkey sign-in or silent refresh.
   passkeySuggestionPending: boolean;
   clearPasskeySuggestion: () => void;
-  // #1281 — the token's subject and credential epoch (claims.ts), so a screen
-  // can read again what a new user or new credentials may change. An
-  // ordinary refresh leaves it as it was.
-  credentialKey: string | null;
   unauthenticatedReason: string | null;
   // #1274 — an enrolled user's correct password returns the code step; the
   // tab binds its farm only once a session exists.
@@ -73,32 +51,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // we bootstrap; when it's already set (e.g. a test seed) we're ready at once.
   const [isAuthenticated, setIsAuthenticated] = useState(() => getAccessToken() !== null);
   const [isLoading, setIsLoading] = useState(() => getAccessToken() === null);
-  const [isAdmin, setIsAdmin] = useState(currentUserIsAdmin);
-  const [role, setRole] = useState<Role>(currentUserRole);
-  const [userId, setUserId] = useState<string | null>(currentUserId);
-  const [mustChangePassword, setMustChangePassword] = useState(currentUserMustChangePassword);
-  const [twoFactor, setTwoFactor] = useState(currentUserHasTwoFactor);
-  const [hasPasskey, setHasPasskey] = useState(currentUserHasPasskey);
+  const [claims, setClaims] = useState(readTokenClaims);
   const [mustEnrolTwoFactor, setMustEnrolTwoFactor] = useState(false);
   const [passkeySuggestionPending, setPasskeySuggestionPending] = useState(false);
   const clearPasskeySuggestion = useCallback(() => setPasskeySuggestionPending(false), []);
-  const [credentialKey, setCredentialKey] = useState(currentCredentialKey);
   const [unauthenticatedReason, setUnauthenticatedReason] = useState<string | null>(null);
 
-  // One place that re-derives every claim-decoded field from the current
-  // token, called everywhere a token pair changes (login, transparent
-  // refresh, load-time bootstrap) — a spot that set isAdmin/role individually
-  // is exactly how a future new claim (like this one) gets forgotten in one
-  // of the call sites.
-  const refreshClaims = useCallback(() => {
-    setIsAdmin(currentUserIsAdmin());
-    setRole(currentUserRole());
-    setMustChangePassword(currentUserMustChangePassword());
-    setTwoFactor(currentUserHasTwoFactor());
-    setHasPasskey(currentUserHasPasskey());
-    setUserId(currentUserId());
-    setCredentialKey(currentCredentialKey());
-  }, []);
+  const refreshClaims = useCallback(() => setClaims(readTokenClaims()), []);
 
   // When any authenticated request exhausts its refresh, drop auth state so the
   // router redirects to /login. Token rotation (login or transparent refresh)
@@ -108,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setOnUnauthenticated((title) => {
       clearAccessToken();
       setIsAuthenticated(false);
+      setClaims(EMPTY_CLAIMS);
       setMustEnrolTwoFactor(false);
       setPasskeySuggestionPending(false);
       setUnauthenticatedReason(title ?? null);
@@ -217,14 +177,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // roster entry.
     await apiLogout();
     setIsAuthenticated(false);
-    setIsAdmin(false);
-    setRole("Worker");
-    setMustChangePassword(false);
-    setTwoFactor(false);
-    setHasPasskey(false);
+    setClaims(EMPTY_CLAIMS);
     setMustEnrolTwoFactor(false);
     setPasskeySuggestionPending(false);
-    setUserId(null);
     setUnauthenticatedReason(null);
     // #586 — attribution is gone, so the palette becomes what the DEVICE can
     // justify: this farm's colour if it is the only one remembered (#149's
@@ -234,12 +189,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      isAuthenticated, isLoading, isAdmin, role, userId, mustChangePassword, twoFactor, hasPasskey, mustEnrolTwoFactor,
-      setMustEnrolTwoFactor, passkeySuggestionPending, clearPasskeySuggestion, credentialKey, unauthenticatedReason,
+      isAuthenticated, isLoading, ...claims, mustEnrolTwoFactor,
+      setMustEnrolTwoFactor, passkeySuggestionPending, clearPasskeySuggestion, unauthenticatedReason,
       login, completeSecondFactor, passkeyLogin, logout,
     }),
-    [isAuthenticated, isLoading, isAdmin, role, userId, mustChangePassword, twoFactor, hasPasskey, mustEnrolTwoFactor,
-      passkeySuggestionPending, clearPasskeySuggestion, credentialKey, unauthenticatedReason,
+    [isAuthenticated, isLoading, claims, mustEnrolTwoFactor,
+      passkeySuggestionPending, clearPasskeySuggestion, unauthenticatedReason,
       login, completeSecondFactor, passkeyLogin, logout],
   );
 

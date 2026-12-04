@@ -1,14 +1,25 @@
 import type { ApiError } from "../api/client";
 import i18n from "../i18n";
 
+export const isAuthenticatorCode = (typed = "") => /^\d{6}$/.test(typed.replace(/ /g, ""));
+
+function incorrectCodeMessage(authenticator: boolean): string {
+  const message = i18n.t("auth:secondFactorIncorrect");
+  return authenticator ? `${message} ${i18n.t("auth:secondFactorClockHint")}` : message;
+}
+
+export class IncorrectAuthenticatorCodeError extends Error {
+  constructor(cause: ApiError) {
+    super(incorrectCodeMessage(true), { cause });
+  }
+}
+
 // #1274 "What a caller sees": the second-factor answers shared by the login
 // code step, step-up and change-password. Null for any other error.
-export function secondFactorMessage(err: ApiError): string | null {
+export function secondFactorMessage(err: ApiError, authenticator = false): string | null {
   switch (err.title) {
     case "Auth.SecondFactorRequired": return i18n.t("auth:secondFactorRequired");
-    case "Auth.SecondFactorIncorrect": return err.sentAuthenticatorCode
-      ? `${i18n.t("auth:secondFactorIncorrect")} ${i18n.t("auth:secondFactorClockHint")}`
-      : i18n.t("auth:secondFactorIncorrect");
+    case "Auth.SecondFactorIncorrect": return incorrectCodeMessage(authenticator);
     case "Auth.SecondFactorKeyUnavailable": return i18n.t("auth:secondFactorKeyUnavailable");
     case "Auth.SecondFactorThrottled": return throttled(err.retryAfterSeconds);
     case "Auth.StepUpRetry": return i18n.t("auth:stepUpRetry");

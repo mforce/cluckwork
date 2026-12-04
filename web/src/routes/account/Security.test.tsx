@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router";
 import { AccountPage } from "../AccountPage";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { farmState } from "../../test/fixtures";
+import { authState, farmState } from "../../test/fixtures";
 import { freshCode } from "../../test/codes";
 import { AuthContext } from "../../auth/AuthContext";
 import { FarmContext } from "../../farm/FarmContext";
@@ -423,11 +423,10 @@ describe("the step-up proof", () => {
     mockStatus.mockResolvedValue(ON);
     const tree = (isAuthenticated: boolean) => (
       <MemoryRouter>
-        <AuthContext.Provider value={{
-          isAuthenticated, isLoading: false, isAdmin: false, role: "Worker", userId: "u1",
-          mustChangePassword: false, twoFactor: true, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {}, credentialKey: null, unauthenticatedReason: null,
-          login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
-        }}>
+        <AuthContext.Provider value={authState({
+          isAuthenticated, isAdmin: false, role: "Worker", userId: "u1",
+          twoFactor: true,
+        })}>
           <RecoveryCodesProvider>
             <PasskeysAvailabilityProvider>
               <MeContext.Provider value={{ id: "u1", email: EMAIL, name: null, role: "Worker", language: null, preferredStepperUnit: null }}>

@@ -6,7 +6,8 @@ import { getAccessToken } from "../../auth/tokenStore";
 import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes } from "../../api/cluckwork";
 import type { TwoFactorStatus } from "../../api/cluckwork";
 import { ApiError, logout, setOnTokensChanged, stepUp } from "../../api/client";
-import { isSignedOut, login as signInHere, logout as endSessionHere } from "../../api/session";
+import { isSignedOut } from "../../api/sessionState";
+import { login as signInHere, logout as endSessionHere } from "../../api/session";
 import i18n from "../../i18n";
 import { t, EMAIL, freshCodes, codesDialog, deferred, renderApp, rail, skipLink, LEAVE, proveAndSubmit, toScan, confirmPending, regenerateOpen, regeneratePending, leave, backToAccount, codesShown, sessionEnds, expectNoCodesAnywhere, tabCloseAsks, setUpRecoveryCodesApp } from "../../test/recoveryCodesApp";
 

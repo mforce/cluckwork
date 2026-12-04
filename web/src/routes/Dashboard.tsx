@@ -3,13 +3,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Box, Container, Typography, useMediaQuery } from "@mui/material";
 import {
-  getProductionReport, getStock, getTwoFactorStatus, listDailyEntries, listFlocks,
+  getProductionReport, getStock, listDailyEntries, listFlocks,
 } from "../api/cluckwork";
 import type { DailyEntry, Flock, ProductionReport, StockRow } from "../api/cluckwork";
 import { ApiError } from "../api/client";
 import { useFormat } from "../farm/useFormat";
 import { FarmDate } from "../components/FarmDate";
-import { useLatestLoad } from "../components/useLatestLoad";
+import { useTwoFactorStatus } from "../auth/useTwoFactorStatus";
 import { ExpandedLayRate } from "../components/ExpandedLayRate";
 import { useAuth } from "../auth/useAuth";
 import { useFarm, useFarmToday } from "../farm/useFarm";
@@ -52,7 +52,7 @@ export function Dashboard() {
   // Reread when a code-issuing request settles, as Account's read is: a
   // confirm sent from Account can land after the user came here.
   const { settled } = useRecoveryCodesSlot();
-  const twoFactorStatus = useLatestLoad([settled], getTwoFactorStatus);
+  const twoFactorStatus = useTwoFactorStatus(settled);
   const { t } = useTranslation("dashboard");
   const fmt = useFormat();
   const { farm } = useFarm();

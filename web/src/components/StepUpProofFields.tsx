@@ -1,3 +1,4 @@
+import { useAuth } from "../auth/useAuth";
 import { useEffect, useRef } from "react";
 import type { MouseEvent, RefObject } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,7 +28,9 @@ export function ConfirmItsYou({ proof, disabled = false, ruled = true, primaryAc
 }) {
   const { t } = useTranslation("users");
   const { t: ta } = useTranslation("account");
+  const { email: tokenEmail } = useAuth();
   const me = useMe();
+  const email = tokenEmail ?? me?.email;
   return (
     <>
       {ruled && <Divider />}
@@ -35,9 +38,9 @@ export function ConfirmItsYou({ proof, disabled = false, ruled = true, primaryAc
       {proof.state.kind === "password" && (
         <p className="muted">{ta(proof.state.needsCode ? "proofHint" : "proofHintPassword")}</p>
       )}
-      {me && (
+      {email && (
         <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>
-          {t("signedInAsCaption", { email: me.email })}
+          {t("signedInAsCaption", { email })}
         </Typography>
       )}
       <StepUpProofFields
