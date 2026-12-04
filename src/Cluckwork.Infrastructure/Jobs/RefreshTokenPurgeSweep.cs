@@ -42,7 +42,7 @@ namespace Cluckwork.Infrastructure.Jobs;
 public sealed class RefreshTokenPurgeSweep(
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
-    ILogger<RefreshTokenPurgeSweep> logger)
+    ILogger<RefreshTokenPurgeSweep> logger) : IRecurringSweep
 {
     public static readonly TimeSpan PurgeGrace = TimeSpan.FromDays(1);
 

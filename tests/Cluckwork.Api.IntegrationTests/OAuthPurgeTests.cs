@@ -105,7 +105,7 @@ public sealed class OAuthPurgeTests(NoHostWorkerFactory factory) : IClassFixture
             factory.Services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<DurableJobWorker>.Instance,
             signallingLease,
-            oauthPurgeSweep: factory.Services.GetRequiredService<OAuthPurgeSweep>(),
+            sweeps: [factory.Services.GetRequiredService<OAuthPurgeSweep>()],
             pollInterval: TimeSpan.FromMilliseconds(20));
         return signallingLease.RunWorkerThroughOneIterationAsync(worker);
     }
