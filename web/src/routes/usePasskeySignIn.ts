@@ -166,6 +166,9 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
   const due = active && !busy && "due" in state ? state.due : null;
   useVisibleDeadline(due, () => void renew());
 
+  const expiresAt = active && !busy && state.kind === "ready" ? state.expiresAt : null;
+  useVisibleDeadline(expiresAt, expire, { waitForClock: true });
+
   const listen = useEffectEvent(async (current: PasskeyCeremony, signal: AbortSignal) => {
     if (!(await window.PublicKeyCredential?.isConditionalMediationAvailable?.()) || signal.aborted) return;
     const answer = await getPasskey(current, { signal, conditional: true }).catch(() => null);
@@ -179,8 +182,8 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
   // runs, as on return from a long second step.
   const fresh = state.kind === "ready" && Date.now() < state.expiresAt ? state.current : null;
 
-  const expiresAt = active && !busy && state.kind === "ready" ? (fresh === null ? 0 : state.expiresAt) : null;
-  useVisibleDeadline(expiresAt, expire, { waitForClock: true });
+  const expired = active && !busy && state.kind === "ready" && fresh === null;
+  useVisibleDeadline(expired ? 0 : null, expire);
 
   // Autofill: a conditional request on the current ceremony, aborted and
   // started again whenever the ceremony changes.

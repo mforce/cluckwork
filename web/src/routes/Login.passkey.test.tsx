@@ -1112,6 +1112,20 @@ describe("Login passkey in-flight renewal (#1487)", () => {
     expect(passkeyButton()).toBeEnabled();
   });
 
+  it("reaches expiry if the clock corrects before the post-sleep callback", async () => {
+    await readyWithFakeTimers();
+    mockStart.mockImplementationOnce(() => new Promise(() => {}));
+    await settle(RENEW_MS);
+    const beforeJump = Date.now();
+    vi.setSystemTime(beforeJump + 120_000);
+    fireEvent.change(emailField(), { target: { value: "a" } });
+    expect(passkeyButton()).toBeDisabled();
+    vi.setSystemTime(beforeJump);
+    await settle(0);
+    await settle(60_010);
+    expect(passkeyButton()).toHaveAccessibleDescription(i18n.t("auth:passkeyRenewing"));
+  });
+
   it("re-arms expiry when its timer wakes before expiresAt, and disables the button once time is reached", async () => {
     await readyWithFakeTimers();
     mockStart.mockImplementationOnce(() => new Promise(() => {}));
