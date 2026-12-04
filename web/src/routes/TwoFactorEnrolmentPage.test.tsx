@@ -1,3 +1,4 @@
+import * as blobWriter from "../lib/saveBlob";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
@@ -182,7 +183,8 @@ const shellTree = () => (
     </Route>
   </Routes>
 );
-const OWNER = { sub: "u1", role: "Admin", account_id: ACCOUNT, credential_epoch: "1" };
+const ownerEmail = "owner@example.test";
+const OWNER = { email: ownerEmail, sub: "u1", role: "Admin", account_id: ACCOUNT, credential_epoch: "1" };
 const render = (route: string, token: Record<string, unknown> = OWNER) => renderWithProviders(tree(), { route, token, me: null });
 
 const setUpScreen = () => screen.findByRole("button", { name: t("ownerSetUpAppButton") });
@@ -263,6 +265,22 @@ describe("the forced two-factor setup screen", () => {
     await settle();
     const first = requests.indexOf("GET /reports/summary");
     expect(requests.slice(first + 1).filter((r) => !ALLOWED.has(r))).toEqual([]);
+  });
+
+  it("names the signed-in Owner in mandatory setup", async () => {
+    render("/reports");
+    await press(t("ownerSetUpAppButton"), (await setUpScreen()).closest("main")!);
+    expect(within(screen.getByRole("dialog")).getByText(i18n.t("users:signedInAsCaption", { email: ownerEmail }))).toBeVisible();
+  });
+
+  it("names the signed-in Owner in the downloaded recovery codes", async () => {
+    const save = vi.spyOn(blobWriter, "saveBlob").mockImplementation(() => {});
+    render("/reports");
+    await enrol();
+    await press(t("downloadButton"), await screen.findByRole("dialog", { name: t("codesHeading") }));
+    const [blob, name] = save.mock.calls[0]!;
+    expect(name).toBe("cluckwork-recovery-codes.txt");
+    expect(await blob.text()).toBe([i18n.t("account:codesFileTitle", { email: ownerEmail }), "", ...recoveryCodes, ""].join("\n"));
   });
 
   it("enrols through step-up, the QR code and the confirm code, then shows the codes and the page asked for", async () => {

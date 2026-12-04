@@ -1,9 +1,14 @@
 import { describe, it, expect } from "vitest";
-import { currentUserHasPasskey, currentUserHasTwoFactor, currentUserId, currentUserRole, currentUserIsAdmin, currentUserMustChangePassword } from "./claims";
+import { currentCredentialKey, currentUserHasPasskey, currentUserHasTwoFactor, currentUserId, currentUserRole, currentUserIsAdmin, currentUserMustChangePassword } from "./claims";
 import { setStoredToken, setRawAccessToken } from "../test/jwt";
 
 // localStorage is reset after every test in src/test/setup.ts (single source of
 // truth) — no per-file cleanup here.
+
+it.each([{ sub: "u1" }, { credential_epoch: "1" }, {}])("requires both credential key claims: %j", (claims) => {
+  setStoredToken(claims);
+  expect(currentCredentialKey()).toBeNull();
+});
 
 describe("currentUserRole", () => {
   it("returns Worker when no token is stored", () => {

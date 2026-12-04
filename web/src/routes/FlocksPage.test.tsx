@@ -14,7 +14,7 @@ import {
 import type { BirdMovement, Flock } from "../api/cluckwork";
 import { ApiError } from "../api/client";
 import i18n from "../i18n";
-import { NO_RECORD_HISTORY, RECORD_HISTORY } from "../test/fixtures";
+import { authState, NO_RECORD_HISTORY, RECORD_HISTORY } from "../test/fixtures";
 import { cssVar } from "../test/cssVar";
 
 // Network seam only; ApiError stays real (errorMessage branches on it), and the
@@ -783,12 +783,10 @@ describe("FlocksPage role gating", () => {
   it("closes an open create dialog the instant the role demotes away from admin", async () => {
     const tree = (isAdmin: boolean) => (
       <MemoryRouter initialEntries={["/"]}>
-        <AuthContext.Provider value={{
-          isAuthenticated: true, isLoading: false, isAdmin, role: (isAdmin ? "Admin" : "Worker") as Role,
-          userId: "u1", mustChangePassword: false, twoFactor: false, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {}, credentialKey: null, unauthenticatedReason: null,
-          login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
-        }}
-        >
+        <AuthContext.Provider value={authState({
+          isAdmin, role: (isAdmin ? "Admin" : "Worker") as Role,
+          userId: "u1",
+        })}>
           <FlocksPage />
         </AuthContext.Provider>
       </MemoryRouter>

@@ -55,7 +55,7 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
   // #1281 — credentialKey: a new user or new credentials (a role change)
   // can mean the gate no longer refuses this user, so the status is read
   // again. A refresh keeps it, so a refresh alone reads nothing.
-  const { isAuthenticated, twoFactor: enrolled, credentialKey } = useAuth();
+  const { isAuthenticated, email: tokenEmail, twoFactor: enrolled, credentialKey } = useAuth();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const [flow, setFlow] = useState<Flow>(SUMMARY);
@@ -74,7 +74,8 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
   // Cancel, or a Replace that issues no codes), so the screen can move focus
   // to where the user goes back to.
   const [backToSummary, setBackToSummary] = useState(0);
-  const email = useMe()?.email ?? "";
+  const me = useMe();
+  const email = tokenEmail ?? me?.email ?? "";
 
   // #308 — a code, a key or a recovery code never outlives the session.
   useEffect(() => {

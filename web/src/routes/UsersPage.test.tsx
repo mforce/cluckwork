@@ -8,7 +8,7 @@ import { UsersPage } from "./UsersPage";
 import { Login } from "./Login";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { renderWithProviders } from "../test/renderWithProviders";
-import { farmState, NO_RECORD_HISTORY } from "../test/fixtures";
+import { authState, farmState, NO_RECORD_HISTORY } from "../test/fixtures";
 import { AuthContext } from "../auth/AuthContext";
 import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 import type { Role } from "../auth/claims";
@@ -1300,17 +1300,9 @@ describe("UsersPage change-role step-up (#308, #355)", () => {
     };
     const tree = (isAuthenticated: boolean) => (
       <MemoryRouter initialEntries={["/"]}>
-        <AuthContext.Provider value={{
-          isAuthenticated, isLoading: false, isAdmin: true, role: "Admin" as Role, userId: "u1",
-          mustChangePassword: false,
-          twoFactor: false,
-          hasPasskey: false,
-          mustEnrolTwoFactor: false,
-          setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {}, credentialKey: null,
-          unauthenticatedReason: null,
-          login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
-        }}
-        >
+        <AuthContext.Provider value={authState({
+          isAuthenticated, isAdmin: true, role: "Admin" as Role, userId: "u1",
+        })}>
           <PasskeysAvailabilityProvider>
             <MeContext.Provider value={me}>
               <FarmContext.Provider value={farmState({ farm: null })}>
@@ -3115,19 +3107,9 @@ describe("UsersPage step-up authentication (#308)", () => {
     };
     const tree = (isAuthenticated: boolean) => (
       <MemoryRouter initialEntries={["/"]}>
-        <AuthContext.Provider value={{
-          isAuthenticated, isLoading: false, isAdmin: true, role: "Admin" as Role, userId: "u1",
-          // #283 — an Owner working the Users screen is already past the
-          // first-run set-password gate.
-          mustChangePassword: false,
-          twoFactor: false,
-          hasPasskey: false,
-          mustEnrolTwoFactor: false,
-          setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {}, credentialKey: null,
-          unauthenticatedReason: null,
-          login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
-        }}
-        >
+        <AuthContext.Provider value={authState({
+          isAuthenticated, isAdmin: true, role: "Admin" as Role, userId: "u1",
+        })}>
           <PasskeysAvailabilityProvider>
             <MeContext.Provider value={me}>
               <FarmContext.Provider value={farmState({ farm: null })}>
@@ -3689,17 +3671,9 @@ describe("UsersPage abandoned-attempt success on the consolidated dialogs (#703 
     };
     const tree = (isAuthenticated: boolean) => (
       <MemoryRouter initialEntries={["/"]}>
-        <AuthContext.Provider value={{
-          isAuthenticated, isLoading: false, isAdmin: true, role: "Admin" as Role, userId: "u1",
-          mustChangePassword: false,
-          twoFactor: false,
-          hasPasskey: false,
-          mustEnrolTwoFactor: false,
-          setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {}, credentialKey: null,
-          unauthenticatedReason: null,
-          login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
-        }}
-        >
+        <AuthContext.Provider value={authState({
+          isAuthenticated, isAdmin: true, role: "Admin" as Role, userId: "u1",
+        })}>
           <PasskeysAvailabilityProvider>
             <MeContext.Provider value={me}>
               <FarmContext.Provider value={farmState({ farm: null })}>
@@ -4195,12 +4169,10 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
   it.each(table)("%s clears a typed code the instant the session ends", async (_, { open, closesOnLogout }) => {
     const tree = (isAuthenticated: boolean) => (
       <MemoryRouter initialEntries={["/"]}>
-        <AuthContext.Provider value={{
-          isAuthenticated, isLoading: false, isAdmin: true, role: "Admin" as Role, userId: "u1",
-          mustChangePassword: false, twoFactor: true, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {}, credentialKey: null, unauthenticatedReason: null,
-          login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
-        }}
-        >
+        <AuthContext.Provider value={authState({
+          isAuthenticated, isAdmin: true, role: "Admin" as Role, userId: "u1",
+          twoFactor: true,
+        })}>
           <PasskeysAvailabilityProvider>
             <MeContext.Provider value={{
               id: "u1", email: "test@farm.local", name: null, role: "Admin", language: null, preferredStepperUnit: null,

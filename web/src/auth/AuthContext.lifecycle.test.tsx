@@ -39,9 +39,12 @@ const mockRestoreSession = vi.mocked(restoreSession);
 const mockSetOnEnrolmentRequired = vi.mocked(setOnTwoFactorEnrolmentRequired);
 
 function Probe() {
+  const { email, credentialKey } = useAuth();
   const { role, isAdmin, isAuthenticated, mustChangePassword, twoFactor, hasPasskey, mustEnrolTwoFactor, userId, login, completeSecondFactor, passkeyLogin, logout } = useAuth();
   return (
     <div>
+      <output data-testid="email">{email ?? "null"}</output>
+      <output data-testid="key">{credentialKey ?? "null"}</output>
       <span data-testid="role">{role}</span>
       <span data-testid="admin">{String(isAdmin)}</span>
       <span data-testid="auth">{String(isAuthenticated)}</span>
@@ -69,6 +72,19 @@ beforeEach(() => {
 });
 
 describe("AuthProvider lifecycle", () => {
+  it.each(["logout", "unauthenticated"])("resets every token claim on %s", async (end) => {
+    setStoredToken({ sub: "u1", role: "Admin", email: "owner@example.test", credential_epoch: "2",
+      must_change_password: "true", two_factor: "true", passkey: "true" });
+    renderAuth();
+    expect(screen.getByTestId("key")).toHaveTextContent("u1:2");
+    if (end === "logout") await act(async () => { fireEvent.click(screen.getByText("logout")); });
+    else await act(async () => mockSetOnUnauthenticated.mock.calls[0]![0]!());
+    for (const id of ["email", "key", "user-id"]) expect(screen.getByTestId(id)).toHaveTextContent("null");
+    expect(screen.getByTestId("role")).toHaveTextContent("Worker");
+    for (const id of ["admin", "pending-pw", "two-factor", "has-passkey"])
+      expect(screen.getByTestId(id)).toHaveTextContent("false");
+  });
+
   it("awaits login, then derives role from the STORED token (not the response)", async () => {
     // Deferred so we can prove auth does not flip until login resolves, and use a
     // SALES token so the test fails if login hard-coded Admin/true instead of
