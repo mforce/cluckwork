@@ -127,7 +127,7 @@ function useStepUpProofCore({
       return answer;
     } catch (err) {
       if (controller.signal.aborted || proveGenRef.current !== startedGen) return null;
-      if (isProblem(err, "Passkeys.Off", 404)) {
+      if (isProblem(err, PROBLEM_TITLES.passkeysOff, 404)) {
         onPasskeysOff();
         return null;
       }
@@ -173,7 +173,7 @@ export function useStepUpProof(options: StepUpProofOptions): StepUpProofHandle {
       return grant.token;
     } catch (err) {
       if (proveGenRef.current !== startedGen) return null;
-      if ("passkey" in input && isProblem(err, "Passkeys.Off", 404)) {
+      if ("passkey" in input && isProblem(err, PROBLEM_TITLES.passkeysOff, 404)) {
         onPasskeysOff();
         return null;
       }

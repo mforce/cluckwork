@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { Alert, Box, Button, IconButton, Stack, TextField, Typography } from "@mui/material";
 import { useAuth } from "../auth/useAuth";
-import { PROBLEM_TITLES, isProblem, CREDENTIALS_SUPERSEDED, FARM_SUSPENDED } from "../api/client";
+import { PROBLEM_TITLES, isProblem, CREDENTIALS_SUPERSEDED } from "../api/client";
 import type { SecondFactor } from "../api/client";
 import { AuthShell } from "../components/AuthShell";
 import { BusyButton } from "../components/BusyButton";
@@ -24,7 +24,6 @@ import { usePasskeySignIn } from "./usePasskeySignIn";
 interface LocationState {
   from?: { pathname: string; search?: string };
 }
-
 
 export function Login() {
   const { t } = useTranslation("auth");
@@ -132,7 +131,7 @@ export function Login() {
     // mid-shift lands here already signed out. Without this branch the page is
     // a blank form until they submit a second time. Reuses the same
     // auth:farmSuspended copy the login POST path renders.
-    else if (unauthenticatedReason === FARM_SUSPENDED)
+    else if (unauthenticatedReason === PROBLEM_TITLES.farmSuspended)
       setError(t("farmSuspended"));
   }, [t, unauthenticatedReason]);
 
@@ -181,6 +180,8 @@ export function Login() {
         // exists (PR #363 review). They see this notice too; it is still true
         // that there is no administrator, which is why the copy says exactly
         // that and no more.
+        // AuthEndpoints.NoOwnerProvisionedCode signals missing setup on a 401.
+        // A response with another status can reuse the title without triggering setup.
         const noOwner = isProblem(err, PROBLEM_TITLES.noOwnerProvisioned, 401);
         setNeedsSetup(noOwner);
         setError(noOwner ? null : messageFor(err));

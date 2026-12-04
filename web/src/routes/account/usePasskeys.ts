@@ -200,7 +200,7 @@ export function usePasskeys() {
     if (!chosen) return;
     await run("create", async (current) => {
       const notePasskeysOff = (err: unknown): never => {
-        if (isProblem(err, "Passkeys.Off", 404)) recordOff();
+        if (isProblem(err, PROBLEM_TITLES.passkeysOff, 404)) recordOff();
         throw err;
       };
       abortCreate();

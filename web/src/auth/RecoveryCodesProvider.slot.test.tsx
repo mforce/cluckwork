@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, renderHook, screen } from "@testing-library/react";
-import { RecoveryCodesProvider, useRecoveryCodesSlot } from "../../auth/RecoveryCodesProvider";
-import { logout } from "../../api/session";
+import { RecoveryCodesProvider, useRecoveryCodesSlot } from "./RecoveryCodesProvider";
+import { logout } from "../api/session";
 
 // #1277 — the slot's own contract, below the UI that disables its triggers:
 // while a set is held, saved or not, no new request may start.
 const auth = vi.hoisted(() => ({ isAuthenticated: true }));
-vi.mock("../../auth/useAuth", () => ({ useAuth: () => auth }));
+vi.mock("./useAuth", () => ({ useAuth: () => auth }));
 
 beforeEach(() => { auth.isAuthenticated = true; });
 

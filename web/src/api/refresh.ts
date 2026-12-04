@@ -125,7 +125,8 @@ async function executeRefresh(generation: number, signal?: AbortSignal): Promise
     // the next refresh omits X-Cluckwork-Account, the bootstrap path runs, and
     // a tab that KNOWS its farm adopts whatever cookie the server picks.
     // Keeping the binding makes the next refresh name the farm again and fail
-    // closed instead.
+    // closed instead. On FarmSelectionRequired the login farm picker supplies
+    // the missing selector on the next sign-in (#532).
     if (err instanceof ApiError && err.status === 401
         && (err.title === PROBLEM_TITLES.sessionChanged || err.title === PROBLEM_TITLES.farmSelectionRequired)) {
       endSession(err);

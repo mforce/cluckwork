@@ -1,8 +1,6 @@
-import { PROBLEM_TITLES, ApiError, FARM_SUSPENDED } from "../api/client";
+import { PROBLEM_TITLES, ApiError } from "../api/client";
 import { PasskeyBrowserError } from "../auth/passkey";
 import i18n from "../i18n";
-
-export const PASSKEYS_OFF = "Passkeys.Off";
 
 // MODULE-LEVEL — called from the sign-in pages' catch handlers, not from render, so the
 // useTranslation hook is not in scope here. The imperative i18n singleton
@@ -11,11 +9,11 @@ export const PASSKEYS_OFF = "Passkeys.Off";
 export function messageFor(err: unknown): string {
   if (err instanceof PasskeyBrowserError) return err.message;
   if (err instanceof ApiError) {
-    if (err.title === PROBLEM_TITLES.passkeyRefused || err.title === PASSKEYS_OFF) return err.message;
+    if (err.title === PROBLEM_TITLES.passkeyRefused || err.title === PROBLEM_TITLES.passkeysOff) return err.message;
     // #532 — ahead of the generic 401 below, which would otherwise report a
     // suspended farm or a mistyped farm code as a bad password.
     if (err.title === PROBLEM_TITLES.unknownFarmCode) return i18n.t("auth:unknownFarmCode");
-    if (err.title === FARM_SUSPENDED) return i18n.t("auth:farmSuspended");
+    if (err.title === PROBLEM_TITLES.farmSuspended) return i18n.t("auth:farmSuspended");
     if (err.status === 401) return i18n.t("auth:invalidCredentials");
     // Rate limited (#143) — too many attempts from this address.
     if (err.status === 429) return i18n.t("auth:tooManyAttempts");

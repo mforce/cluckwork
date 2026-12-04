@@ -24,7 +24,7 @@ export function secondFactorMessage(err: ApiError, authenticator = false): strin
     case PROBLEM_TITLES.secondFactorThrottled: return throttled(err.retryAfterSeconds);
     case PROBLEM_TITLES.stepUpRetry: return i18n.t("auth:stepUpRetry");
     case PROBLEM_TITLES.passkeyRefused: return i18n.t("errors:Auth.PasskeyRefused");
-    case "Passkeys.Off": return i18n.t("errors:Passkeys.Off");
+    case PROBLEM_TITLES.passkeysOff: return i18n.t("errors:Passkeys.Off");
     default: return null;
   }
 }

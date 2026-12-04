@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Button, Stack, TextField, Typography,
 } from "@mui/material";
-import { changePassword, isProblem } from "../../api/client";
+import { changePassword, isProblem, PROBLEM_TITLES } from "../../api/client";
 import { useAuth } from "../../auth/useAuth";
 import { BusyButton } from "../../components/BusyButton";
 import { SecondFactorCodeField } from "../../components/SecondFactorCodeField";
@@ -97,7 +97,7 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
         setConfirm("");
         proof.reset();
       } catch (err) {
-        if (isPasskey && isProblem(err, "Passkeys.Off", 404)) {
+        if (isPasskey && isProblem(err, PROBLEM_TITLES.passkeysOff, 404)) {
           onPasskeysOff();
           return;
         }
