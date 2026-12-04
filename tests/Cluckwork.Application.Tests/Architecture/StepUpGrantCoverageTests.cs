@@ -1,9 +1,8 @@
-using System.Reflection;
+using System.Text.Json;
 using Cluckwork.Application.Tests.TenantBypass;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.MSBuild;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace Cluckwork.Application.Tests.Architecture;
@@ -17,37 +16,80 @@ public sealed class StepUpGrantCoverageTests
     private static Compilation Production => PasskeyOwnershipTests.Compilations.Value.Infrastructure;
 
     [Fact]
-    public async Task EveryTokenBearingAccessMethodDefersWorkUntilValidationSucceeds()
+    public void EveryTokenBearingAccessMethodDefersWorkUntilValidationSucceeds()
     {
+        var (infrastructure, dependents) = PasskeyOwnershipTests.Compilations.Value;
         const string application = "Cluckwork.Application";
         var src = Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)!, "src");
-        var configuration = typeof(StepUpGrantCoverageTests).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
-        using var workspace = MSBuildWorkspace.Create(new Dictionary<string, string> { ["Configuration"] = configuration });
-        var names = CompatibilityExceptionScanner.ProjectsReferencing(src, application).Prepend(application).ToList();
-        foreach (var name in names)
-            if (!workspace.CurrentSolution.Projects.Any(p => p.AssemblyName == name))
-                await workspace.OpenProjectAsync(Path.Combine(src, name, name + ".csproj"));
-
-        var projects = new List<Compilation>();
-        foreach (var name in names)
+        var projects = dependents.Select(p => WithRestoredPackageReferences(src, p)).Prepend(infrastructure).ToDictionary(c => c.AssemblyName!);
+        foreach (var project in CompatibilityExceptionScanner.ProjectsReferencing(src, application).Prepend(application))
+            if (!projects.ContainsKey(project))
+                projects.Add(project, CompatibilityExceptionScanner.Compile(project,
+                    GuardScanner.EnumerateSourceFiles(Path.Combine(src, project)).Select(CompatibilityExceptionScanner.Parse),
+                    CompatibilityExceptionScanner.ImplicitUsings, CompatibilityExceptionScanner.References(project)));
+        foreach (var project in projects.Values)
         {
-            var loaded = workspace.CurrentSolution.Projects.Single(p => p.AssemblyName == name);
-            var project = (await loaded.GetCompilationAsync())!;
-            projects.Add(project);
-            var errors = project.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+            // Compile adds a pathless implicit-usings tree, even if no production files were found.
+            Assert.Contains(project.SyntaxTrees, tree => !string.IsNullOrEmpty(tree.FilePath));
+            var errors = project.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
+                .Where(d => InDiscoverySyntax(d) || (project.AssemblyName, d.Id) switch
+                {
+                    (application or "Cluckwork.Api", "CS8795") => false, // Source generators supply partial implementations.
+                    ("Cluckwork.Api", "CS8805") => false, // Compile models the top-level API program as a library.
+                    _ => true
+                }).ToList();
             Assert.True(errors.Count == 0, $"{project.AssemblyName} failed to bind:{Environment.NewLine}{string.Join(Environment.NewLine, errors)}");
         }
-        var (methods, missing) = Candidates([.. projects]);
+        var (methods, missing) = Candidates([.. projects.Values]);
         Assert.True(missing.Count == 0, "Missing Access implementations:" + Environment.NewLine + string.Join(Environment.NewLine, missing));
         Assert.True(methods.Count >= 16, $"Only {methods.Count} gated methods found.");
         var ungated = methods.Where(entry => !Gated(entry)).Select(e => $"{e.Method.ContainingType.Name}.{e.Method.Name}").Order().ToList();
         Assert.True(ungated.Count == 0, "Ungated step-up Access methods:" + Environment.NewLine + string.Join(Environment.NewLine, ungated));
 
-        var infrastructure = projects.Single(p => p.AssemblyName == CompatibilityExceptionScanner.SemanticProject);
         var extensions = infrastructure.GetTypeByMetadataName(Identity + "StepUpGrantExtensions")!;
         var gates = extensions.GetMembers("WithGrantAsync").OfType<IMethodSymbol>().ToList();
         Assert.Equal(2, gates.Count);
         Assert.All(gates, gate => Assert.True(ValidGrantBody(infrastructure, gate), gate.ToDisplayString()));
+    }
+
+    // Dependents use packages the Application test host does not load. CI restores their compile assets before this suite.
+    private static Compilation WithRestoredPackageReferences(string src, Compilation project)
+    {
+        using var stream = File.OpenRead(Path.Combine(src, project.AssemblyName!, "obj", "project.assets.json"));
+        using var assets = JsonDocument.Parse(stream);
+        var root = assets.RootElement;
+        var target = root.GetProperty("targets").EnumerateObject().Single(t => !t.Name.Contains('/')).Value;
+        var folders = root.GetProperty("packageFolders").EnumerateObject().Select(f => f.Name).ToArray();
+        var libraries = root.GetProperty("libraries");
+        var packageNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var references = new List<MetadataReference>();
+        foreach (var library in target.EnumerateObject())
+        {
+            if (library.Value.GetProperty("type").GetString() != "package" || !library.Value.TryGetProperty("compile", out var compile))
+                continue;
+            var directory = libraries.GetProperty(library.Name).GetProperty("path").GetString()!;
+            foreach (var asset in compile.EnumerateObject())
+                if (asset.Name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) && packageNames.Add(Path.GetFileName(asset.Name)))
+                    references.Add(MetadataReference.CreateFromFile(folders.Select(f => Path.Combine(f, directory, asset.Name)).First(File.Exists)));
+        }
+        return project.WithReferences(project.References.Where(r => r is not PortableExecutableReference pe
+            || !packageNames.Contains(Path.GetFileName(pe.FilePath)!)).Concat(references));
+    }
+
+    private static bool InDiscoverySyntax(Diagnostic diagnostic) =>
+        diagnostic.Location.SourceTree?.GetRoot().FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true)
+            .AncestorsAndSelf().Any(node => node is BaseListSyntax or ParameterListSyntax or TypeParameterConstraintClauseSyntax) == true;
+
+    [Fact]
+    public void DiscoveryDiagnosticsIncludeBaseListsParametersAndConstraints()
+    {
+        const string source = "class Probe<T> : MissingBase where T : MissingConstraint { void M(MissingParameter p) { MissingCall(); } }";
+        var tree = CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions);
+        var errors = Production.AddSyntaxTrees(tree).GetSemanticModel(tree).GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        Assert.Equal(4, errors.Count);
+        Assert.Equal(["MissingBase", "MissingConstraint", "MissingParameter"],
+            errors.Where(InDiscoverySyntax).Select(d => tree.GetText().ToString(d.Location.SourceSpan)).Order());
     }
 
     private sealed record Entry(Compilation Compilation, IMethodSymbol Method, IParameterSymbol Token, IPropertySymbol? Property, bool Consume);
