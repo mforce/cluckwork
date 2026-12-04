@@ -62,7 +62,7 @@ Each row states what its check fails on, which can be narrower than the prose ru
 
 | Check fails on | Enforced by | Runs in |
 |---|---|---|
-| A table with owned Money or currency-related property or column names lacks a registered source or a current exclusion, or source entities or priorities repeat or lose the established relative order | `CurrencyBoundRowSourceModelTests`, real EF model and module registrations | API integration test project, offline |
+| A table with owned Money or currency-related property or column names lacks a registered source or a current exclusion, a source is registered outside its owning module, or source entities or priorities repeat or lose the established relative order (#1488) | `CurrencyBoundRowSourceModelTests`, real EF model and module registrations | API integration test project, offline |
 | A React hook rule or floating-promise violation in `web/src/**/*.{ts,tsx}` outside the frozen suppressions (#1155) | ESLint, `web/lint/eslint.config.js`; `web/lint/eslint-suppressions.json` | `npm run lint`, CI `web` |
 | An `await` or `.then` inside a `useEffect` in non-test files under `web/src/routes` or `web/src/components`, outside the suppressions; use `useLatestLoad` or `usePagedList` instead (#1190) | ESLint `no-restricted-syntax`, same config | `npm run lint`, CI `web` |
 | An assignment of `false` to a `.current` property inside the function a `useEffect` returns, in `web/src/**/*.{ts,tsx}`; clear a flag that async continuations read in a `useLayoutEffect` cleanup instead (#1395) | ESLint `no-restricted-syntax`, same config | `npm run lint`, CI `web` |

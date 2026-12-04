@@ -1,5 +1,9 @@
 using System.Text.RegularExpressions;
 using Cluckwork.Api.Hosting.Modules;
+using Cluckwork.Api.Modules.Commerce;
+using Cluckwork.Api.Modules.Farm;
+using Cluckwork.Api.Modules.Finance;
+using Cluckwork.Api.Modules.GeneralInventory;
 using Cluckwork.Application.Modules.Farm.Accounts;
 using Cluckwork.Domain.Common;
 using Cluckwork.Domain.Modules.Commerce.Catalog;
@@ -19,6 +23,35 @@ namespace Cluckwork.Api.IntegrationTests;
 public sealed class CurrencyBoundRowSourceModelTests
 {
     [Fact]
+    public void OnlyOwningModulesRegisterCurrencySources()
+    {
+        var configuration = new ConfigurationBuilder().Build();
+        Assert.Empty(Sources(new ServiceCollection().AddFarmModule(configuration)));
+
+        (string Module, IServiceCollection Services)[] modules = [
+            ("Commerce", new ServiceCollection().AddCommerceModule()),
+            ("Finance", new ServiceCollection().AddFinanceModule()),
+            ("GeneralInventory", new ServiceCollection().AddGeneralInventoryModule()),
+        ];
+        var ownedSources = new List<Type>();
+        foreach (var (module, services) in modules)
+        {
+            foreach (var source in Sources(services))
+            {
+                Assert.StartsWith($"Cluckwork.Infrastructure.Modules.{module}.", source.Namespace);
+                ownedSources.Add(source);
+            }
+        }
+
+        var allSources = Sources(new ServiceCollection().AddCluckworkModules(configuration));
+        Assert.Equal(ownedSources.OrderBy(t => t.FullName), allSources.OrderBy(t => t.FullName));
+
+        static IEnumerable<Type> Sources(IServiceCollection services) =>
+            services.Where(d => d.ServiceType == typeof(ICurrencyBoundRowSource))
+                .Select(d => Assert.IsAssignableFrom<Type>(d.ImplementationType));
+    }
+
+    [Fact]
     public void RegisteredSourcesCoverTheCurrencyBearingTablesInProbeOrder()
     {
         var services = new ServiceCollection();
@@ -31,7 +64,7 @@ public sealed class CurrencyBoundRowSourceModelTests
         var model = scope.ServiceProvider.GetRequiredService<AppDbContext>().Model;
         var sources = scope.ServiceProvider.GetServices<ICurrencyBoundRowSource>().OrderBy(s => s.ProbeOrder).ToArray();
         var candidates = CurrencyProperties(model).ToHashSet();
-        Assert.True(candidates.Select(p => p.Entity).Distinct().Count() >= 10);
+        var candidateCount = candidates.Select(p => p.Entity).Distinct().Count();
 
         // Farm settings describe the selected denomination. TotalEggs is a count.
         (Type Entity, string Property)[] exceptions = [
@@ -50,6 +83,8 @@ public sealed class CurrencyBoundRowSourceModelTests
             && fk.Properties.Select(p => p.Name).SequenceEqual([nameof(SalesOrderItem.SalesOrderId)]));
         Assert.Contains(typeof(SalesOrder), entities);
         Assert.True(entities.Remove(typeof(SalesOrderItem)));
+
+        Assert.True(candidateCount >= 10, $"Currency model walk found {candidateCount} candidate entities; expected at least 10.");
 
         var registered = sources.Select(s => s.EntityType).ToArray();
         Assert.Distinct(registered);
