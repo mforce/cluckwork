@@ -244,6 +244,16 @@ describe("stepUpProofCallers", () => {
     )).toEqual({ sites: ["DirectStartPage"], violations: [] });
   }, 20_000);
 
+  it.each([
+    "({ prove: run } = proof)",
+    "({ nested: { assertPasskey: run } } = proof)",
+    "({ [key]: run } = proof)",
+    "for ({ prove: run } of proofs) run()",
+  ])("refuses assigning an action to an existing variable through %s", (assignment) => {
+    const { violations } = stepUpActions(`function f() { let run; ${assignment}; }`, CALLER_FILE);
+    expect(violations).toHaveLength(1);
+  });
+
   it("walks every .prove( and .assertPasskey( action keyed by file:function, supports EXCLUDED, and pins the exact production list", () => {
     const relFake = "routes/users/useFake.ts";
     const propPassed = stepUpActions(

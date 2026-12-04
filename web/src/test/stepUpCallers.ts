@@ -183,22 +183,43 @@ export function actionInventory(project: ReferenceProject, file: string): StepUp
   const result: StepUpActionWalk = { sites: [], assertPasskeySites: [], violations: [] };
   const bindings = new Map<ts.Node, string>();
   const fail = (node: ts.Node, reason: string) => result.violations.push(`${line(node)}: ${reason}`);
-  walk(tree, (node) => {
-    if (!ts.isBindingElement(node) || !ts.isObjectBindingPattern(node.parent) || !node.name) return;
-    const key = node.propertyName ?? node.name;
-    const literal = ts.isComputedPropertyName(key) ? key.expression : key;
-    if (ts.isComputedPropertyName(key) && !ts.isStringLiteralLikeNode(literal)) {
+  function actionKey(key: ts.Node) {
+    if (ts.isComputedPropertyName(key)) {
+      if (ts.isStringLiteralLikeNode(key.expression)) return key.expression.text;
       fail(key, "computed destructuring key");
-      return;
+    } else if (ts.isStringLiteralLikeNode(key) || ts.isIdentifier(key)) {
+      return key.text;
     }
-    if (!ts.isIdentifier(literal) && !ts.isStringLiteralLikeNode(literal)) return;
-    if (!ACTION_NAMES.has(literal.text) || (file === proof && literal.text === "assertPasskey")) return;
+    return undefined;
+  }
+
+  // Assignment patterns reuse object/array literal nodes in the TypeScript tree.
+  function checkAssignedActions(pattern: ts.Node) {
+    if (ts.isBinaryExpression(pattern) && pattern.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      checkAssignedActions(pattern.left);
+    } else if (ts.isArrayLiteralExpression(pattern)) {
+      pattern.elements.forEach(checkAssignedActions);
+    } else if (ts.isObjectLiteralExpression(pattern)) {
+      for (const prop of pattern.properties) {
+        if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) continue;
+        const name = actionKey(prop.name);
+        if (name && ACTION_NAMES.has(name)) fail(prop.name, `assigned action ${name}`);
+        if (ts.isPropertyAssignment(prop)) checkAssignedActions(prop.initializer);
+      }
+    }
+  }
+  walk(tree, (node) => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) checkAssignedActions(node.left);
+    if (ts.isForOfStatement(node) || ts.isForInStatement(node)) checkAssignedActions(node.initializer);
+    if (!ts.isBindingElement(node) || !ts.isObjectBindingPattern(node.parent) || !node.name) return;
+    const name = actionKey(node.propertyName ?? node.name);
+    if (!name || !ACTION_NAMES.has(name) || (file === proof && name === "assertPasskey")) return;
     if (!ts.isIdentifier(node.name)) {
       fail(node, "non-identifier action binding");
       return;
     }
     for (const ref of project.referencesTo(node.name)) {
-      if (ref !== node.name) bindings.set(ref, literal.text);
+      if (ref !== node.name) bindings.set(ref, name);
     }
   });
   walk(tree, (node) => {
