@@ -6,4 +6,5 @@ export type { LoginOutcome, StepUpInput, SecondFactor, PasskeyCeremony, PasskeyA
 export { adoptingWrite } from "./adoptingWrite";
 export { currentSessionGeneration, isSessionLive, isSignedOut, setOnUnauthenticated, setOnTokensChanged, setOnTwoFactorEnrolmentRequired } from "./sessionState";
 export { getLastTraceId } from "./trace";
-export { ApiError, CREDENTIALS_SUPERSEDED, isCredentialsSuperseded, isProblem } from "./errors";
+export { ApiError, CREDENTIALS_SUPERSEDED, isCredentialsSuperseded } from "./errors";
+export { isProblem, PROBLEM_TITLES } from "./problemTitles";

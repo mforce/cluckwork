@@ -1,3 +1,4 @@
+import { PROBLEM_TITLES } from "./problemTitles";
 import { getAccessToken, setAccessToken, clearAccessToken, bindAccount, getBoundAccountId } from "../auth/tokenStore";
 import { accountIdFromToken } from "../auth/claims";
 import { announceSessionChange } from "../auth/sessionSignal";
@@ -9,14 +10,6 @@ import { withAuthCookieLock, REFRESH_TIMEOUT_MS } from "./authCookieLock";
 import { newId } from "../lib/ids";
 import { rawBlob } from "./request";
 import type { HeldAuthCookieLock } from "./authCookieLock";
-
-const SESSION_CHANGED_TITLE = "Auth.SessionChanged";
-// #532 — the server's distinct code for "several per-farm cookies are present
-// and the caller named none" (the bootstrap-without-a-header path). The SPA
-// treats it like any other terminal 401: clear the tab's session and send the
-// user to login, whose farm-code field handles it (the farm picker is #535's
-// job).
-const FARM_SELECTION_REQUIRED_TITLE = "Auth.FarmSelectionRequired";
 
 // #532 round 8 — a REFUSED adoption (cross-farm guard) is a distinct failure
 // mode from an obsolete generation, a network error, or a rate limit. The
@@ -134,7 +127,7 @@ async function executeRefresh(generation: number, signal?: AbortSignal): Promise
     // Keeping the binding makes the next refresh name the farm again and fail
     // closed instead.
     if (err instanceof ApiError && err.status === 401
-        && (err.title === SESSION_CHANGED_TITLE || err.title === FARM_SELECTION_REQUIRED_TITLE)) {
+        && (err.title === PROBLEM_TITLES.sessionChanged || err.title === PROBLEM_TITLES.farmSelectionRequired)) {
       endSession(err);
     }
     if (err instanceof RefreshAdoptionRefusedError) {
@@ -326,8 +319,6 @@ export async function apiFetch<T>(
   });
 }
 
-const TWO_FACTOR_ENROLMENT_REQUIRED = "Auth.TwoFactorEnrolmentRequired";
-
 // Clears this tab's session, tells the app why, and rethrows the 401 that
 // showed it was over. #1398 — the other tabs hear it only when the server
 // refused a session this tab held: a refused first refresh at load ended
@@ -352,7 +343,7 @@ async function sendWithRefresh<T>(
   const send = (bearer: string) => {
     const generation = session.generation;
     return sendOnce(bearer).catch((err: unknown) => {
-      if (err instanceof ApiError && err.status === 403 && err.title === TWO_FACTOR_ENROLMENT_REQUIRED
+      if (err instanceof ApiError && err.status === 403 && err.title === PROBLEM_TITLES.twoFactorEnrolmentRequired
         && generation === session.generation)
         onTwoFactorEnrolmentRequired?.();
       throw err;

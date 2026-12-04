@@ -1,3 +1,4 @@
+import { PROBLEM_TITLES } from "./problemTitles";
 // #532 — the per-farm refresh cookie makes the round-6 cross-tab bootstrap
 // broadcast unnecessary: a login writes ONLY its own farm's cookie, so the
 // other tabs' cookies are no longer invalidated by it. The BroadcastChannel
@@ -18,11 +19,11 @@ import { apiPost } from "./refresh";
 
 // #1274 decision 10 — an enrolled user's correct password answers 401 with
 // this title and a challenge for the code step.
-export const SECOND_FACTOR_REQUIRED = "Auth.SecondFactorRequired";
+export const SECOND_FACTOR_REQUIRED = PROBLEM_TITLES.secondFactorRequired;
 
 // #532 — a suspended farm's answer at the password step, the code step, and
 // when a session is torn down.
-export const FARM_SUSPENDED = "Auth.FarmSuspended";
+export const FARM_SUSPENDED = PROBLEM_TITLES.farmSuspended;
 
 // #1285 — the proofs the pending 401's `secondFactors` names (record 1282).
 export type SecondFactor = "authenticator" | "passkey";

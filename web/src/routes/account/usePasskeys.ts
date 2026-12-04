@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { isProblem, refreshTokens } from "../../api/client";
+import { PROBLEM_TITLES, isProblem, refreshTokens } from "../../api/client";
 import { registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
 import { currentUserHasPasskey } from "../../auth/claims";
 import { createPasskey, passkeysSupported } from "../../auth/passkey";
@@ -157,7 +157,7 @@ export function usePasskeys() {
         return;
       }
       await removePasskey(target.passkey.id, grant).catch((err: unknown) => {
-        if (!isProblem(err, 409, "Auth.LastFactor")) throw err;
+        if (!isProblem(err, PROBLEM_TITLES.lastFactor, 409)) throw err;
         throw new Error(i18n.t(passkeysOff ? "account:passkeyLastFactorOff" : "account:passkeyLastFactor"));
       });
       if (!current()) return;
@@ -200,7 +200,7 @@ export function usePasskeys() {
     if (!chosen) return;
     await run("create", async (current) => {
       const notePasskeysOff = (err: unknown): never => {
-        if (isProblem(err, 404, "Passkeys.Off")) recordOff();
+        if (isProblem(err, "Passkeys.Off", 404)) recordOff();
         throw err;
       };
       abortCreate();

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { Alert, Box, Button, IconButton, Stack, TextField, Typography } from "@mui/material";
 import { useAuth } from "../auth/useAuth";
-import { ApiError, CREDENTIALS_SUPERSEDED, FARM_SUSPENDED } from "../api/client";
+import { PROBLEM_TITLES, isProblem, CREDENTIALS_SUPERSEDED, FARM_SUSPENDED } from "../api/client";
 import type { SecondFactor } from "../api/client";
 import { AuthShell } from "../components/AuthShell";
 import { BusyButton } from "../components/BusyButton";
@@ -25,26 +25,6 @@ interface LocationState {
   from?: { pathname: string; search?: string };
 }
 
-// #283 follow-up — the error code a failed sign-in carries when the default
-// account has no Owner. Mirrors AuthEndpoints.NoOwnerProvisionedCode; it
-// rides the ProblemDetails `title`, which parseError puts on ApiError.title.
-const NO_OWNER_PROVISIONED = "Auth.NoOwnerProvisioned";
-const ACCOUNT_DISABLED = "Auth.AccountDisabled";
-// #532 — several per-farm cookies, no selector: the tab was torn down and the
-// user lands here to pick a farm and sign in (the picker lands below).
-const FARM_SELECTION_REQUIRED = "Auth.FarmSelectionRequired";
-
-// Matched on the code, never on the message: the copy is translated and the
-// server's English detail is not what identifies the case.
-//
-// The status is checked too. This is a 401 like any other sign-in failure, and
-// pinning that keeps the branch from firing on some future non-401 response
-// that happens to reuse the title.
-function isNoOwnerProvisioned(err: unknown): boolean {
-  return err instanceof ApiError
-    && err.status === 401
-    && err.title === NO_OWNER_PROVISIONED;
-}
 
 export function Login() {
   const { t } = useTranslation("auth");
@@ -140,12 +120,12 @@ export function Login() {
   useEffect(() => {
     if (unauthenticatedReason === CREDENTIALS_SUPERSEDED)
       setError(t("credentialsSuperseded"));
-    else if (unauthenticatedReason === ACCOUNT_DISABLED)
+    else if (unauthenticatedReason === PROBLEM_TITLES.accountDisabled)
       setError(t("accountDisabled"));
     // #532 — torn down because this browser holds several farms' sessions and
     // the tab could not name one. The form's farm-code field IS the picker for
     // now; the dedicated picker is #535.
-    else if (unauthenticatedReason === FARM_SELECTION_REQUIRED)
+    else if (unauthenticatedReason === PROBLEM_TITLES.farmSelectionRequired)
       setError(t("farmSelectionRequired"));
     // #532 — apiFetch tears a session down and preserves the 401 title when a
     // SUSPENSION is the reason (AuthContext stores it), so a user kicked out
@@ -201,7 +181,7 @@ export function Login() {
         // exists (PR #363 review). They see this notice too; it is still true
         // that there is no administrator, which is why the copy says exactly
         // that and no more.
-        const noOwner = isNoOwnerProvisioned(err);
+        const noOwner = isProblem(err, PROBLEM_TITLES.noOwnerProvisioned, 401);
         setNeedsSetup(noOwner);
         setError(noOwner ? null : messageFor(err));
       }

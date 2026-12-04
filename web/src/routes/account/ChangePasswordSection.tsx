@@ -97,7 +97,7 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
         setConfirm("");
         proof.reset();
       } catch (err) {
-        if (isPasskey && isProblem(err, 404, "Passkeys.Off")) {
+        if (isPasskey && isProblem(err, "Passkeys.Off", 404)) {
           onPasskeysOff();
           return;
         }

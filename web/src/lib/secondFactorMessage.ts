@@ -1,4 +1,4 @@
-import type { ApiError } from "../api/client";
+import { PROBLEM_TITLES, type ApiError } from "../api/client";
 import i18n from "../i18n";
 
 export const isAuthenticatorCode = (typed = "") => /^\d{6}$/.test(typed.replace(/ /g, ""));
@@ -18,12 +18,12 @@ export class IncorrectAuthenticatorCodeError extends Error {
 // code step, step-up and change-password. Null for any other error.
 export function secondFactorMessage(err: ApiError, authenticator = false): string | null {
   switch (err.title) {
-    case "Auth.SecondFactorRequired": return i18n.t("auth:secondFactorRequired");
-    case "Auth.SecondFactorIncorrect": return incorrectCodeMessage(authenticator);
-    case "Auth.SecondFactorKeyUnavailable": return i18n.t("auth:secondFactorKeyUnavailable");
-    case "Auth.SecondFactorThrottled": return throttled(err.retryAfterSeconds);
-    case "Auth.StepUpRetry": return i18n.t("auth:stepUpRetry");
-    case "Auth.PasskeyRefused": return i18n.t("errors:Auth.PasskeyRefused");
+    case PROBLEM_TITLES.secondFactorRequired: return i18n.t("auth:secondFactorRequired");
+    case PROBLEM_TITLES.secondFactorIncorrect: return incorrectCodeMessage(authenticator);
+    case PROBLEM_TITLES.secondFactorKeyUnavailable: return i18n.t("auth:secondFactorKeyUnavailable");
+    case PROBLEM_TITLES.secondFactorThrottled: return throttled(err.retryAfterSeconds);
+    case PROBLEM_TITLES.stepUpRetry: return i18n.t("auth:stepUpRetry");
+    case PROBLEM_TITLES.passkeyRefused: return i18n.t("errors:Auth.PasskeyRefused");
     case "Passkeys.Off": return i18n.t("errors:Passkeys.Off");
     default: return null;
   }

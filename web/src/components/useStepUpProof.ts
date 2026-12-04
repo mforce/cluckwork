@@ -1,6 +1,6 @@
 import { IncorrectAuthenticatorCodeError, isAuthenticatorCode } from "../lib/secondFactorMessage";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { ApiError, isProblem, stepUp } from "../api/client";
+import { PROBLEM_TITLES, isProblem, stepUp } from "../api/client";
 import type { PasskeyAnswer, StepUpInput } from "../api/client";
 import { assertStepUpPasskey, passkeyBlockReason, PasskeyCancelledError } from "../auth/passkey";
 import type { PasskeyBlockReason } from "../auth/passkey";
@@ -127,7 +127,7 @@ function useStepUpProofCore({
       return answer;
     } catch (err) {
       if (controller.signal.aborted || proveGenRef.current !== startedGen) return null;
-      if (isProblem(err, 404, "Passkeys.Off")) {
+      if (isProblem(err, "Passkeys.Off", 404)) {
         onPasskeysOff();
         return null;
       }
@@ -173,11 +173,11 @@ export function useStepUpProof(options: StepUpProofOptions): StepUpProofHandle {
       return grant.token;
     } catch (err) {
       if (proveGenRef.current !== startedGen) return null;
-      if ("passkey" in input && isProblem(err, 404, "Passkeys.Off")) {
+      if ("passkey" in input && isProblem(err, "Passkeys.Off", 404)) {
         onPasskeysOff();
         return null;
       }
-      if (err instanceof ApiError && err.title === "Auth.SecondFactorIncorrect" &&
+      if (isProblem(err, PROBLEM_TITLES.secondFactorIncorrect) &&
         "code" in input && isAuthenticatorCode(input.code)) {
         throw new IncorrectAuthenticatorCodeError(err);
       }
