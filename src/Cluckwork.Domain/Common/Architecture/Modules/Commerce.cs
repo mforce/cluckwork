@@ -12,11 +12,12 @@ namespace Cluckwork.Domain.Common.Architecture;
     "Cluckwork.Application.Modules.Commerce.Sales.ConfirmSale.ConfirmSaleHandler")]
 [ModuleEdge(
     "Commerce", "EggOperations", "W",
-    "FIFO egg stock. ConfirmSaleHandler and VoidSaleHandler lock, draw from and return egg lots through Egg Operations' IEggStock port, which adds the lot changes and Sale or Void movements to the confirm and void transactions and never saves (#854); Commerce sees plans and lot ids, never EggLot. Products, order lines and confirm refusals read grades through IEggGradeLookup in CreateProductHandler, UpdateProductHandler, AddOrderItemHandler and ConfirmSaleHandler. Design 3.4 row Commerce -> Egg Ops = W. Commerce's EF configurations declare its foreign keys into Egg Operations' tables: ProductEggGradeMappingConfiguration and SalesOrderItemConfiguration to EggGrade, SalesOrderAllocationConfiguration to EggLot (#1097).",
+    "FIFO egg stock. ConfirmSaleHandler and VoidSaleHandler lock, draw from and return egg lots through Egg Operations' IEggStock port, which adds the lot changes and Sale or Void movements to the confirm and void transactions and never saves (#854); SaleStockPlanSelection plans over the locked reservation. Commerce sees plans and lot ids, never EggLot. Products, order lines and confirm refusals read grades through IEggGradeLookup in CreateProductHandler, UpdateProductHandler, AddOrderItemHandler and ConfirmSaleHandler. Design 3.4 row Commerce -> Egg Ops = W. Commerce's EF configurations declare its foreign keys into Egg Operations' tables: ProductEggGradeMappingConfiguration and SalesOrderItemConfiguration to EggGrade, SalesOrderAllocationConfiguration to EggLot (#1097).",
     "Cluckwork.Application.Modules.Commerce.Catalog.CreateProduct.CreateProductHandler",
     "Cluckwork.Application.Modules.Commerce.Catalog.UpdateProduct.UpdateProductHandler",
     "Cluckwork.Application.Modules.Commerce.Sales.AddOrderItem.AddOrderItemHandler",
     "Cluckwork.Application.Modules.Commerce.Sales.ConfirmSale.ConfirmSaleHandler",
+    "Cluckwork.Application.Modules.Commerce.Sales.ConfirmSale.SaleStockPlanSelection",
     "Cluckwork.Application.Modules.Commerce.Sales.VoidSale.VoidSaleHandler",
     "Cluckwork.Infrastructure.Modules.Commerce.Configurations.ProductEggGradeMappingConfiguration",
     "Cluckwork.Infrastructure.Modules.Commerce.Configurations.SalesOrderAllocationConfiguration",
@@ -27,6 +28,8 @@ namespace Cluckwork.Domain.Common.Architecture;
     "Cluckwork.Application.Modules.Commerce.Catalog.CreateProduct.CreateProductHandler",
     "Cluckwork.Application.Modules.Commerce.Catalog.UpdateProduct.UpdateProductHandler",
     "Cluckwork.Application.Modules.Commerce.Sales.ConfirmSale.ConfirmSaleHandler",
+    "Cluckwork.Application.Modules.Commerce.Sales.ConfirmSale.SaleConfirmationPolicy",
+    "Cluckwork.Application.Modules.Commerce.Sales.ConfirmSale.SaleStockPlanSelection",
     "Cluckwork.Application.Modules.Commerce.Sales.CreateSalesOrder.CreateSalesOrderHandler",
     "Cluckwork.Infrastructure.Modules.Commerce.Repositories.PaymentRepository",
     "Cluckwork.Infrastructure.Modules.Commerce.Repositories.ProductRepository",

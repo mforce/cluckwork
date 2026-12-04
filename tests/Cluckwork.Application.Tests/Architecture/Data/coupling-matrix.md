@@ -8,7 +8,7 @@
 | Farm | — | — | — | — | R (6) | — | — | — | P |
 | FlockManagement | — | R (1) | — | R (1) fk:1 | — | — | — | — | P |
 | EggOperations | — | R (4) | W (4) | — | — | — | — | — | P |
-| Commerce | R (1) | R (7) | — | W (8) fk:3 | — | — | — | — | P |
+| Commerce | R (1) | R (9) | — | W (9) fk:3 | — | — | — | — | P |
 | GeneralInventory | — | R (6) | R (6) fk:3 | R (4) fk:2 | — | — | — | — | P |
 | Finance | — | R (4) | R (3) fk:1 | — | — | — | — | — | P |
 | Insights | — | R (1) | R (2) | R (2) | R (2) | R (2) | R (2) | — | P |

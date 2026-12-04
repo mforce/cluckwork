@@ -2,11 +2,9 @@ using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Commerce.Contracts;
 using Cluckwork.Application.Modules.EggOperations.Contracts;
 using Cluckwork.Application.Modules.Farm.Accounts;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.Commerce.Sales;
 using Cluckwork.Domain.Modules.Farm.Accounts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
-using System.Globalization;
 using Cluckwork.Application.Common;
 using Microsoft.Extensions.Logging;
 
@@ -24,48 +22,6 @@ public sealed class ConfirmSaleHandler(
     IClock clock,
     ILogger<ConfirmSaleHandler> logger)
 {
-    // Only these roles may ever confirm a sale (SalesFlow's own route policy
-    // already enforces this from the JWT — this is the FRESH re-check #612
-    // asks for, since the caller's role can change while queued behind the
-    // Account lock below). ReadOnly and Denied are refused with Auth.Forbidden.
-    private static readonly EffectiveAccountRole[] AllowedToConfirm =
-        [EffectiveAccountRole.Owner, EffectiveAccountRole.Manager,
-         EffectiveAccountRole.Sales, EffectiveAccountRole.Worker];
-
-    // Two codes, because they say different things to the seller. Both are
-    // Error.Domain, so they land in MapFailure's existing else arm as 422 — the
-    // same standing as EggLot.AssignedFlocksInsufficientStock below, which is
-    // also a role-conditional refusal on this path. 403 here would mean "your
-    // role cannot confirm sales orders at all", and Sales generically can.
-    private static Error CeilingRefusal(CeilingBreach breach, DiscountCeiling ceiling, string gradeName) =>
-        breach.Status == LineCeilingStatus.Unmeasurable
-            // No percent, ever, and no CAUSE either. Two different lines arrive
-            // here — one predating recorded list prices, and one with a
-            // recorded list price of ZERO sold below it, where the percent is a
-            // division by zero. This named the first cause until the second was
-            // added, which made the sentence false for that line. The remedy is
-            // identical for both, so it states the consequence instead.
-            ? Error.Domain(
-                "SalesOrder.DiscountNotMeasurable",
-                $"The '{gradeName}' line has a discount that cannot be measured against this "
-                    + "farm's maximum. An owner or manager must confirm this order.")
-            : Error.Domain(
-                "SalesOrder.DiscountCeilingExceeded",
-                $"The '{gradeName}' line is "
-                    + $"{breach.DiscountPercent!.Value.ToString("0.0", CultureInfo.InvariantCulture)}% "
-                    + "below its list price, above this farm's maximum of "
-                    + $"{ceiling.Percent.ToString("0.##", CultureInfo.InvariantCulture)}%. "
-                    + "An owner or manager can confirm this order.");
-
-    // The generic farm-wide-shortfall message for a restricted Worker: reused
-    // by both the AssignedFlocksOnly farm-wide retry AND the AllFarmFlocks
-    // path (#612 privacy fix) — a restricted Worker must never see the
-    // grade/quantity detail in EggLot.InsufficientStock's other branch.
-    private static Error GenericInsufficientStock() =>
-        Error.Domain(
-            "EggLot.InsufficientStock",
-            "There is not enough stock available to confirm this sale.");
-
     // Implements functional spec §10.9.1 pessimistic-lock FIFO allocation,
     // extended by #612's Account → SalesOrder → EggLots lock ordering:
     //   BEGIN
@@ -82,25 +38,9 @@ public sealed class ConfirmSaleHandler(
     public async Task<Result<ConfirmSaleResponse>> HandleAsync(
         ConfirmSaleCommand command, Guid accountId, Guid actingUserId, CancellationToken ct)
     {
-        // Parsed before the transaction: an unknown code is the cheapest
-        // possible refusal and must never reach a lock. ConfirmSaleValidator
-        // turns the same input into a 400 for API callers using this SAME
-        // parser, so over HTTP this branch is unreachable; it exists for the
-        // seeders, which build the command directly and never see a validator
-        // (#394), and it is why they get a Result rather than the 500 that
-        // AddOrderItem's Enum.Parse would throw on the same input.
-        //
-        // NOT COVERED BY ANY TEST, stated rather than left to be assumed
-        // (confirmed by mutation: making the condition unreachable leaves the
-        // whole suite green). Reaching it needs a direct handler caller passing
-        // a malformed code, and no such caller exists — building one means 12
-        // hand-written null dependencies, which is scaffolding, not a guard.
-        // The parse itself is covered: DiscountReason.TryParseCode has eleven
-        // cases in SalesOrderDiscountReasonTests.
-        if (!DiscountReason.TryParseCode(command.DiscountReasonCode, out var discountReasonCode))
-            return Result.Failure<ConfirmSaleResponse>(Error.Validation(
-                "SalesOrder.DiscountReasonUnknown",
-                $"'{command.DiscountReasonCode}' is not a known discount reason."));
+        var reason = SaleConfirmationPolicy.ParseDiscountReason(command.DiscountReasonCode);
+        if (reason.IsFailure)
+            return Result.Failure<ConfirmSaleResponse>(reason.Error);
 
         Result<ConfirmSaleResponse>? failure = null;
         SalesOrder? confirmedOrder = null;
@@ -155,7 +95,7 @@ public sealed class ConfirmSaleHandler(
 
             // 4 — the precondition BEFORE touching stock: a NotDraft/NoItems
             // order must never even attempt a FIFO lock.
-            var canConfirm = order.CheckCanConfirm(discountReasonCode, command.DiscountReasonNote);
+            var canConfirm = order.CheckCanConfirm(reason.Value, command.DiscountReasonNote);
             if (canConfirm.IsFailure)
             {
                 failure = Result.Failure<ConfirmSaleResponse>(canConfirm.Error);
@@ -166,7 +106,7 @@ public sealed class ConfirmSaleHandler(
             // caller's role can have changed while queued behind the Account
             // lock above.
             var role = await access.GetEffectiveRoleAsync(accountId, actingUserId, transactionCt);
-            if (role is null || !AllowedToConfirm.Contains(role.Value))
+            if (role is null || !SaleConfirmationPolicy.AllowedToConfirm(role.Value))
             {
                 failure = Result.Failure<ConfirmSaleResponse>(AppError.Forbidden());
                 return false;
@@ -192,7 +132,7 @@ public sealed class ConfirmSaleHandler(
                 var gradeName = (await eggGrades.GetAsync(breach.EggGradeId, transactionCt))?.Name
                     ?? breach.EggGradeId.ToString();
                 failure = Result.Failure<ConfirmSaleResponse>(
-                    CeilingRefusal(breach, ceiling, gradeName));
+                    SaleConfirmationPolicy.CeilingRefusal(breach, ceiling, gradeName));
                 return false;
             }
 
@@ -203,7 +143,6 @@ public sealed class ConfirmSaleHandler(
             IReadOnlySet<Guid>? assignedFlockIds = null;
             if (role == EffectiveAccountRole.Worker)
                 assignedFlockIds = await access.GetAssignedFlocksAsync(actingUserId, transactionCt);
-            var isRestrictedWorker = assignedFlockIds is not null;
 
             // 7 — ONE farm-wide FIFO lock statement for every grade on the
             // order, ordered (ProductionDate, Id). Never filtered by flock in
@@ -215,69 +154,20 @@ public sealed class ConfirmSaleHandler(
             var demand = order.Items
                 .Select(i => new SaleDemandLine(i.Id, i.EggGradeId, i.QuantityBase)).ToList();
 
-            // 8/9 — plan in memory, never mutating a lot or the order.
-            var useAssignedFirst = isRestrictedWorker
-                && account.WorkerSaleAllocationPolicy == WorkerSaleAllocationPolicy.AssignedFlocksOnly;
-
-            SaleAllocationPlan plan;
-            if (useAssignedFirst)
+            var selection = SaleStockPlanSelection.Select(stock, demand, assignedFlockIds, account.WorkerSaleAllocationPolicy);
+            if (selection.IsFailure)
             {
-                var assignedPlan = stock.Plan(demand, assignedFlockIds);
-                if (assignedPlan.IsComplete)
-                {
-                    plan = assignedPlan;
-                }
-                else
-                {
-                    // Retry against the SAME already-locked farm-wide rows —
-                    // no second query, no new lock.
-                    var farmWidePlan = stock.Plan(demand);
-                    if (farmWidePlan.IsComplete)
-                    {
-                        // Farm-wide would have covered it, but a restricted
-                        // Worker under AssignedFlocksOnly may not draw outside
-                        // their own flocks — the distinct code, a generic
-                        // description (no grade/quantity/flock facts).
-                        failure = Result.Failure<ConfirmSaleResponse>(Error.Domain(
-                            "EggLot.AssignedFlocksInsufficientStock",
-                            "Your assigned flocks do not have enough stock for this sale. " +
-                            "An owner can enable selling from other flocks in Farm settings."));
-                        return false;
-                    }
-
-                    // Farm-wide ALSO fails: the existing code, but a generic
-                    // description for a restricted Worker — it must not leak
-                    // farm-wide stock levels a Worker cannot see.
-                    failure = Result.Failure<ConfirmSaleResponse>(GenericInsufficientStock());
-                    return false;
-                }
+                failure = Result.Failure<ConfirmSaleResponse>(selection.Error);
+                return false;
             }
-            else
-            {
-                plan = stock.Plan(demand);
-                if (!plan.IsComplete)
-                {
-                    if (isRestrictedWorker)
-                    {
-                        // A restricted Worker reaches farm-wide planning under
-                        // AllFarmFlocks too (#612 privacy fix) — this policy
-                        // lets their confirmation draw from any flock, but it
-                        // must still never reveal farm-wide grade/quantity
-                        // detail to a Worker who cannot see that stock.
-                        failure = Result.Failure<ConfirmSaleResponse>(GenericInsufficientStock());
-                        return false;
-                    }
 
-                    // Unchanged behavior for every non-restricted caller
-                    // (elevated roles, farm-wide policy, or an unrestricted
-                    // Worker): today's specific grade/quantity message.
-                    var gradeName = (await eggGrades.GetAsync(plan.ShortEggGradeId!.Value, transactionCt))?.Name
-                        ?? plan.ShortEggGradeId.Value.ToString();
-                    failure = Result.Failure<ConfirmSaleResponse>(Error.Domain(
-                        "EggLot.InsufficientStock",
-                        $"Insufficient stock for grade '{gradeName}': {plan.ShortRemaining} eggs unallocated."));
-                    return false;
-                }
+            var plan = selection.Value;
+            if (!plan.IsComplete)
+            {
+                var gradeId = plan.ShortEggGradeId!.Value;
+                var gradeName = (await eggGrades.GetAsync(gradeId, transactionCt))?.Name ?? gradeId.ToString();
+                failure = Result.Failure<ConfirmSaleResponse>(SaleStockPlanSelection.DetailedShortfall(plan, gradeName));
+                return false;
             }
 
             // 10 — apply ONLY the successful plan. The draw's Sale movement
@@ -291,7 +181,7 @@ public sealed class ConfirmSaleHandler(
                 await stock.DrawAsync(draw, nameof(SalesOrderAllocation), allocation.Id, transactionCt);
             }
 
-            var confirmResult = order.Confirm(discountReasonCode, command.DiscountReasonNote);
+            var confirmResult = order.Confirm(reason.Value, command.DiscountReasonNote);
             if (confirmResult.IsFailure)
                 throw new InvalidOperationException(
                     $"SalesOrder.Confirm contradicted its own CheckCanConfirm for order {order.Id}: " +
