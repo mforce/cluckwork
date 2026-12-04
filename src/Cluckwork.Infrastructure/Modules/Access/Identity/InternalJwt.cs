@@ -23,6 +23,9 @@ internal static class InternalJwt
         rsa.ImportFromPem(PemKey.Normalize(options.PublicKeyPem));
         var parameters = new TokenValidationParameters
         {
+            ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+            ValidateIssuer = true,
+            ValidateAudience = true,
             ValidIssuer = options.Issuer,
             ValidAudience = audience,
             ValidateIssuerSigningKey = true,

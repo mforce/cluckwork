@@ -79,8 +79,8 @@ public sealed class CredentialEpochMiddleware(RequestDelegate next)
     }
 
     // The requests this check reads the row for: authenticated, not the
-    // exception handler's re-execution and not logout. The Owner two-factor
-    // gate skips exactly the others, so it can require the check on these.
+    // exception handler's re-execution and not logout. OwnerTwoFactorGateMiddleware and
+    // MustChangePasswordMiddleware use the same predicate.
     internal static bool ChecksRequest(HttpContext context) =>
         context.User.Identity?.IsAuthenticated == true
         && context.Features.Get<IExceptionHandlerFeature>() is null

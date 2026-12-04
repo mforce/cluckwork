@@ -408,8 +408,13 @@ public sealed class TwoFactorOwnershipTests
             }
 
             if (symbol is IPropertySymbol property && IsUserColumn(property)
-                && ownedColumns.Contains(property.Name) && !IsEntityConfiguration(name, model))
-                yield return At(name, "owned", property.Name);
+                && ownedColumns.Contains(property.Name))
+            {
+                if (!IsEntityConfiguration(name, model))
+                    yield return At(name, "owned", property.Name);
+                if (name.Ancestors().OfType<InvocationExpressionSyntax>().Any(i => model.GetOperation(i) is INameOfOperation))
+                    yield return At(name, "assigns", property.Name);
+            }
         }
 
         // Every user-column assignment and every flag selection through an EF

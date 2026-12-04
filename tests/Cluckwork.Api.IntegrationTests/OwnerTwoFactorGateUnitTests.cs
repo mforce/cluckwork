@@ -223,9 +223,10 @@ public sealed class OwnerTwoFactorGateUnitTests
         var gate = typeof(OwnerTwoFactorGateMiddleware);
         var parameters = gate.GetConstructors().SelectMany(c => c.GetParameters())
             .Concat(gate.GetMethod(nameof(OwnerTwoFactorGateMiddleware.InvokeAsync))!.GetParameters())
-            .Select(p => p.ParameterType).ToHashSet();
+            .Select(p => p.ParameterType);
 
-        Assert.True(parameters.SetEquals([typeof(RequestDelegate), typeof(IOptions<OwnerGraceOptions>), typeof(TimeProvider), typeof(HttpContext)]));
+        Type[] expected = [typeof(RequestDelegate), typeof(IOptions<OwnerGraceOptions>), typeof(TimeProvider), typeof(HttpContext)];
+        Assert.Equal(expected.OrderBy(t => t.FullName), parameters.OrderBy(t => t.FullName));
         Assert.Equal([nameof(OwnerGraceOptions.OwnerGraceDays), nameof(OwnerGraceOptions.RequireForOwners)],
             typeof(OwnerGraceOptions).GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance).Select(p => p.Name).Order());
     }

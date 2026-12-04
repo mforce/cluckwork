@@ -33,7 +33,6 @@ internal sealed class StepUpGrantToken(IOptions<JwtOptions> jwtOptions, TimeProv
         var expires = now.AddMinutes(Math.Max(1, jwtOptions.Value.StepUpGrantMinutes));
         var jti = Guid.NewGuid();
 
-
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
