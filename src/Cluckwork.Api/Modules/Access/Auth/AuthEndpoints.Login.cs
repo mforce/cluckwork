@@ -30,7 +30,7 @@ public static partial class AuthEndpoints
     public const string FarmSuspendedCode = SecondFactorErrorCodes.FarmSuspended;
 
     private static async Task<IResult> Login(
-        LoginRequest request, IAccessModule access, IValidator<LoginRequest> validator,
+        LoginRequest request, ISignInContract signInContract, IAuthSessionContract sessions, IValidator<LoginRequest> validator,
         HttpResponse response, IWebHostEnvironment env, CancellationToken ct)
     {
         // #309 — reject an OVERSIZED email/password (400) before the hasher. An
@@ -46,7 +46,7 @@ public static partial class AuthEndpoints
         // unresolved and the Account filter (AccountId == Guid.Empty) matches
         // zero rows — a lookup written the obvious way reports every farm code as
         // unknown, silently.
-        var farm = await access.ResolveFarmCodeAsync(request.FarmCode, ct);
+        var farm = await signInContract.ResolveFarmCodeAsync(request.FarmCode, ct);
         if (farm is null)
         {
             // Identity-free, exactly like every other unsuccessful branch, and
@@ -55,7 +55,7 @@ public static partial class AuthEndpoints
             // Deliberately does NOT touch AccessFailedAsync — there is no user
             // row here, and a farm code must never burn a real account's
             // lockout budget.
-            access.RecordLoginFailure();
+            signInContract.RecordLoginFailure();
             return Results.Problem(
                 "That farm code is not recognised.",
                 statusCode: 401, title: UnknownFarmCodeCode);
@@ -67,13 +67,13 @@ public static partial class AuthEndpoints
             // a suspended farm must answer the same way whether or not the
             // password was right, and must not fall through to a branch that
             // discloses its provisioning state instead.
-            access.RecordLoginFailure();
+            signInContract.RecordLoginFailure();
             return Results.Problem(
                 "This farm is suspended. Contact your administrator.",
                 statusCode: 401, title: FarmSuspendedCode);
         }
 
-        var result = await access.LoginAsync(farm.AccountId, request.Email, request.Password, ct);
+        var result = await signInContract.LoginAsync(farm.AccountId, request.Email, request.Password, ct);
         if (!result.IsSuccess)
         {
             // #283 follow-up (#361) — first-run discoverability, reported HERE
@@ -128,7 +128,7 @@ public static partial class AuthEndpoints
             // farm code an attacker can guess, and would re-open the DoS the
             // latch closed, since a farm that is never provisioned never latches
             // and every failed login re-runs the triple-nested query.
-            if (farm.AccountId == SeedDefaults.AccountId && !await access.IsFirstRunProvisionedAsync(ct))
+            if (farm.AccountId == SeedDefaults.AccountId && !await signInContract.IsFirstRunProvisionedAsync(ct))
                 // Says ADMINISTRATOR, not "no accounts" and not "no sign-in can
                 // succeed" (PR #363 review). The predicate is specifically "the
                 // default account has no Owner", which is #283's provisioning
@@ -161,11 +161,11 @@ public static partial class AuthEndpoints
                     ["secondFactors"] = pending.SecondFactors,
                 });
 
-        return IssueSessionResponse(response, ((LoginStep.SignedIn)result.Value).Tokens, access, env);
+        return IssueSessionResponse(response, ((LoginStep.SignedIn)result.Value).Tokens, sessions.RefreshTokenLifetimeDays, env);
     }
 
     private static async Task<IResult> LoginSecondFactor(
-        SecondFactorLoginRequest request, HttpRequest http, IAccessModule access, HttpResponse response,
+        SecondFactorLoginRequest request, HttpRequest http, ISignInContract signInContract, IAuthSessionContract sessions, HttpResponse response,
         IWebHostEnvironment env, CancellationToken ct)
     {
         if (request.Passkey is not null && !string.IsNullOrWhiteSpace(request.Code))
@@ -173,21 +173,21 @@ public static partial class AuthEndpoints
         if (!TryReadPasskey(request.Passkey, http, out var passkey, out var invalid)) return invalid;
         SecondFactorInput input = passkey is not null ? passkey : new SecondFactorInput.Code(request.Code);
 
-        var result = await access.CompleteSecondFactorLoginAsync(request.Challenge, input, ct);
+        var result = await signInContract.CompleteSecondFactorLoginAsync(request.Challenge, input, ct);
         if (result.IsSuccess)
-            return IssueSessionResponse(response, result.Value, access, env);
+            return IssueSessionResponse(response, result.Value, sessions.RefreshTokenLifetimeDays, env);
         return result.Error is RetryLaterError retry
             ? RetryLater(response, retry)
             : LoginStepProblem(result.Error, StatusCodes.Status400BadRequest);
     }
 
-    private static IResult IssueSessionResponse(HttpResponse response, TokenPair tokens, IAccessModule access, IWebHostEnvironment env) =>
-        IssueSessionResponse(response, tokens, access, env, new AccessTokenResponse(tokens.AccessToken, tokens.AccessTokenExpiry));
+    private static IResult IssueSessionResponse(HttpResponse response, TokenPair tokens, int lifetimeDays, IWebHostEnvironment env) =>
+        IssueSessionResponse(response, tokens, lifetimeDays, env, new AccessTokenResponse(tokens.AccessToken, tokens.AccessTokenExpiry));
 
     private static IResult IssueSessionResponse<TBody>(
-        HttpResponse response, TokenPair tokens, IAccessModule access, IWebHostEnvironment env, TBody body)
+        HttpResponse response, TokenPair tokens, int lifetimeDays, IWebHostEnvironment env, TBody body)
     {
-        AuthCookies.SetRefreshCookie(response, tokens.AccountId, tokens.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
+        AuthCookies.SetRefreshCookie(response, tokens.AccountId, tokens.RefreshToken, lifetimeDays, CookieSecure(env));
         return Results.Ok(body);
     }
 }

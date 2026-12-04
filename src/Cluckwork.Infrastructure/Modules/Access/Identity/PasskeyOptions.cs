@@ -1,3 +1,4 @@
+using Cluckwork.Domain.Common;
 using Microsoft.AspNetCore.Identity;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
@@ -30,6 +31,9 @@ public sealed class PasskeyOptions
     // request's host is the host of exactly one configured origin.
     internal bool IsOnFor(string requestHost) =>
         Parsed.Count(o => string.Equals(o.Host, requestHost, StringComparison.OrdinalIgnoreCase)) == 1;
+
+    internal Task<Result<T>> WhenPasskeysOnAsync<T>(string requestHost, Func<Task<Result<T>>> work) =>
+        IsOnFor(requestHost) ? work() : Task.FromResult(Result.Failure<T>(SecondFactorErrors.PasskeysOff));
 
     // The ValidateOrigin hook: a configured origin (scheme and host without
     // case, port exact) at the request's own host, and never cross-origin. It

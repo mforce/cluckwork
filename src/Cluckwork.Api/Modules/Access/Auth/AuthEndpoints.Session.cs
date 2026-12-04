@@ -20,7 +20,7 @@ public static partial class AuthEndpoints
     public const string FarmSelectionRequiredCode = "Auth.FarmSelectionRequired";
 
     private static async Task<IResult> Refresh(
-        HttpRequest request, HttpResponse response, IAccessModule access,
+        HttpRequest request, HttpResponse response, IAuthSessionContract sessions,
         IWebHostEnvironment env, CancellationToken ct)
     {
         // #309 — refresh carries no bound body parameter (the token rides in the
@@ -99,10 +99,10 @@ public static partial class AuthEndpoints
             var legacy = AuthCookies.ReadLegacyRefreshCookie(request);
             if (legacy is not null && legacy.Length <= MaxRefreshTokenLength)
             {
-                var legacyResult = await access.RefreshAsync(legacy, accountId, ct);
+                var legacyResult = await sessions.RefreshAsync(legacy, accountId, ct);
                 if (legacyResult is RefreshOutcome.Issued legacyPair)
                 {
-                    var upgraded = IssueSessionResponse(response, legacyPair.Tokens, access, env);
+                    var upgraded = IssueSessionResponse(response, legacyPair.Tokens, sessions.RefreshTokenLifetimeDays, env);
                     AuthCookies.ClearLegacyRefreshCookie(response, CookieSecure(env));
                     return upgraded;
                 }
@@ -141,7 +141,7 @@ public static partial class AuthEndpoints
             return Results.Problem("Not authenticated.", statusCode: 401, title: "Identity.InvalidRefreshToken");
         }
 
-        var result = await access.RefreshAsync(refreshToken, selectedAccountId, ct);
+        var result = await sessions.RefreshAsync(refreshToken, selectedAccountId, ct);
         if (result is not RefreshOutcome.Issued issued)
         {
             // The cookie's token is invalid / already rotated / expired — expire
@@ -167,7 +167,7 @@ public static partial class AuthEndpoints
 
         if (issued.Tokens.AccountId != selectedAccountId)
             throw new InvalidOperationException("Refresh returned tokens for a different farm.");
-        return IssueSessionResponse(response, issued.Tokens, access, env);
+        return IssueSessionResponse(response, issued.Tokens, sessions.RefreshTokenLifetimeDays, env);
     }
 
     // #336 review — logout revokes along TWO independent axes, because the two
@@ -223,7 +223,7 @@ public static partial class AuthEndpoints
     // With no selector and any named farm cookie present, infer nothing and
     // preserve every session (RefreshAccountBindingTests, #569/#570).
     private static async Task<IResult> Logout(
-        HttpRequest request, HttpResponse response, IAccessModule access,
+        HttpRequest request, HttpResponse response, IAuthSessionContract sessions,
         ICurrentUser currentUser, IWebHostEnvironment env)
     {
         if (!AuthCookies.HasCsrfHeader(request))
@@ -234,7 +234,7 @@ public static partial class AuthEndpoints
         // cancelled revoke left the old session alive, or the SPA waited for a
         // late answer, that answer's cookie clear would end the new sign-in.
         if (currentUser.IsResolved)
-            await access.RecordLogoutAsync(currentUser.UserId, CancellationToken.None);
+            await sessions.RecordLogoutAsync(currentUser.UserId, CancellationToken.None);
 
         // The header is checked first, and it wins: it is the tab declaring
         // which farm it is ending. The per-farm rename made that declaration
@@ -276,7 +276,7 @@ public static partial class AuthEndpoints
         // it belongs to the selected farm (RefreshAccountBindingTests, #569).
         if (selectedRefreshToken is not null)
         {
-            var selectedOutcome = await access.RevokeRefreshTokenAsync(
+            var selectedOutcome = await sessions.RevokeRefreshTokenAsync(
                 selectedRefreshToken, accountId, CancellationToken.None);
             if (legacyMatchesSelected)
                 clearLegacyCookie = selectedOutcome == RefreshTokenRevocationOutcome.InScope;
@@ -284,10 +284,10 @@ public static partial class AuthEndpoints
         if (legacyRefreshToken is not null && !legacyMatchesSelected)
         {
             if (legacyIsOnlyPresentedSession)
-                await access.RevokeRefreshTokenAsync(legacyRefreshToken, null, CancellationToken.None);
+                await sessions.RevokeRefreshTokenAsync(legacyRefreshToken, null, CancellationToken.None);
             else if (accountId is not null)
             {
-                var legacyOutcome = await access.RevokeRefreshTokenAsync(legacyRefreshToken, accountId, CancellationToken.None);
+                var legacyOutcome = await sessions.RevokeRefreshTokenAsync(legacyRefreshToken, accountId, CancellationToken.None);
                 clearLegacyCookie = legacyOutcome == RefreshTokenRevocationOutcome.InScope;
             }
         }

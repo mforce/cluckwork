@@ -1,21 +1,16 @@
 using Cluckwork.Application.Modules.Commerce.Contracts;
+using static Cluckwork.Infrastructure.Persistence.SimulationDataSeeder;
 
 namespace Cluckwork.Infrastructure.Persistence;
 
-public sealed partial class SimulationDataSeeder
+public sealed class SimulationSalesSeed(
+    ICatalogContract catalog,
+    ICustomersContract customers,
+    ISalesContract sales,
+    IPaymentsContract payments,
+    ICommerceFixture commerceFixture,
+    CurrentUserContext currentUser)
 {
-    // --- Sales: catalog, customers, orders across the lifecycle, FIFO
-    // depletion, payments (#243 Task 3b) ------------------------------------
-    //
-    // Everything below runs through the SAME real handlers DemoDataSeeder
-    // uses (CreateProduct/CreateCustomer/CreateSalesOrder/AddOrderItem/
-    // ConfirmSale/RecordPayment) — orders confirmed here allocate FIFO
-    // against the graded lots the production history in the ProductionHistory partial just generated,
-    // exactly as a user clicking through the Sales screen would. Idempotency
-    // is per-entity existence checks (product/customer by Name, order by the
-    // (CustomerId, OrderDate) natural key this seeder controls), same style
-    // as EnsureUserAsync/EnsureFlockAsync in the Cast and Flocks partials.
-
     // One product per saleable grade, sold in individual eggs (factor 1) —
     // keeps order-item quantities directly comparable to lot sizes, which is
     // what makes the FIFO-contention shape below easy to reason about.
@@ -52,11 +47,13 @@ public sealed partial class SimulationDataSeeder
         ("Sim Customer 3", "555-0203", "Simulation fixture customer"),
     ];
 
+    internal static int NamedCustomerCount => CustomersWanted.Length;
+
     // #627 — over-cap customer band: the three lifecycle rows above stay the
     // sales-order customers; 97 zero-padded fillers plus the lexically-last
     // page-two sentinel bring the account total to exactly 101, so the
     // customer list's 100-row page cannot reach the sentinel without Load more.
-    private const int CustomerFillerCount = 97;
+    internal const int CustomerFillerCount = 97;
     private const string CustomerPageTwoSentinelName = "Sim Customer Z Page Two";
 
     // Modest relative to a single day's Large lot (baseline 320+ eggs/day,
@@ -75,22 +72,22 @@ public sealed partial class SimulationDataSeeder
     // shorter than that floor), and repeats every RecurringCadenceDays out to
     // the effective history length — spreading confirmed orders across the
     // WHOLE window instead of leaving them clustered in the most recent week.
-    private const int RecurringStartDay = MinSentinelAgeDays;
-    private const int RecurringCadenceDays = 7;
+    internal const int RecurringStartDay = MinSentinelAgeDays;
+    internal const int RecurringCadenceDays = 7;
     private const int RecurringOrderQuantityEggs = 12;
 
-    private async Task SeedSalesAsync(
-        Guid accountId, DateOnly today, SimCast cast, SimulationOptions sim, CancellationToken ct)
+    internal async Task SeedAsync(
+        Guid accountId, DateOnly today, IReadOnlyDictionary<string, Guid> grades, int historyDays,
+        Func<SimActor> manager, Func<int, SimActor> clerk, CancellationToken ct)
     {
-        var grades = await LoadSaleableGradesAsync(ct);
         // The catalog is a manager's to define; the orders against it are the
         // sales desk's (#500). Product.Create and SalesOrder.* are all audited.
         var products = await SeedProductCatalogAsync(
-            accountId, grades, Pick(cast.Managers, 0, cast.Owner, "Managers"), ct);
+            accountId, grades, manager(), ct);
         var unpricedProductId = await EnsureProductAsync(
             accountId, UnpricedProductName, grades["Large"], null,
-            Pick(cast.Managers, 0, cast.Owner, "Managers"), ct);
-        var customerIds = await SeedCustomersAsync(accountId, cast, ct);
+            manager(), ct);
+        var customerIds = await SeedCustomersAsync(accountId, clerk, ct);
 
         var largeProductId = products["Large"];
         var mediumProductId = products["Medium"];
@@ -102,13 +99,12 @@ public sealed partial class SimulationDataSeeder
         // Each order carries its own index into the Sales pool: these five call
         // sites have no loop of their own, so the CALLER owns the rotation
         // rather than a helper inventing one.
-        SimActor Clerk(int index) => Pick(cast.Sales, index, cast.Owner, "Sales");
 
         // Draft: created, items added, never confirmed — no stock touched.
         var draft1Id = await EnsureDraftOrderAsync(
-            accountId, customer1, today.AddDays(-4), mediumProductId, DraftOrderQuantityEggs, Clerk(0), ct);
+            accountId, customer1, today.AddDays(-4), mediumProductId, DraftOrderQuantityEggs, clerk(0), ct);
         var draft2Id = await EnsureDraftOrderAsync(
-            accountId, customer2, today.AddDays(-3), mediumProductId, DraftOrderQuantityEggs, Clerk(1), ct);
+            accountId, customer2, today.AddDays(-3), mediumProductId, DraftOrderQuantityEggs, clerk(1), ct);
 
         // #720 — every line seeded above sells at the product's own default
         // (both add-item call sites pass null/null), so three of the four
@@ -123,26 +119,26 @@ public sealed partial class SimulationDataSeeder
         // EnsureConfirmedOrderAsync touches would fail the seed at runtime in a
         // verb nothing in CI runs.
         await EnsureExtraLineAsync(
-            accountId, draft1Id, largeProductId, DraftOrderQuantityEggs, 35, Clerk(0), ct); // list 45 → below
+            accountId, draft1Id, largeProductId, DraftOrderQuantityEggs, 35, clerk(0), ct); // list 45 → below
         await EnsureExtraLineAsync(
-            accountId, draft2Id, smallProductId, DraftOrderQuantityEggs, 40, Clerk(1), ct); // list 30 → above
+            accountId, draft2Id, smallProductId, DraftOrderQuantityEggs, 40, clerk(1), ct); // list 30 → above
         await EnsureExtraLineAsync(
-            accountId, draft2Id, unpricedProductId, DraftOrderQuantityEggs, 25, Clerk(1), ct); // no list price
+            accountId, draft2Id, unpricedProductId, DraftOrderQuantityEggs, 25, clerk(1), ct); // no list price
 
         // Confirmed (unpaid): same product/grade as every other confirmed
         // order below — see ConfirmedOrderQuantityEggs for why that matters.
         await EnsureConfirmedOrderAsync(
-            accountId, customer1, today.AddDays(-6), largeProductId, ConfirmedOrderQuantityEggs, Clerk(2), ct);
+            accountId, customer1, today.AddDays(-6), largeProductId, ConfirmedOrderQuantityEggs, clerk(2), ct);
         await EnsureConfirmedOrderAsync(
-            accountId, customer2, today.AddDays(-5), largeProductId, ConfirmedOrderQuantityEggs, Clerk(3), ct);
+            accountId, customer2, today.AddDays(-5), largeProductId, ConfirmedOrderQuantityEggs, clerk(3), ct);
 
         // Confirmed + partially paid — also left un-voided, so it doubles as
         // the "voidable confirmed order" a later hazard pass can void.
         var partialOrderId = await EnsureConfirmedOrderAsync(
-            accountId, customer3, today.AddDays(-2), largeProductId, ConfirmedOrderQuantityEggs, Clerk(4), ct);
-        await EnsurePartialPaymentAsync(accountId, partialOrderId, today.AddDays(-1), Clerk(4), ct);
+            accountId, customer3, today.AddDays(-2), largeProductId, ConfirmedOrderQuantityEggs, clerk(4), ct);
+        await EnsurePartialPaymentAsync(accountId, partialOrderId, today.AddDays(-1), clerk(4), ct);
 
-        await SeedRecurringOrdersAsync(accountId, today, customerIds, largeProductId, cast, sim, ct);
+        await SeedRecurringOrdersAsync(accountId, today, customerIds, largeProductId, clerk, historyDays, ct);
     }
 
     // Spreads a modest, deterministic drip of additional confirmed orders
@@ -154,16 +150,15 @@ public sealed partial class SimulationDataSeeder
     // allocate from.
     private async Task SeedRecurringOrdersAsync(
         Guid accountId, DateOnly today, IReadOnlyList<Guid> customerIds, Guid largeProductId,
-        SimCast cast, SimulationOptions sim, CancellationToken ct)
+        Func<int, SimActor> clerk, int historyDays, CancellationToken ct)
     {
-        var historyDays = EffectiveHistoryDays(sim);
         var i = 0;
         for (var d = RecurringStartDay; d <= historyDays; d += RecurringCadenceDays, i++)
         {
             var customerId = customerIds[i % customerIds.Count];
             await EnsureConfirmedOrderAsync(
                 accountId, customerId, today.AddDays(-d), largeProductId, RecurringOrderQuantityEggs,
-                Pick(cast.Sales, i, cast.Owner, "Sales"), ct);
+                clerk(i), ct);
         }
     }
 
@@ -186,8 +181,8 @@ public sealed partial class SimulationDataSeeder
     {
         if (await commerceFixture.FindProductIdByNameAsync(name, ct) is Guid existingId) return existingId;
 
-        ActAs(actor);
-        var result = await commerce.CreateProductAsync(new CreateProductCommand(
+        actor.ActAs(currentUser);
+        var result = await catalog.CreateProductAsync(new CreateProductCommand(
             name, "Egg", "Egg", priceMinorUnits, eggGradeId, "Simulation fixture product"), accountId, ct);
         Require(result, $"create product {name}");
         return result.Value;
@@ -196,14 +191,14 @@ public sealed partial class SimulationDataSeeder
     // Customer.Create is audited as the Sales actor declared per customer here,
     // for consistency with the orders these customers receive.
     private async Task<IReadOnlyList<Guid>> SeedCustomersAsync(
-        Guid accountId, SimCast cast, CancellationToken ct)
+        Guid accountId, Func<int, SimActor> clerk, CancellationToken ct)
     {
         var ids = new List<Guid>();
         for (var i = 0; i < CustomersWanted.Length; i++)
         {
             var (name, phone, note) = CustomersWanted[i];
             ids.Add(await EnsureCustomerAsync(
-                accountId, name, phone, note, Pick(cast.Sales, i, cast.Owner, "Sales"), ct));
+                accountId, name, phone, note, clerk(i), ct));
         }
 
         // #627 — the over-cap fillers and the lexically-last page-two sentinel.
@@ -216,7 +211,7 @@ public sealed partial class SimulationDataSeeder
                 $"Sim Customer Filler {i:000}",
                 $"555-03{i:00}",
                 "Simulation fixture customer",
-                Pick(cast.Sales, i, cast.Owner, "Sales"),
+                clerk(i),
                 ct);
 
         await EnsureCustomerAsync(
@@ -224,7 +219,7 @@ public sealed partial class SimulationDataSeeder
             CustomerPageTwoSentinelName,
             "555-0299",
             "Simulation fixture customer",
-            Pick(cast.Sales, CustomerFillerCount + 1, cast.Owner, "Sales"),
+            clerk(CustomerFillerCount + 1),
             ct);
 
         return ids;
@@ -235,8 +230,8 @@ public sealed partial class SimulationDataSeeder
     {
         if (await commerceFixture.FindCustomerIdByNameAsync(name, ct) is Guid existingId) return existingId;
 
-        ActAs(actor);
-        var result = await commerce.CreateCustomerAsync(
+        actor.ActAs(currentUser);
+        var result = await customers.CreateCustomerAsync(
             new CreateCustomerCommand(name, phone, Note: note), accountId, ct);
         Require(result, $"create customer {name}");
         return result.Value;
@@ -256,15 +251,15 @@ public sealed partial class SimulationDataSeeder
         var existing = await FindOrderAsync(customerId, orderDate, ct);
         if (existing is not null) return existing.Value;
 
-        ActAs(actor);
-        var created = await commerce.CreateSalesOrderAsync(
+        actor.ActAs(currentUser);
+        var created = await sales.CreateSalesOrderAsync(
             new CreateSalesOrderCommand(customerId, orderDate), accountId, ct);
         Require(created, $"create sales order for customer {customerId} on {orderDate:yyyy-MM-dd}");
         var orderId = created.Value;
 
         // Unit/price both null: defaults from the product (Egg unit, the
         // catalog price seeded above) — same pattern as DemoDataSeeder.
-        var added = await commerce.AddOrderItemAsync(
+        var added = await sales.AddOrderItemAsync(
             new AddOrderItemCommand(orderId, productId, quantityEggs, null, null), accountId, ct);
         Require(added, $"add item to sales order {orderId}");
 
@@ -283,8 +278,8 @@ public sealed partial class SimulationDataSeeder
     {
         if (await commerceFixture.OrderHasLineAsync(orderId, productId, ct)) return;
 
-        ActAs(actor);
-        var added = await commerce.AddOrderItemAsync(
+        actor.ActAs(currentUser);
+        var added = await sales.AddOrderItemAsync(
             new AddOrderItemCommand(orderId, productId, quantityEggs, null, explicitPriceMinorUnits),
             accountId, ct);
         Require(added, $"add extra line to sales order {orderId}");
@@ -315,11 +310,11 @@ public sealed partial class SimulationDataSeeder
         // force a confirmed order back to Draft, which replays FIFO allocation
         // against the same lots. The line is correct and cheap; the fixture
         // that would prove it is neither.
-        ActAs(actor);
+        actor.ActAs(currentUser);
         // FIFO allocation (tech spec §10.9.1): draws from the oldest
         // available lots for this grade under a FOR UPDATE lock — this is
         // what depletes the production history's egg lots.
-        var confirmed = await commerce.ConfirmSaleAsync(new ConfirmSaleCommand(orderId), accountId, actor.UserId, ct);
+        var confirmed = await sales.ConfirmSaleAsync(new ConfirmSaleCommand(orderId), accountId, actor.UserId, ct);
         Require(confirmed, $"confirm sales order {orderId}");
         return orderId;
     }
@@ -337,8 +332,8 @@ public sealed partial class SimulationDataSeeder
             throw new InvalidOperationException(
                 $"Simulation seed: sales order {orderId}'s total is too small to seed a partial payment.");
 
-        ActAs(actor);
-        var result = await commerce.RecordPaymentAsync(new RecordPaymentCommand(
+        actor.ActAs(currentUser);
+        var result = await payments.RecordPaymentAsync(new RecordPaymentCommand(
             orderId, paymentDate, amount, "Cash", null, "Simulation fixture partial payment"), accountId, ct);
         Require(result, $"record partial payment for sales order {orderId}");
     }

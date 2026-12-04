@@ -197,7 +197,7 @@ public sealed class SecondFactorOwnerLastFactorTests(SecondFactorFactory factory
     }
 
     // The locked checks in UserFactorManagementService and PasskeyService enforce the
-    // last-factor rule under the user-row lock independently of AccessModule's
+    // last-factor rule under the user-row lock independently of SelfServiceFactorsContract's
     // early read, mapping directly to Auth.OwnerCannotTurnOffTwoFactor and Auth.LastFactor.
     [Fact]
     public async Task TheLockedChecks_RefuseLeavingNoFactor_WhenKeepLastFactorIsTrue()

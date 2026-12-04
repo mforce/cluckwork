@@ -122,7 +122,14 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         // #364/#857 — Scoped, like the AppDbContext it reads through.
         services.AddScoped<ICredentialEpochVerifier, CredentialEpochVerifier>();
         // #857 — Scoped, like the AppDbContext and handlers they forward to.
-        services.AddScoped<IAccessModule, AccessModule>();
+        services.AddScoped<IUserAdminContract, UserAdminContract>();
+        services.AddScoped<IFlockAssignmentsContract, FlockAssignmentsContract>();
+        services.AddScoped<IUserProfileContract, UserProfileContract>();
+        services.AddScoped<ISignInContract, SignInContract>();
+        services.AddScoped<IAuthSessionContract, AuthSessionContract>();
+        services.AddScoped<ISelfServiceFactorsContract, SelfServiceFactorsContract>();
+        services.AddScoped<IStepUpGrantContract, StepUpGrantContract>();
+        services.AddScoped<IConnectedAppsContract, ConnectedApps>();
         services.AddScoped<ConnectedApps>();
         services.AddScoped<IAccessLookup, AccessLookup>();
         // Break-glass recovery must remain available in Production.

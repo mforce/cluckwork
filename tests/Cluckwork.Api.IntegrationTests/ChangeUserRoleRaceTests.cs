@@ -71,7 +71,7 @@ public sealed class ChangeUserRoleRaceTests(CluckworkWebApplicationFactory facto
     }
 
     // Call IUserAdministrationService in a fresh scope to exercise the locked
-    // role check independently of AccessModule's step-up check.
+    // role check independently of UserAdminContract's step-up check.
     private async Task<Result> InvokeProviderAsync(
         Guid accountId, Guid targetUserId, string role, Guid actingUserId)
     {
@@ -85,13 +85,13 @@ public sealed class ChangeUserRoleRaceTests(CluckworkWebApplicationFactory facto
             accountId, targetUserId, storedRole, actingUserId, CancellationToken.None);
     }
 
-    // Each racing task gets its own IAccessModule and DbContext. The caller supplies the grant.
+    // Each racing task gets its own IUserAdminContract and DbContext. The caller supplies the grant.
     private async Task<Result> InvokeHandlerAsync(
         Guid accountId, Guid targetUserId, string role, Guid actingUserId, string stepUpToken)
     {
         using var scope = factory.Services.CreateScope();
         scope.ResolveTenantAndActor(accountId, actingUserId);
-        var access = scope.ServiceProvider.GetRequiredService<IAccessModule>();
+        var access = scope.ServiceProvider.GetRequiredService<IUserAdminContract>();
         return await access.ChangeUserRoleAsync(
             new ChangeUserRoleCommand(targetUserId, role, stepUpToken),
             accountId, actingUserId, CancellationToken.None);

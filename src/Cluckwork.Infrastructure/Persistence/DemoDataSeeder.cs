@@ -5,7 +5,6 @@ using Cluckwork.Application.Modules.EggOperations.Contracts;
 using Cluckwork.Application.Modules.Farm.Contracts;
 using Cluckwork.Application.Modules.FlockManagement.Contracts;
 using Cluckwork.Domain.Common;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -38,7 +37,7 @@ public sealed class DemoDataSeeder(
     IEggOperationsFixture eggsFixture,
     IFlockModule flocks,
     IFlockFixture flockFixture,
-    ICommerceModule commerce,
+    DemoSalesSeed sales,
     ICommerceFixture commerceFixture,
     IFarmClock farmClock,
     ILogger<DemoDataSeeder> logger)
@@ -146,7 +145,7 @@ public sealed class DemoDataSeeder(
 
         // Outside the try on purpose: a failure there runs the cleanup, which
         // purges every customer and order of the farm, the Owner's included.
-        var existingProducts = await MatchExistingProductsAsync(grades, ct);
+        var existingProducts = await sales.MatchExistingProductsAsync(grades, ct);
         if (existingProducts.IsFailure)
         {
             logger.LogError(existingProducts.Error.Description);
@@ -352,82 +351,10 @@ public sealed class DemoDataSeeder(
             oldBatch, today.AddDays(-31), "Cull", 430, "End of lay — sold as spent hens"),
             accountId, ct));
 
-        // --- Customers.
-        var mercado = Require(await commerce.CreateCustomerAsync(new CreateCustomerCommand(
-            "Mercado Central", "555-0100", "orders@mercadocentral.example", "12 Market Rd", "Pays cash"),
-            accountId, ct));
-        var kcc = Require(await commerce.CreateCustomerAsync(new CreateCustomerCommand(
-            "KCC Bakery", "555-0117", null, null, "Weekly standing order"), accountId, ct));
-        Require(await commerce.CreateCustomerAsync(new CreateCustomerCommand(
-            "Hotel Paraíso", "555-0142"), accountId, ct));
-
-        // --- Products: a retry reuses the ones a failed run created (#1075).
-        foreach (var demo in DemoProducts.Where(d => !products.ContainsKey(d.Name)))
-            products[demo.Name] = Require(await commerce.CreateProductAsync(new CreateProductCommand(
-                demo.Name, "Egg", "Egg", demo.PriceMinorUnits, grades[demo.Grade], demo.Notes), accountId, ct));
-        var largeEggs = products["Large Eggs"];
-        var mediumEggs = products["Medium Eggs"];
-
-        // --- Orders: one confirmed (exercises FIFO allocation), one open draft.
-        var confirmed = Require(await commerce.CreateSalesOrderAsync(new CreateSalesOrderCommand(
-            mercado, today.AddDays(-1)), accountId, ct));
-        Require(await commerce.AddOrderItemAsync(new AddOrderItemCommand(
-            confirmed, largeEggs, 360, null, null), accountId, ct));
-        Require(await commerce.AddOrderItemAsync(new AddOrderItemCommand(
-            confirmed, mediumEggs, 180, null, null), accountId, ct));
-        Check((await commerce.ConfirmSaleAsync(new ConfirmSaleCommand(confirmed), accountId, currentUser.UserId, ct))
-            is { IsSuccess: true } ? Result.Success() : Result.Failure(Error.Domain("Demo.Confirm", "confirm failed")));
-
-        var draft = Require(await commerce.CreateSalesOrderAsync(new CreateSalesOrderCommand(
-            kcc, today), accountId, ct));
-        Require(await commerce.AddOrderItemAsync(new AddOrderItemCommand(
-            draft, largeEggs, 240, null, null), accountId, ct));
+        await sales.SeedAsync(accountId, currentUser.UserId, today, grades, products, ct);
     }
 
-    private sealed record DemoProduct(string Name, long PriceMinorUnits, string Grade, string? Notes);
-
-    // Products (#99): sales sell products, not raw grades. Prices are per
-    // individual egg (unit Egg → factor 1), preserving the old demo math. The
-    // catalog is deliberately partial — Small has no product either, so the
-    // Stock screen shows a realistic mix of sellable and unlisted grades.
-    private static readonly DemoProduct[] DemoProducts =
-    [
-        new("Large Eggs", 45, "Large", null),
-        new("Medium Eggs", 38, "Medium", null),
-        // #396: the cracked counter now mints its own lot at submit, so the demo
-        // carries a discounted product for it — otherwise the feature reads as
-        // stock appearing that nothing can ever sell. Priced below Small.
-        new("Cracked Eggs", 18, "Cracked", "Sold at a discount"),
-    ];
-
-    // Partial-seed cleanup keeps products, so a retry finds the ones a failed
-    // run created (#1075). Reuse only an exact demo definition: the orders'
-    // fixed quantities assume unit Egg, the demo's grade and a price. Names
-    // compare case-insensitively, like the catalog's unique lower(Name) index.
-    private async Task<Result<Dictionary<string, Guid>>> MatchExistingProductsAsync(
-        Dictionary<string, Guid> grades, CancellationToken ct)
-    {
-        var catalog = await commerce.ListProductsAsync(includeInactive: true, ct);
-        var matched = new Dictionary<string, Guid>();
-        foreach (var demo in DemoProducts)
-        {
-            var existing = catalog.FirstOrDefault(p => string.Equals(p.Name, demo.Name, StringComparison.OrdinalIgnoreCase));
-            if (existing is null)
-                continue;
-            if (existing is not { ProductType: ProductType.Egg, DefaultUnit: ProductUnit.Egg, Active: true }
-                || existing.DefaultPriceMinorUnits != demo.PriceMinorUnits
-                || existing.EggGradeId != grades.GetValueOrDefault(demo.Grade))
-                return Result.Failure<Dictionary<string, Guid>>(Error.Conflict("Demo.ProductMismatch",
-                    $"Demo seed stopped before writing anything: this farm already has a product named " +
-                    $"'{existing.Name}' that is not the demo's (an active Egg product sold per Egg, " +
-                    $"mapped to the {demo.Grade} grade, priced at {demo.PriceMinorUnits} minor units). " +
-                    "Rename that product, then re-run `seed --profile demo`."));
-            matched[demo.Name] = existing.Id;
-        }
-        return matched;
-    }
-
-    private static Guid Require(Result<Guid> result)
+    internal static Guid Require(Result<Guid> result)
     {
         Check(result.IsSuccess ? Result.Success() : Result.Failure(result.Error));
         return result.Value;
@@ -436,7 +363,7 @@ public sealed class DemoDataSeeder(
     private static void Require(Result<SubmitDailyEntryResponse> result) =>
         Check(result.IsSuccess ? Result.Success() : Result.Failure(result.Error));
 
-    private static void Check(Result result)
+    internal static void Check(Result result)
     {
         if (result.IsFailure)
             throw new InvalidOperationException($"Demo seed step failed: {result.Error.Code} — {result.Error.Description}");

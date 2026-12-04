@@ -8,9 +8,9 @@ public sealed class AccessOwnershipClaimTests
     // Access owns these identity ports and implementations through its contracted namespaces.
     [Theory]
     [InlineData(typeof(ISessionAuthenticationService))]
-    [InlineData(typeof(AccessModule), "Cluckwork.Infrastructure.Modules.Access.Identity.SessionAuthenticationService")]
+    [InlineData(typeof(SignInContract), "Cluckwork.Infrastructure.Modules.Access.Identity.SessionAuthenticationService")]
     [InlineData(typeof(IUserAdministrationService))]
-    [InlineData(typeof(AccessModule), "Cluckwork.Infrastructure.Modules.Access.Identity.UserAdministrationService")]
+    [InlineData(typeof(SignInContract), "Cluckwork.Infrastructure.Modules.Access.Identity.UserAdministrationService")]
     [InlineData(typeof(IUserFactorManagementService))]
     [InlineData(typeof(UserFactorManagementService))]
     [InlineData(typeof(IUserProfileService))]

@@ -10,26 +10,26 @@ namespace Cluckwork.Api.Modules.Access.Auth;
 // request's host, Request.Host.Host, which the routes pass down.
 public static partial class AuthEndpoints
 {
-    private static async Task<IResult> StartPasskeySignIn(HttpRequest http, IAccessModule access, CancellationToken ct) =>
-        PasskeyOptions(await access.StartPasskeySignInAsync(http.Host.Host, ct));
+    private static async Task<IResult> StartPasskeySignIn(HttpRequest http, ISignInContract signInContract, CancellationToken ct) =>
+        PasskeyOptions(await signInContract.StartPasskeySignInAsync(http.Host.Host, ct));
 
     private static async Task<IResult> StartSecondFactorPasskey(
-        SecondFactorPasskeyOptionsRequest request, HttpRequest http, IAccessModule access, CancellationToken ct) =>
-        PasskeyOptions(await access.StartSecondFactorPasskeyAsync(request.Challenge, http.Host.Host, ct));
+        SecondFactorPasskeyOptionsRequest request, HttpRequest http, ISignInContract signInContract, CancellationToken ct) =>
+        PasskeyOptions(await signInContract.StartSecondFactorPasskeyAsync(request.Challenge, http.Host.Host, ct));
 
     // Decision 12: every refusal is the one 401 Auth.PasskeyRefused body,
     // apart from a suspended farm.
     private static async Task<IResult> PasskeyLogin(
-        PasskeyLoginRequest request, HttpRequest http, IAccessModule access, HttpResponse response,
+        PasskeyLoginRequest request, HttpRequest http, ISignInContract signInContract, IAuthSessionContract sessions, HttpResponse response,
         IWebHostEnvironment env, CancellationToken ct)
     {
         if (CredentialJsonOf(request.Credential) is not { } credential) return MissingCredential();
 
-        var result = await access.PasskeyLoginAsync(request.Ceremony, credential, request.FarmCode, http.Host.Host, ct);
+        var result = await signInContract.PasskeyLoginAsync(request.Ceremony, credential, request.FarmCode, http.Host.Host, ct);
         if (!result.IsSuccess) return LoginStepProblem(result.Error, StatusCodes.Status401Unauthorized);
 
         var (tokens, farmCode) = result.Value;
-        return IssueSessionResponse(response, tokens, access, env, new PasskeySignInResponse(tokens.AccessToken, tokens.AccessTokenExpiry, farmCode));
+        return IssueSessionResponse(response, tokens, sessions.RefreshTokenLifetimeDays, env, new PasskeySignInResponse(tokens.AccessToken, tokens.AccessTokenExpiry, farmCode));
     }
 
     // An options route refuses only with Passkeys.Off or a dead challenge.

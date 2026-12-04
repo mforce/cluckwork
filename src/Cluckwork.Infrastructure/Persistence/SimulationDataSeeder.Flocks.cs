@@ -258,7 +258,7 @@ public sealed partial class SimulationDataSeeder
         var worker = cast.Workers[0];
         var flockId = flockIds[0];
 
-        // AccessModule validates the grant before invoking AssignFlockHandler.
+        // FlockAssignmentsContract validates the grant before invoking AssignFlockHandler.
         // The seeder uses the Access fixture and writes the same
         // audit shape (actor, target email, flock NAME) the handler would
         // have written — pinned by

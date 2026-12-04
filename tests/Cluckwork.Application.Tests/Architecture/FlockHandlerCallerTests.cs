@@ -12,7 +12,7 @@ public sealed class FlockHandlerCallerTests
     private static readonly Type[] Handlers = [typeof(AssignFlockHandler), typeof(UnassignFlockHandler)];
 
     [Fact]
-    public void OnlyAccessModuleDependsOnTheFlockAssignmentHandlers()
+    public void OnlyFlockAssignmentsContractDependsOnTheFlockAssignmentHandlers()
     {
         var src = Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)!, "src");
         var application = typeof(AssignFlockHandler).Assembly.GetName().Name!;
@@ -74,7 +74,7 @@ public sealed class FlockHandlerCallerTests
 
                 var declaration = name.FirstAncestorOrSelf<TypeDeclarationSyntax>();
                 var owner = declaration is null ? "<top-level>" : model.GetDeclaredSymbol(declaration)!.ToDisplayString();
-                if (owner != typeof(AccessModule).FullName)
+                if (owner != typeof(FlockAssignmentsContract).FullName)
                     otherCallers.Add(owner);
                 else if (handlers.Contains(type) && name.FirstAncestorOrSelf<ParameterSyntax>() is { } parameter
                     && parameter.Type?.Span.Contains(name.Span) == true

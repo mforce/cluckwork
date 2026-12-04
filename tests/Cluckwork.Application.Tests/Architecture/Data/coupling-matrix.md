@@ -12,7 +12,7 @@
 | GeneralInventory | — | R (6) | R (6) fk:3 | R (4) fk:2 | — | — | — | — | P |
 | Finance | — | R (4) | R (3) fk:1 | — | — | — | — | — | P |
 | Insights | — | R (1) | R (2) | R (2) | R (2) | R (2) | R (2) | — | P |
-| Platform | A (59) | A (31) | A (28) | A (29) | A (33) | A (19) | A (10) | A (25) | — |
+| Platform | A (59) | A (31) | A (28) | A (29) | A (35) | A (19) | A (10) | A (25) | — |
 
 ## Cross-owner foreign keys
 
@@ -67,7 +67,7 @@ After-commit events and read-model queries are not syntactically observable, and
 | Platform/adapters | Farm | W | A (31) |
 | Platform/adapters | FlockManagement | W | A (28) |
 | Platform/adapters | EggOperations | W | A (29) |
-| Platform/adapters | Commerce | W | A (33) |
+| Platform/adapters | Commerce | W | A (35) |
 | Platform/adapters | GeneralInventory | W | A (19) |
 | Platform/adapters | Finance | W | A (10) |
 | Platform/adapters | Insights | R | A (25) |

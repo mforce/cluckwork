@@ -3,7 +3,7 @@ namespace Cluckwork.Application.Modules.Access.Contracts;
 // #857 — Access's surface for the operator verbs: one-shot commands whose only
 // authority is shell access to the deployment. Each member forwards to the
 // existing service, so validation, locks, audit rows and generated passwords
-// are theirs, unchanged. HTTP adapters use IAccessModule instead.
+// are theirs, unchanged. HTTP adapters use IUserAdminContract instead.
 public interface IAccessOperations
 {
     Task<Result<FirstRunAdminOutcome>> BootstrapAdminAsync(string? email, CancellationToken ct);

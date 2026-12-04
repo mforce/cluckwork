@@ -286,6 +286,8 @@ internal static partial class RealModuleLedger
         new("Cluckwork.Infrastructure.Jobs.OAuthPurgeSweep.RunAsync", ["Access"]),
         new("Cluckwork.Infrastructure.Jobs.RefreshTokenPurgeSweep.RunAsync", ["Access"]),
         new("Cluckwork.Infrastructure.Jobs.PasskeyCeremonyPurgeSweep.RunAsync", ["Access"]),
+        new("Cluckwork.Infrastructure.Persistence.DemoSalesSeed.ctor", ["Commerce"]),
+        new("Cluckwork.Infrastructure.Persistence.SimulationSalesSeed.ctor", ["Commerce"]),
         new("Cluckwork.Infrastructure.Persistence.DemoDataSeeder.Require", ["EggOperations"]),
         new("Cluckwork.Infrastructure.Persistence.DemoDataSeeder.ctor", [
             "Access",
