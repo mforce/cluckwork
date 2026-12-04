@@ -25,32 +25,45 @@ public sealed class DurableJobWorkerSweepTests(NoHostWorkerFactory factory) : IC
     public async Task PollRunsSweepsInOrderAndPropagatesCancellation()
     {
         using var cancellation = new CancellationTokenSource();
+        var firstStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finishFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         List<(int, CancellationToken)> calls = [];
         using var worker = new DurableJobWorker(
             factory.Services.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<DurableJobWorker>.Instance, new SignallingLease(LeaseStatus.Leader),
             sweeps: [
-                new Sweep(ct => calls.Add((1, ct))),
                 new Sweep(ct =>
                 {
+                    calls.Add((1, ct));
+                    firstStarted.SetResult();
+                    return finishFirst.Task;
+                }),
+                new Sweep(async ct =>
+                {
+                    Assert.True(finishFirst.Task.IsCompletedSuccessfully);
                     calls.Add((2, ct));
                     cancellation.Cancel();
+                    await Task.Yield();
                     ct.ThrowIfCancellationRequested();
                 }),
-                new Sweep(ct => calls.Add((3, ct)))
+                new Sweep(ct =>
+                {
+                    calls.Add((3, ct));
+                    return Task.CompletedTask;
+                })
             ]);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => worker.TryProcessPendingJobsAsync(cancellation.Token));
+        var poll = worker.TryProcessPendingJobsAsync(cancellation.Token);
+        await firstStarted.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        finishFirst.SetResult();
+
+        var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => poll);
+        Assert.Equal(cancellation.Token, exception.CancellationToken);
         Assert.Equal([(1, cancellation.Token), (2, cancellation.Token)], calls);
     }
 
-    private sealed class Sweep(Action<CancellationToken> run) : IRecurringSweep
+    private sealed class Sweep(Func<CancellationToken, Task> run) : IRecurringSweep
     {
-        public Task RunAsync(CancellationToken ct)
-        {
-            run(ct);
-            return Task.CompletedTask;
-        }
+        public Task RunAsync(CancellationToken ct) => run(ct);
     }
 }
