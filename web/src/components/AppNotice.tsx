@@ -5,7 +5,7 @@ import { Alert } from "@mui/material";
 import type { AlertColor } from "@mui/material";
 import { useAuth } from "../auth/useAuth";
 import { MAIN_CONTENT_ID } from "../lib/mainContent";
-import { anyDialogOpen, onModalStateChange } from "./Dialog";
+import { useAnyDialogOpen } from "./Dialog";
 import { useMissedAnnouncement } from "./useMissedAnnouncement";
 
 // #1398 — the shell's notice strip, above the routed screen so it is the
@@ -99,8 +99,7 @@ export function PostedNotice() {
   const alert = useRef<HTMLDivElement>(null);
   const [mountedWith] = useState(notice);
   const handled = useRef(notice);
-  const [blocked, setBlocked] = useState(anyDialogOpen);
-  useEffect(() => onModalStateChange(setBlocked), []);
+  const blocked = useAnyDialogOpen();
   useEffect(() => {
     if (notice === null || notice === handled.current || blocked) return;
     handled.current = notice;

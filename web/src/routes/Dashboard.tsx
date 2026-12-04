@@ -26,7 +26,7 @@ import { splitProductionReport } from "../lib/productionReportSplit";
 import i18n from "../i18n";
 import { drainPages } from "./dashboard/drainPages";
 import { TwoFactorDeadlineBanner } from "./TwoFactorDeadlineBanner";
-import { useRecoveryCodesSlot } from "./account/recoveryCodes";
+import { useRecoveryCodesSlot } from "../auth/RecoveryCodesProvider";
 import { MorningBrief } from "./dashboard/MorningBrief";
 import { CollectionPanel } from "./dashboard/CollectionPanel";
 import { StockPanel } from "./dashboard/StockPanel";

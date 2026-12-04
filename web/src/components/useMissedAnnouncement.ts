@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { anyDialogOpen, onModalStateChange } from "./Dialog";
+import { anyDialogOpen, useAnyDialogOpen } from "./Dialog";
 
 /**
  * Text for an offscreen live region that covers the announcements a visible
@@ -39,8 +39,7 @@ import { anyDialogOpen, onModalStateChange } from "./Dialog";
  * announced (ARIA22, above).
  */
 export function useMissedAnnouncement(message: string | null, owed = false): string {
-  const [blocked, setBlocked] = useState(anyDialogOpen);
-  useEffect(() => onModalStateChange(setBlocked), []);
+  const blocked = useAnyDialogOpen();
 
   // The message the visible region could not speak for itself.
   const [missed, setMissed] = useState<string | null>(null);

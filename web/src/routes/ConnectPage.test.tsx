@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Link, Route, Routes } from "react-router";
+import { useState } from "react";
+import { AuthContext } from "../auth/AuthContext";
+import { useAuth } from "../auth/useAuth";
 import { ConnectPage } from "./ConnectPage";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { account } from "../test/fixtures";
@@ -555,6 +558,28 @@ describe("ConnectPage (#798, consent D)", () => {
 // password and a code (#1274 decision 11).
 describe("ConnectPage with two-factor authentication (#1279)", () => {
   const codeField = () => screen.queryByLabelText(/Authenticator code or recovery code/);
+
+  it("clears both proof fields when authentication drops while the request stays mounted", async () => {
+    function Session() {
+      const auth = useAuth();
+      const [active, setActive] = useState(true);
+      return <AuthContext.Provider value={{ ...auth, isAuthenticated: active }}>
+        <button onClick={() => setActive(!active)}>Toggle session</button>
+        <ConnectPage />
+      </AuthContext.Provider>;
+    }
+    vi.mocked(askConsent).mockResolvedValue(REQUEST);
+    renderWithProviders(<Session />, { route: `/connect${SEARCH}`, token: { sub: "u1", two_factor: "true" } });
+    const password = await screen.findByLabelText(/Your current password/);
+    fireEvent.change(password, { target: { value: crypto.randomUUID() } });
+    fireEvent.change(codeField()!, { target: { value: freshCode() } });
+    const toggle = screen.getByRole("button", { name: "Toggle session" });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(password).toBeInTheDocument();
+    expect(password).toHaveValue("");
+    expect(codeField()).toHaveValue("");
+  });
 
   it("asks for a code and sends it with the password", async () => {
     vi.mocked(stepUp).mockResolvedValue({ token: "grant-1", expiresAt: "" });

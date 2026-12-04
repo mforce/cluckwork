@@ -2,15 +2,15 @@ import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffe
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Box, Button, Checkbox, DialogActions, FormControlLabel, Stack, Typography } from "@mui/material";
-import { currentSessionGeneration, isSignedOut } from "../../api/client";
-import { onSessionChangeElsewhere } from "../../auth/sessionSignal";
-import { useAuth } from "../../auth/useAuth";
-import { useAppNotice } from "../../components/AppNotice";
-import { Dialog } from "../../components/Dialog";
-import { useCopy } from "../../components/useCopy";
-import { MAIN_CONTENT_ID } from "../../lib/mainContent";
-import { newId } from "../../lib/ids";
-import { saveBlob } from "../../lib/saveBlob";
+import { currentSessionGeneration, isSignedOut } from "../api/client";
+import { onSessionChangeElsewhere } from "./sessionSignal";
+import { useAuth } from "./useAuth";
+import { useAppNotice } from "../components/AppNotice";
+import { Dialog } from "../components/Dialog";
+import { useCopy } from "../components/useCopy";
+import { MAIN_CONTENT_ID } from "../lib/mainContent";
+import { newId } from "../lib/ids";
+import { saveBlob } from "../lib/saveBlob";
 
 // #1277 (maintainer, 2026-11-05: "Keep codes above pages"): recovery codes
 // that are shown once live here, above the routes, until the user saves them,
@@ -53,9 +53,6 @@ interface Slot {
 
 const RecoveryCodesContext = createContext<Slot | null>(null);
 
-// Here rather than in SecurityPanel: this module is in the main bundle, and
-// importing it from the lazy Account chunk is the only direction that keeps
-// the two apart.
 export const SECURITY_SUMMARY_ID = "account-security";
 
 export function useRecoveryCodesSlot(): Slot {

@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Button, Stack, Typography } from "@mui/material";
 import { useAuth } from "../auth/useAuth";
-import { ApiError, FARM_SUSPENDED, startSecondFactorPasskey } from "../api/client";
+import { ApiError, PROBLEM_TITLES, startSecondFactorPasskey } from "../api/client";
 import type { SecondFactor } from "../api/client";
 import { getPasskey, passkeyBlockReason } from "../auth/passkey";
 import { BusyButton } from "../components/BusyButton";
@@ -11,13 +11,13 @@ import { SecondFactorCodeField } from "../components/SecondFactorCodeField";
 import { usePendingAction } from "../components/usePendingAction";
 import i18n from "../i18n";
 import { isAuthenticatorCode, secondFactorMessage } from "../lib/secondFactorMessage";
-import { messageFor, PASSKEYS_OFF } from "./signInMessage";
+import { messageFor } from "./signInMessage";
 
 // #1274 "What a caller sees": expired and suspended send the user back to the
 // password step; every other refusal keeps them here.
 function codeStepMessage(err: unknown, authenticator: boolean): { message: string; restart: boolean } | null {
   if (!(err instanceof ApiError)) return null;
-  if (err.title === FARM_SUSPENDED) return { message: i18n.t("auth:farmSuspended"), restart: true };
+  if (err.title === PROBLEM_TITLES.farmSuspended) return { message: i18n.t("auth:farmSuspended"), restart: true };
   if (err.status === 401) return { message: i18n.t("auth:secondFactorExpired"), restart: true };
   const message = secondFactorMessage(err, authenticator);
   return message === null ? null : { message, restart: false };
@@ -78,7 +78,7 @@ export function SecondFactorStep({ farmCode, email, challenge, factors, passkeys
         }
         await completeSecondFactor(farmCode, challenge, given);
       } catch (err) {
-        if (err instanceof ApiError && err.title === PASSKEYS_OFF) {
+        if (err instanceof ApiError && err.title === PROBLEM_TITLES.passkeysOff) {
           onPasskeysOff();
           return;
         }

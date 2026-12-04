@@ -6,7 +6,7 @@ import {
 } from "@mui/material";
 import { useAuth } from "../../auth/useAuth";
 import { StatusDot } from "../dashboard/StatusDot";
-import { SECURITY_SUMMARY_ID, useRecoveryCodesSlot } from "./recoveryCodes";
+import { SECURITY_SUMMARY_ID, useRecoveryCodesSlot } from "../../auth/RecoveryCodesProvider";
 import { StepUpDialog } from "./StepUpDialog";
 import { LOW_RECOVERY_CODES } from "./useTwoFactor";
 import type { ProofAction, TwoFactor } from "./useTwoFactor";

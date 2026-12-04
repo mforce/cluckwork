@@ -434,9 +434,9 @@ describe("apiFetch — error mapping", () => {
     expect((err as ApiError).message).not.toBe("server english fallback text");
   });
 
-  it("falls back to the server's English detail for a domain error TITLE with no catalog key", async () => {
+  it.each(["EggLot.InsufficientStock", ""])("keeps the server detail for an uncatalogued or empty title (%j)", async (title) => {
     fetchMock.mockResolvedValueOnce(
-      jsonResponse({ title: "EggLot.InsufficientStock", detail: "There is not enough stock." }, 422),
+      jsonResponse({ title, detail: "There is not enough stock." }, 422),
     );
     const err = await apiGet("/stock").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
