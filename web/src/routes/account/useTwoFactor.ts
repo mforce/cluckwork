@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
+import { confirmTwoFactor, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { EnrolmentStart } from "../../api/cluckwork";
 import { ApiError, isCredentialsSuperseded, isProblem } from "../../api/client";
 import { useAuth } from "../../auth/useAuth";
 import { useDialogAction } from "../../components/useDialogAction";
-import { useLatestLoad } from "../../components/useLatestLoad";
+import { useTwoFactorStatus } from "../../auth/useTwoFactorStatus";
 import i18n from "../../i18n";
-import { newId } from "../../lib/ids";
 import { useMe } from "../../session/SessionContext";
 import { useRecoveryCodesSlot } from "./recoveryCodes";
 import { useStepUpDialog } from "../../components/useStepUpDialog";
@@ -32,30 +31,13 @@ export type Flow =
 
 const SUMMARY: Flow = { step: "summary" };
 
-// #1281 — the deadline banner's Set up opens the setup dialog on Account. One
-// shot, as AuditPage's pivot focus is: a reload or Back does not open it again.
-let pendingSetUp: string | null = null;
-export function requestSetUp(): { setUpTwoFactor: string } {
-  pendingSetUp = newId();
-  return { setUpTwoFactor: pendingSetUp };
-}
-export function takeSetUpRequest(state: unknown): boolean {
-  const id = (state as { setUpTwoFactor?: unknown } | null)?.setUpTwoFactor;
-  if (id === undefined || id !== pendingSetUp) return false;
-  pendingSetUp = null;
-  return true;
-}
-
 export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysOff, passkeysSettled = 0 }: {
   passkeysOff: boolean;
   passkeysUnknown?: boolean;
   onPasskeysOff: () => void;
   passkeysSettled?: number;
 }) {
-  // #1281 — credentialKey: a new user or new credentials (a role change)
-  // can mean the gate no longer refuses this user, so the status is read
-  // again. A refresh keeps it, so a refresh alone reads nothing.
-  const { isAuthenticated, email: tokenEmail, twoFactor: enrolled, credentialKey } = useAuth();
+  const { isAuthenticated, email: tokenEmail, twoFactor: enrolled } = useAuth();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const [flow, setFlow] = useState<Flow>(SUMMARY);
@@ -69,7 +51,7 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
   // #1277/#1443 — reloaded each time a code-issuing request settles, when
   // passkeys are added/removed, and whenever the session's two_factor claim
   // changes.
-  const status = useLatestLoad([slot.settled, enrolled, credentialKey, passkeysSettled], getTwoFactorStatus);
+  const status = useTwoFactorStatus(slot.settled, passkeysSettled);
   // #1281 — counts returns to the summary with no dialog to take focus (a
   // Cancel, or a Replace that issues no codes), so the screen can move focus
   // to where the user goes back to.

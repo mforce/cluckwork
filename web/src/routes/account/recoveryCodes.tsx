@@ -9,6 +9,7 @@ import { useAppNotice } from "../../components/AppNotice";
 import { Dialog } from "../../components/Dialog";
 import { useCopy } from "../../components/useCopy";
 import { MAIN_CONTENT_ID } from "../../lib/mainContent";
+import { newId } from "../../lib/ids";
 import { saveBlob } from "../../lib/saveBlob";
 
 // #1277 (maintainer, 2026-11-05: "Keep codes above pages"): recovery codes
@@ -39,6 +40,8 @@ export interface Delivery {
 }
 
 interface Slot {
+  requestSetUp: () => { setUpTwoFactor: string };
+  takeSetUpRequest: (state: unknown) => boolean;
   // A request is out or a set is held: Set up, Replace and Regenerate wait.
   busy: boolean;
   // Counts the requests that have ended, so the status can reload on each.
@@ -71,6 +74,18 @@ export function RecoveryCodesProvider({ children }: { children: ReactNode }) {
   const heldRef = useRef<HeldRecoveryCodes | null>(null);
   const pendingRef = useRef<number | null>(null);
   const tickets = useRef(0);
+  const setUpRequest = useRef<string | null>(null);
+  const requestSetUp = useCallback(() => {
+    const id = newId();
+    setUpRequest.current = id;
+    return { setUpTwoFactor: id };
+  }, []);
+  const takeSetUpRequest = useCallback((state: unknown) => {
+    if (!setUpRequest.current || typeof state !== "object" || !state ||
+      !("setUpTwoFactor" in state) || state.setUpTwoFactor !== setUpRequest.current) return false;
+    setUpRequest.current = null;
+    return true;
+  }, []);
   const put = (set: HeldRecoveryCodes | null) => { heldRef.current = set; setHeld(set); };
   const putPending = (ticket: number | null) => { pendingRef.current = ticket; setPending(ticket); };
 
@@ -82,6 +97,7 @@ export function RecoveryCodesProvider({ children }: { children: ReactNode }) {
     if (isAuthenticated) return;
     put(null);
     putPending(null);
+    setUpRequest.current = null;
   }, [isAuthenticated]);
 
   const asks = pending !== null || (held !== null && !held.saved);
@@ -140,7 +156,8 @@ export function RecoveryCodesProvider({ children }: { children: ReactNode }) {
     show(t("codesDroppedNotice"));
   }), [show, t]);
 
-  const slot = useMemo(() => ({ busy: pending !== null || held !== null, settled, expect }), [pending, held, settled, expect]);
+  const slot = useMemo(() => ({ busy: pending !== null || held !== null, settled, expect, requestSetUp, takeSetUpRequest }),
+    [pending, held, settled, expect, requestSetUp, takeSetUpRequest]);
   return (
     <RecoveryCodesContext.Provider value={slot}>
       {children}
