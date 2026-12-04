@@ -196,7 +196,7 @@ describe("stepUp with a passkey", () => {
     [400, "Auth.SecondFactorRequired"],
     [404, "Passkeys.Off"],
     [429, "TooManyRequests"],
-  ] as const)("sends once with no refresh and no code mark on %i %s", async (status, title) => {
+  ] as const)("sends once without refreshing on %i %s", async (status, title) => {
     fetchMock.mockResolvedValueOnce(json({ title }, status));
 
     await expect(stepUp({ passkey: passkeyAnswer() }))
@@ -245,7 +245,7 @@ describe("changePassword with a passkey", () => {
     [400, "Auth.SecondFactorRequired"],
     [404, "Passkeys.Off"],
     [429, "TooManyRequests"],
-  ] as const)("sends once with no refresh and no code mark on %i %s", async (status, title) => {
+  ] as const)("sends once without refreshing on %i %s", async (status, title) => {
     fetchMock.mockResolvedValueOnce(json({ title }, status));
 
     await expect(changePassword({

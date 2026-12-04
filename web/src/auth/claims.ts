@@ -26,7 +26,8 @@ function decodedPayload(token: string | null): Record<string, unknown> | null {
   try {
     let payloadPart = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
     payloadPart = payloadPart.padEnd(payloadPart.length + ((4 - (payloadPart.length % 4)) % 4), "=");
-    return JSON.parse(atob(payloadPart)) as Record<string, unknown>;
+    const bytes = Uint8Array.from(atob(payloadPart), char => char.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -43,7 +44,6 @@ function roleOf(payload: Record<string, unknown>): Role {
   // Worker means NO role claims (codex review of #104).
   return roles.length > 0 ? "Denied" : "Worker";
 }
-
 
 export function accountIdFromToken(token: string | null): string | null {
   const id = decodedPayload(token)?.account_id;

@@ -183,7 +183,7 @@ const shellTree = () => (
     </Route>
   </Routes>
 );
-const ownerEmail = "owner@example.test";
+const ownerEmail = "josé@example.test";
 const OWNER = { email: ownerEmail, sub: "u1", role: "Admin", account_id: ACCOUNT, credential_epoch: "1" };
 const render = (route: string, token: Record<string, unknown> = OWNER) => renderWithProviders(tree(), { route, token, me: null });
 

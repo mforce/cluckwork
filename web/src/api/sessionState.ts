@@ -96,20 +96,7 @@ export const currentSessionGeneration = () => session.generation;
 // has not cleared its token.
 export const isSessionLive = (generation: number) => session.generation === generation && getAccessToken() !== null;
 
-// #438 — resolve once there is no login still pending. Its FAILURE is the login
-// caller's to report; a parked request only needs to know no login is on its way
-// before it decides whether a session exists.
-//
-// #648 review — LOOP ON IDENTITY, not on a single snapshot. A snapshot returns
-// as soon as the login it happened to observe settles, and logins replace one
-// another: with A pending, B replacing it, and A then settling as stale, the
-// parked caller would resume while B is still queued, read no token, and 401 —
-// the same premature 401 this function exists to prevent, one layer out. Each
-// pass consumes exactly one settled flight, so this terminates; re-reading after
-// the await and comparing IDENTITY (never truthiness) is the same rule the
-// generation check follows. The identity guard on `session.loginInFlight`'s clear below
-// is what makes the re-read meaningful: without it a stale settle nulls a newer
-// flight's handle and this loop exits early on the `!flight` branch.
+// A newer login can replace the one we await. Only the sign-in caller handles its failure.
 export async function settledLogin(): Promise<void> {
   for (;;) {
     const flight = session.loginInFlight;

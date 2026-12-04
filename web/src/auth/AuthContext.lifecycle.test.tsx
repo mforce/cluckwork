@@ -39,8 +39,7 @@ const mockRestoreSession = vi.mocked(restoreSession);
 const mockSetOnEnrolmentRequired = vi.mocked(setOnTwoFactorEnrolmentRequired);
 
 function Probe() {
-  const { email, credentialKey } = useAuth();
-  const { role, isAdmin, isAuthenticated, mustChangePassword, twoFactor, hasPasskey, mustEnrolTwoFactor, userId, login, completeSecondFactor, passkeyLogin, logout } = useAuth();
+  const { email, credentialKey, role, isAdmin, isAuthenticated, mustChangePassword, twoFactor, hasPasskey, mustEnrolTwoFactor, userId, login, completeSecondFactor, passkeyLogin, logout } = useAuth();
   return (
     <div>
       <output data-testid="email">{email ?? "null"}</output>
@@ -77,6 +76,7 @@ describe("AuthProvider lifecycle", () => {
       must_change_password: "true", two_factor: "true", passkey: "true" });
     renderAuth();
     expect(screen.getByTestId("key")).toHaveTextContent("u1:2");
+    expect(screen.getByTestId("email")).toHaveTextContent("owner@example.test");
     if (end === "logout") await act(async () => { fireEvent.click(screen.getByText("logout")); });
     else await act(async () => mockSetOnUnauthenticated.mock.calls[0]![0]!());
     for (const id of ["email", "key", "user-id"]) expect(screen.getByTestId(id)).toHaveTextContent("null");
