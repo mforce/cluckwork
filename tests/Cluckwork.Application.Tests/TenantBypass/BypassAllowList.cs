@@ -89,9 +89,9 @@ internal static class BypassAllowList
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.UserRowLock.AcquireAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct, int? expectedEpoch)",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.UserRowLock.LoadLockedAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct, int? expectedEpoch)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/UserRowLock.cs",
-            Hash = "66341e40",
+            Hash = "5b76d8a1",
             Justification = "Takes TakeAsync's user-row lock, then loads that user by Id AND AccountId and refreshes pretracked state under that lock, for the two-factor and passkey owners (#1274 \"Locks\", #1284).",
         },
         new()

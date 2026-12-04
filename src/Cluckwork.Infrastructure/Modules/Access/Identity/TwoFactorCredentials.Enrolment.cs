@@ -12,7 +12,7 @@ internal sealed partial class TwoFactorCredentials
     public async Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
-        var user = held?.HeldUser(db, accountId, userId) ?? await UserRowLock.LoadLockedAsync(db, accountId, userId, ct)
+        var user = await UserRowLock.LoadUserAsync(db, accountId, userId, ct, held)
             ?? throw new InvalidOperationException("Enrolment starts only for a user of the resolved farm.");
         var account = await accounts.GetCurrentAsync(ct)
             ?? throw new InvalidOperationException("Enrolment starts only under a resolved farm.");
@@ -31,7 +31,7 @@ internal sealed partial class TwoFactorCredentials
         Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct)
     {
         RequireTenant(accountId);
-        var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        var user = await UserRowLock.LoadUserAsync(db, accountId, userId, ct);
         if (user is null) return new ConfirmOutcome.Superseded();
 
         var pendingRow = await Rows(accountId, userId)
@@ -99,7 +99,7 @@ internal sealed partial class TwoFactorCredentials
     public async Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
-        var user = held?.HeldUser(db, accountId, userId) ?? await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        var user = await UserRowLock.LoadUserAsync(db, accountId, userId, ct, held);
         if (user is null || !user.TwoFactorEnabled) return null;
 
         await Rows(accountId, userId).Where(t => t.Name.StartsWith(RecoveryCodePrefix)).ExecuteDeleteAsync(ct);
@@ -115,7 +115,7 @@ internal sealed partial class TwoFactorCredentials
     public async Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
-        var user = held?.HeldUser(db, accountId, userId) ?? await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        var user = await UserRowLock.LoadUserAsync(db, accountId, userId, ct, held);
         if (user is null) return ClearOutcome.NotFound;
 
         var pendingDeleted = await Rows(accountId, userId)

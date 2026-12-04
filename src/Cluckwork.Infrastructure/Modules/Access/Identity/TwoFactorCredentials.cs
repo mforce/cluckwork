@@ -66,18 +66,19 @@ internal sealed partial class TwoFactorCredentials(
             user?.SecondFactorRequiredSince, user?.PasskeyCount ?? 0);
     }
 
-    public Task<FactorOutcome> VerifyCodeAsync(ApplicationUser user, SecondFactorCode code, ProofBinding binding, CancellationToken ct) =>
+    public Task<FactorOutcome> VerifyCodeAsync(UserRowLock held, SecondFactorCode code, ProofBinding binding, CancellationToken ct) =>
         code switch
         {
-            SecondFactorCode.Totp totp => VerifyTotpAsync(user.AccountId, user, totp, binding, ct),
-            SecondFactorCode.Recovery recovery => VerifyRecoveryAsync(user.AccountId, user, recovery, binding, ct),
+            SecondFactorCode.Totp totp => VerifyTotpAsync(held, totp, binding, ct),
+            SecondFactorCode.Recovery recovery => VerifyRecoveryAsync(held, recovery, binding, ct),
             _ => throw new UnreachableException(),
         };
 
     // Steps 3 to 6 for an authenticator code.
     private async Task<FactorOutcome> VerifyTotpAsync(
-        Guid accountId, ApplicationUser user, SecondFactorCode.Totp totp, ProofBinding binding, CancellationToken ct)
+        UserRowLock held, SecondFactorCode.Totp totp, ProofBinding binding, CancellationToken ct)
     {
+        var user = held.HeldUser(db);
         var now = timeProvider.GetUtcNow();
         if (user.SecondFactorFailuresSince is { } since && now - since > DailyWindow)
         {
@@ -99,7 +100,7 @@ internal sealed partial class TwoFactorCredentials(
         string? key;
         try
         {
-            key = await ReadProtectedAsync(accountId, user.Id, ProtectedTwoFactorValue.AuthenticatorKey, ct);
+            key = await ReadProtectedAsync(user.AccountId, user.Id, ProtectedTwoFactorValue.AuthenticatorKey, ct);
         }
         catch (CryptographicException)
         {
@@ -132,23 +133,24 @@ internal sealed partial class TwoFactorCredentials(
         }
 
         user.SecondFactorWatermark = step;
-        await RecordAcceptanceAsync(user, binding);
+        await RecordAcceptanceAsync(held, binding);
         return new FactorOutcome.Accepted(null);
     }
 
     // Steps 4 to 6 for a recovery code, which never reads the key or the budget.
     private async Task<FactorOutcome> VerifyRecoveryAsync(
-        Guid accountId, ApplicationUser user, SecondFactorCode.Recovery recovery, ProofBinding binding, CancellationToken ct)
+        UserRowLock held, SecondFactorCode.Recovery recovery, ProofBinding binding, CancellationToken ct)
     {
         // One DELETE that removes one row, so one code cannot be spent twice.
+        var user = held.HeldUser(db);
         var name = RecoveryCodeName(user.Id, recovery.Normalized);
-        if (await Rows(accountId, user.Id).Where(t => t.Name == name).ExecuteDeleteAsync(ct) != 1)
+        if (await Rows(user.AccountId, user.Id).Where(t => t.Name == name).ExecuteDeleteAsync(ct) != 1)
             return await ChargeAsync(user);
 
         user.SecondFactorFailures = 0;
         user.SecondFactorFailuresSince = null;
-        var remaining = await RecoveryCodesLeftAsync(accountId, user.Id, ct);
-        await RecordAcceptanceAsync(user, binding);
+        var remaining = await RecoveryCodesLeftAsync(user.AccountId, user.Id, ct);
+        await RecordAcceptanceAsync(held, binding);
         return new FactorOutcome.Accepted(remaining);
     }
 
@@ -163,8 +165,9 @@ internal sealed partial class TwoFactorCredentials(
     }
 
     // Step 6.
-    public async Task RecordAcceptanceAsync(ApplicationUser user, ProofBinding binding)
+    public async Task RecordAcceptanceAsync(UserRowLock held, ProofBinding binding)
     {
+        var user = held.HeldUser(db);
         user.AccessFailedCount = 0;
         // Decision 2: every accepted login, by either factor, ends the challenge it used.
         if (binding.SignIns is not null)

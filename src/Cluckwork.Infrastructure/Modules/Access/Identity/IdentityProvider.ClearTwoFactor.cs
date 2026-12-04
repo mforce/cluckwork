@@ -14,12 +14,12 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            // AcquireAsync takes the user-row lock and compares
+            // LoadLockedAsync takes the user-row lock and compares
             // credentialEpoch first, so the token's role claim behind
             // keepLastFactor is current here: ChangeUserRoleAsync bumps
             // CredentialEpoch on every real role change
             // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
-            if (await UserRowLock.AcquireAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
+            if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
                 return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
             if (keepLastFactor && TwoFactorCredentials.TurnOffLeavesNoFactor(
                 hasPasskey: TwoFactorCredentials.SecondFactorsOf(held.User).Contains(SecondFactorKinds.Passkey)))

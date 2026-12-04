@@ -15,8 +15,8 @@ public interface ITwoFactorCredentials
     // The one read: untracked, unlocked, by Id and AccountId.
     Task<TwoFactorStatus> GetStatusAsync(Guid accountId, Guid userId, CancellationToken ct);
 
-    internal Task<FactorOutcome> VerifyCodeAsync(ApplicationUser user, SecondFactorCode code, ProofBinding binding, CancellationToken ct);
-    internal Task RecordAcceptanceAsync(ApplicationUser user, ProofBinding binding);
+    internal Task<FactorOutcome> VerifyCodeAsync(UserRowLock held, SecondFactorCode code, ProofBinding binding, CancellationToken ct);
+    internal Task RecordAcceptanceAsync(UserRowLock held, ProofBinding binding);
 
     // Runs under the resolved tenant of accountId, like ConfirmEnrolmentAsync.
     Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null);

@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
 // #1274 "Locks": the user-row lock every two-factor and passkey write takes
-// first. It loads no entity, and AccountId is in the predicate, so it can lock
+// first. AccountId is in the predicate, so it can lock
 // only that farm's row. It holds until the caller's transaction ends.
 public sealed class UserRowLock
 {
@@ -13,10 +13,10 @@ public sealed class UserRowLock
 
     private UserRowLock(ApplicationUser user, Guid transactionId) => (User, this.transactionId) = (user, transactionId);
 
-    internal ApplicationUser HeldUser(AppDbContext db, Guid accountId, Guid userId) =>
-        db.Database.CurrentTransaction?.TransactionId == transactionId && User.Id == userId && User.AccountId == accountId
+    internal ApplicationUser HeldUser(AppDbContext db) =>
+        db.Database.CurrentTransaction?.TransactionId == transactionId
             ? User
-            : throw new InvalidOperationException("The user lock belongs to a different transaction or user.");
+            : throw new InvalidOperationException("The transaction no longer holds the user lock.");
 
     private static Task TakeAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct) =>
         db.Database.ExecuteSqlInterpolatedAsync(
@@ -26,11 +26,17 @@ public sealed class UserRowLock
     // is exact under concurrency. A tracked query returns the identity-map
     // instance with the values it read before the lock, hence the reload; the
     // reload would discard a caller's unsaved change, hence the throw.
-    internal static async Task<ApplicationUser?> LoadLockedAsync(
-        AppDbContext db, Guid accountId, Guid userId, CancellationToken ct) =>
-        (await AcquireAsync(db, accountId, userId, ct))?.User;
+    internal static async Task<ApplicationUser?> LoadUserAsync(
+        AppDbContext db, Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null)
+    {
+        if (held is null) return (await LoadLockedAsync(db, accountId, userId, ct))?.User;
+        var user = held.HeldUser(db);
+        return user.Id == userId && user.AccountId == accountId
+            ? user
+            : throw new InvalidOperationException("The lock belongs to a different user.");
+    }
 
-    internal static async Task<UserRowLock?> AcquireAsync(
+    internal static async Task<UserRowLock?> LoadLockedAsync(
         AppDbContext db, Guid accountId, Guid userId, CancellationToken ct, int? expectedEpoch = null)
     {
         var tracked = db.ChangeTracker.Entries<ApplicationUser>().SingleOrDefault(e => e.Entity.Id == userId);

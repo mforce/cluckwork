@@ -23,7 +23,7 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            if (await UserRowLock.AcquireAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
+            if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
                 return Result.Failure<EnrolmentStart>(UserSessionControl.CredentialsSuperseded);
 
             var start = await twoFactor.StartEnrolmentAsync(accountId, userId, token, held);
@@ -73,7 +73,7 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, int credentialEpoch, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            if (await UserRowLock.AcquireAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
+            if (await UserRowLock.LoadLockedAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
                 return Result.Failure<IReadOnlyList<string>>(UserSessionControl.CredentialsSuperseded);
             if (await twoFactor.RegenerateRecoveryCodesAsync(accountId, userId, token, held) is not { } codes)
                 return Result.Failure<IReadOnlyList<string>>(TwoFactorNotEnabled);

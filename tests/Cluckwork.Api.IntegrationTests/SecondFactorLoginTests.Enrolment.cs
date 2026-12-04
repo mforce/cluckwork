@@ -420,7 +420,7 @@ public sealed partial class SecondFactorLoginTests
     // #530: a session of farm B naming farm A's user reads nothing and changes
     // nothing, because every read and lock filters by the account as well as
     // the user. Status and the start and regenerate refusals each rest on one
-    // predicate (GetStatusAsync, ActingSessionIsCurrentAsync). Confirm is
+    // predicate (GetStatusAsync, UserRowLock.LoadLockedAsync). Confirm is
     // stopped by three at once (the user-row lock, the user query and the
     // token rows), so no single mutation turns its line red.
     [Fact]

@@ -136,15 +136,15 @@ public sealed partial class SecondFactorLoginTests
     private sealed class CancelAfterCheck(ITwoFactorCredentials inner, CancellationTokenSource cancel) : ITwoFactorCredentials
     {
         public async Task<FactorOutcome> VerifyCodeAsync(
-            ApplicationUser user, SecondFactorCode code, ProofBinding binding, CancellationToken ct)
+            UserRowLock held, SecondFactorCode code, ProofBinding binding, CancellationToken ct)
         {
-            var outcome = await inner.VerifyCodeAsync(user, code, binding, ct);
+            var outcome = await inner.VerifyCodeAsync(held, code, binding, ct);
             await cancel.CancelAsync();
             return outcome;
         }
 
-        public Task RecordAcceptanceAsync(ApplicationUser user, ProofBinding binding) =>
-            inner.RecordAcceptanceAsync(user, binding);
+        public Task RecordAcceptanceAsync(UserRowLock held, ProofBinding binding) =>
+            inner.RecordAcceptanceAsync(held, binding);
 
         public Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
             inner.StartEnrolmentAsync(accountId, userId, ct, held);
