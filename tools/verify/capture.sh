@@ -20,26 +20,27 @@ route_re='^/[A-Za-z0-9._/?=&-]*$'
 [[ "$prefix" =~ $name_re ]] || { echo "prefix must match $name_re" >&2; exit 2; }
 [[ "$route" =~ $route_re ]] || { echo "route must be an absolute app path like /daily-entry" >&2; exit 2; }
 
-root="$(git rev-parse --show-toplevel)"
-expected_sha="$(bash "$root/tools/simulation/build-sha.sh")"
-[[ -n "$expected_sha" ]] || { echo "capture requires clean source at a committed SHA" >&2; exit 1; }
-ui="$root/tools/simulation/ui"
-out="/tmp/$slug"
-spec="$ui/specs-screenshots/verify-capture-$slug-screenshots.spec.ts"
-
 case "$farm" in
   readme) persona="readmeFarmOwner()" ;;
   default) persona="owner()" ;;
   *) echo "farm must be readme or default" >&2; exit 2 ;;
 esac
 
+out="/tmp/$slug"
+frames=("$prefix-1280-light.png" "$prefix-1280-dark.png" "$prefix-390-light.png" "$prefix-390-dark.png")
+for frame in "${frames[@]}"; do rm -f "$out/$frame"; done
+
+root="$(git rev-parse --show-toplevel)"
+expected_sha="$(bash "$root/tools/simulation/build-sha.sh")"
+[[ -n "$expected_sha" ]] || { echo "capture requires clean source at a committed SHA" >&2; exit 1; }
+ui="$root/tools/simulation/ui"
+spec="$ui/specs-screenshots/verify-capture-$slug-screenshots.spec.ts"
+
 [ -f "$root/tools/simulation/.sim-cast.json" ] || { echo "no .sim-cast.json in $root: run tools/simulation/bootstrap.sh" >&2; exit 1; }
 curl -fsS -o /dev/null http://127.0.0.1:8081/health/ready || { echo "stack not ready on 127.0.0.1:8081" >&2; exit 1; }
 [ -d "$ui/node_modules" ] || (cd "$ui" && npm ci --silent)
 
 mkdir -p "$out"
-frames=("$prefix-1280-light.png" "$prefix-1280-dark.png" "$prefix-390-light.png" "$prefix-390-dark.png")
-for frame in "${frames[@]}"; do rm -f "$out/$frame"; done
 staged="$(mktemp -d "$out/.capture.XXXXXXXX")"
 cleanup() { rm -f "$spec"; rm -r "$staged"; }
 trap cleanup EXIT

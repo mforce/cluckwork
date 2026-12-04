@@ -4,16 +4,14 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 tracked="$(git status --porcelain --untracked-files=no)"
-untracked="$(git ls-files --others --exclude-standard -- src/ web/ \
-  Directory.Build.props Directory.Build.targets Directory.Packages.props global.json NuGet.Config NuGet.config nuget.config .dockerignore \
-  ':(exclude)web/dev-dist/')"
-[[ -z "$tracked" && -z "$untracked" ]] || exit 0
+backend="$(git ls-files --others --exclude-standard -- src/ \
+  Directory.Build.props Directory.Build.targets Directory.Packages.props global.json NuGet.Config NuGet.config nuget.config .dockerignore)"
 
-# Docker copies these Git-ignored Vite production overrides with web/.
-for file in web/.env.local web/.env.production.local; do
-  if [[ -e "$file" || -L "$file" ]]; then
-    exit 0
-  fi
-done
+# Match the generated web outputs excluded by .dockerignore, regardless of Git ignores.
+frontend="$(git ls-files --others -- web/ \
+  ':(top,exclude)web/node_modules/' ':(top,exclude)web/lint/node_modules/' \
+  ':(top,exclude)web/dist/' ':(top,exclude)web/dev-dist/' ':(top,exclude)web/coverage/' ':(top,exclude)web/.vite/' \
+  ':(top,exclude,glob)web/**/*.tsbuildinfo')"
+[[ -z "$tracked" && -z "$backend" && -z "$frontend" ]] || exit 0
 
 git rev-parse --verify HEAD

@@ -26,5 +26,6 @@ Rules for the React SPA. The root [`AGENTS.md`](../AGENTS.md) applies too.
 - `npm run lint` runs ESLint from its own install in `web/lint/`. Run `npm ci --prefix lint` once.
 - Fix structure violations in code. An inline disable can still hide `max-lines` from ESLint.
 - `max-lines` holds `FileSizeLimitTests`' limits: 500 lines, 1,500 for test code. Split a file that goes over it; its message cannot say so. The legacy test files are suppressed for it, and `FileSizeLimitTests` holds each to its cap.
+- Fix new lint violations in code. Never use bulk suppression to admit them.
 - After fixing a suppressed violation, run `npm run lint -- --prune-suppressions`. Delete entries for deleted files by hand.
 - Never fix an `exhaustive-deps` finding with auto-fix. A wrong dependency array can loop renders.
