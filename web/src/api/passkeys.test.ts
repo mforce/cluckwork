@@ -200,7 +200,7 @@ describe("stepUp with a passkey", () => {
     fetchMock.mockResolvedValueOnce(json({ title }, status));
 
     await expect(stepUp({ passkey: passkeyAnswer() }))
-      .rejects.toMatchObject({ status, title, sentAuthenticatorCode: false });
+      .rejects.toMatchObject({ status, title });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -253,7 +253,7 @@ describe("changePassword with a passkey", () => {
       newPassword: crypto.randomUUID(),
       code: freshCode(),
       passkey: passkeyAnswer(),
-    })).rejects.toMatchObject({ status, title, sentAuthenticatorCode: false });
+    })).rejects.toMatchObject({ status, title });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(call()[1].body))).not.toHaveProperty("code");

@@ -4282,7 +4282,7 @@ describe("UsersPage step-up with two-factor authentication (#1279)", () => {
   // Maintainer, 2026-11-02: the login step's clock hint at step-up too.
   it("adds the clock hint after a wrong authenticator code, and not after a recovery code", async () => {
     mockStepUp
-      .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work.", { sentAuthenticatorCode: true }))
+      .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work."))
       .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work."));
     await renderReady({ ...ADMIN, two_factor: "true" });
     await caller("routes/users/useSetPassword.ts:useSetPassword.onSetPassword").open();

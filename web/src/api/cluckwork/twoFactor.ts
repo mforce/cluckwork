@@ -46,7 +46,7 @@ export function confirmTwoFactor(code: string): Promise<{ recoveryCodes?: string
     method: "POST",
     headers: { "Idempotency-Key": newId() },
     body: JSON.stringify({ code }),
-  }).then((res) => ({ recoveryCodes: res.recoveryCodes }));
+  }, { resendOnSuperseded: false }).then((res) => ({ recoveryCodes: res.recoveryCodes }));
 }
 
 // #1280 — 200 with a fresh pair when two-factor was on, 204 when it was not.

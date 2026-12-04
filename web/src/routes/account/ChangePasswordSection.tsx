@@ -12,6 +12,7 @@ import { SecondFactorCodeField } from "../../components/SecondFactorCodeField";
 import { STEP_UP_UNAVAILABLE_KEY } from "../../components/StepUpProofFields";
 import { usePendingAction } from "../../components/usePendingAction";
 import { useStepUpPasskey } from "../../components/useStepUpProof";
+import { isAuthenticatorCode } from "../../lib/secondFactorMessage";
 import { errText } from "../../lib/errText";
 
 const MIN_LENGTH = 12;
@@ -100,7 +101,7 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
           onPasskeysOff();
           return;
         }
-        setError(errText(err));
+        setError(errText(err, proof.state.kind === "password" && proof.state.needsCode && isAuthenticatorCode(proof.state.code)));
       }
     });
   }

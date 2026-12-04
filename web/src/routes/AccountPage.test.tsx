@@ -315,7 +315,7 @@ describe("AccountPage change password with two-factor authentication (#1279)", (
   // Maintainer, 2026-11-02: the login step's clock hint at change-password too.
   it("adds the clock hint after a wrong authenticator code, and not after a recovery code", async () => {
     mockChangePassword
-      .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work.", { sentAuthenticatorCode: true }))
+      .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work."))
       .mockRejectedValueOnce(new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work."));
     renderWithProviders(<AccountPage />, { token: { ...WORKER, two_factor: "true" } });
     const next = freshPassword();

@@ -1,5 +1,6 @@
+import { IncorrectAuthenticatorCodeError, isAuthenticatorCode } from "../lib/secondFactorMessage";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { isProblem, stepUp } from "../api/client";
+import { ApiError, isProblem, stepUp } from "../api/client";
 import type { PasskeyAnswer, StepUpInput } from "../api/client";
 import { assertStepUpPasskey, passkeyBlockReason, PasskeyCancelledError } from "../auth/passkey";
 import type { PasskeyBlockReason } from "../auth/passkey";
@@ -175,6 +176,10 @@ export function useStepUpProof(options: StepUpProofOptions): StepUpProofHandle {
       if ("passkey" in input && isProblem(err, 404, "Passkeys.Off")) {
         onPasskeysOff();
         return null;
+      }
+      if (err instanceof ApiError && err.title === "Auth.SecondFactorIncorrect" &&
+        "code" in input && isAuthenticatorCode(input.code)) {
+        throw new IncorrectAuthenticatorCodeError(err);
       }
       throw err;
     }

@@ -1,3 +1,4 @@
+import { getAccessToken } from "../auth/tokenStore";
 import { raw, CSRF_HEADER, ACCOUNT_HEADER } from "./request";
 import { accountIdFromToken } from "../auth/claims";
 
@@ -75,4 +76,55 @@ export async function revokeSupersededCookie(discardedAccessToken: string): Prom
     // never surface it to the caller whose result was already discarded.
     console.error("discarded response: revoking its refresh cookie failed", err);
   }
+}
+
+interface SessionCoordination {
+  generation: number;
+  signOutIntent: boolean;
+  loginInFlight: Promise<unknown> | null;
+  refreshInFlight: Promise<string> | null;
+}
+
+export const session: SessionCoordination = {
+  generation: 0, signOutIntent: false, loginInFlight: null, refreshInFlight: null,
+};
+
+export const currentSessionGeneration = () => session.generation;
+
+// Whether the session a caller captured with currentSessionGeneration() is
+// still the live one: no logout or new sign-in since, and a refused refresh
+// has not cleared its token.
+export const isSessionLive = (generation: number) => session.generation === generation && getAccessToken() !== null;
+
+// #438 — resolve once there is no login still pending. Its FAILURE is the login
+// caller's to report; a parked request only needs to know no login is on its way
+// before it decides whether a session exists.
+//
+// #648 review — LOOP ON IDENTITY, not on a single snapshot. A snapshot returns
+// as soon as the login it happened to observe settles, and logins replace one
+// another: with A pending, B replacing it, and A then settling as stale, the
+// parked caller would resume while B is still queued, read no token, and 401 —
+// the same premature 401 this function exists to prevent, one layer out. Each
+// pass consumes exactly one settled flight, so this terminates; re-reading after
+// the await and comparing IDENTITY (never truthiness) is the same rule the
+// generation check follows. The identity guard on `session.loginInFlight`'s clear below
+// is what makes the re-read meaningful: without it a stale settle nulls a newer
+// flight's handle and this loop exits early on the `!flight` branch.
+export async function settledLogin(): Promise<void> {
+  for (;;) {
+    const flight = session.loginInFlight;
+    if (!flight) return;
+    // A rejection is as much a settlement as a success, and just as stale: the
+    // caller must re-read rather than conclude anything from it.
+    await flight.catch(() => undefined);
+    if (session.loginInFlight === flight) return;
+  }
+}
+
+export const isSignedOut = () => session.signOutIntent;
+
+// A test that signs out must not leave the next test signed out: tests seed
+// tokens directly instead of signing in, which would end the refusal.
+export function resetSignOutForTests(): void {
+  session.signOutIntent = false;
 }
