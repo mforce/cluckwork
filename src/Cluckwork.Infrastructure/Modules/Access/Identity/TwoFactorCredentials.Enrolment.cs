@@ -9,10 +9,10 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // #1274 "Enrolling and replacing a key": enrolment, recovery codes and the clear.
 internal sealed partial class TwoFactorCredentials
 {
-    public async Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct)
+    public async Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
-        var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct)
+        var user = held?.HeldUser(db, accountId, userId) ?? await UserRowLock.LoadLockedAsync(db, accountId, userId, ct)
             ?? throw new InvalidOperationException("Enrolment starts only for a user of the resolved farm.");
         var account = await accounts.GetCurrentAsync(ct)
             ?? throw new InvalidOperationException("Enrolment starts only under a resolved farm.");
@@ -96,10 +96,10 @@ internal sealed partial class TwoFactorCredentials
 
     // Decision 9: regenerating deletes the rows and inserts ten new ones. The
     // key, the flag and the epoch stay, so no session ends.
-    public async Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct)
+    public async Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
-        var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        var user = held?.HeldUser(db, accountId, userId) ?? await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
         if (user is null || !user.TwoFactorEnabled) return null;
 
         await Rows(accountId, userId).Where(t => t.Name.StartsWith(RecoveryCodePrefix)).ExecuteDeleteAsync(ct);
@@ -112,10 +112,10 @@ internal sealed partial class TwoFactorCredentials
     // #1274 "Enrolling and replacing a key": deletes every row without reading
     // a value. Only an enrolled user's clear is a factor change (decision 8);
     // ending sessions for an unenrolled user would cost them for nothing.
-    public async Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct)
+    public async Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
-        var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        var user = held?.HeldUser(db, accountId, userId) ?? await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
         if (user is null) return ClearOutcome.NotFound;
 
         var pendingDeleted = await Rows(accountId, userId)

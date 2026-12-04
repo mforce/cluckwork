@@ -49,6 +49,7 @@ internal sealed class PasswordChangeService(
             var changed = await userManager.ChangePasswordAsync(user, currentPassword, newPassword);
             if (!changed.Succeeded)
                 return Result.Failure<TokenPair>(PasswordChangeRefused(changed));
+            MarkPasswordChanged(user);
             var pair = await CompletePasswordChangeAsync(user, accepted: null, token);
             await transaction.CommitAsync(token);
             return Result.Success(pair);
@@ -82,11 +83,9 @@ internal sealed class PasswordChangeService(
         return await secondFactorProof.ProveAsync(accountId, user, input,
             async (accepted, token) =>
             {
-                // ChangePasswordAsync verifies the current password again. Keep
-                // it: this second check runs under the user-row lock, against
-                // the row the proof was checked on, so the hash write cannot
-                // lose its concurrency check.
-                var changed = await userManager.ChangePasswordAsync(user, currentPassword, newPassword);
+                user.PasswordHash = userManager.PasswordHasher.HashPassword(user, newPassword);
+                MarkPasswordChanged(user);
+                var changed = await userManager.UpdateSecurityStampAsync(user);
                 if (!changed.Succeeded)
                     return Result.Failure<TokenPair>(PasswordChangeRefused(changed));
                 return Result.Success(await CompletePasswordChangeAsync(user, accepted, token));
@@ -113,20 +112,17 @@ internal sealed class PasswordChangeService(
         return Error.Validation("Users.PasswordRejected", IdentityProvider.Describe(changed));
     }
 
+    private static void MarkPasswordChanged(ApplicationUser user)
+    {
+        user.MustChangePassword = false;
+        user.CredentialEpoch++;
+    }
+
     // The writes every accepted change shares, and the fresh pair; the caller
     // commits. accepted is the code or passkey an enrolled user proved, null otherwise.
     private async Task<TokenPair> CompletePasswordChangeAsync(
         ApplicationUser user, FactorOutcome.Accepted? accepted, CancellationToken token)
     {
-        // #283 — this is the SPA's first-login "set your password" screen's
-        // actual mechanism (it reuses this endpoint: the operator already
-        // knows the generated first-run password as their "current" one).
-        // Clearing the flag here is what lets the fresh token pair below omit
-        // the must_change_password claim, un-gating the rest of the app.
-        if (user.MustChangePassword)
-            user.MustChangePassword = false;
-        user.CredentialEpoch++;
-
         // Every session dies (other devices are signed out), then this caller gets
         // a fresh pair so the device that made the change stays signed in.
         // Decision 8: an enrolled user's pair proves both factors, so its

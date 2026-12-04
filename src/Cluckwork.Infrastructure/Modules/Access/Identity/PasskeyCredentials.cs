@@ -192,7 +192,7 @@ internal sealed class PasskeyCredentials(
 
     public async Task<RegisterOutcome> RegisterAsync(
         ConsumedCeremony ceremony, Guid accountId, Guid userId, string credentialJson, string name, string requestHost,
-        CancellationToken ct)
+        CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
         // Postgres refuses \u0000 in the jsonb Data column, which the
@@ -201,7 +201,7 @@ internal sealed class PasskeyCredentials(
         // field by field.
         if (credentialJson.Contains(@"\u0000", StringComparison.Ordinal)) return Refused("the credential holds a NUL character");
 
-        var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        var user = held?.HeldUser(db, accountId, userId) ?? await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
         if (user is null) return Refused("the user is not in the farm");
         // G7.4: a locked user is refused at every step, this finish included.
         if (await userManager.IsLockedOutAsync(user)) return Refused("the user is locked out");
@@ -297,10 +297,10 @@ internal sealed class PasskeyCredentials(
 
     // Decision 10: the row is found by user, farm and credential id under the
     // lock, and the count drops by the rows actually deleted (G7.13).
-    public async Task<bool> RemoveAsync(Guid accountId, Guid userId, byte[] credentialId, CancellationToken ct)
+    public async Task<bool> RemoveAsync(Guid accountId, Guid userId, byte[] credentialId, CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
-        var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        var user = held?.HeldUser(db, accountId, userId) ?? await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
         if (user is null) return false;
 
         var deleted = await Rows(accountId, userId).Where(p => p.CredentialId == credentialId).ExecuteDeleteAsync(ct);

@@ -143,8 +143,8 @@ public sealed partial class SecondFactorLoginTests
             return outcome;
         }
 
-        public Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct) =>
-            inner.StartEnrolmentAsync(accountId, userId, ct);
+        public Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
+            inner.StartEnrolmentAsync(accountId, userId, ct, held);
 
         public async Task<ConfirmOutcome> ConfirmEnrolmentAsync(
             Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct)
@@ -157,10 +157,10 @@ public sealed partial class SecondFactorLoginTests
         public Task<TwoFactorStatus> GetStatusAsync(Guid accountId, Guid userId, CancellationToken ct) =>
             inner.GetStatusAsync(accountId, userId, ct);
 
-        public Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct) =>
-            inner.RegenerateRecoveryCodesAsync(accountId, userId, ct);
+        public Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
+            inner.RegenerateRecoveryCodesAsync(accountId, userId, ct, held);
 
-        public Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct) =>
-            inner.ClearAsync(accountId, userId, ct);
+        public Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null) =>
+            inner.ClearAsync(accountId, userId, ct, held);
     }
 }

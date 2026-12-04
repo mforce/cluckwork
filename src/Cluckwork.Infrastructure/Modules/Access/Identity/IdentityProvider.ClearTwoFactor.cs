@@ -14,18 +14,18 @@ public sealed partial class IdentityProvider
         Guid accountId, Guid userId, int credentialEpoch, bool keepLastFactor, CancellationToken ct = default) =>
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
-            // CurrentActingUserAsync takes the user-row lock and compares
+            // AcquireAsync takes the user-row lock and compares
             // credentialEpoch first, so the token's role claim behind
             // keepLastFactor is current here: ChangeUserRoleAsync bumps
             // CredentialEpoch on every real role change
             // (ChangeUserRoleTests.RealChange_BumpsCredentialEpochByExactlyOne_AndTheOldAccessTokenStopsWorking).
-            if (await sessions.CurrentActingUserAsync(accountId, userId, credentialEpoch, token) is not { } user)
+            if (await UserRowLock.AcquireAsync(db, accountId, userId, token, credentialEpoch) is not { } held)
                 return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
             if (keepLastFactor && TwoFactorCredentials.TurnOffLeavesNoFactor(
-                hasPasskey: TwoFactorCredentials.SecondFactorsOf(user).Contains(SecondFactorKinds.Passkey)))
+                hasPasskey: TwoFactorCredentials.SecondFactorsOf(held.User).Contains(SecondFactorKinds.Passkey)))
                 return Result.Failure<TokenPair?>(SecondFactorErrors.OwnerCannotTurnOff);
 
-            var outcome = await twoFactor.ClearAsync(accountId, userId, token);
+            var outcome = await twoFactor.ClearAsync(accountId, userId, token, held);
             if (outcome == ClearOutcome.NotFound)
                 return Result.Failure<TokenPair?>(UserSessionControl.CredentialsSuperseded);
             if (outcome != ClearOutcome.Cleared)
@@ -37,7 +37,7 @@ public sealed partial class IdentityProvider
             // Every other session and connected app ends; this one gets a fresh
             // pair from the new epoch, as a password change does. Step-up proved
             // both factors, so the lineage starts now (decision 8).
-            var pair = await sessions.ReissueActingSessionAsync(accountId, userId, token);
+            var pair = await sessions.ReissueActingSessionAsync(held.User, markSignedIn: true, token);
             await audit.WriteAsync(AuditActions.UserTwoFactorDisabled, "User", userId,
                 reason: null, details: null, ct: token);
             await db.SaveChangesAsync(token);

@@ -221,6 +221,7 @@ public sealed class TwoFactorEnrolmentTests(SecondFactorFactory factory) : IDisp
                 var type when type == typeof(FactorProof) => new FactorProof.Code(new SecondFactorCode.Totp(0)),
                 var type when type == typeof(ProofBinding) => new ProofBinding(1, "", null),
                 var type when type == typeof(CancellationToken) => ct,
+                var type when type == typeof(UserRowLock) => null,
                 var type => throw new NotSupportedException($"no argument for {type} on {method}; extend this walk"),
             }).ToArray();
             await (Task)write.Invoke(credentials, arguments)!;
