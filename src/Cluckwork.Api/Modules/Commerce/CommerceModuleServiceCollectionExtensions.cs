@@ -12,6 +12,7 @@ using Cluckwork.Application.Modules.Commerce.Sales.RemoveOrderItem;
 using Cluckwork.Application.Modules.Commerce.Sales.UpdateOrderItem;
 using Cluckwork.Application.Modules.Commerce.Sales.VoidPayment;
 using Cluckwork.Application.Modules.Commerce.Sales.VoidSale;
+using Cluckwork.Application.Modules.Farm.Accounts;
 using Cluckwork.Infrastructure.Modules.Commerce.Repositories;
 using FluentValidation;
 
@@ -21,6 +22,9 @@ internal static class CommerceModuleServiceCollectionExtensions
 {
     public static IServiceCollection AddCommerceModule(this IServiceCollection services)
     {
+        services.AddScoped<ICurrencyBoundRowSource, SalesOrderRepository>();
+        services.AddScoped<ICurrencyBoundRowSource, PaymentRepository>();
+        services.AddScoped<ICurrencyBoundRowSource, ProductRepository>();
         services.AddScoped<
             Cluckwork.Application.Modules.Commerce.Catalog.IProductRepository,
             ProductRepository>();

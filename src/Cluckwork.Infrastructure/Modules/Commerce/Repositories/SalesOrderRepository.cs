@@ -11,6 +11,9 @@ namespace Cluckwork.Infrastructure.Modules.Commerce.Repositories;
 public sealed class SalesOrderRepository(AppDbContext db) : ISalesOrderRepository,
     ICurrencyBoundRowSource
 {
+    int ICurrencyBoundRowSource.ProbeOrder => 10;
+    Type ICurrencyBoundRowSource.EntityType => typeof(SalesOrder);
+
     Task<bool> ICurrencyBoundRowSource.AnyAsync(CancellationToken ct) =>
         db.SalesOrders.AnyAsync(ct);
 

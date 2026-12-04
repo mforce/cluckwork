@@ -106,9 +106,10 @@ Farm's currency rule asks whether anything holds an amount in the farm currency.
 `CurrencyBoundRowProbe` used to read Commerce, Finance and General Inventory
 tables itself, which made it two compatibility exceptions. Now Farm owns
 `ICurrencyBoundRowSource`, and each repository that owns a probed table
-implements it with the probe's query for that table. The probe asks the sources
-in registration order, which is the order it read the tables in before, and
-stops at the first yes. Both exception rows are gone.
+implements it with the probe's query for that table. Each owning module registers its sources. The probe asks them in ascending
+`ProbeOrder` and stops at the first yes. Sales orders and payments come first.
+`CurrencyBoundRowSourceModelTests` compares the EF model with the registered
+entity types and checks their priorities. Both exception rows are gone.
 
 Why not a read on each module's contract: Farm would then resolve
 `ICommerceModule` and its handlers on every `IFarmModule` use, and it would gain
