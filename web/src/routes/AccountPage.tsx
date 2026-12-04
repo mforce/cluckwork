@@ -23,7 +23,7 @@ import { PasskeyFlow } from "./account/PasskeyFlow";
 import { PasskeyStepUpDialog, PasskeysSection, RenamePasskeyDialog } from "./account/PasskeysSection";
 import { usePasskeys } from "./account/usePasskeys";
 import { useTwoFactor } from "./account/useTwoFactor";
-import { SECURITY_SUMMARY_ID, useRecoveryCodesSlot } from "./account/recoveryCodes";
+import { SECURITY_SUMMARY_ID, useRecoveryCodesSlot } from "../auth/RecoveryCodesProvider";
 import { TwoFactorDeadlineBanner } from "./TwoFactorDeadlineBanner";
 
 // #165 — the one self-service surface: every role can change their own password
@@ -100,7 +100,7 @@ export function AccountPage() {
   }, [backToSummary, backToList, anyStepUpOpen]);
 
   // #1277 — enrolment takes the page while it runs. New recovery codes open in
-  // the slot above the routes (account/recoveryCodes.tsx).
+  // the slot above the routes (RecoveryCodesProvider.tsx).
   const dialogs = <><ProofDialog twoFactor={twoFactorSection} /><PasskeyStepUpDialog passkeys={passkeys} /><RenamePasskeyDialog passkeys={passkeys} /></>;
   const { flow } = twoFactorSection;
   if (flow.step !== "summary") return <><TwoFactorFlow twoFactor={twoFactorSection} />{dialogs}</>;

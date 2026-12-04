@@ -26,12 +26,10 @@ export class ApiError extends Error {
 
 export const CREDENTIALS_SUPERSEDED = "Auth.CredentialsSuperseded";
 
-export const isProblem = (err: unknown, status: number, title: string): err is ApiError =>
-  err instanceof ApiError && err.status === status && err.title === title;
-
 // The server found the session stale under the request: its credentials
 // changed since the token was issued.
-export const isCredentialsSuperseded = (err: unknown): err is ApiError => isProblem(err, 401, CREDENTIALS_SUPERSEDED);
+export const isCredentialsSuperseded = (err: unknown): err is ApiError =>
+  err instanceof ApiError && err.status === 401 && err.title === CREDENTIALS_SUPERSEDED;
 
 const PROBLEM_MEMBERS = new Set(["type", "title", "status", "detail", "instance", "errors", "errorCodes", "traceId"]);
 

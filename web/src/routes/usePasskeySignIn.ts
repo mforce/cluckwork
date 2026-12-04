@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { ApiError, startPasskeySignIn } from "../api/client";
+import { ApiError, PROBLEM_TITLES, startPasskeySignIn } from "../api/client";
 import type { PasskeyAnswer, PasskeyCeremony } from "../api/client";
 import { getPasskey, passkeysSupported, webAuthnHost } from "../auth/passkey";
 import { useAuth } from "../auth/useAuth";
 import i18n from "../i18n";
-import { messageFor, PASSKEYS_OFF } from "./signInMessage";
+import { messageFor } from "./signInMessage";
 
 // #1285 — passkey sign-in from the button and from autofill (record 1282
 // decision 12). A ceremony lives 5 minutes by the server's clock, so the page
@@ -76,7 +76,7 @@ function useVisibleDeadline(
 function afterFailure(state: State, err: unknown): State {
   // Off stays off for the page's life, whatever a request still in flight says.
   if (state.kind === "off") return state;
-  if (err instanceof ApiError && err.title === PASSKEYS_OFF) return { kind: "off" };
+  if (err instanceof ApiError && err.title === PROBLEM_TITLES.passkeysOff) return { kind: "off" };
   if (err instanceof ApiError && err.status === 429) {
     const seconds = Math.min(err.retryAfterSeconds ?? 60, MAX_WAIT_SECONDS);
     return { kind: "limited", due: { at: Date.now() + seconds * 1000 }, minutes: Math.ceil(seconds / 60) };
@@ -155,7 +155,7 @@ export function usePasskeySignIn({ active, farmCode, onError }: Options) {
       if (fromAutofill) setAutofillPaused(true);
       // The server may have spent the attempted ceremony. Keep a newer one,
       // or a 429's wait, learned meanwhile.
-      setState((s) => (s.kind === "off" || (err instanceof ApiError && err.title === PASSKEYS_OFF) ? { kind: "off" }
+      setState((s) => (s.kind === "off" || (err instanceof ApiError && err.title === PROBLEM_TITLES.passkeysOff) ? { kind: "off" }
         : s.kind === "limited" || (s.kind === "ready" && s.current.ceremony !== answer.ceremony) ? s
         : { kind: "waiting", due: nextDue(s) }));
       hold(false);

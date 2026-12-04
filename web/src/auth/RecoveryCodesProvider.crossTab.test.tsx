@@ -1,29 +1,29 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { MAIN_CONTENT_ID } from "../../lib/mainContent";
-import { setStoredToken } from "../../test/jwt";
-import { getAccessToken } from "../../auth/tokenStore";
-import { otherTabSignals } from "../../test/otherTab";
-import { getTwoFactorStatus, regenerateRecoveryCodes } from "../../api/cluckwork";
-import { logout, setOnTokensChanged } from "../../api/client";
-import { t, freshCodes, codesDialog, renderApp, proveAndSubmit, confirmPending, regenerateOpen, leave, codesShown, frames, droppedNotice, politeRegion, tabCloseAsks, setUpRecoveryCodesApp } from "../../test/recoveryCodesApp";
-import i18n from "../../i18n";
+import { MAIN_CONTENT_ID } from "../lib/mainContent";
+import { setStoredToken } from "../test/jwt";
+import { getAccessToken } from "./tokenStore";
+import { otherTabSignals } from "../test/otherTab";
+import { getTwoFactorStatus, regenerateRecoveryCodes } from "../api/cluckwork";
+import { logout, setOnTokensChanged } from "../api/client";
+import { t, freshCodes, codesDialog, renderApp, proveAndSubmit, confirmPending, regenerateOpen, leave, codesShown, frames, droppedNotice, politeRegion, tabCloseAsks, setUpRecoveryCodesApp } from "../test/recoveryCodesApp";
+import i18n from "../i18n";
 
-// #1398 — split from recoveryCodes.test.tsx. #1277 (maintainer, 2026-11-05: "Keep codes above pages"): unsaved
+// #1398 — split from RecoveryCodesProvider.test.tsx. #1277 (maintainer, 2026-11-05: "Keep codes above pages"): unsaved
 // recovery codes, and the answer of a confirm or regenerate still in flight,
 // live in a slot above the routes. No navigation drops them; only the end of
 // the session does. Driven through a real BrowserRouter over jsdom's history,
 // because a MemoryRouter would ignore Back and the skip link.
-vi.mock("../../api/cluckwork", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../api/cluckwork")>(),
+vi.mock("../api/cluckwork", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../api/cluckwork")>(),
   getTwoFactorStatus: vi.fn(),
   startTwoFactor: vi.fn(),
   regenerateRecoveryCodes: vi.fn(),
   listMyConnectedApps: vi.fn(),
   confirmTwoFactor: vi.fn(),
 }));
-vi.mock("../../api/client", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../api/client")>(),
+vi.mock("../api/client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../api/client")>(),
   stepUp: vi.fn(),
   logout: vi.fn(),
   setOnTokensChanged: vi.fn(),

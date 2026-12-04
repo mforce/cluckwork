@@ -4,7 +4,7 @@ import { Ban, Fingerprint, KeyRound, Mail, Pencil, Plus, RotateCcw, ShieldCheck,
 import { Stack, Table, TableBody, TableCell, TableHead, TableRow } from "@mui/material";
 import { listUsers } from "../api/cluckwork";
 import type { Flock, User } from "../api/cluckwork";
-import { ApiError } from "../api/client";
+import { errText } from "../lib/errText";
 import { BusyButton } from "../components/BusyButton";
 import {
   CONSOLE_DESTRUCTIVE_LINK_SX, LedgerTableContainer, ListInspectorPane, RecordInspector,
@@ -33,11 +33,6 @@ import { useEditUser } from "./users/useEditUser";
 import { useFactorReset } from "./users/useFactorReset";
 import { useFlockAccess } from "./users/useFlockAccess";
 import { useSetPassword } from "./users/useSetPassword";
-
-function errText(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
-  return err instanceof Error ? err.message : String(err);
-}
 
 // The dialogs on this screen (#703). Every write below keeps its per-record
 // run scope (`update:<id>`, `assign:<user>:<flock>`, …) so `isPending` spins

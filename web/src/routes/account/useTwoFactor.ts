@@ -2,15 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { confirmTwoFactor, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { EnrolmentStart } from "../../api/cluckwork";
-import { ApiError, isCredentialsSuperseded, isProblem } from "../../api/client";
+import { PROBLEM_TITLES, ApiError, isCredentialsSuperseded, isProblem } from "../../api/client";
 import { useAuth } from "../../auth/useAuth";
 import { useDialogAction } from "../../components/useDialogAction";
 import { useTwoFactorStatus } from "../../auth/useTwoFactorStatus";
 import i18n from "../../i18n";
 import { useMe } from "../../session/SessionContext";
-import { useRecoveryCodesSlot } from "./recoveryCodes";
+import { useRecoveryCodesSlot } from "../../auth/RecoveryCodesProvider";
 import { useStepUpDialog } from "../../components/useStepUpDialog";
-import type { Delivery } from "./recoveryCodes";
+import type { Delivery } from "../../auth/RecoveryCodesProvider";
 
 // #1277 — the Security section's two-factor authentication. Start,
 // Regenerate and Turn off each step up in a dialog first; confirm is the
@@ -23,7 +23,7 @@ export const LOW_RECOVERY_CODES = 2;
 
 // What the section shows. The key and the URI live only in the step that
 // shows them, and leave with it. New recovery codes go to the slot above the
-// routes (recoveryCodes.tsx), never into this state.
+// routes (RecoveryCodesProvider.tsx), never into this state.
 export type Flow =
   | { step: "summary" }
   | { step: "scan"; enrolment: EnrolmentStart; replacing: boolean }
@@ -103,7 +103,7 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
         return;
       }
       await turnOffTwoFactor(token).catch((err: unknown) => {
-        if (!isProblem(err, 403, "Auth.OwnerCannotTurnOffTwoFactor")) throw err;
+        if (!isProblem(err, PROBLEM_TITLES.ownerCannotTurnOffTwoFactor, 403)) throw err;
         throw new Error(i18n.t(passkeysOff || passkeysUnknown ? "account:turnOffRequiredNoPasskey" : "account:turnOffRequired"));
       });
       // A 204 (two-factor was already off) rotates nothing, so neither the
@@ -122,7 +122,7 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
     // request and the status reads again.
     const { recoveryCodes } = await regenerateRecoveryCodes(token).catch((err: unknown) => {
       // The status was stale (#1277 contract item 8).
-      if (!isProblem(err, 409, "Auth.TwoFactorNotEnabled")) throw err;
+      if (!isProblem(err, PROBLEM_TITLES.twoFactorNotEnabled, 409)) throw err;
       throw new Error(i18n.t("account:regenerateNotEnabled"));
     });
     // The old set no longer works, so a broken answer is said, not shown.
@@ -193,9 +193,9 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
       // answers 409. A stale session's enrolment is bound to the old epoch,
       // so it can only answer 409 too. Each way the user starts again.
       const attemptsLeft = err instanceof ApiError ? err.extensions.attemptsLeft : undefined;
-      const reason = isProblem(err, 409, "Auth.EnrolmentExpired") ? "expired"
+      const reason = isProblem(err, PROBLEM_TITLES.enrolmentExpired, 409) ? "expired"
         : isCredentialsSuperseded(err) ? "session"
-        : isProblem(err, 400, "Auth.EnrolmentCodeIncorrect") && attemptsLeft === 0 ? "attempts" : null;
+        : isProblem(err, PROBLEM_TITLES.enrolmentCodeIncorrect, 400) && attemptsLeft === 0 ? "attempts" : null;
       if (reason === null) throw incorrect(err, attemptsLeft);
       if (current()) setFlow({ step: "restart", replacing, reason });
       return;
@@ -231,7 +231,7 @@ const isCodeSet = (codes: string[] | undefined): codes is string[] => Array.isAr
 
 // A malformed code answers without a count (#1277 contract item 7).
 function incorrect(err: unknown, attemptsLeft: unknown): unknown {
-  if (!isProblem(err, 400, "Auth.EnrolmentCodeIncorrect")) return err;
+  if (!isProblem(err, PROBLEM_TITLES.enrolmentCodeIncorrect, 400)) return err;
   return new Error(typeof attemptsLeft === "number"
     ? i18n.t("account:codeIncorrectAttempts", { count: attemptsLeft })
     : i18n.t("account:codeIncorrect"));

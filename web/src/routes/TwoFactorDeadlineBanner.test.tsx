@@ -14,7 +14,7 @@ import i18n from "../i18n";
 import { freshPassword } from "../test/passwords";
 import { stubPublicKeyCredential } from "../test/passkeys";
 import { PASSKEYS_CHECK_TIMEOUT_MS } from "../components/PasskeysAvailability";
-import { SECURITY_SUMMARY_ID } from "./account/recoveryCodes";
+import { SECURITY_SUMMARY_ID } from "../auth/RecoveryCodesProvider";
 
 // #1281 — the Owner's grace deadline, from requiredBy on the status route,
 // in the browser's time zone and the user's language. The maintainer chose

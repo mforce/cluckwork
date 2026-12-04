@@ -11,18 +11,11 @@ import { newId } from "../lib/ids";
 import type { AccessTokenResponse, LoginRequest } from "./types";
 import { raw, CSRF_HEADER, ACCOUNT_HEADER } from "./request";
 import { ApiError } from "./errors";
+import { PROBLEM_TITLES } from "./problemTitles";
 import { session, StaleSessionError, revokeSupersededCookie, onTokensChanged } from "./sessionState";
 import { withAuthCookieLock, REFRESH_TIMEOUT_MS, abortInFlightAuthCookieOperation } from "./authCookieLock";
 import { adoptingWrite } from "./adoptingWrite";
 import { apiPost } from "./refresh";
-
-// #1274 decision 10 — an enrolled user's correct password answers 401 with
-// this title and a challenge for the code step.
-export const SECOND_FACTOR_REQUIRED = "Auth.SecondFactorRequired";
-
-// #532 — a suspended farm's answer at the password step, the code step, and
-// when a session is torn down.
-export const FARM_SUSPENDED = "Auth.FarmSuspended";
 
 // #1285 — the proofs the pending 401's `secondFactors` names (record 1282).
 export type SecondFactor = "authenticator" | "passkey";
@@ -37,7 +30,7 @@ export async function login(body: LoginRequest): Promise<LoginOutcome> {
     await signIn("/auth/login", body);
     return { kind: "signedIn" };
   } catch (err) {
-    if (!(err instanceof ApiError) || err.status !== 401 || err.title !== SECOND_FACTOR_REQUIRED) throw err;
+    if (!(err instanceof ApiError) || err.status !== 401 || err.title !== PROBLEM_TITLES.secondFactorRequired) throw err;
     // The challenge is a credential until it is used: taken off the error at
     // once, so no generic catch can print or report it.
     const { challenge, challengeExpiresAt, secondFactors } = err.extensions;

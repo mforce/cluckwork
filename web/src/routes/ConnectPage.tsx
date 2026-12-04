@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Eye, Laptop, PenLine, UserRound } from "lucide-react";
 import { Alert, Box, Button, Checkbox, Paper, Stack, Typography } from "@mui/material";
-import { ApiError } from "../api/client";
+import { ApiError, isProblem, PROBLEM_TITLES } from "../api/client";
 import { approveConsent, askConsent, declineConsent } from "../api/oauth";
 import type { AuthorizeAnswer, ConsentRequest } from "../api/oauth";
 import { useAuth } from "../auth/useAuth";
@@ -224,7 +224,7 @@ export function ConnectPage() {
   );
 }
 
-const isOff = (err: unknown) => err instanceof ApiError && err.title === "Auth.ConnectedAppsOff";
+const isOff = (err: unknown) => isProblem(err, PROBLEM_TITLES.connectedAppsOff);
 
 // What was allowed before starts ticked and the rest unticked; a first request starts with
 // everything the role can use. Declined permissions are not remembered.
