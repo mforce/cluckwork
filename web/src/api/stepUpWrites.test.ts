@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { relative, sep } from "node:path";
-import { parse } from "@babel/parser";
+import { relative, resolve, sep } from "node:path";
+import * as ts from "typescript/unstable/ast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setOnTokensChanged, setOnUnauthenticated, STEP_UP_HEADER } from "./client";
 import {
@@ -12,8 +11,8 @@ import { clearAccessToken, clearBoundAccount, getAccessToken, setAccessToken } f
 import i18n from "../i18n";
 import { freshCode } from "../test/codes";
 import { freshPassword } from "../test/passwords";
-import { isNode, productionSources, SRC } from "../test/stepUpCallers";
-import type { Node } from "../test/stepUpCallers";
+import { productionSources } from "../test/stepUpCallers";
+import { line, openReferences, productionReferences, SRC, walk } from "../test/references";
 
 // #1284 (r1 Opus, r2 Opus and Fable) — every request that carries a step-up
 // grant spends it, so a 401 Auth.CredentialsSuperseded on it goes back to the
@@ -130,67 +129,67 @@ const OTHER_USES = [
   "api/request.ts: declares STEP_UP_HEADER",
 ];
 
-const nameOf = (node: unknown) => (isNode(node) ? (node.name ?? node.value) : undefined) as string | undefined;
+const requestFile = resolve(SRC, "api/request.ts");
+function headerUses(file: string, tree: ts.SourceFile, refs: Set<ts.Node>) {
+  const listed = new Set<string>();
+  for (const statement of tree.statements) {
+    if (ts.isExportDeclaration(statement) && !statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause))
+      for (const spec of statement.exportClause.elements) listed.add((spec.propertyName ?? spec.name).text);
+    if (ts.isExportAssignment(statement) && ts.isIdentifier(statement.expression)) listed.add(statement.expression.text);
+  }
 
-function namesHeader(node: unknown, header: Set<string>): boolean {
-  if (!isNode(node)) return false;
-  if (node.type === "Identifier" && header.has(node.name as string)) return true;
-  const text = node.type === "StringLiteral" ? node.value as string
-    : node.type === "TemplateElement" ? (node.value as { cooked?: string }).cooked : undefined;
-  if (text !== undefined && (header.has(text) || HEADER_TEXT.test(text))) return true;
-  return Object.entries(node).some(([key, child]) => key !== "loc" && [child].flat().some((c) => namesHeader(c, header)));
-}
+  function namesHeader(node: ts.Node) {
+    let found = false;
+    walk(node, (child) => {
+      if (refs.has(child) || ((ts.isStringLiteralLikeNode(child) || ts.isTemplateLiteralToken(child))
+        && (HEADER_TEXT.test(child.text) || child.text === "STEP_UP_HEADER"))) found = true;
+    });
+    return found;
+  }
 
-// What a top-level statement that names the header is, by what it declares.
-function classify(statement: Node, file: string, listed: Set<string>, header: Set<string>): { sender: string } | { other: string } {
-  const declaration = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
-  const declarators = isNode(declaration) && declaration.type === "VariableDeclaration" ? declaration.declarations as Node[] : [];
-  const declared = isNode(declaration) && declaration.type === "FunctionDeclaration" ? [nameOf(declaration.id)]
-    : declarators.map((d) => nameOf(d.id));
-  const functionValued = isNode(declaration) && (declaration.type === "FunctionDeclaration"
-    || (declarators.length === 1 && /^(Arrow)?Function(Expression)?$/.test((declarators[0]!.init as Node | undefined)?.type ?? "")));
-  // A re-export's specifiers that name the header, by its name or any import alias.
-  const headerSpecifiers = ((statement.specifiers as Node[] | undefined) ?? []).filter((s) => namesHeader(s, header));
-
-  if (declared.length === 1 && declared[0] === "STEP_UP_HEADER") return { other: `${file}: declares STEP_UP_HEADER` };
-  if (statement.type === "ExportNamedDeclaration" && isNode(statement.declaration) && functionValued && declared.length === 1)
-    return { sender: declared[0]! };
-  if (statement.type === "ExportNamedDeclaration" && !statement.declaration && isNode(statement.source) && headerSpecifiers.length > 0
-    && headerSpecifiers.every((s) => s.type === "ExportSpecifier" && nameOf(s.local) === "STEP_UP_HEADER" && nameOf(s.exported) === "STEP_UP_HEADER"))
-    return { other: `${file}: re-exports STEP_UP_HEADER` };
-  if (statement.type !== "ExportNamedDeclaration" && declared.length === 1 && declared[0] && !listed.has(declared[0]))
-    return { other: `${file}: reads it in ${declared[0]}` };
-  return { other: `${file}:${statement.loc?.start.line}: names the header` };
-}
-
-function headerUses(file: string, source: string) {
-  const plugins = ["typescript" as const, ...(/x$/.test(file) ? ["jsx" as const] : [])];
-  const body = parse(source, { sourceType: "module", plugins }).program.body as unknown as Node[];
-  const header = new Set(["STEP_UP_HEADER"]);
-  for (const statement of body)
-    if (statement.type === "ImportDeclaration")
-      for (const spec of statement.specifiers as Node[])
-        if (spec.type === "ImportSpecifier" && namesHeader(spec.imported, header)) header.add(nameOf(spec.local)!);
-  // Names exported by a list or as the default: a reader among them is not
-  // module-private, so it is a violation.
-  const listed = new Set(body.flatMap((statement) => statement.type === "ExportDefaultDeclaration" ? [nameOf(statement.declaration)]
-    : statement.type === "ExportNamedDeclaration" && !statement.declaration && !statement.source
-      ? (statement.specifiers as Node[]).map((spec) => nameOf(spec.local)) : []).filter((name) => name !== undefined));
   const senders: string[] = [];
   const others: string[] = [];
-  for (const statement of body) {
-    if (statement.type === "ImportDeclaration" || !namesHeader(statement, header)) continue;
-    const use = classify(statement, file, listed, header);
-    if ("sender" in use) senders.push(use.sender);
-    else others.push(use.other);
+  for (const statement of tree.statements) {
+    if (ts.isImportDeclaration(statement) || !namesHeader(statement)) continue;
+    if (ts.isFunctionDeclaration(statement) || ts.isVariableStatement(statement)) {
+      const declaration = ts.isFunctionDeclaration(statement) ? statement
+        : statement.declarationList.declarations.length === 1 ? statement.declarationList.declarations[0] : undefined;
+      const name = declaration?.name;
+      if (declaration && name && ts.isIdentifier(name)) {
+        const exported = statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+        if (name.text === "STEP_UP_HEADER") {
+          others.push(`${file}: declares STEP_UP_HEADER`);
+          continue;
+        }
+        if (exported && (ts.isFunctionDeclaration(declaration) || (declaration.initializer
+          && (ts.isArrowFunction(declaration.initializer) || ts.isFunctionExpression(declaration.initializer))))) {
+          senders.push(name.text);
+          continue;
+        }
+        if (!exported && !listed.has(name.text)) {
+          others.push(`${file}: reads it in ${name.text}`);
+          continue;
+        }
+      }
+    }
+    if (ts.isExportDeclaration(statement) && statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+      const relevant = statement.exportClause.elements.filter(namesHeader);
+      if (relevant.length && relevant.every((s) => (s.propertyName ?? s.name).text === "STEP_UP_HEADER" && s.name.text === "STEP_UP_HEADER")) {
+        others.push(`${file}: re-exports STEP_UP_HEADER`);
+        continue;
+      }
+    }
+    others.push(`${file}:${line(statement)}: names the header`);
   }
   return { senders, others };
 }
 
 describe("the step-up header's senders", () => {
   it("are exactly WITH_GRANT, and the header has no other use", () => {
+    const project = productionReferences();
+    const { nodes } = project.references(requestFile, "STEP_UP_HEADER");
     const uses = productionSources().map((path) =>
-      headerUses(relative(SRC, path).split(sep).join("/"), readFileSync(path, "utf8")));
+      headerUses(relative(SRC, path).split(sep).join("/"), project.source(path), nodes));
 
     const senders = uses.flatMap((u) => u.senders).sort();
     expect(uses.flatMap((u) => u.others).sort()).toEqual(OTHER_USES);
@@ -235,6 +234,16 @@ describe("the step-up header's senders", () => {
       `import { STEP_UP_HEADER } from "./request";\nconst isUnresendable = (h: Headers) => h.has(STEP_UP_HEADER);\nexport { isUnresendable };`,
       [], ["api/refresh.ts:2: names the header"]],
   ])("finds the sender, or the other use, through %s", (_, file, source, senders, others) => {
-    expect(headerUses(file, source)).toEqual({ senders, others });
+    const path = file === "x.ts" ? resolve(SRC, "api/cluckwork/x.ts") : resolve(SRC, file);
+    const project = openReferences({
+      [requestFile]: 'export const STEP_UP_HEADER = "X-Cluckwork-Step-Up";',
+      [resolve(SRC, "api/client.ts")]: 'export { STEP_UP_HEADER } from "./request";',
+      [path]: source,
+    });
+    try {
+      expect(headerUses(file, project.source(path), project.references(requestFile, "STEP_UP_HEADER").nodes)).toEqual({ senders, others });
+    } finally {
+      project.close();
+    }
   });
 });
