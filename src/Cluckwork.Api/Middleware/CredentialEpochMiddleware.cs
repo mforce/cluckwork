@@ -5,7 +5,6 @@ using Cluckwork.Infrastructure.Modules.Access.OAuth;
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using Microsoft.AspNetCore.Diagnostics;
-using Microsoft.AspNetCore.Mvc;
 using OpenIddict.Abstractions;
 
 namespace Cluckwork.Api.Middleware;
@@ -65,17 +64,10 @@ public sealed class CredentialEpochMiddleware(RequestDelegate next)
                         (OAuthEndpoints.ConnectedAppsOff, "This farm doesn't allow connected apps. Ask an Owner."),
                     _ => (CredentialErrorCodes.Superseded, "Your credentials have been superseded. Sign in again."),
                 };
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+
                 // #806 — the token no longer grants access, so an MCP client must re-authorize.
                 CluckworkMcp.AddChallenge(context, "error=\"invalid_token\"");
-                // WriteAsJsonAsync sets the content type itself, so the problem type is
-                // passed to it, as the password and two-factor gates do.
-                await context.Response.WriteAsJsonAsync(new ProblemDetails
-                {
-                    Title = title,
-                    Detail = detail,
-                    Status = StatusCodes.Status401Unauthorized,
-                }, options: null, contentType: "application/problem+json");
+                await ProblemJson.WriteAsync(context.Response, StatusCodes.Status401Unauthorized, title, detail);
                 return;
             }
 
@@ -87,8 +79,8 @@ public sealed class CredentialEpochMiddleware(RequestDelegate next)
     }
 
     // The requests this check reads the row for: authenticated, not the
-    // exception handler's re-execution and not logout. The Owner two-factor
-    // gate skips exactly the others, so it can require the check on these.
+    // exception handler's re-execution and not logout. OwnerTwoFactorGateMiddleware and
+    // MustChangePasswordMiddleware use the same predicate.
     internal static bool ChecksRequest(HttpContext context) =>
         context.User.Identity?.IsAuthenticated == true
         && context.Features.Get<IExceptionHandlerFeature>() is null

@@ -7,8 +7,8 @@ namespace Cluckwork.Application.Common;
 // public API: add, never rename or repurpose.
 //
 // Lives in Application (not Api or Infrastructure) because emission happens on
-// both sides of the Api -> Infrastructure boundary: IdentityProvider
-// (Infrastructure) owns login/lockout/refresh-replay/revocation, while the
+// both sides of the Api -> Infrastructure boundary: the Access identity services
+// (Infrastructure) own login/lockout/refresh-replay/revocation, while the
 // rate-limiter's OnRejected callback (Api) owns the rate-limit rejection. Both
 // already depend on Application; putting the shared vocabulary here avoids
 // either layer reaching sideways into the other's namespace for a handful of

@@ -57,9 +57,9 @@ public sealed class RefreshToken
 // classification.
 public enum RefreshRevocationReason
 {
-    // Refresh rotated it to a child (IdentityProvider.Refresh).
+    // Refresh rotated it to a child (RefreshTokenRotation).
     Rotated,
-    // Logout's lineage fence retired the live tip (IdentityProvider.Logout).
+    // Logout's lineage fence retired the live tip (SessionLogout).
     Logout,
     // A password, role, email, disable or factor change revoked every session
     // (RevokeAllActiveForUserAsync).

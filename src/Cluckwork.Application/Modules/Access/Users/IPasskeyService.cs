@@ -3,7 +3,7 @@ using Cluckwork.Application.Modules.Access.Contracts;
 namespace Cluckwork.Application.Modules.Access.Users;
 
 // #1284 (record 1282): passkey management. The passkey sign-in steps stay on
-// IIdentityProvider with login.
+// ISessionAuthenticationService with login.
 public interface IPasskeyService
 {
     // #1284 (record 1282) — the caller's own passkeys. requestHost is the

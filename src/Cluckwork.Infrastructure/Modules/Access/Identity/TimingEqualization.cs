@@ -6,7 +6,7 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // incoming password against this costs the same as a real password check, so
 // a branch that skips the real check (unknown user, wrong account) doesn't
 // return measurably faster and leak which branch fired. Shared by
-// IdentityProvider.LoginAsync and StepUpGrantService.IssueAsync — two
+// PasswordSignIn.LoginAsync and StepUpGrantService.IssueAsync — two
 // independent password-verification entry points with the same timing-oracle
 // risk.
 internal static class TimingEqualization

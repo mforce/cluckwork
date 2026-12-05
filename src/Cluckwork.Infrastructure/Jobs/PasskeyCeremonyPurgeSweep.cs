@@ -11,7 +11,7 @@ namespace Cluckwork.Infrastructure.Jobs;
 public sealed class PasskeyCeremonyPurgeSweep(
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
-    ILogger<PasskeyCeremonyPurgeSweep> logger)
+    ILogger<PasskeyCeremonyPurgeSweep> logger) : IRecurringSweep
 {
     private const int BatchSize = 500;
     private const int MaxBatchesPerRun = 20;

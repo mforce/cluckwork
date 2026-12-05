@@ -5,7 +5,6 @@ using Cluckwork.Application.Modules.EggOperations.Contracts;
 using Cluckwork.Application.Modules.Farm.Contracts;
 using Cluckwork.Application.Modules.FlockManagement.Contracts;
 using Cluckwork.Domain.Common;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -34,11 +33,11 @@ public sealed class DemoDataSeeder(
     CurrentUserContext currentUser,
     IAccessSeedLookup access,
     IFarmFixture farmFixture,
-    IEggOperationsModule eggs,
+    DemoEggHistorySeed eggHistory,
     IEggOperationsFixture eggsFixture,
     IFlockModule flocks,
     IFlockFixture flockFixture,
-    ICommerceModule commerce,
+    DemoSalesSeed sales,
     ICommerceFixture commerceFixture,
     IFarmClock farmClock,
     ILogger<DemoDataSeeder> logger)
@@ -140,13 +139,11 @@ public sealed class DemoDataSeeder(
             return SeedResult.Failed("Demo seed: the selected Owner cannot be read back.");
         currentUser.Resolve(actor.Id, actor.Email!, actor.Roles);
 
-        var grades = (await eggs.ListActiveGradesAsync(SeedDefaults.FarmId, ct))
-            .Where(g => g.IsSaleable)
-            .ToDictionary(g => g.Name, g => g.Id);
+        var grades = await eggHistory.LoadSaleableGradesAsync(ct);
 
         // Outside the try on purpose: a failure there runs the cleanup, which
         // purges every customer and order of the farm, the Owner's included.
-        var existingProducts = await MatchExistingProductsAsync(grades, ct);
+        var existingProducts = await sales.MatchExistingProductsAsync(grades, ct);
         if (existingProducts.IsFailure)
         {
             logger.LogError(existingProducts.Error.Description);
@@ -181,33 +178,9 @@ public sealed class DemoDataSeeder(
         }
     }
 
-    // #500 — the Owner that signs every demo record.
-    //
-    // UserManager.GetUsersInRoleAsync is NOT account-scoped: it takes a role
-    // name and returns Owners across EVERY account, so the AccountId filter
-    // here is load-bearing, not decoration. Without it the demo fixture would
-    // be attributed to another tenant's Owner and nothing would look wrong —
-    // the History line renders the email off the audit row, never a join.
-    // (SimulationDataSeeder.MissingBaseDataAsync filters the same way.)
-    //
-    // DISABLED Owners are excluded, and that filter is as load-bearing as the
-    // account one. Disabling a user keeps their Owner role row and only stamps
-    // DisabledAt — IdentityProvider says so itself: "a disabled actor retains
-    // its Owner ROLE ROW, only authentication is blocked" — so
-    // GetUsersInRoleAsync still returns them. Ordering by Id could then pick a
-    // disabled principal over a perfectly good active one, and attribute the
-    // whole fixture to an account that cannot log in: every History line would
-    // name somebody nobody can sign in as, to look at the very fixture they
-    // supposedly created. With ONLY a disabled Owner the preflight would pass
-    // and the seed report success, which is exactly the looks-fine-but-isn't
-    // shape #500 exists to remove.
-    //
-    // Ordered by Id so the choice is deterministic when an account has several
-    // Owners: a fixture whose attribution varies between runs would break the
-    // determinism the seeders rest on (#279).
-    //
-    // Returns the disabled count too, because the CALLER's advice depends on it:
-    // "no Owner at all" and "only disabled Owners" need different remedies.
+    // #500: disabled users keep their Owner role, so only an active Owner can sign the fixture.
+    // Choose the lowest Id for repeatable attribution (#279). The disabled count lets preflight
+    // distinguish a farm with no Owner from one whose Owners cannot sign in.
     private async Task<(AccessUserSummary? Owner, int DisabledOwners)> FindOwnerAsync(Guid accountId, CancellationToken ct)
     {
         // #532 — scoped at the query. GetUsersInRoleAsync loaded every Owner in
@@ -281,25 +254,8 @@ public sealed class DemoDataSeeder(
         }
     }
 
-    private const int House1Birds = 500;
-    private const int House2Birds = 400;
-
-    // #943 — birds at the start of the day `d` days before today: the
-    // placement less the one mortality the loop below submits on every past
-    // day whose offset is a multiple of three. House 1 recorded 430–452 eggs
-    // a day from the 420 birds left after eight months, which rated the
-    // README farm's Reports page over 100%.
-    private static int LiveBirdsOnDay(int initialCount, int d, int days)
-    {
-        var removed = 0;
-        for (var earlier = d + 1; earlier <= days; earlier++)
-            if (earlier % 3 == 0) removed++;
-        return initialCount - removed;
-    }
-
-    // Live birds at an 86–94% hen-day rate that varies day to day — a hen lays
-    // at most one egg a day. Deterministic: no Random, reproducible demos.
-    private static int EggsOnDay(int liveBirds, int d) => liveBirds * (86 + (d * 7) % 9) / 100;
+    internal const int House1Birds = 500;
+    internal const int House2Birds = 400;
 
     private async Task SeedDemoAsync(
         Guid accountId, Dictionary<string, Guid> grades, Dictionary<string, Guid> products, CancellationToken ct)
@@ -328,139 +284,23 @@ public sealed class DemoDataSeeder(
         // would block the historical entries below).
         Check(await flockFixture.DepleteAsync(oldBatch, today.AddDays(-30), ct));
 
-        // --- Submitted entries per active flock, deterministic variation (no
-        // Random: reproducible demos). Both active houses carry ~8 months of history so
-        // every per-grade lot list OUT-PAGES the stock drill-down's 50-lot
-        // page (#465 — the load-more pager and date filter are exercisable
-        // straight from a demo farm). Today stays unrecorded for House 2 so the
-        // dashboard shows the "no entry" flag.
-        foreach (var (flockId, initialCount, days) in new[] { (house1, House1Birds, 240), (house2, House2Birds, 240) })
-        {
-            for (var d = days; d >= 0; d--)
-            {
-                if (d == 0 && flockId == house2) continue;
-                var date = today.AddDays(-d);
-                var total = EggsOnDay(LiveBirdsOnDay(initialCount, d, days), d);
-                var cracked = 4 + d % 3;
-                var dirty = 2 + d % 2;
-                var mortality = d % 3 == 0 ? 1 : 0;
-                var sellable = total - cracked - dirty - 1;
-                var large = sellable * 55 / 100;
-                var medium = sellable * 30 / 100;
-                var small = sellable - large - medium;
-
-                var entry = Require(await eggs.RecordDailyEntryAsync(new RecordDailyEntryCommand(
-                    SeedDefaults.FarmId, SeedDefaults.HouseId, flockId, date,
-                    total, cracked, dirty, DiscardedEggs: 1, mortality,
-                    [
-                        new GradeQuantityDto(grades["Large"], large),
-                        new GradeQuantityDto(grades["Medium"], medium),
-                        new GradeQuantityDto(grades["Small"], small),
-                    ]), accountId, ct));
-
-                // Leave today's House 1 entry as a Draft so both entry states
-                // are visible; everything older is submitted (lots + movements).
-                if (d > 0)
-                    Require(await eggs.SubmitDailyEntryAsync(entry, accountId, ct));
-
-                // Every handler has saved by here and the next day re-loads by
-                // id, so release the day's entities: SaveChanges and the tenant
-                // interceptor each rescan the whole tracker, which otherwise
-                // grows to ~8k entities and dominates the seed (#1007).
-                db.ChangeTracker.Clear();
-            }
-        }
+        await eggHistory.SeedAsync(accountId, today, house1, house2, grades, ct);
 
         // --- A manual cull on the depleted flock's final days.
         Require(await flocks.RecordMovementAsync(new RecordBirdMovementCommand(
             oldBatch, today.AddDays(-31), "Cull", 430, "End of lay — sold as spent hens"),
             accountId, ct));
 
-        // --- Customers.
-        var mercado = Require(await commerce.CreateCustomerAsync(new CreateCustomerCommand(
-            "Mercado Central", "555-0100", "orders@mercadocentral.example", "12 Market Rd", "Pays cash"),
-            accountId, ct));
-        var kcc = Require(await commerce.CreateCustomerAsync(new CreateCustomerCommand(
-            "KCC Bakery", "555-0117", null, null, "Weekly standing order"), accountId, ct));
-        Require(await commerce.CreateCustomerAsync(new CreateCustomerCommand(
-            "Hotel Paraíso", "555-0142"), accountId, ct));
-
-        // --- Products: a retry reuses the ones a failed run created (#1075).
-        foreach (var demo in DemoProducts.Where(d => !products.ContainsKey(d.Name)))
-            products[demo.Name] = Require(await commerce.CreateProductAsync(new CreateProductCommand(
-                demo.Name, "Egg", "Egg", demo.PriceMinorUnits, grades[demo.Grade], demo.Notes), accountId, ct));
-        var largeEggs = products["Large Eggs"];
-        var mediumEggs = products["Medium Eggs"];
-
-        // --- Orders: one confirmed (exercises FIFO allocation), one open draft.
-        var confirmed = Require(await commerce.CreateSalesOrderAsync(new CreateSalesOrderCommand(
-            mercado, today.AddDays(-1)), accountId, ct));
-        Require(await commerce.AddOrderItemAsync(new AddOrderItemCommand(
-            confirmed, largeEggs, 360, null, null), accountId, ct));
-        Require(await commerce.AddOrderItemAsync(new AddOrderItemCommand(
-            confirmed, mediumEggs, 180, null, null), accountId, ct));
-        Check((await commerce.ConfirmSaleAsync(new ConfirmSaleCommand(confirmed), accountId, currentUser.UserId, ct))
-            is { IsSuccess: true } ? Result.Success() : Result.Failure(Error.Domain("Demo.Confirm", "confirm failed")));
-
-        var draft = Require(await commerce.CreateSalesOrderAsync(new CreateSalesOrderCommand(
-            kcc, today), accountId, ct));
-        Require(await commerce.AddOrderItemAsync(new AddOrderItemCommand(
-            draft, largeEggs, 240, null, null), accountId, ct));
+        await sales.SeedAsync(accountId, currentUser.UserId, today, grades, products, ct);
     }
 
-    private sealed record DemoProduct(string Name, long PriceMinorUnits, string Grade, string? Notes);
-
-    // Products (#99): sales sell products, not raw grades. Prices are per
-    // individual egg (unit Egg → factor 1), preserving the old demo math. The
-    // catalog is deliberately partial — Small has no product either, so the
-    // Stock screen shows a realistic mix of sellable and unlisted grades.
-    private static readonly DemoProduct[] DemoProducts =
-    [
-        new("Large Eggs", 45, "Large", null),
-        new("Medium Eggs", 38, "Medium", null),
-        // #396: the cracked counter now mints its own lot at submit, so the demo
-        // carries a discounted product for it — otherwise the feature reads as
-        // stock appearing that nothing can ever sell. Priced below Small.
-        new("Cracked Eggs", 18, "Cracked", "Sold at a discount"),
-    ];
-
-    // Partial-seed cleanup keeps products, so a retry finds the ones a failed
-    // run created (#1075). Reuse only an exact demo definition: the orders'
-    // fixed quantities assume unit Egg, the demo's grade and a price. Names
-    // compare case-insensitively, like the catalog's unique lower(Name) index.
-    private async Task<Result<Dictionary<string, Guid>>> MatchExistingProductsAsync(
-        Dictionary<string, Guid> grades, CancellationToken ct)
-    {
-        var catalog = await commerce.ListProductsAsync(includeInactive: true, ct);
-        var matched = new Dictionary<string, Guid>();
-        foreach (var demo in DemoProducts)
-        {
-            var existing = catalog.FirstOrDefault(p => string.Equals(p.Name, demo.Name, StringComparison.OrdinalIgnoreCase));
-            if (existing is null)
-                continue;
-            if (existing is not { ProductType: ProductType.Egg, DefaultUnit: ProductUnit.Egg, Active: true }
-                || existing.DefaultPriceMinorUnits != demo.PriceMinorUnits
-                || existing.EggGradeId != grades.GetValueOrDefault(demo.Grade))
-                return Result.Failure<Dictionary<string, Guid>>(Error.Conflict("Demo.ProductMismatch",
-                    $"Demo seed stopped before writing anything: this farm already has a product named " +
-                    $"'{existing.Name}' that is not the demo's (an active Egg product sold per Egg, " +
-                    $"mapped to the {demo.Grade} grade, priced at {demo.PriceMinorUnits} minor units). " +
-                    "Rename that product, then re-run `seed --profile demo`."));
-            matched[demo.Name] = existing.Id;
-        }
-        return matched;
-    }
-
-    private static Guid Require(Result<Guid> result)
+    internal static Guid Require(Result<Guid> result)
     {
         Check(result.IsSuccess ? Result.Success() : Result.Failure(result.Error));
         return result.Value;
     }
 
-    private static void Require(Result<SubmitDailyEntryResponse> result) =>
-        Check(result.IsSuccess ? Result.Success() : Result.Failure(result.Error));
-
-    private static void Check(Result result)
+    internal static void Check(Result result)
     {
         if (result.IsFailure)
             throw new InvalidOperationException($"Demo seed step failed: {result.Error.Code} — {result.Error.Description}");

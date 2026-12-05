@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Api.Modules.Access.Auth;
 using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
@@ -42,7 +43,7 @@ public sealed class ChangeUserRoleTests(CluckworkWebApplicationFactory factory)
         using var scope = factory.Services.CreateScope();
         var tenant = scope.ServiceProvider.GetRequiredService<Cluckwork.Infrastructure.Persistence.TenantContext>();
         tenant.Resolve(accountId);
-        var identity = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Users.IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<IUserAdministrationService>();
         var user = (await identity.ListUsersAsync(accountId)).Single(u => u.Email == email);
         return (email, user.Id);
     }
@@ -335,7 +336,7 @@ public sealed class ChangeUserRoleTests(CluckworkWebApplicationFactory factory)
         // Directly pile a second role onto the target, bypassing the normal
         // single-assignment path — Identity permits it even though every
         // ordinary write path here assigns exactly one (AuthPolicies'
-        // EffectiveRole/IdentityProvider's Rank both defensively assume this
+        // EffectiveRole/AccountUserEditor's Rank both defensively assume this
         // is reachable).
         await factory.AddRoleAsync(email, "Manager");
 

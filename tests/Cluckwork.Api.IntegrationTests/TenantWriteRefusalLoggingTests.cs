@@ -157,7 +157,7 @@ public sealed class TenantWriteRefusalLoggingTests(SecurityEventLoggingFactory f
 
     // INV-5a (#671 review, round 1): the logging path must never change the
     // exception the caller sees. Program.cs maps DbUpdateConcurrencyException
-    // to 409, and IdentityProvider and IdempotencyMiddleware catch it by type;
+    // to 409, and OwnerRoleChange catches it by type;
     // a sink that throws inside the hook would otherwise propagate in its
     // place as a 500. The interceptor is hand-built here with a logger that
     // throws on every call, in the shape the migration tests use, on the

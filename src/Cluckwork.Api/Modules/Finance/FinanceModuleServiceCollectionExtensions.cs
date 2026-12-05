@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Farm.Accounts;
 using Cluckwork.Application.Modules.Finance.Contracts;
 using Cluckwork.Application.Modules.Finance.Expenses;
 using Cluckwork.Application.Modules.Finance.Expenses.AdjustExpense;
@@ -13,6 +14,7 @@ internal static class FinanceModuleServiceCollectionExtensions
 {
     public static IServiceCollection AddFinanceModule(this IServiceCollection services)
     {
+        services.AddScoped<ICurrencyBoundRowSource, ExpenseRepository>();
         services.AddScoped<IExpenseCategoryRepository, ExpenseCategoryRepository>();
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
         services.AddScoped<

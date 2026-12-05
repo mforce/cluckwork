@@ -50,7 +50,7 @@ public interface IStepUpGrantRegistry
     // Records that userId logged out by advancing the user's step-up logout epoch
     // by one. Monotonic by construction. Idempotency note: a single logout can
     // reach this twice (the cookie owner and the authenticated bearer are recorded
-    // independently — IdentityProvider), incrementing the epoch more than once for
+    // independently by SessionLogout), incrementing the epoch more than once for
     // one logout; that is harmless because only equality with the grant's embedded
     // epoch matters, never the absolute value.
     Task RecordLogoutAsync(Guid userId, CancellationToken ct = default);
@@ -59,7 +59,7 @@ public interface IStepUpGrantRegistry
     // grantEpoch (i.e. a logout was recorded since the grant was issued). A
     // read-only observation of the epoch ALONE — it consumes nothing, so it is
     // not an admission decision and must never be used as one. It exists so
-    // IdentityProvider's logout-path regression tests can ask without side effects.
+    // logout regression tests can observe the epoch without consuming the grant.
     Task<bool> IsRevokedByLogoutAsync(
         Guid userId, int grantEpoch, CancellationToken ct = default);
 }

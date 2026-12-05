@@ -313,3 +313,7 @@ CW1004 reports a module that names another module's type outside that module's c
 When you make a type contract, you change which callers the guards allow. Review each move into `Contracts/` as a policy change.
 
 **Limit.** A `#pragma`, `NoWarn` or `.editorconfig` severity line can still silence CW1004, and no test detects it. Review must catch it.
+
+## Amendment · split adapter contracts (#1489)
+
+FlockAssignmentsContract now reads flock display names and assignment rows. It replaces AccessModule as the Access witness on the Farm and Flock Management edges.

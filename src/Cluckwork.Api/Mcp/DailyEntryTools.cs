@@ -21,7 +21,8 @@ public sealed class DailyEntryTools(
     McpCallContext call,
     IdempotentUnit idempotency,
     IFlockLookup flocks,
-    IEggOperationsModule eggs,
+    IDailyEntriesContract entries,
+    IEggGradesContract eggGrades,
     IValidator<RecordDailyEntryCommand> validator)
 {
     public const string RecordDailyEntry = "cluckwork_record_daily_entry";
@@ -109,10 +110,10 @@ public sealed class DailyEntryTools(
         CancellationToken ct = default)
     {
         var flockId = flock is null ? (Guid?)null : (await FlockTools.ResolveAsync(flocks, flock, ct)).Id;
-        var grades = (await eggs.ListAllGradesAsync(ct)).ToDictionary(g => g.Id, g => g.Name);
+        var grades = (await eggGrades.ListAllGradesAsync(ct)).ToDictionary(g => g.Id, g => g.Name);
         return await McpPage<DailyEntryRow>.ReadAsync(limit, offset, async (take, skip, ct) =>
             {
-                var rows = await eggs.ListDailyEntriesAsync(flockId, from, to, take, skip, ct);
+                var rows = await entries.ListDailyEntriesAsync(flockId, from, to, take, skip, ct);
                 var names = await flocks.GetDisplayNamesAsync([.. rows.Select(e => e.FlockId).Distinct()], ct);
                 return (IReadOnlyList<(DailyEntryDetails Entry, string? FlockName)>)
                     [.. rows.Select(e => (e, names.GetValueOrDefault(e.FlockId)?.Name))];
@@ -145,7 +146,7 @@ public sealed class DailyEntryTools(
         if (await McpWrite.ValidateAsync(validator, command, "DailyEntry.Invalid", ct) is { IsFailure: true } invalid)
             return Result.Failure<RecordedDailyEntry>(invalid.Error);
 
-        var id = await eggs.RecordDailyEntryAsync(command, call.AccountId, ct);
+        var id = await entries.RecordDailyEntryAsync(command, call.AccountId, ct);
         return id.IsSuccess
             ? Result.Success(new RecordedDailyEntry(id.Value, details.Id, details.Name, date, Replayed: false))
             : Result.Failure<RecordedDailyEntry>(id.Error);
@@ -160,7 +161,7 @@ public sealed class DailyEntryTools(
     private async Task<Result<List<GradeQuantityDto>>> ResolveGradesAsync(
         Guid farmId, IReadOnlyList<GradeLine> grades, CancellationToken ct)
     {
-        var active = await eggs.ListActiveGradesAsync(farmId, ct);
+        var active = await eggGrades.ListActiveGradesAsync(farmId, ct);
         var lines = new List<GradeQuantityDto>();
         foreach (var line in grades)
         {
@@ -182,11 +183,11 @@ public sealed class DailyEntryTools(
         Guid? dailyEntryId, string? flock, DateOnly? date, CancellationToken ct)
     {
         var entry = dailyEntryId is { } id
-            ? await eggs.GetDailyEntryAsync(id, ct)
+            ? await entries.GetDailyEntryAsync(id, ct)
                 ?? throw new McpException($"No daily entry you can see has the id '{id}'.")
             : await FindEntryAsync(flock!, date!.Value, ct);
 
-        var submitted = await eggs.SubmitDailyEntryAsync(entry.Id, call.AccountId, ct);
+        var submitted = await entries.SubmitDailyEntryAsync(entry.Id, call.AccountId, ct);
         if (submitted.IsFailure)
             return Result.Failure<SubmittedDailyEntry>(submitted.Error);
 
@@ -201,7 +202,7 @@ public sealed class DailyEntryTools(
     private async Task<DailyEntryDetails> FindEntryAsync(string flock, DateOnly date, CancellationToken ct)
     {
         var flockId = (await FlockTools.ResolveAsync(flocks, flock, ct)).Id;
-        return await eggs.ListDailyEntriesAsync(flockId, date, date, 2, 0, ct) switch
+        return await entries.ListDailyEntriesAsync(flockId, date, date, 2, 0, ct) switch
         {
             [var only] => only,
             [] => throw new McpException(

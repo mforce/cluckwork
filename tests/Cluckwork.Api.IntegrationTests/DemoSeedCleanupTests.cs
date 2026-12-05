@@ -184,13 +184,14 @@ public sealed class DemoSeedCleanupTests(DemoSeedCleanupFactory factory) : IClas
     {
         using var scope = await OwnerScopeAsync(accountId);
         var services = scope.ServiceProvider;
-        var gradeId = (await services.GetRequiredService<IEggOperationsModule>()
+        var gradeId = (await services.GetRequiredService<IEggGradesContract>()
             .ListActiveGradesAsync(SeedDefaults.FarmId, CancellationToken.None)).Single(g => g.Name == grade).Id;
-        var commerce = services.GetRequiredService<ICommerceModule>();
-        var product = await commerce.CreateProductAsync(
+        var catalog = services.GetRequiredService<ICatalogContract>();
+        var customers = services.GetRequiredService<ICustomersContract>();
+        var product = await catalog.CreateProductAsync(
             new CreateProductCommand("Large Eggs", "Egg", unit, 45, gradeId, null), accountId, CancellationToken.None);
         Assert.True(product.IsSuccess);
-        var customer = await commerce.CreateCustomerAsync(
+        var customer = await customers.CreateCustomerAsync(
             new CreateCustomerCommand("Owner's customer", "555-0199"), accountId, CancellationToken.None);
         Assert.True(customer.IsSuccess);
         return (product.Value, customer.Value);
@@ -227,13 +228,13 @@ public sealed class DemoSeedCleanupTests(DemoSeedCleanupFactory factory) : IClas
         using (var scope = await OwnerScopeAsync(accountId))
         {
             var services = scope.ServiceProvider;
-            var commerce = services.GetRequiredService<ICommerceModule>();
-            var order = await commerce.CreateSalesOrderAsync(
+            var sales = services.GetRequiredService<ISalesContract>();
+            var order = await sales.CreateSalesOrderAsync(
                 new CreateSalesOrderCommand(customerId, new DateOnly(2026, 1, 5)), accountId, CancellationToken.None);
             Assert.True(order.IsSuccess);
-            Assert.True((await commerce.AddOrderItemAsync(
+            Assert.True((await sales.AddOrderItemAsync(
                 new AddOrderItemCommand(order.Value, productId, 12, null, null), accountId, CancellationToken.None)).IsSuccess);
-            var eggs = services.GetRequiredService<IEggOperationsModule>();
+            var eggs = services.GetRequiredService<IEggGradesContract>();
             var small = (await eggs.ListActiveGradesAsync(SeedDefaults.FarmId, CancellationToken.None)).Single(g => g.Name == "Small");
             Assert.True((await eggs.SetGradeActiveAsync(small.Id, false, CancellationToken.None)).IsSuccess);
         }

@@ -37,9 +37,7 @@ internal sealed class PasskeyCredentials(
     // reads the same. The route reads Request.Host.Host, which is already
     // decoded, and the context built here gives it back unchanged. The owner
     // takes no IHttpContextAccessor (McpSecondaryScopeTests walks
-    // constructors). No method takes the request either, by convention only:
-    // IdentityProvider holds the accessor and no guard stops it passing the
-    // context here.
+    // constructors). Passing only the host to these methods is a caller convention.
     private static HttpContext ForHost(string requestHost) =>
         new DefaultHttpContext { Request = { Host = new HostString(requestHost) } };
 
@@ -192,7 +190,7 @@ internal sealed class PasskeyCredentials(
 
     public async Task<RegisterOutcome> RegisterAsync(
         ConsumedCeremony ceremony, Guid accountId, Guid userId, string credentialJson, string name, string requestHost,
-        CancellationToken ct)
+        CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
         // Postgres refuses \u0000 in the jsonb Data column, which the
@@ -201,7 +199,7 @@ internal sealed class PasskeyCredentials(
         // field by field.
         if (credentialJson.Contains(@"\u0000", StringComparison.Ordinal)) return Refused("the credential holds a NUL character");
 
-        var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        var user = await UserRowLock.LoadUserAsync(db, accountId, userId, ct, held);
         if (user is null) return Refused("the user is not in the farm");
         // G7.4: a locked user is refused at every step, this finish included.
         if (await userManager.IsLockedOutAsync(user)) return Refused("the user is locked out");
@@ -286,7 +284,7 @@ internal sealed class PasskeyCredentials(
     public async Task<bool> RenameAsync(Guid accountId, Guid userId, byte[] credentialId, string name, CancellationToken ct)
     {
         RequireTenant(accountId);
-        if (await UserRowLock.LoadLockedAsync(db, accountId, userId, ct) is null) return false;
+        if (await UserRowLock.LoadUserAsync(db, accountId, userId, ct) is null) return false;
         var row = await Rows(accountId, userId).SingleOrDefaultAsync(p => p.CredentialId == credentialId, ct);
         if (row is null) return false;
 
@@ -297,10 +295,10 @@ internal sealed class PasskeyCredentials(
 
     // Decision 10: the row is found by user, farm and credential id under the
     // lock, and the count drops by the rows actually deleted (G7.13).
-    public async Task<bool> RemoveAsync(Guid accountId, Guid userId, byte[] credentialId, CancellationToken ct)
+    public async Task<bool> RemoveAsync(Guid accountId, Guid userId, byte[] credentialId, CancellationToken ct, UserRowLock? held = null)
     {
         RequireTenant(accountId);
-        var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        var user = await UserRowLock.LoadUserAsync(db, accountId, userId, ct, held);
         if (user is null) return false;
 
         var deleted = await Rows(accountId, userId).Where(p => p.CredentialId == credentialId).ExecuteDeleteAsync(ct);
@@ -314,7 +312,7 @@ internal sealed class PasskeyCredentials(
     public async Task<int?> RemoveAllAsync(Guid accountId, Guid userId, CancellationToken ct)
     {
         RequireTenant(accountId);
-        var user = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+        var user = await UserRowLock.LoadUserAsync(db, accountId, userId, ct);
         if (user is null) return null;
 
         var deleted = await Rows(accountId, userId).ExecuteDeleteAsync(ct);

@@ -5,5 +5,7 @@ namespace Cluckwork.Application.Modules.Farm.Accounts;
 // another module's tables. A table that starts holding amounts registers one.
 public interface ICurrencyBoundRowSource
 {
+    int ProbeOrder { get; }
+    Type EntityType { get; }
     Task<bool> AnyAsync(CancellationToken ct);
 }

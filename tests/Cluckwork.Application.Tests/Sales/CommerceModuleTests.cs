@@ -34,9 +34,10 @@ public sealed class CommerceModuleTests
     private readonly Guid _itemId;
 
     // The handlers sit on the write paths only; these tests exercise the reads.
-    private CommerceModule Module() => new(
-        _products, _conversions, _customers, _orders, _payments,
-        null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+    private CatalogContract Catalog() => new(_products, _conversions, null!, null!, null!, null!);
+    private CustomersContract Customers() => new(_customers, null!, null!);
+    private SalesContract Sales() => new(_orders, null!, null!, null!, null!, null!, null!, null!);
+    private PaymentsContract Payments() => new(_payments, null!, null!);
 
     public CommerceModuleTests()
     {
@@ -102,7 +103,7 @@ public sealed class CommerceModuleTests
                 new ProductDetails(UnmappedProductId, "Spent hens", ProductType.LiveBird, ProductUnit.Bird, null,
                     "KWD", 3, Guid.Empty, null, true, 0),
             ],
-            await Module().ListProductsAsync(includeInactive: true, default));
+            await Catalog().ListProductsAsync(includeInactive: true, default));
         Assert.Equal(["list True", "mappings"], _products.Calls);
     }
 
@@ -111,7 +112,7 @@ public sealed class CommerceModuleTests
     {
         var expected = new EggUnitConversionDetails(ConversionId, EggUnit.Tray, 24, false, 1);
 
-        Assert.Equal([expected], await Module().ListConversionsAsync(default));
+        Assert.Equal([expected], await Catalog().ListConversionsAsync(default));
         Assert.Equal(expected, await new EggUnitConversionLookup(_conversions).GetByUnitAsync(EggUnit.Tray, default));
         Assert.Null(await new EggUnitConversionLookup(_conversions).GetByUnitAsync(EggUnit.Case, default));
     }
@@ -122,24 +123,24 @@ public sealed class CommerceModuleTests
         var expected = new CustomerDetails(
             CustomerId, "Mercado Central", "555-0117", "buy@mercado.example", "14 Market Rd", "Pays card", 1);
 
-        Assert.Equal([expected], await Module().SearchCustomersAsync("merc", 25, 50, default));
-        Assert.Equal(expected, await Module().GetCustomerAsync(CustomerId, default));
-        Assert.Null(await Module().GetCustomerAsync(Guid.NewGuid(), default));
+        Assert.Equal([expected], await Customers().SearchCustomersAsync("merc", 25, 50, default));
+        Assert.Equal(expected, await Customers().GetCustomerAsync(CustomerId, default));
+        Assert.Null(await Customers().GetCustomerAsync(Guid.NewGuid(), default));
         Assert.Equal(
             new Dictionary<Guid, CustomerReference> { [CustomerId] = new(CustomerId, "Mercado Central") },
-            await Module().GetCustomerNamesAsync([CustomerId], default));
+            await Customers().GetCustomerNamesAsync([CustomerId], default));
         Assert.Equal(["search merc 25 50", $"names {CustomerId}"], _customers.Calls);
     }
 
     [Fact]
     public async Task OrderReads_CopyEveryFieldAndForwardTheArguments()
     {
-        AssertOrder(await Module().GetSalesOrderAsync(OrderId, default));
-        Assert.Null(await Module().GetSalesOrderAsync(Guid.NewGuid(), default));
+        AssertOrder(await Sales().GetSalesOrderAsync(OrderId, default));
+        Assert.Null(await Sales().GetSalesOrderAsync(Guid.NewGuid(), default));
 
         var filter = new SalesOrderListFilter(SalesOrderStatus.Voided, CustomerId, OrderDate, PaymentDate,
             SettlementScope.UnpaidOnly);
-        var row = Assert.Single(await Module().ListSalesOrdersAsync(filter, 10, 20, default));
+        var row = Assert.Single(await Sales().ListSalesOrdersAsync(filter, 10, 20, default));
         AssertOrder(row.Order);
         Assert.Equal(4_200, row.OutstandingMinorUnits);
         Assert.Equal([$"list {filter} 10 20"], _orders.Calls);
@@ -148,12 +149,12 @@ public sealed class CommerceModuleTests
     [Fact]
     public async Task PaymentReads_CopyEveryFieldAndForwardTheArguments()
     {
-        Assert.Equal(ExpectedPayment, await Module().GetPaymentAsync(PaymentId, default));
-        Assert.Null(await Module().GetPaymentAsync(Guid.NewGuid(), default));
-        Assert.Equal([ExpectedPayment], await Module().ListOrderPaymentsAsync(OrderId, default));
-        Assert.Equal(300, await Module().SumNonVoidedPaymentsAsync(OrderId, default));
-        Assert.Equal([new CustomerBalance(CustomerId, 4_500, 300)], await Module().ListCustomerBalancesAsync(default));
-        Assert.Equal([new CustomerBalance(CustomerId, 4_500, 300)], await Module().ListCustomerBalancesAsync(11, 20, default));
+        Assert.Equal(ExpectedPayment, await Payments().GetPaymentAsync(PaymentId, default));
+        Assert.Null(await Payments().GetPaymentAsync(Guid.NewGuid(), default));
+        Assert.Equal([ExpectedPayment], await Payments().ListOrderPaymentsAsync(OrderId, default));
+        Assert.Equal(300, await Payments().SumNonVoidedPaymentsAsync(OrderId, default));
+        Assert.Equal([new CustomerBalance(CustomerId, 4_500, 300)], await Payments().ListCustomerBalancesAsync(default));
+        Assert.Equal([new CustomerBalance(CustomerId, 4_500, 300)], await Payments().ListCustomerBalancesAsync(11, 20, default));
         Assert.Equal([$"payments {OrderId}", $"sum {OrderId}", "balances", "balances 11 20"], _payments.Calls);
     }
 

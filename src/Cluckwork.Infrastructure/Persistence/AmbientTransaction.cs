@@ -11,8 +11,8 @@ namespace Cluckwork.Infrastructure.Persistence;
 // commit leaves nothing durable at all.
 //
 // Every OTHER place that begins its own transaction on a scoped AppDbContext
-// (IUnitOfWork.ExecuteInTransactionAsync, IdentityProvider's user/password
-// flows) must therefore be reentrant: join the ambient transaction instead of
+// (IUnitOfWork.ExecuteInTransactionAsync, Access user administration
+// operations) must therefore be reentrant: join the ambient transaction instead of
 // nesting a second Database.BeginTransactionAsync (EF Core throws
 // InvalidOperationException — "a transaction is already in progress") or
 // committing/rolling back a transaction it does not own. Outside a request
@@ -46,7 +46,7 @@ namespace Cluckwork.Infrastructure.Persistence;
 // region itself, because the reads OUTSIDE this transaction were the ones
 // being retried. It is also the caller of RunAsync for the create (#350 review
 // round 3), so that it can re-prove advisory-lock ownership as the first
-// statement INSIDE the transaction and have IdentityProvider.CreateUserAsync
+// statement INSIDE the transaction and have AccountUserEditor.CreateUserAsync
 // JOIN it via the ambient path below rather than open its own — a check
 // sitting before this call still runs before the transaction exists, which is
 // early enough for a replaced connection to slip between the two. See

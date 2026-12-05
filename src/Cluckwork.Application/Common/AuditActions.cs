@@ -4,7 +4,7 @@ namespace Cluckwork.Application.Common;
 // literals at every audit.WriteAsync(...) call site so the vocabulary is
 // machine-enumerable (AuditVocabularyCoverageTests reflects over this class)
 // rather than re-derived by grepping call sites, which cannot see a value
-// that reaches WriteAsync through a variable (IdentityProvider's
+// that reaches WriteAsync through a variable (AdminPasswordReset's
 // ResetPasswordAndRevokeAsync takes its action as a parameter — the literal
 // lives at ITS two callers, not at the WriteAsync call itself).
 //

@@ -178,7 +178,7 @@ public sealed partial class SimulationDataSeeder
     private const int ExplicitBirdMovementCount = 51;
     // The 51st non-multiple of five (51 rows + 12 skipped offsets); the bound
     // `LiveBirdsOnDay` walks the same band by.
-    private const int ExplicitBirdMovementLastOffset = 63;
+    internal const int ExplicitBirdMovementLastOffset = 63;
     private const string BirdMovementPageTwoSentinelNote = "Sim bird movement page two sentinel";
 
     private async Task SeedExplicitBirdMovementsAsync(
@@ -258,9 +258,8 @@ public sealed partial class SimulationDataSeeder
         var worker = cast.Workers[0];
         var flockId = flockIds[0];
 
-        // #606 — the interactive AssignFlockHandler now requires an
-        // interactive step-up grant this trusted, non-HTTP caller cannot
-        // hold, so the Access fixture writes the assignment with the SAME
+        // FlockAssignmentsContract validates the grant before invoking AssignFlockHandler.
+        // The seeder uses the Access fixture and writes the same
         // audit shape (actor, target email, flock NAME) the handler would
         // have written — pinned by
         // SimulationSeed_RestrictedWorkerAssignment_PreservesActorAndAuditDetails.

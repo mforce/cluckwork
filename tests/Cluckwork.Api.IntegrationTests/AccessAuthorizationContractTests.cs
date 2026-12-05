@@ -131,7 +131,7 @@ public sealed class AccessAuthorizationContractTests(CluckworkWebApplicationFact
             }
             else
                 Assert.True((await users.AddToRolesAsync(target, [Roles.ReadOnly, Roles.Manager])).Succeeded);
-            var listed = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>().ListUsersAsync(accountId);
+            var listed = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>().ListUsersAsync(accountId);
             Assert.Equal(disabled ? "Worker" : Roles.Manager, listed.Single(u => u.Id == targetId).Role);
         }
         var client = factory.CreateAuthedClient(await factory.LoginForAccessTokenAsync(email));
