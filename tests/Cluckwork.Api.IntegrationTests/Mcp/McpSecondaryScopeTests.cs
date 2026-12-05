@@ -72,7 +72,9 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
                 && d.ServiceType.Assembly.GetName().Name!.StartsWith("Cluckwork.", StringComparison.Ordinal))
             .Select(d => d.ServiceType).Distinct().ToList();
         Assert.Contains(typeof(IFlockModule), contracts);
-        Assert.Contains(typeof(IEggOperationsModule), contracts);
+        Assert.Contains(typeof(IDailyEntriesContract), contracts);
+        Assert.Contains(typeof(IEggGradesContract), contracts);
+        Assert.Contains(typeof(IEggStockContract), contracts);
 
         var tools = McpToolSurface.ToolTypes(typeof(McpCallContext).Assembly.GetTypes()).SelectMany(McpToolSurface.Injections);
         var report = SecondaryScopeWalk.Walk(services,

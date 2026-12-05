@@ -12,7 +12,7 @@ namespace Cluckwork.Application.Tests.Eggs;
 // #853: the read paths copy each aggregate field by field into positional
 // records, where two Guids, two counts or two dates can swap without a
 // compile error.
-public sealed class EggOperationsModuleTests
+public sealed class EggOperationsContractTests
 {
     private static readonly Guid AccountId = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
     private static readonly Guid FarmId = Guid.Parse("00000000-0000-0000-0000-0000000000f1");
@@ -37,11 +37,11 @@ public sealed class EggOperationsModuleTests
     private readonly FakeMovements _movements = new();
 
     // The handlers sit on the write paths only; these tests exercise the reads.
-    private EggOperationsModule Module() => new(
-        _entries, _grades, _lots, _movements,
-        null!, null!, null!, null!, null!, null!, null!, null!, null!);
+    private DailyEntriesContract Entries() => new(_entries, null!, null!, null!, null!, null!);
+    private EggGradesContract Grades() => new(_grades, null!, null!, null!);
+    private EggStockContract Stock() => new(_lots, _movements, null!);
 
-    public EggOperationsModuleTests()
+    public EggOperationsContractTests()
     {
         var adjusted = DailyEntry.Create(AdjustedEntryId, AccountId, FarmId, HouseId, FlockId, Day);
         Assert.True(adjusted.RecordProduction(100, 4, 3, 2, 1,
@@ -96,14 +96,14 @@ public sealed class EggOperationsModuleTests
     [Fact]
     public async Task GetDailyEntry_CopiesEveryField_UnknownIdIsNull()
     {
-        AssertEntry(ExpectedAdjusted, await Module().GetDailyEntryAsync(AdjustedEntryId, default));
-        Assert.Null(await Module().GetDailyEntryAsync(Guid.NewGuid(), default));
+        AssertEntry(ExpectedAdjusted, await Entries().GetDailyEntryAsync(AdjustedEntryId, default));
+        Assert.Null(await Entries().GetDailyEntryAsync(Guid.NewGuid(), default));
     }
 
     [Fact]
     public async Task ListDailyEntries_ForwardsTheFiltersAndCopiesEveryField()
     {
-        var list = await Module().ListDailyEntriesAsync(
+        var list = await Entries().ListDailyEntriesAsync(
             FlockId, new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30), 25, 50, default);
 
         Assert.Equal(2, list.Count);
@@ -115,10 +115,10 @@ public sealed class EggOperationsModuleTests
     [Fact]
     public async Task Grades_CopyEveryField_AndForwardTheFarm()
     {
-        Assert.Equal([ExpectedCracked], await Module().ListActiveGradesAsync(FarmId, default));
-        Assert.Equal([ExpectedCracked], await Module().ListAllGradesAsync(default));
-        Assert.Equal(ExpectedCracked, await Module().GetGradeAsync(CrackedId, default));
-        Assert.Null(await Module().GetGradeAsync(Guid.NewGuid(), default));
+        Assert.Equal([ExpectedCracked], await Grades().ListActiveGradesAsync(FarmId, default));
+        Assert.Equal([ExpectedCracked], await Grades().ListAllGradesAsync(default));
+        Assert.Equal(ExpectedCracked, await Grades().GetGradeAsync(CrackedId, default));
+        Assert.Null(await Grades().GetGradeAsync(Guid.NewGuid(), default));
         Assert.Equal([$"active {FarmId}", "all"], _grades.Calls);
     }
 
@@ -127,7 +127,7 @@ public sealed class EggOperationsModuleTests
     {
         Assert.Equal(
             [new EggLotDetails(LotId, LargeId, Day, 60, 35, Day.AddDays(3), AdjustedEntryId)],
-            await Module().ListLotsAsync(LargeId, new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30), 25, 50, default));
+            await Stock().ListLotsAsync(LargeId, new DateOnly(2026, 9, 1), new DateOnly(2026, 9, 30), 25, 50, default));
         Assert.Equal([$"lots {LargeId} 2026-09-01..2026-09-30 25/50"], _lots.Calls);
     }
 
@@ -136,18 +136,18 @@ public sealed class EggOperationsModuleTests
     {
         Assert.Equal(
             [new EggLotMovementDetails(MovementId, EggMovementType.Void, 25, "SalesOrder", OrderId, "returned", MovedAt)],
-            await Module().ListLotMovementsAsync(LotId, default));
+            await Stock().ListLotMovementsAsync(LotId, default));
         Assert.Equal([$"movements {LotId}"], _movements.Calls);
 
         _movements.Calls.Clear();
-        Assert.Null(await Module().ListLotMovementsAsync(Guid.NewGuid(), default));
+        Assert.Null(await Stock().ListLotMovementsAsync(Guid.NewGuid(), default));
         Assert.Empty(_movements.Calls);
     }
 
     [Fact]
     public async Task GetStockByGrade_ForwardsTheDate()
     {
-        Assert.Empty(await Module().GetStockByGradeAsync(Day, default));
+        Assert.Empty(await Stock().GetStockByGradeAsync(Day, default));
         Assert.Equal(["stock 2026-09-20"], _lots.Calls);
     }
 

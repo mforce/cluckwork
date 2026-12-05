@@ -288,7 +288,8 @@ internal static partial class RealModuleLedger
         new("Cluckwork.Infrastructure.Jobs.PasskeyCeremonyPurgeSweep.RunAsync", ["Access"]),
         new("Cluckwork.Infrastructure.Persistence.DemoSalesSeed.ctor", ["Commerce"]),
         new("Cluckwork.Infrastructure.Persistence.SimulationSalesSeed.ctor", ["Commerce"]),
-        new("Cluckwork.Infrastructure.Persistence.DemoDataSeeder.Require", ["EggOperations"]),
+        new("Cluckwork.Infrastructure.Persistence.DemoEggHistorySeed.ctor", ["EggOperations"]),
+        new("Cluckwork.Infrastructure.Persistence.SimulationEggHistorySeed.ctor", ["EggOperations"]),
         new("Cluckwork.Infrastructure.Persistence.DemoDataSeeder.ctor", [
             "Access",
             "Commerce",
@@ -298,7 +299,6 @@ internal static partial class RealModuleLedger
         ]),
         new("Cluckwork.Infrastructure.Persistence.SimulationDataSeeder.Require", [
             "Commerce",
-            "EggOperations",
             "GeneralInventory",
         ]),
         new("Cluckwork.Infrastructure.Persistence.SimulationDataSeeder.SeedSecondAccountAsync", ["Farm"]),

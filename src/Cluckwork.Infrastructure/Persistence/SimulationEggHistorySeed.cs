@@ -1,11 +1,24 @@
 using Cluckwork.Application.Modules.EggOperations.Contracts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
+using static Cluckwork.Infrastructure.Persistence.SimulationDataSeeder;
 
 namespace Cluckwork.Infrastructure.Persistence;
 
-public sealed partial class SimulationDataSeeder
+public sealed class SimulationEggHistorySeed(
+    IEggGradesContract eggGrades,
+    IDailyEntriesContract entries,
+    IEggOperationsFixture eggsFixture,
+    AppDbContext db)
 {
-    // --- Production daily-entry history (#243 later task) --------------
+    // #500 — how often a MANAGER, rather than the worker who recorded the day,
+    // submits the entry. Real farms have both shapes and #494's History line
+    // renders them differently ("created and last changed by X" against
+    // "created by X, last changed by Y"), so a fixture producing only one of
+    // them leaves the other unexercised by every screen and every E2E spec.
+    //
+    // The ratio is a guess at a farm's approval rate, not a contract: no test
+    // asserts 1-in-3 specifically, only that BOTH shapes occur.
+    private const int SubmittedByManagerEvery = 3;
 
     // One entry per flock per day across Simulation:HistoryDays (or
     // MinSentinelAgeDays, whichever is longer — the lock-sweep proof needs
@@ -17,20 +30,20 @@ public sealed partial class SimulationDataSeeder
     // an entry dated exactly "today" could spuriously fail the future-date
     // rule. Starting at day 1 keeps every seeded date safely <= the farm's
     // today no matter when seeding happens to run.
-    private async Task SeedProductionHistoryAsync(
-        Guid accountId, DateOnly today, IReadOnlyList<Guid> flockIds, SimCast cast, SimulationOptions sim,
+    internal async Task SeedAsync(
+        Guid accountId, DateOnly today, IReadOnlyList<Guid> flockIds, IReadOnlyList<int> initialCounts,
+        int historyDays, Action<Guid, int> actAsWorker, Action<int> actAsManager,
         CancellationToken ct)
     {
         // No ActAs here: SeedFlockHistoryAsync picks a worker per (flock, day)
         // via WorkerFor. LoadSaleableGradesAsync below is a read and audits
         // nothing.
         var grades = await LoadSaleableGradesAsync(ct);
-        var historyDays = EffectiveHistoryDays(sim);
 
         for (var i = 0; i < flockIds.Count; i++)
             await SeedFlockHistoryAsync(
-                accountId, flockIds[i], OperationalFlockInitialCounts[i], carriesExplicitAdjustments: i == 0,
-                today, historyDays, grades, cast, ct);
+                accountId, flockIds[i], initialCounts[i], carriesExplicitAdjustments: i == 0,
+                today, historyDays, grades, actAsWorker, actAsManager, ct);
     }
 
     // #943 — the birds a flock holds at the START of the day `d` days before
@@ -62,9 +75,9 @@ public sealed partial class SimulationDataSeeder
 
     // Shared by production history (above) and the sales catalog (#243 Task
     // 3b) — both need the same saleable-grade lookup, keyed by name.
-    private async Task<IReadOnlyDictionary<string, Guid>> LoadSaleableGradesAsync(CancellationToken ct)
+    internal async Task<IReadOnlyDictionary<string, Guid>> LoadSaleableGradesAsync(CancellationToken ct)
     {
-        var grades = (await eggs.ListActiveGradesAsync(SeedDefaults.FarmId, ct))
+        var grades = (await eggGrades.ListActiveGradesAsync(SeedDefaults.FarmId, ct))
             .Where(g => g.IsSaleable)
             .ToDictionary(g => g.Name, g => g.Id);
         if (grades.Count == 0)
@@ -74,8 +87,8 @@ public sealed partial class SimulationDataSeeder
 
     private async Task SeedFlockHistoryAsync(
         Guid accountId, Guid flockId, int initialCount, bool carriesExplicitAdjustments,
-        DateOnly today, int historyDays,
-        IReadOnlyDictionary<string, Guid> grades, SimCast cast, CancellationToken ct)
+        DateOnly today, int historyDays, IReadOnlyDictionary<string, Guid> grades,
+        Action<Guid, int> actAsWorker, Action<int> actAsManager, CancellationToken ct)
     {
         for (var d = 1; d <= historyDays; d++)
         {
@@ -101,9 +114,9 @@ public sealed partial class SimulationDataSeeder
             // #500 — a worker records the day's eggs. Placed AFTER the
             // natural-key skip above so a converged re-run neither picks nor
             // resolves anyone.
-            ActAs(WorkerFor(cast, flockId, d));
+            actAsWorker(flockId, d);
 
-            var recorded = await eggs.RecordDailyEntryAsync(new RecordDailyEntryCommand(
+            var recorded = await entries.RecordDailyEntryAsync(new RecordDailyEntryCommand(
                 SeedDefaults.FarmId, SeedDefaults.HouseId, flockId, date,
                 total, cracked, dirty, discarded, mortality,
                 [
@@ -124,9 +137,9 @@ public sealed partial class SimulationDataSeeder
                 // worker stays resolved and submits their own, which reads
                 // "created and last changed by the same person".
                 if (d % SubmittedByManagerEvery == 0)
-                    ActAs(Pick(cast.Managers, d, cast.Owner, "Managers"));
+                    actAsManager(d);
 
-                var submitted = await eggs.SubmitDailyEntryAsync(entryId, accountId, ct);
+                var submitted = await entries.SubmitDailyEntryAsync(entryId, accountId, ct);
                 Require(submitted, $"submit daily entry {entryId} for flock {flockId} on {date:yyyy-MM-dd}");
             }
 

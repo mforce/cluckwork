@@ -108,6 +108,7 @@ internal static class CluckworkPersistenceServiceCollectionExtensions
             services.AddScoped<IFlockFixture, FlockFixture>();
             services.AddScoped<IInventoryFixture, InventoryFixture>();
             services.AddScoped<DemoSalesSeed>();
+            services.AddScoped<DemoEggHistorySeed>();
             services.AddScoped<DemoDataSeeder>();
         }
 
@@ -116,6 +117,7 @@ internal static class CluckworkPersistenceServiceCollectionExtensions
         if (!environment.IsProduction())
         {
             services.AddScoped<SimulationSalesSeed>();
+            services.AddScoped<SimulationEggHistorySeed>();
             services.AddScoped<SimulationDataSeeder>();
         }
 
