@@ -1,5 +1,58 @@
 # Changelog
 
+## [1.3.0](https://github.com/mforce/cluckwork/compare/v1.2.1...v1.3.0) (2026-12-05)
+
+
+### Features
+
+* **auth:** count a passkey toward the Owner two-factor requirement ([#1486](https://github.com/mforce/cluckwork/issues/1486)) ([f99e1e5](https://github.com/mforce/cluckwork/commit/f99e1e5dc3a0c4d59a70840b68252a255d5174f4))
+* **auth:** register, list, rename and remove passkeys as a second factor (backend) ([#1465](https://github.com/mforce/cluckwork/issues/1465)) ([f80c10a](https://github.com/mforce/cluckwork/commit/f80c10a9ad3fb2d75b755b78e52e8ca77e3867d2))
+* **auth:** sign in with a passkey, and answer the second step with one ([#1474](https://github.com/mforce/cluckwork/issues/1474)) ([254f7dc](https://github.com/mforce/cluckwork/commit/254f7dcf4745958b922d634d89fc381c9a7ca33c))
+* **auth:** step up and change the password with a passkey ([#1485](https://github.com/mforce/cluckwork/issues/1485)) ([71aaafb](https://github.com/mforce/cluckwork/commit/71aaafbd64cd4f72b5be95daf890a9e31a6910c9))
+* **web:** passkeys in Account → Security and the Owner's Remove passkeys ([#1466](https://github.com/mforce/cluckwork/issues/1466)) ([7804207](https://github.com/mforce/cluckwork/commit/78042070119ce3cce48a7a613d4fde0e876c72ae))
+* **web:** sign in with a passkey, and answer the second step with one ([#1475](https://github.com/mforce/cluckwork/issues/1475)) ([9266d33](https://github.com/mforce/cluckwork/commit/9266d339032b7ad4ef951583585866f21aa35005))
+* **web:** suggest a passkey once after password sign-in ([#1501](https://github.com/mforce/cluckwork/issues/1501)) ([34395a4](https://github.com/mforce/cluckwork/commit/34395a4bb3413b680d86b9740bef3d0b67d88e01))
+* **web:** use passkeys as a second factor and fix Users table overflow ([#1496](https://github.com/mforce/cluckwork/issues/1496)) ([c0e07db](https://github.com/mforce/cluckwork/commit/c0e07dbcf5b2218c167026e8e2199ab1f27e4f91))
+
+
+### Bug fixes
+
+* **auth:** close the passkey review's guard, tenant and origin gaps ([#1480](https://github.com/mforce/cluckwork/issues/1480)) ([d643961](https://github.com/mforce/cluckwork/commit/d643961a2e822ae92724c441bd00c4b9c237de0e))
+* **web:** close the passkey SPA review's session, step-up and guard gaps ([#1482](https://github.com/mforce/cluckwork/issues/1482)) ([6182f52](https://github.com/mforce/cluckwork/commit/6182f524bb7b3e2132760007e9f583172373d242))
+* **web:** guard shell sign-out and clean up two-factor frontend ([#1510](https://github.com/mforce/cluckwork/issues/1510)) ([e20d1e6](https://github.com/mforce/cluckwork/commit/e20d1e625bfc38074aef0774cd1db6cd7fccb4be))
+* **web:** renew expired passkeys after sleep and fix passkey tooling follow-ups ([#1507](https://github.com/mforce/cluckwork/issues/1507)) ([8aaae25](https://github.com/mforce/cluckwork/commit/8aaae25bd1dd78935daef375f4e84f6fdaf1a7e7))
+* **web:** reset token claims, restore enrolment email, and decouple session refresh ([#1508](https://github.com/mforce/cluckwork/issues/1508)) ([072d978](https://github.com/mforce/cluckwork/commit/072d978393fe9d90ca036143c539a51ba35b0336))
+* **web:** send one passkey renewal request, and steady two E2E tests ([#1495](https://github.com/mforce/cluckwork/issues/1495)) ([b9a86ca](https://github.com/mforce/cluckwork/commit/b9a86caeaf04c772a8ff04b6d364ce8549d1d6f7))
+
+
+### Refactoring
+
+* **access:** decompose identity services, centralize step-up grants, and split factor tests ([#1518](https://github.com/mforce/cluckwork/issues/1518)) ([c275cf1](https://github.com/mforce/cluckwork/commit/c275cf152d1f237209ece763fc1b8f300a490554))
+* **arch:** hold class shape, constraint names and farm checks at build time ([#1483](https://github.com/mforce/cluckwork/issues/1483)) ([d9e79b7](https://github.com/mforce/cluckwork/commit/d9e79b7ce451045d8461cdb46997df7a16bbef6c))
+* **auth:** consolidate two-factor locking, helpers, and ownership guards ([#1516](https://github.com/mforce/cluckwork/issues/1516)) ([32e711c](https://github.com/mforce/cluckwork/commit/32e711cc37154e3393d0cc80eabd1c4dcd8973a0))
+* **auth:** move passkey management off the identity provider ([#1481](https://github.com/mforce/cluckwork/issues/1481)) ([fe6b306](https://github.com/mforce/cluckwork/commit/fe6b306844bbc25f40861fda8164443e8ac73c7d))
+* **eggs:** split IEggOperationsModule into focused sub-contracts ([#1523](https://github.com/mforce/cluckwork/issues/1523)) ([7735287](https://github.com/mforce/cluckwork/commit/7735287146bf669a2e20fc70a89a27e44368575a))
+* **farm:** register currency probes in their owning modules ([#1519](https://github.com/mforce/cluckwork/issues/1519)) ([ee9d2b4](https://github.com/mforce/cluckwork/commit/ee9d2b45804f0768da7aebd70355d02b2de01c31))
+* **jobs,sales:** unify recurring sweeps and extract sale confirmation policies ([#1517](https://github.com/mforce/cluckwork/issues/1517)) ([eb0e2f2](https://github.com/mforce/cluckwork/commit/eb0e2f284a66c199bc7cb87f8f80a78fc4023b90))
+* **modules:** split Commerce and Access facades into sub-contracts ([#1520](https://github.com/mforce/cluckwork/issues/1520)) ([bf4eb8b](https://github.com/mforce/cluckwork/commit/bf4eb8b516e103f585aa56027bd7c1424acec9d2))
+* **web:** hold the API facade, translation and file-size rules at lint time ([#1484](https://github.com/mforce/cluckwork/issues/1484)) ([c12b810](https://github.com/mforce/cluckwork/commit/c12b810f129682b701175fe992857574cbf0382d))
+
+
+### Documentation
+
+* **auth:** record the passkey design, a second factor at sign-in and step-up ([#1449](https://github.com/mforce/cluckwork/issues/1449)) ([94596fc](https://github.com/mforce/cluckwork/commit/94596fc0fc1cc41169904a4d1344595df9d28492))
+* **designs:** add passkey screens to the two-factor lab ([#1447](https://github.com/mforce/cluckwork/issues/1447)) ([81b806a](https://github.com/mforce/cluckwork/commit/81b806a22910a836a830027bc10ce8fd39bc6bdf))
+
+
+### Dependencies
+
+* Bump the nuget-minor-patch group with 1 update ([#1468](https://github.com/mforce/cluckwork/issues/1468)) ([06e9169](https://github.com/mforce/cluckwork/commit/06e9169bb53444fbaddcb10f4ebe3373b58c1768))
+* Bump the nuget-minor-patch group with 16 updates ([#1513](https://github.com/mforce/cluckwork/issues/1513)) ([166432e](https://github.com/mforce/cluckwork/commit/166432ee05b2395b8f27e0f5a79f0831689aaf34))
+* **docker:** bump the docker-base-images group in /src/Cluckwork.Api with 2 updates ([#1470](https://github.com/mforce/cluckwork/issues/1470)) ([31c3cc5](https://github.com/mforce/cluckwork/commit/31c3cc5abb1882d9b753920e9e9483865f43c02f))
+* **docker:** bump the docker-base-images group in /src/Cluckwork.Api with 3 updates ([#1514](https://github.com/mforce/cluckwork/issues/1514)) ([fcbe22a](https://github.com/mforce/cluckwork/commit/fcbe22ad5656e04f69d151bb3889b74cecb0f5f9))
+* **web:** bump lucide-react from 1.83.0 to 1.85.0 in /web in the production-minor-patch group across 1 directory ([#1512](https://github.com/mforce/cluckwork/issues/1512)) ([47fdfb8](https://github.com/mforce/cluckwork/commit/47fdfb898641a4ae4a440d5fba69fb21b61db129))
+* **web:** bump the production-minor-patch group across 1 directory with 5 updates ([#1471](https://github.com/mforce/cluckwork/issues/1471)) ([d22bd84](https://github.com/mforce/cluckwork/commit/d22bd843499db67ba473affdd21746b1736418a1))
+
 ## [1.2.1](https://github.com/mforce/cluckwork/compare/v1.2.0...v1.2.1) (2026-11-23)
 
 
