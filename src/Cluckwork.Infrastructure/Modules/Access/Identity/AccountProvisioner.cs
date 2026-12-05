@@ -17,7 +17,7 @@ public sealed class AccountProvisioner(
     TenantContext tenant,
     CurrentUserContext currentUser,
     IAccountUserDirectory users,
-    IIdentityProvider identity,
+    IUserAdministrationService identity,
     IAuditWriter audit,
     IEggGradeProvisioning eggGrades,
     IEggUnitConversionProvisioning eggUnitConversions)

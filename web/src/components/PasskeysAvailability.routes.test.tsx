@@ -7,12 +7,12 @@ import type { PasskeyList } from "../api/cluckwork";
 import { AuthContext } from "../auth/AuthContext";
 import { FarmContext } from "../farm/FarmContext";
 import { MeContext } from "../session/SessionContext";
-import { RecoveryCodesProvider } from "../routes/account/recoveryCodes";
+import { RecoveryCodesProvider } from "../auth/RecoveryCodesProvider";
 import { AccountPage } from "../routes/AccountPage";
 import { TwoFactorDeadlineBanner } from "../routes/TwoFactorDeadlineBanner";
 import { PasskeysAvailabilityProvider, usePasskeysAvailability } from "./PasskeysAvailability";
 import { usePasskeysEnabled } from "./usePasskeysEnabled";
-import { farmState } from "../test/fixtures";
+import { authState, farmState } from "../test/fixtures";
 import { stubPublicKeyCredential } from "../test/passkeys";
 import i18n from "../i18n";
 
@@ -26,28 +26,8 @@ vi.mock("../api/cluckwork", async (importOriginal) => ({
 const mockListPasskeys = vi.mocked(listPasskeys);
 const mockStatus = vi.mocked(getTwoFactorStatus);
 
-function makeAuthValue(overrides: Record<string, unknown> = {}) {
-  return {
-    isAuthenticated: true,
-    isLoading: false,
-    isAdmin: true,
-    role: "Admin",
-    userId: "u1",
-    twoFactor: false,
-    hasPasskey: false,
-    credentialKey: "u1:1",
-    mustChangePassword: false,
-    mustEnrolTwoFactor: false,
-    passkeySuggestionPending: false,
-    unauthenticatedReason: null,
-    login: vi.fn(),
-    completeSecondFactor: vi.fn(),
-    passkeyLogin: vi.fn(),
-    logout: vi.fn(),
-    setMustEnrolTwoFactor: vi.fn(),
-    clearPasskeySuggestion: vi.fn(),
-    ...overrides,
-  } as React.ComponentProps<typeof AuthContext.Provider>["value"];
+function makeAuthValue(overrides: Parameters<typeof authState>[0] = {}) {
+  return authState({ role: "Admin", isAdmin: true, userId: "u1", credentialKey: "u1:1", ...overrides });
 }
 
 function Providers({ auth, children }: { auth: ReturnType<typeof makeAuthValue>; children: ReactNode }) {

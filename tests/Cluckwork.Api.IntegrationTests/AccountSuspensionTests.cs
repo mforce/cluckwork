@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
@@ -507,11 +508,11 @@ public sealed class AccountSuspensionTests(CluckworkWebApplicationFactory factor
 
         using (var scope = factory.Services.CreateScope())
         {
-            var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+            var identity = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
             // Uri.UnescapeDataString for the same reason as
             // ARefreshTokenWhoseEpochStillMatches…: the cookie value is
             // percent-encoded and RefreshAsync hashes whatever it is given.
-            Assert.True((await identity.RefreshAsync(tokens.RefreshTokenForDirectCall)).IsFailure,
+            Assert.True((await identity.RefreshAsync(tokens.RefreshTokenForDirectCall)) is RefreshOutcome.Refused,
                 "a refresh token minted before the suspension must not survive reactivation");
         }
     }
@@ -666,8 +667,8 @@ public sealed class AccountSuspensionTests(CluckworkWebApplicationFactory factor
         // proved the suspended-farm guard was deletable with the whole suite
         // green because of exactly this. Same reason as RetryBoundaryTests.cs.
         using var scope = factory.Services.CreateScope();
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
-        Assert.True((await identity.RefreshAsync(tokens.RefreshTokenForDirectCall)).IsFailure,
+        var identity = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
+        Assert.True((await identity.RefreshAsync(tokens.RefreshTokenForDirectCall)) is RefreshOutcome.Refused,
             "a suspended farm must not rotate a session, even when the epoch still matches");
     }
 
@@ -797,17 +798,17 @@ public sealed class AccountSuspensionTests(CluckworkWebApplicationFactory factor
         var tokens = await factory.LoginAsync(email);
 
         using var scope = factory.Services.CreateScope();
-        var identity = scope.ServiceProvider.GetRequiredService<IIdentityProvider>();
+        var identity = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
 
         // Raw (percent-encoded) value: the hash matches no stored row →
         // InvalidRefreshToken at the first branch.
         var rawResult = await identity.RefreshAsync(tokens.RefreshToken);
-        Assert.True(rawResult.IsFailure,
+        Assert.True(rawResult is RefreshOutcome.Refused,
             "the raw percent-encoded refresh token must NOT be accepted");
 
         // Decoded value: the hash matches → a fresh pair is issued.
         var decodedResult = await identity.RefreshAsync(tokens.RefreshTokenForDirectCall);
-        Assert.True(decodedResult.IsSuccess,
+        Assert.True(decodedResult is RefreshOutcome.Issued,
             "the decoded refresh token MUST be accepted on an active farm");
     }
 }

@@ -2,18 +2,14 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Stack, TextField, Typography } from "@mui/material";
-import { changePassword, ApiError } from "../api/client";
+import { changePassword } from "../api/client";
+import { errText } from "../lib/errText";
 import { useAuth } from "../auth/useAuth";
 import { AuthShell } from "../components/AuthShell";
 import { BusyButton } from "../components/BusyButton";
 import { usePendingAction } from "../components/usePendingAction";
 
 const MIN_LENGTH = 12;
-
-function errText(err: unknown): string {
-  if (err instanceof ApiError) return err.message;
-  return err instanceof Error ? err.message : String(err);
-}
 
 // #283 — the first-run "you must set a new password" screen. ProtectedRoute
 // renders this INSTEAD of the app shell (Outlet) whenever the signed-in

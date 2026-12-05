@@ -38,7 +38,7 @@ public static class StockEndpoints
     private const int MaxPageSize = 200;
 
     private static async Task<IResult> ListLots(
-        IEggOperationsModule eggs, TenantContext tenant, CancellationToken ct,
+        IEggStockContract eggs, TenantContext tenant, CancellationToken ct,
         Guid? gradeId = null, DateOnly? from = null, DateOnly? to = null,
         int? limit = null, int? offset = null)
     {
@@ -52,7 +52,7 @@ public static class StockEndpoints
     }
 
     private static async Task<IResult> ListLotMovements(
-        Guid id, IEggOperationsModule eggs, TenantContext tenant, CancellationToken ct)
+        Guid id, IEggStockContract eggs, TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
         // Foreign lots read as null through the tenant filter — same 404 as
@@ -66,7 +66,7 @@ public static class StockEndpoints
 
     private static async Task<IResult> RecordLotMovement(
         Guid id, RecordEggLotMovementRequest request,
-        IEggOperationsModule eggs,
+        IEggStockContract eggs,
         IValidator<RecordEggLotMovementCommand> validator,
         TenantContext tenant, CancellationToken ct)
     {
@@ -93,7 +93,7 @@ public static class StockEndpoints
     }
 
     private static async Task<IResult> GetStock(
-        IEggOperationsModule eggs, TenantContext tenant, IFarmClock farmClock, CancellationToken ct)
+        IEggStockContract eggs, TenantContext tenant, IFarmClock farmClock, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
         // #35: the restriction boundary is the FARM-local date, not UTC — the

@@ -14,6 +14,9 @@ public sealed class ProductRepository(AppDbContext db) : IProductRepository,
     // integer with the ORDER's currency. An unpriced product carries a currency
     // column too, but nothing reads it as an amount, so it cannot be misread and
     // does not lock the farm out of a currency it has not started trading in.
+    int ICurrencyBoundRowSource.ProbeOrder => 40;
+    Type ICurrencyBoundRowSource.EntityType => typeof(Product);
+
     Task<bool> ICurrencyBoundRowSource.AnyAsync(CancellationToken ct) =>
         db.Products.AnyAsync(p => p.DefaultPriceMinorUnits != null, ct);
 

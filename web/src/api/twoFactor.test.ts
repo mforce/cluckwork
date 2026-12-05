@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiGetBlob, changePassword, completeSecondFactor, currentSessionGeneration, isSignedOut, login, logout, restoreSession, setOnTokensChanged, setOnUnauthenticated, STEP_UP_HEADER } from "./client";
+import { adoptingWrite, apiGetBlob, changePassword, completeSecondFactor, currentSessionGeneration, isSignedOut, login, logout, restoreSession, setOnTokensChanged, setOnUnauthenticated, STEP_UP_HEADER } from "./client";
 import { refreshTokens } from "./refresh";
 import { REFRESH_TIMEOUT_MS } from "./authCookieLock";
 import { confirmTwoFactor, getTwoFactorStatus, hasSecondFactor, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "./cluckwork";
@@ -44,6 +44,14 @@ afterEach(() => {
   setOnUnauthenticated(null);
   clearAccessToken();
   clearBoundAccount();
+});
+
+it("honours a superseded resend opt-out on any adopting write", async () => {
+  fetchMock.mockResolvedValueOnce(superseded()).mockResolvedValueOnce(pair(token("acct-A"))).mockResolvedValueOnce(pair(token("acct-A")));
+  await expect(adoptingWrite("/test/write", { method: "POST" }, { resendOnSuperseded: false }))
+    .rejects.toMatchObject({ title: "Auth.CredentialsSuperseded" });
+  expect(to("/auth/refresh")).toHaveLength(0);
+  expect(to("/test/write")).toHaveLength(1);
 });
 
 describe("confirmTwoFactor", () => {

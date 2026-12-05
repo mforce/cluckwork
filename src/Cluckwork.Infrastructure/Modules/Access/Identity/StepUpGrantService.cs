@@ -73,7 +73,7 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 //     because the credentials a logout presents need not name one user: the
 //     account header selects a per-farm refresh COOKIE while the SPA holds each
 //     ACCESS TOKEN in its own tab's memory. So the cookie
-//     owner is recorded via IdentityProvider.RevokeRefreshTokenAsync, AND the
+//     owner is recorded via SessionLogout.RevokeRefreshTokenAsync, AND the
 //     authenticated bearer's subject via RecordLogoutAsync. Deriving the owner
 //     from the cookie alone (as this shipped) meant a user logging out when the
 //     selected cookie named someone else — or was missing/expired — kept their

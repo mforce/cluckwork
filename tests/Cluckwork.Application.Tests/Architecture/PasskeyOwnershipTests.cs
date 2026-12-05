@@ -68,7 +68,7 @@ public sealed class PasskeyOwnershipTests
             Ceremonies, "the ceremony sweep deletes expired rows in its own class, as RefreshTokenPurge does (decision 3)"),
         new(InInfrastructure + Identity + "PasskeyCeremonyPurge.DeleteExpiredBatchAsync(System.DateTimeOffset, int, System.Threading.CancellationToken)",
             CeremonyEntity, "the sweep's delete filters and orders by the ceremony's ExpiresAt (decision 3)"),
-        new(InInfrastructure + Identity + "IdentityProvider.ListUsersAsync(System.Guid, System.Threading.CancellationToken)",
+        new(InInfrastructure + Identity + "AccountUserEditor.ListUsersAsync(System.Guid, System.Threading.CancellationToken)",
             Count, "the Users page shows the count and offers Remove passkeys when it is above 0 (decision 18)"),
         new(InInfrastructure + Identity + "TwoFactorCredentials.SecondFactorsOf(" + Identity + "ApplicationUser)",
             Count, "the proofs a user can give at the second step: login, step-up, change-password, refresh's session cap and the last-factor checks read it, also while passkeys are off (decisions 7, 10 and 18, #1285, #1443)"),

@@ -3,11 +3,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { MemoryRouter } from "react-router";
 import { AccountPage } from "../AccountPage";
 import { renderWithProviders } from "../../test/renderWithProviders";
-import { account, farmState } from "../../test/fixtures";
+import { authState, account, farmState } from "../../test/fixtures";
 import { AuthContext } from "../../auth/AuthContext";
 import { FarmContext } from "../../farm/FarmContext";
 import { MeContext } from "../../session/SessionContext";
-import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "./recoveryCodes";
+import { RecoveryCodesProvider, SECURITY_SUMMARY_ID } from "../../auth/RecoveryCodesProvider";
 import { PasskeysAvailabilityProvider } from "../../components/PasskeysAvailability";
 import { getTwoFactorStatus, listMyConnectedApps, listPasskeys, registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration, turnOffTwoFactor } from "../../api/cluckwork";
 import type { Passkey, PasskeyList } from "../../api/cluckwork";
@@ -470,11 +470,10 @@ describe("renaming and removing", () => {
 describe("the grant and the proof", () => {
   const tree = (isAuthenticated: boolean, credentialKey: string | null = null, twoFactor = false) => (
     <MemoryRouter>
-      <AuthContext.Provider value={{
-        isAuthenticated, isLoading: false, isAdmin: false, role: "Worker", userId: "u1",
-        mustChangePassword: false, twoFactor, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {}, credentialKey, unauthenticatedReason: null,
-        login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
-      }}>
+      <AuthContext.Provider value={authState({
+        isAuthenticated, isAdmin: false, role: "Worker", userId: "u1",
+        twoFactor, credentialKey,
+      })}>
         <RecoveryCodesProvider>
           <PasskeysAvailabilityProvider>
             <MeContext.Provider value={{ id: "u1", email: "test@farm.local", name: null, role: "Worker", language: null, preferredStepperUnit: null }}>

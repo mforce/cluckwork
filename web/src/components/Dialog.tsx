@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
@@ -156,6 +156,12 @@ export function onModalStateChange(
 ): () => void {
   modalStateListeners.add(listener);
   return () => modalStateListeners.delete(listener);
+}
+
+export function useAnyDialogOpen(): boolean {
+  const [open, setOpen] = useState(anyDialogOpen);
+  useEffect(() => onModalStateChange(setOpen), []);
+  return open;
 }
 
 // Deferred on purpose, rather than fired inline from the transition

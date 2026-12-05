@@ -11,7 +11,7 @@ references:
   target: web/src/routes/UsersPage.tsx
 - kind: code
   role: implementation
-  target: src/Cluckwork.Application/Modules/Access/Users/CreateUser/CreateUserHandler.cs
+  target: src/Cluckwork.Infrastructure/Modules/Access/Identity/AccountUserEditor.cs
 ---
 
 # Create a user

@@ -474,7 +474,7 @@ public class NamedRowProjectionTests : IClassFixture<NamedRowProjectionFactory>,
             .ResolveTenantAndActor(accountId, roles: scopedTo is null ? null : []);
         scope.ServiceProvider.GetRequiredService<AppDbContext>().FlockScope
             .Resolve(unrestricted: scopedTo is null, scopedTo ?? []);
-        return await scope.ServiceProvider.GetRequiredService<IAccessModule>()
+        return await scope.ServiceProvider.GetRequiredService<IFlockAssignmentsContract>()
             .ListFlockAssignmentsAsync(userId, CancellationToken.None);
     }
 
@@ -752,7 +752,7 @@ public class NamedRowProjectionTests : IClassFixture<NamedRowProjectionFactory>,
         // which is what the projection must then refuse to name.
         db.FlockScope.Resolve(unrestricted: false, [f.ArchivedFlock]);
 
-        var scoped = await scope.ServiceProvider.GetRequiredService<IAccessModule>()
+        var scoped = await scope.ServiceProvider.GetRequiredService<IFlockAssignmentsContract>()
             .ListFlockAssignmentsAsync(f.WorkerId, CancellationToken.None);
 
         // Both rows survive, and NEITHER may be named: the marker flock has no

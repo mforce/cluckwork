@@ -13,7 +13,7 @@ import { AuthContext } from "../auth/AuthContext";
 import { PasskeysAvailabilityProvider } from "../components/PasskeysAvailability";
 import { FarmContext } from "../farm/FarmContext";
 import { MeContext } from "../session/SessionContext";
-import { farmState } from "../test/fixtures";
+import { authState, farmState } from "../test/fixtures";
 import { clearAccessToken, setAccessToken } from "../auth/tokenStore";
 import { makeToken } from "../test/jwt";
 
@@ -256,12 +256,7 @@ describe.each(KINDS)("UsersPage $kind", (k) => {
   // its other dialogs: it closes, its proof is gone, and a grant that lands
   // afterwards sends nothing.
   describe("when the session ends", () => {
-    const auth = (isAuthenticated: boolean) => ({
-      isAuthenticated, isLoading: false, isAdmin: true, role: "Admin" as const, userId: "u1",
-      mustChangePassword: false, twoFactor: false, hasPasskey: false, mustEnrolTwoFactor: false, setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {},
-      credentialKey: null, unauthenticatedReason: null,
-      login: vi.fn(), completeSecondFactor: vi.fn(), passkeyLogin: vi.fn(), logout: vi.fn(),
-    });
+    const auth = (isAuthenticated: boolean) => authState({ isAuthenticated, role: "Admin", isAdmin: true, userId: "u1" });
     const tree = (isAuthenticated: boolean) => (
       <MemoryRouter>
         <AuthContext.Provider value={auth(isAuthenticated)}>

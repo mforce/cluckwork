@@ -1,3 +1,5 @@
+import type { AuthState } from "../auth/AuthContext";
+import { EMPTY_CLAIMS } from "../auth/claims";
 import type { Account, RecordHistory } from "../api/cluckwork";
 import type { FarmState } from "../farm/FarmContext";
 
@@ -65,3 +67,13 @@ export const RECORD_HISTORY: RecordHistory = {
   lastChangedByEmail: "bo@farm.test",
   lastChangedAtUtc: "2026-05-03T14:30:00+00:00",
 };
+
+export function authState(overrides: Partial<AuthState> = {}): AuthState {
+  return {
+    ...EMPTY_CLAIMS, isAuthenticated: true, isLoading: false, mustEnrolTwoFactor: false,
+    setMustEnrolTwoFactor: () => {}, passkeySuggestionPending: false, clearPasskeySuggestion: () => {},
+    unauthenticatedReason: null, login: async () => ({ kind: "signedIn" }),
+    completeSecondFactor: async () => {}, passkeyLogin: async () => {}, logout: async () => {},
+    ...overrides,
+  };
+}

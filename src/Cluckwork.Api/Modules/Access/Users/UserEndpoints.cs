@@ -125,17 +125,17 @@ public static partial class UserEndpoints
     }
 
     private static async Task<IResult> ListAssignments(
-        Guid id, IAccessModule access, TenantContext tenant, CancellationToken ct)
+        Guid id, IFlockAssignmentsContract assignments, TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
-        var list = await access.ListFlockAssignmentsAsync(id, ct);
+        var list = await assignments.ListFlockAssignmentsAsync(id, ct);
         return Results.Ok(list.Select(a => new FlockAssignmentResponse(a.Id, a.FlockId, a.FlockName)));
     }
 
     private static async Task<IResult> AssignFlock(
         Guid id, AssignFlockRequest request,
         [FromHeader(Name = Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access,
+        IFlockAssignmentsContract assignments,
         TenantContext tenant, ICurrentUser currentUser, CancellationToken ct)
     {
         if (!tenant.IsResolved || !currentUser.IsResolved) return Results.Unauthorized();
@@ -145,7 +145,7 @@ public static partial class UserEndpoints
                 ["flockId"] = ["A flock id is required."],
             });
         var command = new AssignFlockCommand(id, request.FlockId, stepUpToken);
-        var result = await access.AssignFlockAsync(command, tenant.AccountId, currentUser.UserId, ct);
+        var result = await assignments.AssignFlockAsync(command, tenant.AccountId, currentUser.UserId, ct);
         if (result.IsSuccess)
             return Results.Created($"/api/v1/users/{id}/flock-assignments", new { Id = result.Value });
         // #606 — a missing/invalid step-up grant is a 403, checked before the
@@ -163,12 +163,12 @@ public static partial class UserEndpoints
     private static async Task<IResult> UnassignFlock(
         Guid id, Guid assignmentId,
         [FromHeader(Name = Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access,
+        IFlockAssignmentsContract assignments,
         TenantContext tenant, ICurrentUser currentUser, CancellationToken ct)
     {
         if (!tenant.IsResolved || !currentUser.IsResolved) return Results.Unauthorized();
         var command = new UnassignFlockCommand(id, assignmentId, stepUpToken);
-        var result = await access.UnassignFlockAsync(command, tenant.AccountId, currentUser.UserId, ct);
+        var result = await assignments.UnassignFlockAsync(command, tenant.AccountId, currentUser.UserId, ct);
         if (result.IsSuccess) return Results.NoContent();
         // #606 — same uniform-403-before-NotFound mapping as AssignFlock above.
         return result.Error.Code == StepUpErrorCodes.Required
@@ -177,23 +177,23 @@ public static partial class UserEndpoints
     }
 
     private static async Task<IResult> ListConnectedApps(
-        IAccessModule access, TenantContext tenant, CancellationToken ct) =>
+        IConnectedAppsContract apps, TenantContext tenant, CancellationToken ct) =>
         tenant.IsResolved
-            ? Results.Ok(await access.ListFarmConnectedAppsAsync(tenant.AccountId, ct))
+            ? Results.Ok(await apps.ListFarmConnectedAppsAsync(tenant.AccountId, ct))
             : Results.Unauthorized();
 
     private static async Task<IResult> DisconnectApp(
-        Guid id, [FromQuery] string clientId, IAccessModule access, TenantContext tenant, CancellationToken ct)
+        Guid id, [FromQuery] string clientId, IConnectedAppsContract apps, TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
-        var result = await access.DisconnectAppAsync(tenant.AccountId, id, clientId, ct);
+        var result = await apps.DisconnectAppAsync(tenant.AccountId, id, clientId, ct);
         return result.IsSuccess ? Results.NoContent() : Results.NotFound();
     }
 
     private static async Task<IResult> CreateUser(
         CreateUserRequest request,
         [FromHeader(Name = Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access,
+        IUserAdminContract admin,
         IValidator<CreateUserCommand> validator,
         TenantContext tenant,
         ICurrentUser currentUser,
@@ -207,7 +207,7 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.CreateUserAsync(command, tenant.AccountId, currentUser.UserId, ct);
+        var result = await admin.CreateUserAsync(command, tenant.AccountId, currentUser.UserId, ct);
         if (result.IsSuccess)
             return Results.Created("/api/v1/users", new { Id = result.Value });
         // #308/#360 — every interactive creation requires a step-up grant
@@ -223,7 +223,7 @@ public static partial class UserEndpoints
     private static async Task<IResult> UpdateUser(
         Guid id,
         UpdateUserRequest request,
-        IAccessModule access,
+        IUserAdminContract admin,
         IValidator<UpdateUserCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -235,20 +235,14 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.UpdateUserAsync(command, tenant.AccountId, ct);
-        if (result.IsSuccess) return Results.NoContent();
-        if (result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal))
-            return Results.NotFound();
-        return result.Error.Code.EndsWith(".Conflict", StringComparison.Ordinal)
-            ? Results.Problem(result.Error.Description, statusCode: StatusCodes.Status409Conflict, title: result.Error.Code)
-            : Results.Problem(result.Error.Description, statusCode: 422, title: result.Error.Code);
+        return MapUserStateResult(await admin.UpdateUserAsync(command, tenant.AccountId, ct));
     }
 
     private static async Task<IResult> SetUserPassword(
         Guid id,
         SetUserPasswordRequest request,
         [FromHeader(Name = Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access,
+        IUserAdminContract admin,
         IValidator<SetUserPasswordCommand> validator,
         TenantContext tenant,
         ICurrentUser currentUser,
@@ -273,31 +267,14 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.SetUserPasswordAsync(command, tenant.AccountId, currentUser.UserId, ct);
-        if (result.IsSuccess) return Results.NoContent();
-        // #308/#360 — every administrative reset requires a step-up grant
-        // regardless of the target's role. A missing/invalid grant is a 403,
-        // checked before the generic NotFound/422 mapping below, so a
-        // proof-less caller cannot distinguish user ids.
-        if (result.Error.Code == StepUpErrorCodes.Required)
-            return Results.Problem(result.Error.Description, statusCode: StatusCodes.Status403Forbidden, title: result.Error.Code);
-        if (result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal))
-            return Results.NotFound();
-        // #356 — a reset can now lose a concurrency race: disable/enable rotate
-        // the target's stamps, so a SetUserPassword racing one of them fails
-        // with Users.Conflict rather than a password-policy error. Without this
-        // branch that surfaced as a 422 the SPA reads as "password rejected"
-        // (codex review of #492 round 2).
-        return result.Error.Code.EndsWith(".Conflict", StringComparison.Ordinal)
-            ? Results.Problem(result.Error.Description, statusCode: StatusCodes.Status409Conflict, title: result.Error.Code)
-            : Results.Problem(result.Error.Description, statusCode: 422, title: result.Error.Code);
+        return MapUserStateResult(await admin.SetUserPasswordAsync(command, tenant.AccountId, currentUser.UserId, ct));
     }
 
     private static async Task<IResult> ChangeUserRole(
         Guid id,
         ChangeUserRoleRequest request,
         [FromHeader(Name = Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access,
+        IUserAdminContract admin,
         IValidator<ChangeUserRoleCommand> validator,
         TenantContext tenant,
         ICurrentUser currentUser,
@@ -320,27 +297,14 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.ChangeUserRoleAsync(command, tenant.AccountId, currentUser.UserId, ct);
-        if (result.IsSuccess) return Results.NoContent();
-        // #308/#360 — every role change requires a step-up grant regardless of
-        // the requested role, and the actor is re-checked inside the provider's
-        // locked transaction. A missing/invalid grant, or a stale actor no
-        // longer Owner, is a 403 (authenticated, but lacking a required proof
-        // of current authorization) — distinct from the 404/409/422s below.
-        if (result.Error.Code is StepUpErrorCodes.Required or "Auth.Forbidden")
-            return Results.Problem(result.Error.Description, statusCode: StatusCodes.Status403Forbidden, title: result.Error.Code);
-        if (result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal))
-            return Results.NotFound();
-        return result.Error.Code.EndsWith(".Conflict", StringComparison.Ordinal)
-            ? Results.Problem(result.Error.Description, statusCode: StatusCodes.Status409Conflict, title: result.Error.Code)
-            : Results.Problem(result.Error.Description, statusCode: 422, title: result.Error.Code);
+        return MapUserStateResult(await admin.ChangeUserRoleAsync(command, tenant.AccountId, currentUser.UserId, ct));
     }
 
     private static async Task<IResult> ChangeUserEmail(
         Guid id,
         ChangeUserEmailRequest request,
         [FromHeader(Name = Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access,
+        IUserAdminContract admin,
         IValidator<ChangeUserEmailCommand> validator,
         TenantContext tenant,
         ICurrentUser currentUser,
@@ -353,27 +317,17 @@ public static partial class UserEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.ChangeUserEmailAsync(command, tenant.AccountId, currentUser.UserId, ct);
-        if (result.IsSuccess) return Results.NoContent();
-        if (result.Error.Code is StepUpErrorCodes.Required or "Auth.Forbidden")
-            return Results.Problem(result.Error.Description,
-                statusCode: StatusCodes.Status403Forbidden, title: result.Error.Code);
-        if (result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal))
-            return Results.NotFound();
-        if (result.Error.Code == "Users.DuplicateEmail")
-            return Results.Problem(result.Error.Description,
-                statusCode: StatusCodes.Status409Conflict, title: result.Error.Code);
-        return result.Error.Code.EndsWith(".Conflict", StringComparison.Ordinal)
-            ? Results.Problem(result.Error.Description,
-                statusCode: StatusCodes.Status409Conflict, title: result.Error.Code)
-            : Results.Problem(result.Error.Description, statusCode: 422, title: result.Error.Code);
+        var result = await admin.ChangeUserEmailAsync(command, tenant.AccountId, currentUser.UserId, ct);
+        if (result.IsFailure && result.Error.Code == "Users.DuplicateEmail")
+            return Results.Problem(result.Error.Description, statusCode: StatusCodes.Status409Conflict, title: result.Error.Code);
+        return MapUserStateResult(result);
     }
 
     private static async Task<IResult> DisableUser(
         Guid id,
         DisableUserRequest? request,
         [FromHeader(Name = Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access,
+        IUserAdminContract admin,
         IValidator<DisableUserCommand> validator,
         TenantContext tenant,
         ICurrentUser currentUser,
@@ -399,13 +353,13 @@ public static partial class UserEndpoints
             return ValidationResponse.Problem(validation);
 
         return MapUserStateResult(
-            await access.DisableUserAsync(command, tenant.AccountId, currentUser.UserId, ct));
+            await admin.DisableUserAsync(command, tenant.AccountId, currentUser.UserId, ct));
     }
 
     private static async Task<IResult> EnableUser(
         Guid id,
         [FromHeader(Name = Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access,
+        IUserAdminContract admin,
         TenantContext tenant,
         ICurrentUser currentUser,
         CancellationToken ct)
@@ -422,7 +376,7 @@ public static partial class UserEndpoints
                 title: "Users.CannotEnableSelf");
 
         return MapUserStateResult(
-            await access.EnableUserAsync(new EnableUserCommand(id, stepUpToken),
+            await admin.EnableUserAsync(new EnableUserCommand(id, stepUpToken),
                 tenant.AccountId, currentUser.UserId, ct));
     }
 
@@ -443,10 +397,10 @@ public static partial class UserEndpoints
     }
 
     private static async Task<IResult> ListUsers(
-        IAccessModule access, TenantContext tenant, CancellationToken ct)
+        IUserAdminContract admin, TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
-        var users = await access.ListUsersAsync(tenant.AccountId, ct);
+        var users = await admin.ListUsersAsync(tenant.AccountId, ct);
         return Results.Ok(users.Select(u =>
             new UserResponse(u.Id, u.Email, u.DisplayName, u.Role, u.DisabledAt, u.TwoFactorEnabled, u.PasskeyCount)));
     }

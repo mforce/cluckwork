@@ -8,7 +8,7 @@ references:
   target: src/Cluckwork.Api/Modules/Access/Me/MeEndpoints.cs
 - kind: code
   role: implementation
-  target: src/Cluckwork.Application/Modules/Access/Users/SetLanguage/SetLanguageHandler.cs
+  target: src/Cluckwork.Infrastructure/Modules/Access/Identity/UserProfileService.cs
 - kind: code
   role: implementation
   target: src/Cluckwork.Application/Modules/Access/Users/SetStepperUnit/SetStepperUnitHandler.cs

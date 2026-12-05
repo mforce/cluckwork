@@ -5,13 +5,14 @@ import { ChevronDown } from "lucide-react";
 import {
   Accordion, AccordionDetails, AccordionSummary, Alert, Button, Stack, TextField, Typography,
 } from "@mui/material";
-import { changePassword, isProblem } from "../../api/client";
+import { changePassword, isProblem, PROBLEM_TITLES } from "../../api/client";
 import { useAuth } from "../../auth/useAuth";
 import { BusyButton } from "../../components/BusyButton";
 import { SecondFactorCodeField } from "../../components/SecondFactorCodeField";
 import { STEP_UP_UNAVAILABLE_KEY } from "../../components/StepUpProofFields";
 import { usePendingAction } from "../../components/usePendingAction";
 import { useStepUpPasskey } from "../../components/useStepUpProof";
+import { isAuthenticatorCode } from "../../lib/secondFactorMessage";
 import { errText } from "../../lib/errText";
 
 const MIN_LENGTH = 12;
@@ -96,11 +97,11 @@ export function ChangePasswordSection({ passkeysOff, onPasskeysOff }: {
         setConfirm("");
         proof.reset();
       } catch (err) {
-        if (isPasskey && isProblem(err, 404, "Passkeys.Off")) {
+        if (isPasskey && isProblem(err, PROBLEM_TITLES.passkeysOff, 404)) {
           onPasskeysOff();
           return;
         }
-        setError(errText(err));
+        setError(errText(err, proof.state.kind === "password" && proof.state.needsCode && isAuthenticatorCode(proof.state.code)));
       }
     });
   }

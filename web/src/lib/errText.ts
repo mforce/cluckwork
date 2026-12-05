@@ -6,7 +6,7 @@ import { secondFactorMessage } from "./secondFactorMessage";
 // edited for another reason.
 //
 // #1279 — step-up's second-factor answers read the same in every dialog.
-export function errText(err: unknown): string {
-  if (err instanceof ApiError) return secondFactorMessage(err) ?? err.message;
+export function errText(err: unknown, authenticator = false): string {
+  if (err instanceof ApiError) return secondFactorMessage(err, authenticator) ?? err.message;
   return err instanceof Error ? err.message : String(err);
 }

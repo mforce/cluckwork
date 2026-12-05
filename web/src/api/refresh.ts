@@ -1,29 +1,15 @@
+import { PROBLEM_TITLES } from "./problemTitles";
 import { getAccessToken, setAccessToken, clearAccessToken, bindAccount, getBoundAccountId } from "../auth/tokenStore";
 import { accountIdFromToken } from "../auth/claims";
 import { announceSessionChange } from "../auth/sessionSignal";
 import type { AccessTokenResponse } from "./types";
 import { raw, CSRF_HEADER, ACCOUNT_HEADER, STEP_UP_HEADER } from "./request";
 import { ApiError, isCredentialsSuperseded } from "./errors";
-import { StaleSessionError, revokeSupersededCookie, onUnauthenticated, onTokensChanged, onTwoFactorEnrolmentRequired } from "./sessionState";
+import { isSignedOut, session, settledLogin, StaleSessionError, revokeSupersededCookie, onUnauthenticated, onTokensChanged, onTwoFactorEnrolmentRequired } from "./sessionState";
 import { withAuthCookieLock, REFRESH_TIMEOUT_MS } from "./authCookieLock";
-import { isSignedOut, sessionGeneration, settledLogin } from "./session";
 import { newId } from "../lib/ids";
 import { rawBlob } from "./request";
 import type { HeldAuthCookieLock } from "./authCookieLock";
-
-const SESSION_CHANGED_TITLE = "Auth.SessionChanged";
-// #532 — the server's distinct code for "several per-farm cookies are present
-// and the caller named none" (the bootstrap-without-a-header path). The SPA
-// treats it like any other terminal 401: clear the tab's session and send the
-// user to login, whose farm-code field handles it (the farm picker is #535's
-// job).
-const FARM_SELECTION_REQUIRED_TITLE = "Auth.FarmSelectionRequired";
-
-// Single-flight refresh: concurrent 401s (and the load-time bootstrap) share one
-// in-flight refresh call. The refresh token rides the cookie; no body is sent.
-// The per-tab latch dedupes within a tab; the cross-tab Web Lock (above) then
-// serialises whatever refresh each tab still needs against the other tabs.
-export let refreshInFlight: Promise<string> | null = null;
 
 // #532 round 8 — a REFUSED adoption (cross-farm guard) is a distinct failure
 // mode from an obsolete generation, a network error, or a rate limit. The
@@ -64,7 +50,7 @@ async function executeRefresh(generation: number, signal?: AbortSignal): Promise
     // adopted. Running the guard before the generation check would let a
     // stale refresh's token (for a DIFFERENT farm) trigger a refusal + revoke
     // that tears down the NEWER session — exactly what #310 forbids.
-    if (sessionGeneration !== generation) {
+    if (session.generation !== generation) {
       await revokeSupersededCookie(res.accessToken);
       throw new StaleSessionError();
     }
@@ -120,7 +106,7 @@ async function executeRefresh(generation: number, signal?: AbortSignal): Promise
     // StaleSessionError (that would let a parked request ride the refusal into
     // the newer session instead of failing closed).
     if (err instanceof StaleSessionError) throw err;
-    if (sessionGeneration !== generation) {
+    if (session.generation !== generation) {
       if (err instanceof RefreshAdoptionRefusedError) throw err;
       throw new StaleSessionError();
     }
@@ -139,9 +125,10 @@ async function executeRefresh(generation: number, signal?: AbortSignal): Promise
     // the next refresh omits X-Cluckwork-Account, the bootstrap path runs, and
     // a tab that KNOWS its farm adopts whatever cookie the server picks.
     // Keeping the binding makes the next refresh name the farm again and fail
-    // closed instead.
+    // closed instead. On FarmSelectionRequired the login farm picker supplies
+    // the missing selector on the next sign-in (#532).
     if (err instanceof ApiError && err.status === 401
-        && (err.title === SESSION_CHANGED_TITLE || err.title === FARM_SELECTION_REQUIRED_TITLE)) {
+        && (err.title === PROBLEM_TITLES.sessionChanged || err.title === PROBLEM_TITLES.farmSelectionRequired)) {
       endSession(err);
     }
     if (err instanceof RefreshAdoptionRefusedError) {
@@ -188,22 +175,22 @@ export async function refreshTokens(heldLock?: HeldAuthCookieLock): Promise<stri
 
   // #1277 — the fast path: a signed-out tab queues nothing.
   if (isSignedOut()) throw new StaleSessionError();
-  if (refreshInFlight) return refreshInFlight;
+  if (session.refreshInFlight) return session.refreshInFlight;
 
   // #310 — captured once, at the START of this flight. Checked again at
   // settlement (success or failure) so a logout/login that lands WHILE this
   // network call is in the air discards its outcome instead of committing it.
-  const generation = sessionGeneration;
+  const generation = session.generation;
 
-  refreshInFlight = withAuthCookieLock(
+  session.refreshInFlight = withAuthCookieLock(
     (signal) => executeRefresh(generation, signal),
     REFRESH_TIMEOUT_MS,
   )
     .finally(() => {
-      refreshInFlight = null;
+      session.refreshInFlight = null;
     });
 
-  return refreshInFlight;
+  return session.refreshInFlight;
 }
 
 // Session bootstrap (page load): the access token is memory-only, so it's gone
@@ -307,35 +294,31 @@ export async function apiGetBlob(
   return sendWithRefresh((token) => rawBlob(path, token), await currentAccessToken());
 }
 
-// #1277 — a two-factor write that answers 401 Auth.CredentialsSuperseded found
-// the session stale under the user-row lock, after it may have spent its
-// step-up grant. Resending it on a refreshed session would act on a security
-// state the user never confirmed, so the refusal goes back to the dialog.
-// #1284 — the same holds for any request that carries a step-up grant: the
-// grant works once, so a resend could only be refused. Confirm is the one
-// two-factor write with no grant, so it is named by its path.
-const isUnresendable = (path: string, init: RequestInit, err: ApiError) =>
-  isCredentialsSuperseded(err)
-  && (new Headers(init.headers).has(STEP_UP_HEADER) || path === "/auth/two-factor/confirm");
+// A spent step-up grant and a non-replayable credential write cannot be retried on newer credentials.
+const isUnresendable = (init: RequestInit, err: ApiError, resendOnSuperseded: boolean) =>
+  isCredentialsSuperseded(err) && (!resendOnSuperseded || new Headers(init.headers).has(STEP_UP_HEADER));
+
+export interface CredentialReplayOptions {
+  resendOnSuperseded?: boolean;
+}
 
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
   heldAuthCookieLock?: HeldAuthCookieLock,
+  { resendOnSuperseded = true }: CredentialReplayOptions = {},
 ): Promise<T> {
   const token = await currentAccessToken(heldAuthCookieLock);
   // currentAccessToken may itself await a cookie refresh. A newer login can
   // supersede the non-replayable password form during that await; never let the
   // stale form borrow the newer session's bearer for its first request.
-  if (heldAuthCookieLock && sessionGeneration !== heldAuthCookieLock.generation)
+  if (heldAuthCookieLock && session.generation !== heldAuthCookieLock.generation)
     throw new StaleSessionError();
   return sendWithRefresh((bearer) => raw<T>(path, init, bearer), token, {
     held: heldAuthCookieLock,
-    unresendable: (err) => isUnresendable(path, init, err),
+    unresendable: (err) => isUnresendable(init, err, resendOnSuperseded),
   });
 }
-
-const TWO_FACTOR_ENROLMENT_REQUIRED = "Auth.TwoFactorEnrolmentRequired";
 
 // Clears this tab's session, tells the app why, and rethrows the 401 that
 // showed it was over. #1398 — the other tabs hear it only when the server
@@ -359,10 +342,10 @@ async function sendWithRefresh<T>(
   // #1281 — the Owner gate's refusal, on any send, leads to the setup screen,
   // unless the session that sent it has ended: it is not the next user's.
   const send = (bearer: string) => {
-    const generation = sessionGeneration;
+    const generation = session.generation;
     return sendOnce(bearer).catch((err: unknown) => {
-      if (err instanceof ApiError && err.status === 403 && err.title === TWO_FACTOR_ENROLMENT_REQUIRED
-        && generation === sessionGeneration)
+      if (err instanceof ApiError && err.status === 403 && err.title === PROBLEM_TITLES.twoFactorEnrolmentRequired
+        && generation === session.generation)
         onTwoFactorEnrolmentRequired?.();
       throw err;
     });
@@ -370,7 +353,7 @@ async function sendWithRefresh<T>(
   // A held context identifies the non-replayable password form. Generic API
   // requests may continue on a newer login after supersession; this one must
   // not refresh that newer cookie or resend the old password body against it.
-  const superseded = () => held !== undefined && sessionGeneration !== held.generation;
+  const superseded = () => held !== undefined && session.generation !== held.generation;
   try {
     return await send(token);
   } catch (err) {

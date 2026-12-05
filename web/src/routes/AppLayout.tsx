@@ -1,4 +1,4 @@
-import { Fragment, Suspense, useEffect, useState } from "react";
+import { Fragment, Suspense, useEffect } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { LogOut, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -7,6 +7,7 @@ import {
 } from "@mui/material";
 import { useAuth } from "../auth/useAuth";
 import { ThemeToggle } from "../components/ThemeToggle";
+import { usePendingAction } from "../components/usePendingAction";
 import { BottomNav } from "../components/BottomNav";
 import { PostedNotice, ShellNotice } from "../components/AppNotice";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -66,11 +67,12 @@ export function AppLayout() {
 
   // #1277 — one sign-out at a time: Sign out in the rail and the More menu
   // stays disabled until it lands.
-  const [leaving, setLeaving] = useState(false);
-  async function onLogout() {
-    setLeaving(true);
-    await logout();
-    navigate("/login", { replace: true });
+  const { busy: leaving, run } = usePendingAction();
+  function onLogout() {
+    void run("sign-out", async () => {
+      await logout();
+      navigate("/login", { replace: true });
+    });
   }
 
   return (

@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Link, Route, Routes } from "react-router";
+import { useState } from "react";
+import { AuthContext } from "../auth/AuthContext";
+import { useAuth } from "../auth/useAuth";
 import { ConnectPage } from "./ConnectPage";
 import { renderWithProviders } from "../test/renderWithProviders";
 import { account } from "../test/fixtures";
@@ -137,6 +140,14 @@ describe("ConnectPage (#798, consent D)", () => {
     expect(stepUp).toHaveBeenCalledWith({ password: "pw" });
     expect(approveConsent).toHaveBeenCalledWith(SEARCH, "grant-1", ["farm:read", "daily-entries:write"]);
     expect(assign).toHaveBeenCalledWith("http://127.0.0.1:5000/cb?code=abc");
+  });
+
+  it("reports a generic failure for an unknown step-up 400", async () => {
+    vi.mocked(stepUp).mockRejectedValue(new ApiError(400, "ValidationFailed", "Invalid"));
+    await show(REQUEST);
+    await allowWith(crypto.randomUUID());
+    expect(await screen.findByRole("alert")).toHaveTextContent(i18n.t("connect:failed"));
+    expect(approveConsent).not.toHaveBeenCalled();
   });
 
   it("says a wrong password connected nothing and asks nothing of the server", async () => {
@@ -548,6 +559,28 @@ describe("ConnectPage (#798, consent D)", () => {
 describe("ConnectPage with two-factor authentication (#1279)", () => {
   const codeField = () => screen.queryByLabelText(/Authenticator code or recovery code/);
 
+  it("clears both proof fields when authentication drops while the request stays mounted", async () => {
+    function Session() {
+      const auth = useAuth();
+      const [active, setActive] = useState(true);
+      return <AuthContext.Provider value={{ ...auth, isAuthenticated: active }}>
+        <button onClick={() => setActive(!active)}>Toggle session</button>
+        <ConnectPage />
+      </AuthContext.Provider>;
+    }
+    vi.mocked(askConsent).mockResolvedValue(REQUEST);
+    renderWithProviders(<Session />, { route: `/connect${SEARCH}`, token: { sub: "u1", two_factor: "true" } });
+    const password = await screen.findByLabelText(/Your current password/);
+    fireEvent.change(password, { target: { value: crypto.randomUUID() } });
+    fireEvent.change(codeField()!, { target: { value: freshCode() } });
+    const toggle = screen.getByRole("button", { name: "Toggle session" });
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(password).toBeInTheDocument();
+    expect(password).toHaveValue("");
+    expect(codeField()).toHaveValue("");
+  });
+
   it("asks for a code and sends it with the password", async () => {
     vi.mocked(stepUp).mockResolvedValue({ token: "grant-1", expiresAt: "" });
     vi.mocked(approveConsent).mockResolvedValue({ redirectUri: "http://127.0.0.1:5000/cb?code=abc" });
@@ -591,7 +624,7 @@ describe("ConnectPage with two-factor authentication (#1279)", () => {
     [429, "Auth.SecondFactorThrottled", "auth:secondFactorThrottled"],
     [503, "Auth.StepUpRetry", "auth:stepUpRetry"],
   ] as const)("answers %i %s with its own message", async (status, title, key) => {
-    vi.mocked(stepUp).mockRejectedValue(new ApiError(status, title, "server text", { sentAuthenticatorCode: true }));
+    vi.mocked(stepUp).mockRejectedValue(new ApiError(status, title, "server text"));
     await show(REQUEST, "Manager", { two_factor: "true" });
 
     fireEvent.change(codeField()!, { target: { value: freshCode() } });
@@ -606,7 +639,7 @@ describe("ConnectPage with two-factor authentication (#1279)", () => {
 
   it("calls a wrong password a wrong password, with no clock hint, although a code was sent", async () => {
     vi.mocked(stepUp).mockRejectedValue(
-      new ApiError(400, "Users.CurrentPasswordIncorrect", "Wrong", { sentAuthenticatorCode: true }));
+      new ApiError(400, "Users.CurrentPasswordIncorrect", "Wrong"));
     await show(REQUEST, "Manager", { two_factor: "true" });
 
     fireEvent.change(codeField()!, { target: { value: freshCode() } });
@@ -619,12 +652,12 @@ describe("ConnectPage with two-factor authentication (#1279)", () => {
   it.each([
     [true, `${i18n.t("auth:secondFactorIncorrect")} ${i18n.t("auth:secondFactorClockHint")}`],
     [false, i18n.t("auth:secondFactorIncorrect")],
-  ])("after a wrong code (authenticator code: %s) says %s", async (sentAuthenticatorCode, text) => {
+  ])("after a wrong code (authenticator code: %s) says %s", async (authenticator, text) => {
     vi.mocked(stepUp).mockRejectedValue(
-      new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work.", { sentAuthenticatorCode }));
+      new ApiError(400, "Auth.SecondFactorIncorrect", "That code did not work."));
     await show(REQUEST, "Manager", { two_factor: "true" });
 
-    fireEvent.change(codeField()!, { target: { value: freshCode() } });
+    fireEvent.change(codeField()!, { target: { value: authenticator ? freshCode() : crypto.randomUUID() } });
     await allowWith("pw");
 
     expect((await screen.findByRole("alert")).textContent).toBe(text);

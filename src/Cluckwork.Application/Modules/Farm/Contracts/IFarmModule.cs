@@ -10,7 +10,7 @@ namespace Cluckwork.Application.Modules.Farm.Contracts;
 // in this Contracts folder. Every member reads or
 // writes the current tenant's farm, so it runs only after TenantContext is
 // resolved and never establishes identity: sign-in resolves its farm code
-// through IIdentityProvider instead.
+// through ISignInContract.ResolveFarmCodeAsync.
 public interface IFarmModule
 {
     static Error LogoNotSet => RemoveFarmLogoHandler.NotSet;

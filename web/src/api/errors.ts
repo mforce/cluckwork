@@ -8,34 +8,28 @@ export class ApiError extends Error {
   // #1279 — the Retry-After header in whole seconds; null when it is absent,
   // a date, zero, too large or not a number.
   retryAfterSeconds: number | null;
-  // #1279 — the refused request carried a 6-digit authenticator code, which
-  // shows the clock hint; set by the API call that sent it.
-  sentAuthenticatorCode: boolean;
 
   constructor(
     public status: number,
     public title: string,
     message: string,
-    { extensions = {}, retryAfterSeconds = null, sentAuthenticatorCode = false }: {
-      extensions?: Record<string, unknown>; retryAfterSeconds?: number | null; sentAuthenticatorCode?: boolean;
+    { extensions = {}, retryAfterSeconds = null }: {
+      extensions?: Record<string, unknown>; retryAfterSeconds?: number | null;
     } = {},
   ) {
     super(message);
     this.name = "ApiError";
     this.extensions = extensions;
     this.retryAfterSeconds = retryAfterSeconds;
-    this.sentAuthenticatorCode = sentAuthenticatorCode;
   }
 }
 
 export const CREDENTIALS_SUPERSEDED = "Auth.CredentialsSuperseded";
 
-export const isProblem = (err: unknown, status: number, title: string): err is ApiError =>
-  err instanceof ApiError && err.status === status && err.title === title;
-
 // The server found the session stale under the request: its credentials
 // changed since the token was issued.
-export const isCredentialsSuperseded = (err: unknown): err is ApiError => isProblem(err, 401, CREDENTIALS_SUPERSEDED);
+export const isCredentialsSuperseded = (err: unknown): err is ApiError =>
+  err instanceof ApiError && err.status === 401 && err.title === CREDENTIALS_SUPERSEDED;
 
 const PROBLEM_MEMBERS = new Set(["type", "title", "status", "detail", "instance", "errors", "errorCodes", "traceId"]);
 

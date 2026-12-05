@@ -181,3 +181,7 @@ order and the outcomes while #854 moves those calls.
   check before a movement read, dropping the farm from the active-grade list, and
   swapping the lookup's natural key.
 - `EggLotLockOrderTests` and `EggLotLockSqlTests` pin the lock order, as above.
+
+## Amendment, 2026-12-04: split Egg Operations adapter contracts
+
+`IDailyEntriesContract` owns entry writes, reads and the lock sweep. `IEggGradesContract` owns grade management and listing. `IEggStockContract` owns stock and lot reads and recording movements. The entry and grade contracts each publish the existing audit entity name. The split preserves the peer ports, transaction boundaries and lot lock order.

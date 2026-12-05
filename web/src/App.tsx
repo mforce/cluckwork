@@ -8,7 +8,7 @@ import { SessionProvider } from "./session/SessionContext";
 import { ProtectedRoute } from "./routes/ProtectedRoute";
 import { AppLayout } from "./routes/AppLayout";
 import { Login } from "./routes/Login";
-import { RecoveryCodesProvider } from "./routes/account/recoveryCodes";
+import { RecoveryCodesProvider } from "./auth/RecoveryCodesProvider";
 import { AppNoticeProvider } from "./components/AppNotice";
 import { PasskeysAvailabilityProvider } from "./components/PasskeysAvailability";
 

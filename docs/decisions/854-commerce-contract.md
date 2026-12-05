@@ -106,9 +106,16 @@ Farm's currency rule asks whether anything holds an amount in the farm currency.
 `CurrencyBoundRowProbe` used to read Commerce, Finance and General Inventory
 tables itself, which made it two compatibility exceptions. Now Farm owns
 `ICurrencyBoundRowSource`, and each repository that owns a probed table
-implements it with the probe's query for that table. The probe asks the sources
-in registration order, which is the order it read the tables in before, and
-stops at the first yes. Both exception rows are gone.
+implements it with the probe's query for that table. Each owning module
+registers its sources. The probe asks them in ascending `ProbeOrder` and stops
+at the first yes. Sales orders and payments come first. Every payment belongs
+to a sales order, and every feed usage draws from an inventory lot. Both child
+tables retain sources because their rows also store farm-currency amounts.
+
+`CurrencyBoundRowSourceModelTests` checks the registering module, compares the
+EF model with the registered entity types, and checks their priorities. Each
+source declares its own `EntityType`. The guard does not inspect the query body
+to verify which table it reads. Both compatibility exception rows are gone.
 
 Why not a read on each module's contract: Farm would then resolve
 `ICommerceModule` and its handlers on every `IFarmModule` use, and it would gain
@@ -176,3 +183,7 @@ Infrastructure, the Platform hub, so the inversion adds no module edge.
   `Quantity` and `QuantityBase`, or `ReferenceNumber` and `Note` turns it red.
 - Unregistering `ProductRepository` as a currency source turns
   `FarmSettingsTests.CurrencyChange_AfterAPricedProductExists_IsRefused` red.
+
+## Amendment · split adapter contracts (#1489)
+
+The adapter ports are ICatalogContract, ICustomersContract, ISalesContract and IPaymentsContract. ISalesContract declares the audit entity type. Each implementation takes its own handlers and repositories. Peer lookup and provisioning ports retain their scope.

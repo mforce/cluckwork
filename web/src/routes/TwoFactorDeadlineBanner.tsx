@@ -7,7 +7,7 @@ import type { TwoFactorStatus } from "../api/cluckwork";
 import { passkeyBlockReason } from "../auth/passkey";
 import { useAuth } from "../auth/useAuth";
 import { usePasskeysAvailability } from "../components/PasskeysAvailability";
-import { requestSetUp } from "./account/useTwoFactor";
+import { useRecoveryCodesSlot } from "../auth/RecoveryCodesProvider";
 
 // #1281/#1443 — names a passkey only where passkeys can be used here (server
 // enabled: true, no live 404 Passkeys.Off, non-IP host, WebAuthn-capable
@@ -31,11 +31,24 @@ export function TwoFactorDeadlineBanner({
   const { t, i18n } = useTranslation("account");
   const { userId, setMustEnrolTwoFactor } = useAuth();
   const { enabled, settled, ensureChecked } = usePasskeysAvailability();
+  const { requestSetUp } = useRecoveryCodesSlot();
   const navigate = useNavigate();
   const [shown, setShown] = useState<{ userId: string | null; withPasskey: boolean } | null>(null);
   const activeShown = shown !== null && shown.userId === userId ? shown.withPasskey : null;
   const ms = status && !hasSecondFactor(status) && status.requiredBy ? Date.parse(status.requiredBy) : NaN;
-  const passed = ms <= Date.now();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!Number.isFinite(ms)) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function checkDeadline() {
+      const current = Date.now();
+      setNow(current);
+      if (current < ms) timer = setTimeout(checkDeadline, Math.min(ms - current, 2_147_483_647));
+    }
+    checkDeadline();
+    return () => clearTimeout(timer);
+  }, [ms, userId]);
+  const passed = ms <= now;
   const visible = !Number.isNaN(ms) && !passed;
   const passkeyClientSupported = passkeyBlockReason(false) === null;
   const needsCheck = visible && passkeyClientSupported;

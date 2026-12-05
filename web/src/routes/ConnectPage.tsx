@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Eye, Laptop, PenLine, UserRound } from "lucide-react";
 import { Alert, Box, Button, Checkbox, Paper, Stack, Typography } from "@mui/material";
-import { ApiError } from "../api/client";
+import { ApiError, isProblem, PROBLEM_TITLES } from "../api/client";
 import { approveConsent, askConsent, declineConsent } from "../api/oauth";
 import type { AuthorizeAnswer, ConsentRequest } from "../api/oauth";
 import { useAuth } from "../auth/useAuth";
@@ -15,7 +15,7 @@ import { BusyButton } from "../components/BusyButton";
 import { StepUpProofFields } from "../components/StepUpProofFields";
 import { usePasskeysEnabled } from "../components/usePasskeysEnabled";
 import { useStepUpProof } from "../components/useStepUpProof";
-import { secondFactorMessage } from "../lib/secondFactorMessage";
+import { IncorrectAuthenticatorCodeError, secondFactorMessage } from "../lib/secondFactorMessage";
 import { usePendingAction } from "../components/usePendingAction";
 import { useLatestLoad } from "../components/useLatestLoad";
 import { useFarm } from "../farm/useFarm";
@@ -101,11 +101,11 @@ export function ConnectPage() {
 
   // A second-factor or passkey answer first, so a wrong code is not called a wrong password.
   function stepUpMessage(err: unknown): string {
-    if (err instanceof PasskeyCancelledError || err instanceof PasskeyBrowserError) return err.message;
+    if (err instanceof PasskeyCancelledError || err instanceof PasskeyBrowserError || err instanceof IncorrectAuthenticatorCodeError) return err.message;
     if (!(err instanceof ApiError)) return t("failed");
     const secondFactor = secondFactorMessage(err);
     if (secondFactor !== null) return secondFactor;
-    if (err.status === 400) return t("wrongPassword");
+    if (err.status === 400 && err.title === "Users.CurrentPasswordIncorrect") return t("wrongPassword");
     if (err.status === 429) return t("tooManyAttempts");
     return t("failed");
   }
@@ -224,7 +224,7 @@ export function ConnectPage() {
   );
 }
 
-const isOff = (err: unknown) => err instanceof ApiError && err.title === "Auth.ConnectedAppsOff";
+const isOff = (err: unknown) => isProblem(err, PROBLEM_TITLES.connectedAppsOff);
 
 // What was allowed before starts ticked and the rest unticked; a first request starts with
 // everything the role can use. Declined permissions are not remembered.

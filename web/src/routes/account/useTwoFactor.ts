@@ -1,17 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { confirmTwoFactor, getTwoFactorStatus, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
+import { confirmTwoFactor, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { EnrolmentStart } from "../../api/cluckwork";
-import { ApiError, isCredentialsSuperseded, isProblem } from "../../api/client";
+import { PROBLEM_TITLES, ApiError, isCredentialsSuperseded, isProblem } from "../../api/client";
 import { useAuth } from "../../auth/useAuth";
 import { useDialogAction } from "../../components/useDialogAction";
-import { useLatestLoad } from "../../components/useLatestLoad";
+import { useTwoFactorStatus } from "../../auth/useTwoFactorStatus";
 import i18n from "../../i18n";
-import { newId } from "../../lib/ids";
 import { useMe } from "../../session/SessionContext";
-import { useRecoveryCodesSlot } from "./recoveryCodes";
+import { useRecoveryCodesSlot } from "../../auth/RecoveryCodesProvider";
 import { useStepUpDialog } from "../../components/useStepUpDialog";
-import type { Delivery } from "./recoveryCodes";
+import type { Delivery } from "../../auth/RecoveryCodesProvider";
 
 // #1277 — the Security section's two-factor authentication. Start,
 // Regenerate and Turn off each step up in a dialog first; confirm is the
@@ -24,7 +23,7 @@ export const LOW_RECOVERY_CODES = 2;
 
 // What the section shows. The key and the URI live only in the step that
 // shows them, and leave with it. New recovery codes go to the slot above the
-// routes (recoveryCodes.tsx), never into this state.
+// routes (RecoveryCodesProvider.tsx), never into this state.
 export type Flow =
   | { step: "summary" }
   | { step: "scan"; enrolment: EnrolmentStart; replacing: boolean }
@@ -32,30 +31,13 @@ export type Flow =
 
 const SUMMARY: Flow = { step: "summary" };
 
-// #1281 — the deadline banner's Set up opens the setup dialog on Account. One
-// shot, as AuditPage's pivot focus is: a reload or Back does not open it again.
-let pendingSetUp: string | null = null;
-export function requestSetUp(): { setUpTwoFactor: string } {
-  pendingSetUp = newId();
-  return { setUpTwoFactor: pendingSetUp };
-}
-export function takeSetUpRequest(state: unknown): boolean {
-  const id = (state as { setUpTwoFactor?: unknown } | null)?.setUpTwoFactor;
-  if (id === undefined || id !== pendingSetUp) return false;
-  pendingSetUp = null;
-  return true;
-}
-
 export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysOff, passkeysSettled = 0 }: {
   passkeysOff: boolean;
   passkeysUnknown?: boolean;
   onPasskeysOff: () => void;
   passkeysSettled?: number;
 }) {
-  // #1281 — credentialKey: a new user or new credentials (a role change)
-  // can mean the gate no longer refuses this user, so the status is read
-  // again. A refresh keeps it, so a refresh alone reads nothing.
-  const { isAuthenticated, twoFactor: enrolled, credentialKey } = useAuth();
+  const { isAuthenticated, email: tokenEmail, twoFactor: enrolled } = useAuth();
   const dialog = useDialogAction(SCOPES);
   const { busy, run, openDialog, dismissDialog } = dialog;
   const [flow, setFlow] = useState<Flow>(SUMMARY);
@@ -69,12 +51,13 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
   // #1277/#1443 — reloaded each time a code-issuing request settles, when
   // passkeys are added/removed, and whenever the session's two_factor claim
   // changes.
-  const status = useLatestLoad([slot.settled, enrolled, credentialKey, passkeysSettled], getTwoFactorStatus);
+  const status = useTwoFactorStatus(slot.settled, passkeysSettled);
   // #1281 — counts returns to the summary with no dialog to take focus (a
   // Cancel, or a Replace that issues no codes), so the screen can move focus
   // to where the user goes back to.
   const [backToSummary, setBackToSummary] = useState(0);
-  const email = useMe()?.email ?? "";
+  const me = useMe();
+  const email = tokenEmail ?? me?.email ?? "";
 
   // #308 — a code, a key or a recovery code never outlives the session.
   useEffect(() => {
@@ -120,7 +103,7 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
         return;
       }
       await turnOffTwoFactor(token).catch((err: unknown) => {
-        if (!isProblem(err, 403, "Auth.OwnerCannotTurnOffTwoFactor")) throw err;
+        if (!isProblem(err, PROBLEM_TITLES.ownerCannotTurnOffTwoFactor, 403)) throw err;
         throw new Error(i18n.t(passkeysOff || passkeysUnknown ? "account:turnOffRequiredNoPasskey" : "account:turnOffRequired"));
       });
       // A 204 (two-factor was already off) rotates nothing, so neither the
@@ -139,7 +122,7 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
     // request and the status reads again.
     const { recoveryCodes } = await regenerateRecoveryCodes(token).catch((err: unknown) => {
       // The status was stale (#1277 contract item 8).
-      if (!isProblem(err, 409, "Auth.TwoFactorNotEnabled")) throw err;
+      if (!isProblem(err, PROBLEM_TITLES.twoFactorNotEnabled, 409)) throw err;
       throw new Error(i18n.t("account:regenerateNotEnabled"));
     });
     // The old set no longer works, so a broken answer is said, not shown.
@@ -210,9 +193,9 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
       // answers 409. A stale session's enrolment is bound to the old epoch,
       // so it can only answer 409 too. Each way the user starts again.
       const attemptsLeft = err instanceof ApiError ? err.extensions.attemptsLeft : undefined;
-      const reason = isProblem(err, 409, "Auth.EnrolmentExpired") ? "expired"
+      const reason = isProblem(err, PROBLEM_TITLES.enrolmentExpired, 409) ? "expired"
         : isCredentialsSuperseded(err) ? "session"
-        : isProblem(err, 400, "Auth.EnrolmentCodeIncorrect") && attemptsLeft === 0 ? "attempts" : null;
+        : isProblem(err, PROBLEM_TITLES.enrolmentCodeIncorrect, 400) && attemptsLeft === 0 ? "attempts" : null;
       if (reason === null) throw incorrect(err, attemptsLeft);
       if (current()) setFlow({ step: "restart", replacing, reason });
       return;
@@ -248,7 +231,7 @@ const isCodeSet = (codes: string[] | undefined): codes is string[] => Array.isAr
 
 // A malformed code answers without a count (#1277 contract item 7).
 function incorrect(err: unknown, attemptsLeft: unknown): unknown {
-  if (!isProblem(err, 400, "Auth.EnrolmentCodeIncorrect")) return err;
+  if (!isProblem(err, PROBLEM_TITLES.enrolmentCodeIncorrect, 400)) return err;
   return new Error(typeof attemptsLeft === "number"
     ? i18n.t("account:codeIncorrectAttempts", { count: attemptsLeft })
     : i18n.t("account:codeIncorrect"));

@@ -2,7 +2,6 @@ using Cluckwork.Api.Hosting;
 using Cluckwork.Api.Hosting.Modules;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Modules.Access.Contracts;
-using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
@@ -49,12 +48,7 @@ public sealed class AccessSeedDependencyTests(CluckworkWebApplicationFactory fac
         }
         else
         {
-            builder.Services.RemoveAll<IIdentityProvider>();
-            builder.Services.AddScoped<IIdentityProvider>(_ =>
-            {
-                resolutions++;
-                throw new InvalidOperationException("demo must not construct Identity");
-            });
+            AccessIdentityDependencyProbe.Replace(builder.Services, () => resolutions++);
         }
         await using var app = builder.Build();
         using var scope = app.Services.CreateScope();
