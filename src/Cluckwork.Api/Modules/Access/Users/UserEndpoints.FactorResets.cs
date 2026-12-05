@@ -29,7 +29,7 @@ public static partial class UserEndpoints
     private static async Task<IResult> ResetUserTwoFactor(
         Guid id,
         [FromHeader(Name = Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access,
+        IUserAdminContract admin,
         TenantContext tenant,
         ICurrentUser currentUser,
         CancellationToken ct)
@@ -46,7 +46,7 @@ public static partial class UserEndpoints
                 title: "Users.CannotResetOwnTwoFactor");
 
         return MapUserStateResult(
-            await access.ResetUserTwoFactorAsync(new ResetUserTwoFactorCommand(id, stepUpToken),
+            await admin.ResetUserTwoFactorAsync(new ResetUserTwoFactorCommand(id, stepUpToken),
                 tenant.AccountId, currentUser.UserId, ct));
     }
 
@@ -55,7 +55,7 @@ public static partial class UserEndpoints
     private static async Task<IResult> RemoveUserPasskeys(
         Guid id,
         [FromHeader(Name = Cluckwork.Api.Modules.Access.Auth.AuthEndpoints.StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access,
+        IUserAdminContract admin,
         TenantContext tenant,
         ICurrentUser currentUser,
         CancellationToken ct)
@@ -69,7 +69,7 @@ public static partial class UserEndpoints
                 title: "Users.CannotRemoveOwnPasskeys");
 
         return MapUserStateResult(
-            await access.RemoveUserPasskeysAsync(new RemoveUserPasskeysCommand(id, stepUpToken),
+            await admin.RemoveUserPasskeysAsync(new RemoveUserPasskeysCommand(id, stepUpToken),
                 tenant.AccountId, currentUser.UserId, ct));
     }
 }

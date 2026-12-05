@@ -371,8 +371,8 @@ public sealed class StepUpGrantRegistryTests : IClassFixture<CluckworkWebApplica
     // ---------- RecordLogout advances the epoch, never decreases it ----------
     //
     // One logout can reach the registry twice for the same user (the cookie
-    // owner and the authenticated bearer are recorded independently —
-    // IdentityProvider), and logouts arrive out of order under concurrency.
+    // owner and the authenticated bearer are recorded independently by
+    // SessionLogout), and logouts arrive out of order under concurrency.
     // The epoch must only ever move forward, or a late-delivered EARLIER
     // record would silently un-revoke grants a later one had already killed.
     [Fact]

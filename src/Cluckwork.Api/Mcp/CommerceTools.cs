@@ -17,17 +17,21 @@ namespace Cluckwork.Api.Mcp;
 public sealed class CommerceTools
 {
     private readonly McpCallContext call;
-    private readonly ICommerceModule commerce;
+    private readonly ICustomersContract customers;
+    private readonly ISalesContract sales;
+    private readonly IPaymentsContract payments;
     private readonly IEggGradeLookup grades;
     private readonly IFarmModule farm;
     private readonly IAuthorizationService authorization;
 
     public CommerceTools(
-        McpCallContext call, ICommerceModule commerce, IEggGradeLookup grades, IFarmModule farm,
+        McpCallContext call, ICustomersContract customers, ISalesContract sales, IPaymentsContract payments, IEggGradeLookup grades, IFarmModule farm,
         IAuthorizationService authorization)
     {
         this.call = call;
-        this.commerce = commerce;
+        this.customers = customers;
+        this.sales = sales;
+        this.payments = payments;
         this.grades = grades;
         this.farm = farm;
         this.authorization = authorization;
@@ -45,7 +49,7 @@ public sealed class CommerceTools
         int offset = 0,
         CancellationToken ct = default) =>
         await McpPage<CustomerRow>.ReadAsync(limit, offset,
-            (take, skip, ct) => commerce.SearchCustomersAsync(nameContains, take, skip, ct),
+            (take, skip, ct) => customers.SearchCustomersAsync(nameContains, take, skip, ct),
             c => new CustomerRow(c.Id, c.Name),
             ct);
 
@@ -88,11 +92,11 @@ public sealed class CommerceTools
 
         return await McpPage<SalesOrderRow>.ReadAsync(limit, offset, async (take, skip, ct) =>
             {
-                var rows = await commerce.ListSalesOrdersAsync(filter, take, skip, ct);
-                var customers = await commerce.GetCustomerNamesAsync([.. rows.Select(r => r.Order.CustomerId).Distinct()], ct);
+                var rows = await sales.ListSalesOrdersAsync(filter, take, skip, ct);
+                var customerNames = await customers.GetCustomerNamesAsync([.. rows.Select(r => r.Order.CustomerId).Distinct()], ct);
                 var gradeNames = await grades.GetDisplayNamesAsync(
                     [.. rows.SelectMany(r => r.Order.Items).Select(i => i.EggGradeId).Distinct()], ct);
-                return (IReadOnlyList<SalesOrderRow>)[.. rows.Select(r => ToRow(r, customers, gradeNames))];
+                return (IReadOnlyList<SalesOrderRow>)[.. rows.Select(r => ToRow(r, customerNames, gradeNames))];
             },
             r => r,
             ct);
@@ -113,11 +117,11 @@ public sealed class CommerceTools
         int offset = 0,
         CancellationToken ct = default)
     {
-        if (await commerce.GetSalesOrderAsync(orderId, ct) is null)
+        if (await sales.GetSalesOrderAsync(orderId, ct) is null)
             throw new McpException($"No sales order {orderId} exists on this farm.");
 
         return await McpPage<PaymentRow>.ReadAsync(limit, offset,
-            async (take, skip, ct) => (IReadOnlyList<PaymentDetails>)[.. (await commerce.ListOrderPaymentsAsync(orderId, ct)).Skip(skip).Take(take)],
+            async (take, skip, ct) => (IReadOnlyList<PaymentDetails>)[.. (await payments.ListOrderPaymentsAsync(orderId, ct)).Skip(skip).Take(take)],
             p => new PaymentRow(
                 p.Id, p.PaymentDate, McpMoney.From(p.AmountMinorUnits, p.CurrencyCode, p.CurrencyMinorUnit),
                 p.Method.ToString(), p.Voided),
@@ -142,8 +146,8 @@ public sealed class CommerceTools
 
         return await McpPage<CustomerBalanceRow>.ReadAsync(limit, offset, async (take, skip, ct) =>
             {
-                var rows = await commerce.ListCustomerBalancesAsync(take, skip, ct);
-                var names = await commerce.GetCustomerNamesAsync([.. rows.Select(r => r.CustomerId)], ct);
+                var rows = await payments.ListCustomerBalancesAsync(take, skip, ct);
+                var names = await customers.GetCustomerNamesAsync([.. rows.Select(r => r.CustomerId)], ct);
                 return (IReadOnlyList<CustomerBalanceRow>)[.. rows.Select(r => new CustomerBalanceRow(
                     r.CustomerId, names.GetValueOrDefault(r.CustomerId)?.Name, Amount(r.ConfirmedTotalMinorUnits),
                     Amount(r.PaidMinorUnits), Amount(r.ConfirmedTotalMinorUnits - r.PaidMinorUnits)))];

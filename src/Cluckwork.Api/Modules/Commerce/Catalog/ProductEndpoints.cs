@@ -27,13 +27,13 @@ public static class ProductEndpoints
             .RequireAuthorization(AuthPolicies.AdminOnly);
 
         group.MapPost("/{id:guid}/deactivate",
-                (Guid id, ICommerceModule commerce, TenantContext t, CancellationToken ct) => SetActive(id, false, commerce, t, ct))
+                (Guid id, ICatalogContract catalog, TenantContext t, CancellationToken ct) => SetActive(id, false, catalog, t, ct))
             .WithName("DeactivateProduct")
             .WithSummary("Deactivate a product: it leaves sale pickers; history is unaffected.")
             .RequireAuthorization(AuthPolicies.AdminOnly);
 
         group.MapPost("/{id:guid}/activate",
-                (Guid id, ICommerceModule commerce, TenantContext t, CancellationToken ct) => SetActive(id, true, commerce, t, ct))
+                (Guid id, ICatalogContract catalog, TenantContext t, CancellationToken ct) => SetActive(id, true, catalog, t, ct))
             .WithName("ActivateProduct")
             .WithSummary("Reactivate a previously deactivated product.")
             .RequireAuthorization(AuthPolicies.AdminOnly);
@@ -56,16 +56,16 @@ public static class ProductEndpoints
     }
 
     private static async Task<IResult> ListProducts(
-        ICommerceModule commerce, TenantContext tenant, CancellationToken ct,
+        ICatalogContract catalog, TenantContext tenant, CancellationToken ct,
         bool includeInactive = false)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
-        var list = await commerce.ListProductsAsync(includeInactive, ct);
+        var list = await catalog.ListProductsAsync(includeInactive, ct);
         return Results.Ok(list.Select(ToResponse));
     }
 
     private static async Task<IResult> CreateProduct(
-        CreateProductRequest request, ICommerceModule commerce,
+        CreateProductRequest request, ICatalogContract catalog,
         IValidator<CreateProductCommand> validator, TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
@@ -78,14 +78,14 @@ public static class ProductEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await commerce.CreateProductAsync(command, tenant.AccountId, ct);
+        var result = await catalog.CreateProductAsync(command, tenant.AccountId, ct);
         return result.IsSuccess
             ? Results.Created($"/api/v1/products/{result.Value}", new { Id = result.Value })
             : MapFailure(result.Error);
     }
 
     private static async Task<IResult> UpdateProduct(
-        Guid id, UpdateProductRequest request, ICommerceModule commerce,
+        Guid id, UpdateProductRequest request, ICatalogContract catalog,
         IValidator<UpdateProductCommand> validator, TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
@@ -98,30 +98,30 @@ public static class ProductEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await commerce.UpdateProductAsync(command, ct);
+        var result = await catalog.UpdateProductAsync(command, ct);
         return result.IsSuccess ? Results.NoContent() : MapFailure(result.Error);
     }
 
     private static async Task<IResult> SetActive(
-        Guid id, bool active, ICommerceModule commerce, TenantContext tenant, CancellationToken ct)
+        Guid id, bool active, ICatalogContract catalog, TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
-        var result = await commerce.SetProductActiveAsync(id, active, ct);
+        var result = await catalog.SetProductActiveAsync(id, active, ct);
         return result.IsSuccess ? Results.NoContent() : MapFailure(result.Error);
     }
 
     private static async Task<IResult> ListConversions(
-        ICommerceModule commerce, TenantContext tenant, CancellationToken ct)
+        ICatalogContract catalog, TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
-        var list = await commerce.ListConversionsAsync(ct);
+        var list = await catalog.ListConversionsAsync(ct);
         return Results.Ok(list.Select(c =>
             new EggUnitConversionResponse(c.Id, c.UnitCode.ToString(), c.EggsPerUnit, c.Active, c.Version)));
     }
 
     private static async Task<IResult> UpdateConversion(
         Guid id, UpdateEggUnitConversionRequest request,
-        ICommerceModule commerce,
+        ICatalogContract catalog,
         IValidator<UpdateEggUnitConversionCommand> validator,
         TenantContext tenant, CancellationToken ct)
     {
@@ -132,7 +132,7 @@ public static class ProductEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await commerce.UpdateConversionAsync(command, ct);
+        var result = await catalog.UpdateConversionAsync(command, ct);
         return result.IsSuccess ? Results.NoContent() : MapFailure(result.Error);
     }
 

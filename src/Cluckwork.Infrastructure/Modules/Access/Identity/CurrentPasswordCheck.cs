@@ -41,6 +41,7 @@ internal static class CurrentPasswordCheck
             // failed-access/lockout state while the account is disabled.
             userManager.PasswordHasher.VerifyHashedPassword(
                 user, user.PasswordHash ?? TimingEqualization.DummyHash, currentPassword);
+            securityEvents.LoginFailed();
             return null;
         }
 

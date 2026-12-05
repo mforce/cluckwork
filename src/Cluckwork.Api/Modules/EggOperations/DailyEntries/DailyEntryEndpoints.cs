@@ -51,7 +51,7 @@ public static class DailyEntryEndpoints
 
     private static async Task<IResult> GetDailyEntry(
         Guid id,
-        IEggOperationsModule eggs,
+        IDailyEntriesContract eggs,
         Cluckwork.Application.Modules.Insights.Contracts.IInsightsModule audit,
         Cluckwork.Application.Modules.FlockManagement.Contracts.IFlockLookup flocks,
         TenantContext tenant,
@@ -61,7 +61,7 @@ public static class DailyEntryEndpoints
         var entry = await eggs.GetDailyEntryAsync(id, ct);
         if (entry is null) return Results.NotFound();
         var provenance = await audit.GetProvenanceAsync(
-            IEggOperationsModule.DailyEntryAuditEntityType, [id], ct);
+            IDailyEntriesContract.DailyEntryAuditEntityType, [id], ct);
         // One detail row is a page of one: the same bulk read, one id, so detail
         // and list answer identically (the contract requires it) and the route does
         // not grow a second, divergent path to the same name.
@@ -71,7 +71,7 @@ public static class DailyEntryEndpoints
     }
 
     private static async Task<IResult> ListDailyEntries(
-        IEggOperationsModule eggs,
+        IDailyEntriesContract eggs,
         Cluckwork.Application.Modules.Insights.Contracts.IInsightsModule audit,
         Cluckwork.Application.Modules.FlockManagement.Contracts.IFlockLookup flocks,
         TenantContext tenant,
@@ -89,7 +89,7 @@ public static class DailyEntryEndpoints
 
         var list = await eggs.ListDailyEntriesAsync(flockId, from, to, take, skip, ct);
         var provenance = await audit.GetProvenanceAsync(
-            IEggOperationsModule.DailyEntryAuditEntityType, list.Select(e => e.Id).ToList(), ct);
+            IDailyEntriesContract.DailyEntryAuditEntityType, list.Select(e => e.Id).ToList(), ct);
         // #512 T045 — ONE scoped bulk read for the whole page's flock references,
         // never one per row. A key missing from the map means the flock left this
         // caller's scope (or was deleted) between the page read and this one; the
@@ -122,7 +122,7 @@ public static class DailyEntryEndpoints
     private static async Task<IResult> AdjustDailyEntry(
         Guid id,
         AdjustDailyEntryRequest request,
-        IEggOperationsModule eggs,
+        IDailyEntriesContract eggs,
         IValidator<AdjustDailyEntryCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -151,7 +151,7 @@ public static class DailyEntryEndpoints
     private static async Task<IResult> VoidDailyEntry(
         Guid id,
         VoidDailyEntryRequest request,
-        IEggOperationsModule eggs,
+        IDailyEntriesContract eggs,
         IValidator<VoidDailyEntryCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -179,7 +179,7 @@ public static class DailyEntryEndpoints
 
     private static async Task<IResult> SubmitDailyEntry(
         Guid id,
-        IEggOperationsModule eggs,
+        IDailyEntriesContract eggs,
         TenantContext tenant,
         CancellationToken ct)
     {
@@ -194,7 +194,7 @@ public static class DailyEntryEndpoints
 
     private static async Task<IResult> RecordDailyEntry(
         RecordDailyEntryRequest request,
-        IEggOperationsModule eggs,
+        IDailyEntriesContract eggs,
         IValidator<RecordDailyEntryCommand> validator,
         TenantContext tenant,
         CancellationToken ct)

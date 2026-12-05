@@ -204,7 +204,7 @@ it never generated anything to reverse. States and guards live in
 `src/Cluckwork.Domain/Modules/EggOperations/Eggs/DailyEntry.cs`. The sweep,
 `Infrastructure/Jobs/DailyEntryLockSweep.cs`, picks each farm's cutoff
 (`Submitted` entries strictly older than `LockAfterDays` farm-local days) and locks them
-through `IEggOperationsModule`; the lock loop itself is
+through `IDailyEntriesContract`; the lock loop itself is
 `Application/Modules/EggOperations/DailyEntries/LockDueDailyEntries/LockDueDailyEntriesHandler.cs`.
 
 `Submit` creates stock in the same transaction as the state change

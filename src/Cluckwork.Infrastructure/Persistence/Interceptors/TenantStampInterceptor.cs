@@ -198,7 +198,7 @@ public sealed class TenantStampInterceptor(
 
         // This method must never change the exception the caller sees.
         // Program.cs maps DbUpdateConcurrencyException to 409, and
-        // IdentityProvider and IdempotencyMiddleware catch it by type; a sink
+        // OwnerRoleChange catches it by type; a sink
         // or entry-shape failure in here would otherwise propagate in its
         // place as a 500. Anything thrown while logging is dropped — the
         // refusal itself is still thrown by EF the moment this returns, and

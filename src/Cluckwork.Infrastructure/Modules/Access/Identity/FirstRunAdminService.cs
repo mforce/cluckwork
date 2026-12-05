@@ -95,7 +95,7 @@ public sealed class FirstRunAdminService(
     TenantContext tenant,
     CurrentUserContext currentUser,
     IAccountUserDirectory directory,
-    IIdentityProvider identity,
+    IUserAdministrationService identity,
     ILogger<FirstRunAdminService> logger)
 {
     // Two-int pg_advisory_lock(int, int) form (a distinct 64-bit keyspace
@@ -323,7 +323,7 @@ public sealed class FirstRunAdminService(
         //     transaction, so the loss surfaces as a hard failure instead of a
         //     silent reconnect, and nothing is committed.
         //
-        // IdentityProvider.CreateUserAsync then JOINS this transaction instead
+        // AccountUserEditor.CreateUserAsync then JOINS this transaction instead
         // of opening its own (AmbientTransaction's ambient path, exactly as it
         // does under IdempotencyMiddleware's request-wide transaction #307), so
         // its user row, role assignment and audit row commit or roll back with

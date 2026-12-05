@@ -15,8 +15,17 @@ namespace Cluckwork.Infrastructure.Modules.Access.OAuth;
 // these screens exist everywhere. OpenIddict's tables carry no AccountId: a farm is its
 // users, so every farm-wide query and every revocation goes through AspNetUsers' AccountId.
 public sealed class ConnectedApps(
-    AppDbContext db, IUnitOfWork unitOfWork, IAuditWriter audit, ILogger<ConnectedApps> logger)
+    AppDbContext db, IUnitOfWork unitOfWork, IAuditWriter audit, ILogger<ConnectedApps> logger) : IConnectedAppsContract
 {
+    Task<IReadOnlyList<AppConnection>> IConnectedAppsContract.ListConnectedAppsAsync(Guid userId, CancellationToken ct) =>
+        ListAsync(userId, ct);
+
+    Task<IReadOnlyList<AppConnection>> IConnectedAppsContract.ListFarmConnectedAppsAsync(Guid accountId, CancellationToken ct) =>
+        ListFarmAsync(accountId, ct);
+
+    Task<Result> IConnectedAppsContract.DisconnectAppAsync(Guid accountId, Guid userId, string clientId, CancellationToken ct) =>
+        DisconnectAsync(accountId, userId, clientId, ct);
+
     public static readonly TimeSpan LastUsedInterval = TimeSpan.FromMinutes(15);
 
     public Task<IReadOnlyList<AppConnection>> ListAsync(Guid userId, CancellationToken ct)

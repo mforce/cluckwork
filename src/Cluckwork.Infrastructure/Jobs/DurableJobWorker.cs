@@ -31,11 +31,7 @@ public sealed class DurableJobWorker(
     ILogger<DurableJobWorker> logger,
     ILeaderLease leaderLease,
     DurableJobWorkerHeartbeat? heartbeat = null,
-    DailyEntryLockSweep? lockSweep = null,
-    RefreshTokenPurgeSweep? refreshTokenPurgeSweep = null,
-    IdempotencyRecordPurgeSweep? idempotencyRecordPurgeSweep = null,
-    OAuthPurgeSweep? oauthPurgeSweep = null,
-    PasskeyCeremonyPurgeSweep? passkeyCeremonyPurgeSweep = null,
+    IEnumerable<IRecurringSweep>? sweeps = null,
     TimeSpan? pollInterval = null,
     TimeSpan? initialBackoff = null) : BackgroundService
 {
@@ -157,18 +153,8 @@ public sealed class DurableJobWorker(
         if (jobs.Count > 0)
             logger.LogInformation("Durable job scaffold found {JobCount} pending jobs; no handlers are registered yet", jobs.Count);
 
-        // Recurring sweeps ride the same guarded iteration (null only in the
-        // resilience unit tests, which exercise the loop, not the sweeps).
-        if (lockSweep is not null)
-            await lockSweep.RunAsync(ct);
-        if (refreshTokenPurgeSweep is not null)
-            await refreshTokenPurgeSweep.RunAsync(ct);
-        if (idempotencyRecordPurgeSweep is not null)
-            await idempotencyRecordPurgeSweep.RunAsync(ct);
-        if (oauthPurgeSweep is not null)
-            await oauthPurgeSweep.RunAsync(ct);
-        if (passkeyCeremonyPurgeSweep is not null)
-            await passkeyCeremonyPurgeSweep.RunAsync(ct);
+        foreach (var sweep in sweeps ?? [])
+            await sweep.RunAsync(ct);
     }
 }
 

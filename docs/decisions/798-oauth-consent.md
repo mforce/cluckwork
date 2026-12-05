@@ -95,7 +95,7 @@ cancel stay on the GET authorize endpoint because #796 refuses any other method 
 
 - **All or nothing** (replaced 2026-10-18, see the amendment). The token gets every requested scope or none. An empty `scope`
   defaults to `farm:read`, the narrower of the two; the screen shows what it gets.
-- **Step-up.** `IAccessModule.ConsumeStepUpGrantAsync` validates and spends a #308 grant,
+- **Step-up.** `IStepUpGrantContract.ConsumeStepUpGrantAsync` validates and spends a #308 grant,
   exactly as the user-administration handlers do. `IStepUpGrantService` stays internal to
   Access (#857).
 - **Every code costs the password.** No path issues a code without a spent step-up
@@ -110,7 +110,7 @@ cancel stay on the GET authorize endpoint because #796 refuses any other method 
   password only.
 - **What the app would reach.** `assignedFlocks` is the flock scope this very request
   resolved (#388, #612): null when the user reaches every flock, which includes a Worker
-  with no assignments, else the assigned flocks' names, read through `IAccessModule`.
+  with no assignments, else the assigned flocks' names, read through `IFlockAssignmentsContract`.
   The screen states the requested scopes within that scope and the role, never what the
   role name alone suggests.
 - **The redirect host** comes from the redirect URI OpenIddict validated, not the

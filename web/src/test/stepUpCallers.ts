@@ -1,52 +1,28 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, extname, relative, resolve, sep } from "node:path";
-import { parse } from "@babel/parser";
+import { readdirSync } from "node:fs";
+import { relative, resolve, sep } from "node:path";
+import * as ts from "typescript/unstable/ast";
+import { line, productionReferences, SRC, walk, type ReferenceProject } from "./references";
 
-// #1279/#1443 — the AST walk behind the step-up caller guards.
-// `symbolUses` takes every name bound by an import from a tracked module
-// (stepUp, startStepUpPasskey, assertStepUpPasskey, useStepUpProofCore,
-// useStepUpProof, useStepUpPasskey, useStepUpDialog) and requires each use
-// to be a direct call. `stepUpActions` walks every `.prove(` and
-// `.assertPasskey(` call across production source under web/src by name,
-// keyed by `relativePath:enclosingFunction`. Each `EXCLUDED` entry covers
-// one call at its key (a second call in the same function stays in the list)
-// and requires a non-empty reason.
-//
-// Known limits of this static AST walk (by design, without type info):
-// - No scope analysis: a local that shadows a tracked import is reported
-//   (fails closed).
-// - Computed member calls (`obj[expr]()`) and computed destructuring
-//   (`const { [k]: fn } = obj`) fail closed, but a computed property read into
-//   a variable (`const fn = proof[k]; fn()`) or `Reflect.get(proof, "prove")`
-//   followed by a call is not seen.
-// - The direct URL scan flags any string or template literal containing
-//   `"/auth/step-up"` outside `api/session.ts` and `api/cluckwork/passkeys.ts`,
-//   but does not evaluate string concatenation (`"/auth/" + "step-up"`).
-// - Production code importing a helper under `web/src/test/` is not walked.
-
-export const SRC = resolve(process.cwd(), "src");
-const API_DIR = resolve(SRC, "api") + sep;
-const API_MODULES = new Set([resolve(SRC, "api/client"), resolve(SRC, "api/session")]);
-const PASSKEY_API_MODULES = new Set([resolve(SRC, "api/cluckwork"), resolve(SRC, "api/cluckwork/passkeys")]);
-const PASSKEY_AUTH_MODULES = new Set([resolve(SRC, "auth/passkey")]);
-const PROOF_HOOK_MODULE = resolve(SRC, "components/useStepUpProof");
-const DIALOG_HOOK_MODULE = resolve(SRC, "components/useStepUpDialog");
-const PROOF_HOOK_MODULES = new Set([PROOF_HOOK_MODULE]);
-const DIALOG_HOOK_MODULES = new Set([DIALOG_HOOK_MODULE]);
-// Modules allowed to re-export tracked API functions as the API's public face.
-const REEXPORTER = resolve(SRC, "api/client.ts");
-const CLUCKWORK_REEXPORTER = resolve(SRC, "api/cluckwork.ts");
-// Defining file for prove() and assertPasskey(): only prove()'s own call to
-// assertPasskey() is excluded from action sites.
-const PROOF_HOOK_FILE = resolve(SRC, "components/useStepUpProof.ts");
-// The one hook allowed to forward `prove: proof.prove` to its callers (which
-// DIALOG_HOOK_TARGET and stepUpActions then walk).
-const DIALOG_WRAPPER = resolve(SRC, "components/useStepUpDialog.ts");
-// Dynamic locale pack loader (`LAZY_PACKS[language]()`) — the one computed
-// method call in production web/src.
-const I18N_LOADER = resolve(SRC, "i18n/index.ts");
+// Computed property reads such as proof[k] and URLs assembled by concatenation can escape this guard.
+const session = resolve(SRC, "api/session.ts");
+const client = resolve(SRC, "api/client.ts");
+const passkeys = resolve(SRC, "api/cluckwork/passkeys.ts");
+const cluckwork = resolve(SRC, "api/cluckwork.ts");
+const proof = resolve(SRC, "components/useStepUpProof.ts");
+const dialog = resolve(SRC, "components/useStepUpDialog.ts");
+const loader = resolve(SRC, "i18n/index.ts");
+const targets = {
+  stepUp: session,
+  startStepUpPasskey: passkeys,
+  listPasskeys: passkeys,
+  assertStepUpPasskey: resolve(SRC, "auth/passkey.ts"),
+  useStepUpProofCore: proof,
+  useStepUpProof: proof,
+  useStepUpPasskey: proof,
+  useStepUpDialog: dialog,
+};
+type Target = keyof typeof targets;
 const ACTION_NAMES = new Set(["prove", "assertPasskey"]);
-
 // Unrelated `.prove(` or `.assertPasskey(` sites under web/src, keyed by
 // `relativePath:enclosingFunction` with a non-empty reason. Each entry
 // subtracts one call at that key from productionStepUpActions(), so a second
@@ -56,47 +32,6 @@ export const EXCLUDED: Record<string, string> = {};
 
 const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const TEST_FILE = /\.test\.tsx?$/;
-
-// The module an import or export names, with any .ts/.js-style ending
-// dropped, or null for a package import.
-function moduleOf(file: string, specifier: unknown): string | null {
-  if (typeof specifier !== "string" || !specifier.startsWith(".")) return null;
-  return resolve(dirname(file), specifier).replace(SOURCE_FILE, "");
-}
-
-export type Node = { type: string; loc?: { start: { line: number } } } & Record<string, unknown>;
-export const isNode = (value: unknown): value is Node =>
-  typeof value === "object" && value !== null && typeof (value as Node).type === "string";
-const nameOf = (node: unknown) => isNode(node) ? (node.name ?? node.value) : undefined;
-
-const CALLS = new Set(["CallExpression", "OptionalCallExpression"]);
-const MEMBERS = new Set(["MemberExpression", "OptionalMemberExpression"]);
-// TypeScript nodes whose identifiers name a type, not a value. Any other TS
-// parent, such as `import x = …` or `export = …`, holds a value reference.
-const TYPE_POSITIONS = new Set([
-  "TSTypeReference", "TSQualifiedName", "TSTypeQuery", "TSImportType", "TSTypePredicate",
-  "TSPropertySignature", "TSMethodSignature", "TSInterfaceDeclaration", "TSTypeAliasDeclaration",
-  "TSEnumDeclaration", "TSEnumMember", "TSModuleDeclaration", "TSTypeParameter",
-  "TSExpressionWithTypeArguments", "TSInterfaceHeritage", "TSClassImplements",
-]);
-// TypeScript forms that bind or export a value through a name or a dotted
-// entity; any tracked name inside one is a violation.
-const VALUE_ALIASES = new Set(["TSImportEqualsDeclaration", "TSExportAssignment"]);
-
-// An identifier in these positions names something else, not the import.
-const isNotAReference = (parent: Node, key: string) =>
-  (MEMBERS.has(parent.type) && key === "property" && !parent.computed)
-  || (/^(Object|Class)(Property|Method)$|^ClassPrivateProperty$/.test(parent.type) && key === "key" && !parent.computed)
-  || /^Import(Default|Namespace)?Specifier$/.test(parent.type)
-  || (/^(LabeledStatement|BreakStatement|ContinueStatement)$/.test(parent.type) && key === "label")
-  || TYPE_POSITIONS.has(parent.type);
-
-function identifiersIn(node: unknown): string[] {
-  if (!isNode(node)) return [];
-  const own = node.type === "Identifier" ? [node.name as string] : [];
-  const children = Object.entries(node).filter(([key]) => key !== "loc").flatMap(([, child]) => [child].flat());
-  return [...own, ...children.flatMap(identifiersIn)];
-}
 
 export interface StepUpUses {
   // Each stepUp() call, named by its enclosing function declarations and
@@ -111,397 +46,6 @@ export interface StepUpActionWalk extends StepUpUses {
   assertPasskeySites: string[];
 }
 
-interface WalkTarget {
-  modules: Set<string>;
-  symbol: string;
-  reexporter: string | null;
-  skipDynamicInDir: string | null;
-}
-
-const STEP_UP_TARGET: WalkTarget = {
-  modules: API_MODULES,
-  symbol: "stepUp",
-  reexporter: REEXPORTER,
-  skipDynamicInDir: API_DIR,
-};
-
-const START_STEP_UP_PASSKEY_TARGET: WalkTarget = {
-  modules: PASSKEY_API_MODULES,
-  symbol: "startStepUpPasskey",
-  reexporter: CLUCKWORK_REEXPORTER,
-  skipDynamicInDir: API_DIR,
-};
-
-const LIST_PASSKEYS_TARGET: WalkTarget = {
-  modules: PASSKEY_API_MODULES,
-  symbol: "listPasskeys",
-  reexporter: CLUCKWORK_REEXPORTER,
-  skipDynamicInDir: API_DIR,
-};
-
-const ASSERT_STEP_UP_PASSKEY_TARGET: WalkTarget = {
-  modules: PASSKEY_AUTH_MODULES,
-  symbol: "assertStepUpPasskey",
-  reexporter: null,
-  skipDynamicInDir: null,
-};
-
-const CORE_HOOK_TARGET: WalkTarget = {
-  modules: PROOF_HOOK_MODULES,
-  symbol: "useStepUpProofCore",
-  reexporter: null,
-  skipDynamicInDir: null,
-};
-
-const PROOF_HOOK_TARGET: WalkTarget = {
-  modules: PROOF_HOOK_MODULES,
-  symbol: "useStepUpProof",
-  reexporter: null,
-  skipDynamicInDir: null,
-};
-
-const PASSKEY_HOOK_TARGET: WalkTarget = {
-  modules: PROOF_HOOK_MODULES,
-  symbol: "useStepUpPasskey",
-  reexporter: null,
-  skipDynamicInDir: null,
-};
-
-const DIALOG_HOOK_TARGET: WalkTarget = {
-  modules: DIALOG_HOOK_MODULES,
-  symbol: "useStepUpDialog",
-  reexporter: null,
-  skipDynamicInDir: null,
-};
-
-// `typeof useStepUpDialog<T>` parses as TSInstantiationExpression inside TSTypeQuery.
-const isTypeOnlyAncestor = (parent: Node, grand: Node | null) =>
-  TYPE_POSITIONS.has(parent.type)
-  || (parent.type === "TSInstantiationExpression" && grand !== null && TYPE_POSITIONS.has(grand.type));
-
-interface DynamicImportSite {
-  line: number;
-  specifier: Node | undefined;
-}
-
-interface ParsedModule {
-  source: string;
-  body: Node[];
-  dynamicImports: DynamicImportSite[];
-}
-
-// Per-worker parse cache keyed by file path and validated by exact source text,
-// so repeated walks (stepUp, useStepUpProof, useStepUpDialog, .prove() actions)
-// parse each production file once while still re-parsing immediately if a test
-// mutates a file on disk.
-const parsedCache = new Map<string, ParsedModule>();
-
-function parseModule(source: string, file: string): ParsedModule {
-  const cached = parsedCache.get(file);
-  if (cached && cached.source === source) return cached;
-
-  const tree = parse(source, { sourceType: "module", plugins: ["typescript", ...(/x$/.test(extname(file)) ? ["jsx" as const] : [])] });
-  const body = tree.program.body as unknown as Node[];
-  const dynamicImports: DynamicImportSite[] = [];
-  const collectImports = (node: Node, parent: Node | null): void => {
-    if (node.type === "ImportExpression") {
-      dynamicImports.push({ line: node.loc?.start.line ?? 0, specifier: node.source as Node | undefined });
-    } else if (node.type === "Import" && parent && CALLS.has(parent.type)) {
-      dynamicImports.push({ line: node.loc?.start.line ?? 0, specifier: (parent.arguments as Node[])[0] });
-    }
-    for (const [childKey, child] of Object.entries(node)) {
-      if (childKey === "loc" || childKey === "start" || childKey === "end" || childKey === "extra") continue;
-      if (Array.isArray(child)) {
-        for (const item of child) if (isNode(item)) collectImports(item, node);
-      } else if (isNode(child)) {
-        collectImports(child, node);
-      }
-    }
-  };
-  for (const statement of body) collectImports(statement, null);
-
-  const entry: ParsedModule = { source, body, dynamicImports };
-  parsedCache.set(file, entry);
-  return entry;
-}
-
-const STEP_UP_URL_FILES = new Set([
-  resolve(SRC, "api/session.ts"),
-  resolve(SRC, "api/cluckwork/passkeys.ts"),
-]);
-const PASSKEYS_LIST_URL_FILES = new Set([resolve(SRC, "api/cluckwork/passkeys.ts")]);
-
-// Returns any string or template literal containing `needle` outside `allowed`,
-// so no caller can bypass the tracked API helper with a raw URL string.
-function directUrlViolations(body: Node[], file: string, allowed: Set<string>, needle: string, message: string): string[] {
-  if (allowed.has(file)) return [];
-  const hits: string[] = [];
-  const walk = (node: Node): void => {
-    const val = node.type === "StringLiteral" ? (node.value as string)
-      : node.type === "TemplateElement" ? ((node.value as { cooked?: string } | undefined)?.cooked ?? "")
-      : null;
-    if (val !== null && val.includes(needle)) {
-      hits.push(`${node.loc?.start.line ?? 0}: ${message}`);
-    }
-    for (const [childKey, child] of Object.entries(node)) {
-      if (childKey === "loc" || childKey === "start" || childKey === "end" || childKey === "extra") continue;
-      if (Array.isArray(child)) { for (const item of child) if (isNode(item)) walk(item); }
-      else if (isNode(child)) walk(child);
-    }
-  };
-  for (const statement of body) walk(statement);
-  return hits;
-}
-
-function symbolUses(source: string, file: string, target: WalkTarget): StepUpUses {
-  const { body, dynamicImports } = parseModule(source, file);
-  const direct = new Set<string>();
-  const namespaces = new Set<string>();
-  const sites: string[] = [];
-  const violations: string[] = target === STEP_UP_TARGET
-    ? directUrlViolations(body, file, STEP_UP_URL_FILES, "/auth/step-up", "direct /auth/step-up URL outside api/session.ts or api/cluckwork/passkeys.ts")
-    : target === LIST_PASSKEYS_TARGET
-      ? directUrlViolations(body, file, PASSKEYS_LIST_URL_FILES, "/auth/passkeys", "direct /auth/passkeys URL outside api/cluckwork/passkeys.ts")
-      : [];
-  const at = (node: Node) => node.loc?.start.line ?? 0;
-  const isTargetModule = (specifier: unknown) => target.modules.has(moduleOf(file, specifier) ?? "");
-  const isDefiningFile = target.modules.has(file.replace(SOURCE_FILE, "")) && file !== target.reexporter;
-  if (isDefiningFile) direct.add(target.symbol);
-
-  for (const statement of body) {
-    if (!isTargetModule((statement.source as Node | undefined)?.value)) continue;
-    const specifiers = (statement.specifiers as Node[] | undefined) ?? [];
-    if (statement.type === "ImportDeclaration") {
-      for (const specifier of specifiers) {
-        if (specifier.type === "ImportNamespaceSpecifier") namespaces.add(nameOf(specifier.local) as string);
-        if (specifier.type === "ImportSpecifier" && nameOf(specifier.imported) === target.symbol) direct.add(nameOf(specifier.local) as string);
-      }
-    } else if (file !== target.reexporter) {
-      if (statement.type === "ExportAllDeclaration"
-        || specifiers.some((s) => s.type === "ExportNamespaceSpecifier" || nameOf(s.local) === target.symbol))
-        violations.push(`${at(statement)}: re-export from tracked module`);
-    } else if (specifiers.some((s) => s.type === "ExportNamespaceSpecifier"
-      || (nameOf(s.local) === target.symbol && nameOf(s.exported) !== target.symbol))
-      || (statement.type === "ExportAllDeclaration" && statement.exported)) {
-      violations.push(`${at(statement)}: re-exporter renames or nests ${target.symbol}`);
-    }
-  }
-
-  if (target.skipDynamicInDir === null || !file.startsWith(target.skipDynamicInDir)) {
-    for (const { line, specifier } of dynamicImports) {
-      // A specifier the walk cannot read could name a tracked module, so it fails.
-      const quasis = specifier?.type === "TemplateLiteral" && (specifier.expressions as Node[]).length === 0
-        ? (specifier.quasis as Node[]) : null;
-      const resolved = specifier?.type === "StringLiteral" ? specifier.value
-        : quasis ? (quasis[0]?.value as { cooked?: string } | undefined)?.cooked : undefined;
-      if (resolved === undefined) violations.push(`${line}: dynamic import the walk cannot resolve`);
-      else if (isTargetModule(resolved)) violations.push(`${line}: dynamic import of a tracked module`);
-    }
-  }
-
-  if (direct.size === 0 && namespaces.size === 0) return { sites, violations };
-
-  const visit = (node: Node, parent: Node | null, key: string, grand: Node | null, names: string[]): void => {
-    let inner = names;
-    const id = node.id as Node | undefined;
-    if (node.type === "FunctionDeclaration" && id?.name) inner = [...names, id.name as string];
-    if (node.type === "VariableDeclarator" && id?.name && /Function/.test((node.init as Node | undefined)?.type ?? ""))
-      inner = [...names, id.name as string];
-
-    if (VALUE_ALIASES.has(node.type)) {
-      if (identifiersIn(node).some((n) => direct.has(n) || namespaces.has(n)))
-        violations.push(`${at(node)}: ${node.type} names a tracked import`);
-      return;
-    }
-
-    if (node.type === "Identifier" && parent && !isNotAReference(parent, key) && !isTypeOnlyAncestor(parent, grand)) {
-      const isSelfDecl = isDefiningFile && node.name === target.symbol && (
-        ((parent.type === "FunctionDeclaration" || parent.type === "VariableDeclarator") && key === "id")
-        || (parent.type === "ExportSpecifier" && (key === "exported" || (key === "local" && nameOf(parent.exported) === target.symbol)))
-      );
-      if (isSelfDecl) {
-        // The symbol's own declaration/export inside its defining module.
-      } else if (direct.has(node.name as string)) {
-        if (CALLS.has(parent.type) && key === "callee") sites.push(names.join("."));
-        else violations.push(`${at(node)}: ${node.name} used other than as a call`);
-      } else if (namespaces.has(node.name as string)) {
-        const property = parent.property as Node | undefined;
-        const member = MEMBERS.has(parent.type) && key === "object";
-        const named = !member ? undefined
-          : parent.computed ? (property?.type === "StringLiteral" ? property.value : null) : property?.name;
-        if (!member) violations.push(`${at(node)}: namespace ${node.name} used as a value`);
-        else if (named === null) violations.push(`${at(node)}: computed member of namespace ${node.name}`);
-        else if (named === target.symbol) {
-          if (grand && CALLS.has(grand.type) && grand.callee === parent) sites.push(names.join("."));
-          else violations.push(`${at(node)}: ${node.name}.${target.symbol} used other than as a call`);
-        }
-      }
-    }
-
-    for (const [childKey, child] of Object.entries(node)) {
-      if (childKey === "loc" || childKey === "start" || childKey === "end" || childKey === "extra") continue;
-      if (Array.isArray(child)) { for (const item of child) if (isNode(item)) visit(item, node, childKey, parent, inner); }
-      else if (isNode(child)) visit(child, node, childKey, parent, inner);
-    }
-  };
-  for (const statement of body) visit(statement, null, "", null, []);
-  return { sites, violations };
-}
-
-// Resolves a member or destructuring property key to a static string name, or
-// null when a computed expression cannot be read statically.
-function staticKeyName(key: Node | undefined, computed: boolean): string | null | undefined {
-  if (!key) return undefined;
-  if (!computed) {
-    if (typeof key.name === "string") return key.name;
-    if (typeof key.value === "string") return key.value;
-    return undefined;
-  }
-  if (key.type === "StringLiteral") return key.value as string;
-  if (key.type === "TemplateLiteral" && (key.expressions as Node[]).length === 0) {
-    return ((key.quasis as Node[])[0]?.value as { cooked?: string } | undefined)?.cooked ?? null;
-  }
-  return null;
-}
-
-// Plain name walk: finds every `.prove(` and `.assertPasskey(` call (including
-// destructured bindings and static computed literals) across production code,
-// whatever receiver it is called on, keyed by `relativePath:enclosingFunction`.
-// Fails closed on non-call reads, unreadable computed calls, and computed
-// destructuring (see header comment for known limits).
-export function stepUpActions(source: string, file: string): StepUpActionWalk {
-  const { body } = parseModule(source, file);
-  const at = (node: Node) => node.loc?.start.line ?? 0;
-  const rel = relative(SRC, file).replaceAll("\\", "/");
-  const sites: string[] = [];
-  const assertPasskeySites: string[] = [];
-  const violations: string[] = [];
-  const destructured = new Map<string, string>();
-  const bindingNodes = new Set<Node>();
-
-  const recordSite = (actionName: string, names: string[]) => {
-    const site = `${rel}:${names.join(".") || "<top-level>"}`;
-    sites.push(site);
-    if (actionName === "assertPasskey") assertPasskeySites.push(site);
-  };
-
-  // Pass 1: collect destructured `prove` / `assertPasskey` bindings (including
-  // aliases) and fail closed on computed or non-identifier destructuring.
-  // Inside PROOF_HOOK_FILE, useStepUpProof/useStepUpPasskey destructure the
-  // private core's `assertPasskey` to wire/return it; Check C below still
-  // catches any direct call to `prove` or `assertPasskey` there.
-  const collectDestructured = (node: Node, parent: Node | null, grand: Node | null): void => {
-    if (parent && isTypeOnlyAncestor(parent, grand)) return;
-    if (node.type === "ObjectPattern") {
-      for (const prop of (node.properties as Node[]) ?? []) {
-        if (prop.type !== "ObjectProperty") continue;
-        const propName = staticKeyName(prop.key as Node | undefined, Boolean(prop.computed));
-        if (propName === null) {
-          violations.push(`${at(prop)}: computed property in destructuring pattern`);
-        } else if (propName && ACTION_NAMES.has(propName)) {
-          if (file === PROOF_HOOK_FILE && propName === "assertPasskey") continue;
-          const val = prop.value as Node | undefined;
-          if (val?.type === "Identifier") {
-            destructured.set(val.name as string, propName);
-            bindingNodes.add(val);
-          } else {
-            violations.push(`${at(prop)}: non-identifier binding for ${propName}`);
-          }
-        }
-      }
-    }
-    for (const [childKey, child] of Object.entries(node)) {
-      if (childKey === "loc" || childKey === "start" || childKey === "end" || childKey === "extra") continue;
-      if (Array.isArray(child)) { for (const item of child) if (isNode(item)) collectDestructured(item, node, parent); }
-      else if (isNode(child)) collectDestructured(child, node, parent);
-    }
-  };
-  for (const statement of body) collectDestructured(statement, null, null);
-
-  // Pass 2: walk every member access, computed call, and destructured call.
-  const isDialogWrapperForward = (node: Node, parent: Node | null, named: string) =>
-    file === DIALOG_WRAPPER
-    && named === "prove"
-    && parent?.type === "ObjectProperty"
-    && !parent.computed
-    && nameOf(parent.key) === "prove"
-    && parent.value === node;
-
-  const isAllowedComputedCall = (node: Node) =>
-    file === I18N_LOADER
-    && (node.object as Node | undefined)?.type === "Identifier"
-    && (node.object as Node).name === "LAZY_PACKS";
-
-  const walk = (node: Node, parent: Node | null, key: string, grand: Node | null, names: string[]): void => {
-    if (parent && isTypeOnlyAncestor(parent, grand)) return;
-    let inner = names;
-    const id = node.id as Node | undefined;
-    if (node.type === "FunctionDeclaration" && id?.name) inner = [...names, id.name as string];
-    if (node.type === "VariableDeclarator" && id?.name && /Function/.test((node.init as Node | undefined)?.type ?? ""))
-      inner = [...names, id.name as string];
-
-    if (MEMBERS.has(node.type)) {
-      const named = staticKeyName(node.property as Node | undefined, Boolean(node.computed));
-      const isCall = Boolean(parent && CALLS.has(parent.type) && key === "callee");
-      if (named === null) {
-        if (isCall && !isAllowedComputedCall(node)) {
-          violations.push(`${at(node)}: computed member call the walk cannot read`);
-        }
-      } else if (named && ACTION_NAMES.has(named)) {
-        if (isCall) recordSite(named, names);
-        else if (!isDialogWrapperForward(node, parent, named)) {
-          violations.push(`${at(node)}: .${named} used other than as a call`);
-        }
-      }
-    } else if (node.type === "Identifier" && parent && !isNotAReference(parent, key)) {
-      const name = node.name as string;
-      const destructuredAction = !bindingNodes.has(node) ? destructured.get(name) : undefined;
-      if (destructuredAction) {
-        if (CALLS.has(parent.type) && key === "callee") recordSite(destructuredAction, names);
-        else violations.push(`${at(node)}: ${name} (${destructuredAction}) used other than as a call`);
-      } else if (file === PROOF_HOOK_FILE && ACTION_NAMES.has(name) && CALLS.has(parent.type) && key === "callee") {
-        // Inside useStepUpProof.ts, only prove() calling internal assertPasskey() is allowed.
-        if (!(name === "assertPasskey" && names.join(".") === "useStepUpProof.prove")) {
-          recordSite(name, names);
-        }
-      }
-    }
-
-    for (const [childKey, child] of Object.entries(node)) {
-      if (childKey === "loc" || childKey === "start" || childKey === "end" || childKey === "extra") continue;
-      if (Array.isArray(child)) { for (const item of child) if (isNode(item)) walk(item, node, childKey, parent, inner); }
-      else if (isNode(child)) walk(child, node, childKey, parent, inner);
-    }
-  };
-  for (const statement of body) walk(statement, null, "", null, []);
-
-  return { sites, assertPasskeySites, violations };
-}
-
-export const stepUpUses = (source: string, file: string): StepUpUses =>
-  symbolUses(source, file, STEP_UP_TARGET);
-
-export const startStepUpPasskeyCallers = (source: string, file: string): StepUpUses =>
-  symbolUses(source, file, START_STEP_UP_PASSKEY_TARGET);
-
-export const listPasskeysCallers = (source: string, file: string): StepUpUses =>
-  symbolUses(source, file, LIST_PASSKEYS_TARGET);
-
-export const assertStepUpPasskeyCallers = (source: string, file: string): StepUpUses =>
-  symbolUses(source, file, ASSERT_STEP_UP_PASSKEY_TARGET);
-
-export const stepUpProofCoreCallers = (source: string, file: string): StepUpUses =>
-  symbolUses(source, file, CORE_HOOK_TARGET);
-
-export const stepUpProofCallers = (source: string, file: string): StepUpUses =>
-  symbolUses(source, file, PROOF_HOOK_TARGET);
-
-export const stepUpPasskeyCallers = (source: string, file: string): StepUpUses =>
-  symbolUses(source, file, PASSKEY_HOOK_TARGET);
-
-export const stepUpDialogCallers = (source: string, file: string): StepUpUses =>
-  symbolUses(source, file, DIALOG_HOOK_TARGET);
-
 // A path under src/ the walk reads: any .ts/.js-style module outside real
 // Vitest test files (*.test.ts, *.test.tsx) and the test/ helper folder.
 export const isProductionSource = (path: string) =>
@@ -513,42 +57,6 @@ export function productionSources(): string[] {
     .sort()
     .map((path) => resolve(SRC, path));
 }
-
-function productionUsesOf(target: WalkTarget): StepUpUses {
-  const all: StepUpUses = { sites: [], violations: [] };
-  for (const file of productionSources()) {
-    const { sites, violations } = symbolUses(readFileSync(file, "utf8"), file, target);
-    all.sites.push(...sites);
-    all.violations.push(...violations.map((v) => `${file.slice(SRC.length + 1)}:${v}`));
-  }
-  return all;
-}
-
-// Every production stepUp() call site, and every other use as "file:line: what".
-export const productionStepUpUses = () => productionUsesOf(STEP_UP_TARGET);
-
-export const productionStepUpCallSites = () => productionStepUpUses().sites;
-
-// Every production startStepUpPasskey() caller (pinned to auth/passkey.ts).
-export const productionStartStepUpPasskeyCallers = () => productionUsesOf(START_STEP_UP_PASSKEY_TARGET);
-
-// Every production listPasskeys() caller (pinned to PasskeysAvailabilityProvider).
-export const productionListPasskeysCallers = () => productionUsesOf(LIST_PASSKEYS_TARGET);
-
-// Every production assertStepUpPasskey() caller (pinned to useStepUpProofCore).
-export const productionAssertStepUpPasskeyCallers = () => productionUsesOf(ASSERT_STEP_UP_PASSKEY_TARGET);
-
-// Every production useStepUpProofCore() caller (pinned to useStepUpProof & useStepUpPasskey).
-export const productionStepUpProofCoreCallers = () => productionUsesOf(CORE_HOOK_TARGET);
-
-// Every production useStepUpProof() caller, and every other use as "file:line: what".
-export const productionStepUpProofCallers = () => productionUsesOf(PROOF_HOOK_TARGET);
-
-// Every production useStepUpPasskey() caller, and every other use as "file:line: what".
-export const productionStepUpPasskeyCallers = () => productionUsesOf(PASSKEY_HOOK_TARGET);
-
-// Every production useStepUpDialog() caller, and every other use as "file:line: what".
-export const productionStepUpDialogCallers = () => productionUsesOf(DIALOG_HOOK_TARGET);
 
 // Subtracts at most one walked call per EXCLUDED key from a walk result,
 // leaving any second call in the same function in the list. Flags stale keys
@@ -596,15 +104,176 @@ export function applyActionExclusions(walk: StepUpActionWalk, excluded: Record<s
   return { sites, assertPasskeySites, violations };
 }
 
-// Every production `.prove(` and `.assertPasskey(` action site across web/src,
-// minus EXCLUDED (failing closed on any stale exclusion).
+function enclosingFunction(node: ts.Node): string {
+  const names: string[] = [];
+  for (let p = node.parent; !ts.isSourceFile(p); p = p.parent) {
+    if (ts.isFunctionDeclaration(p) && p.name) names.unshift(p.name.text);
+    if (ts.isVariableDeclaration(p) && ts.isIdentifier(p.name) && p.initializer
+      && (ts.isArrowFunction(p.initializer) || ts.isFunctionExpression(p.initializer))) names.unshift(p.name.text);
+  }
+  return names.join(".");
+}
+
+function directCall(node: ts.Node) {
+  return ts.isCallExpression(node.parent) && node.parent.expression === node;
+}
+
+function isErasedReference(node: ts.Node): boolean {
+  for (let child = node; !ts.isSourceFile(child); child = child.parent) {
+    const parent = child.parent;
+    if (ts.isExpressionWithTypeArguments(parent) && parent.expression === child) continue;
+    if (ts.isTypeNode(parent)) return true;
+    if (ts.isHeritageClause(parent)
+      && !(parent.token === ts.SyntaxKind.ExtendsKeyword && ts.isClassLikeDeclaration(parent.parent))) return true;
+  }
+  return false;
+}
+
+export function callerInventory(project: ReferenceProject, files: string[], target: Target): StepUpUses {
+  const { nodes, moduleExports } = project.references(targets[target], target);
+  const sites: string[] = [];
+  const violations: string[] = [];
+  const facade = targets[target] === session ? client : targets[target] === passkeys ? cluckwork : undefined;
+  for (const file of files) {
+    const tree = project.source(file);
+    const fail = (node: ts.Node, reason: string) => violations.push(`${relative(SRC, file)}:${line(node)}: ${reason}`);
+    const imported = new Set<string>();
+    for (const statement of tree.statements) {
+      const bindings = ts.isImportDeclaration(statement) ? statement.importClause?.namedBindings : undefined;
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const spec of bindings.elements) {
+          if (nodes.has(spec.name) || (spec.propertyName && nodes.has(spec.propertyName))) imported.add(spec.name.text);
+        }
+      }
+      const namespace = bindings && ts.isNamespaceImport(bindings) ? bindings.name
+        : ts.isImportEqualsDeclaration(statement) ? statement.name : undefined;
+      if (!namespace || !moduleExports(namespace)) continue;
+      for (const ref of project.referencesTo(namespace)) {
+        if (ref === namespace || ref.getSourceFile() !== tree || isErasedReference(ref)) continue;
+        const p = ref.parent;
+        if (ts.isQualifiedName(p) || ts.isPropertyAccessExpression(p)) continue;
+        if (ts.isElementAccessExpression(p) && ts.isStringLiteralLikeNode(p.argumentExpression)) continue;
+        fail(ref, "tracked namespace used as a value or computed member");
+      }
+    }
+    walk(tree, (node) => {
+      if ((ts.isParameterDeclaration(node) || ts.isVariableDeclaration(node) || ts.isFunctionDeclaration(node)
+        || ts.isBindingElement(node)) && node.name && ts.isIdentifier(node.name) && imported.has(node.name.text))
+        fail(node, "declaration shadows a tracked import");
+      if (ts.isExportDeclaration(node) && node.moduleSpecifier && (!node.exportClause || ts.isNamespaceExport(node.exportClause))
+        && (file !== facade || node.exportClause) && moduleExports(node.moduleSpecifier)) fail(node, "re-exports tracked module");
+      if (ts.isCallExpression(node) && ts.isImportExpression(node.expression) && !(facade && file.startsWith(resolve(SRC, "api") + sep))) {
+        const arg = node.arguments[0];
+        if (!arg || !ts.isStringLiteralLikeNode(arg) || moduleExports(arg)) fail(node, "dynamic import of a possible tracked module");
+      }
+      if (ts.isStringLiteralLikeNode(node) || ts.isTemplateLiteralToken(node)) {
+        if (target === "stepUp" && file !== session && file !== passkeys && node.text.includes("/auth/step-up")) fail(node, "direct step-up URL");
+        if (target === "listPasskeys" && file !== passkeys && node.text.includes("/auth/passkeys")) fail(node, "direct passkeys URL");
+      }
+      if (!nodes.has(node) || isErasedReference(node)) return;
+      const p = node.parent;
+      if (ts.isImportSpecifier(p) || ts.isNamespaceImport(p)
+        || ((ts.isVariableDeclaration(p) || ts.isFunctionDeclaration(p)) && p.name === node && file === targets[target])) return;
+      if (ts.isExportSpecifier(p)) {
+        if (node === (p.propertyName ?? p.name) && (file !== facade || p.name.text !== target)) fail(node, "re-exports tracked binding");
+        return;
+      }
+      const value = (ts.isPropertyAccessExpression(p) && p.name === node)
+        || (ts.isElementAccessExpression(p) && p.argumentExpression === node) ? p : node;
+      if (directCall(value)) sites.push(enclosingFunction(node));
+      else fail(node, `${target} used other than as a call`);
+    });
+  }
+  return { sites, violations };
+}
+
+export function actionInventory(project: ReferenceProject, file: string): StepUpActionWalk {
+  const tree = project.source(file);
+  const result: StepUpActionWalk = { sites: [], assertPasskeySites: [], violations: [] };
+  const bindings = new Map<ts.Node, string>();
+  const fail = (node: ts.Node, reason: string) => result.violations.push(`${line(node)}: ${reason}`);
+  function actionKey(key: ts.Node) {
+    if (ts.isComputedPropertyName(key)) {
+      if (ts.isStringLiteralLikeNode(key.expression)) return key.expression.text;
+      fail(key, "computed destructuring key");
+    } else if (ts.isStringLiteralLikeNode(key) || ts.isIdentifier(key)) {
+      return key.text;
+    }
+    return undefined;
+  }
+
+  // Assignment patterns reuse object/array literal nodes in the TypeScript tree.
+  function checkAssignedActions(pattern: ts.Node) {
+    if (ts.isBinaryExpression(pattern) && pattern.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      checkAssignedActions(pattern.left);
+    } else if (ts.isArrayLiteralExpression(pattern)) {
+      pattern.elements.forEach(checkAssignedActions);
+    } else if (ts.isObjectLiteralExpression(pattern)) {
+      for (const prop of pattern.properties) {
+        if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) continue;
+        const name = actionKey(prop.name);
+        if (name && ACTION_NAMES.has(name)) fail(prop.name, `assigned action ${name}`);
+        if (ts.isPropertyAssignment(prop)) checkAssignedActions(prop.initializer);
+      }
+    }
+  }
+  walk(tree, (node) => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken) checkAssignedActions(node.left);
+    if (ts.isForOfStatement(node) || ts.isForInStatement(node)) checkAssignedActions(node.initializer);
+    if (!ts.isBindingElement(node) || !ts.isObjectBindingPattern(node.parent) || !node.name) return;
+    const name = actionKey(node.propertyName ?? node.name);
+    if (!name || !ACTION_NAMES.has(name) || (file === proof && name === "assertPasskey")) return;
+    if (!ts.isIdentifier(node.name)) {
+      fail(node, "non-identifier action binding");
+      return;
+    }
+    for (const ref of project.referencesTo(node.name)) {
+      if (ref !== node.name && !isErasedReference(ref)) bindings.set(ref, name);
+    }
+  });
+  walk(tree, (node) => {
+    let name = bindings.get(node);
+    if (ts.isAccessExpression(node)) {
+      if (ts.isPropertyAccessExpression(node)) name = node.name.text;
+      else if (ts.isStringLiteralLikeNode(node.argumentExpression)) name = node.argumentExpression.text;
+      else if (directCall(node) && !(file === loader && ts.isIdentifier(node.expression) && node.expression.text === "LAZY_PACKS"))
+        fail(node, "computed member call");
+    } else if (file === proof && ts.isIdentifier(node) && directCall(node)) {
+      name = node.text;
+      if (name === "assertPasskey" && enclosingFunction(node) === "useStepUpProof.prove") return;
+    }
+    if (!name || !ACTION_NAMES.has(name)) return;
+    if (!directCall(node)) {
+      const p = node.parent;
+      if (!(file === dialog && name === "prove" && ts.isPropertyAssignment(p) && ts.isIdentifier(p.name)
+        && p.name.text === "prove" && p.initializer === node)) fail(node, `${name} used other than as a call`);
+      return;
+    }
+    const site = `${relative(SRC, file).split(sep).join("/")}:${enclosingFunction(node) || "<top-level>"}`;
+    result.sites.push(site);
+    if (name === "assertPasskey") result.assertPasskeySites.push(site);
+  });
+  return result;
+}
+
+const productionUsesOf = (target: Target) => callerInventory(productionReferences(), productionSources(), target);
+export const productionStepUpUses = () => productionUsesOf("stepUp");
+export const productionStepUpCallSites = () => productionStepUpUses().sites;
+export const productionStartStepUpPasskeyCallers = () => productionUsesOf("startStepUpPasskey");
+export const productionListPasskeysCallers = () => productionUsesOf("listPasskeys");
+export const productionAssertStepUpPasskeyCallers = () => productionUsesOf("assertStepUpPasskey");
+export const productionStepUpProofCoreCallers = () => productionUsesOf("useStepUpProofCore");
+export const productionStepUpProofCallers = () => productionUsesOf("useStepUpProof");
+export const productionStepUpPasskeyCallers = () => productionUsesOf("useStepUpPasskey");
+export const productionStepUpDialogCallers = () => productionUsesOf("useStepUpDialog");
+
 export function productionStepUpActions(excluded: Record<string, string> = EXCLUDED): StepUpActionWalk {
   const all: StepUpActionWalk = { sites: [], assertPasskeySites: [], violations: [] };
   for (const file of productionSources()) {
-    const { sites, assertPasskeySites, violations } = stepUpActions(readFileSync(file, "utf8"), file);
-    all.sites.push(...sites);
-    all.assertPasskeySites.push(...assertPasskeySites);
-    all.violations.push(...violations.map((v) => `${file.slice(SRC.length + 1)}:${v}`));
+    const result = actionInventory(productionReferences(), file);
+    all.sites.push(...result.sites);
+    all.assertPasskeySites.push(...result.assertPasskeySites);
+    all.violations.push(...result.violations.map((v) => `${relative(SRC, file)}:${v}`));
   }
   return applyActionExclusions(all, excluded);
 }

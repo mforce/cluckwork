@@ -1310,8 +1310,7 @@ public static class GuardScanner
     // receiver text, which only caught the generic-type form and silently
     // ignored camelCase variables — review P2. Matching the name set keeps this
     // a syntax walk (no semantic model, for the hook budget) while closing the
-    // gap. `manager` is included because IdentityProvider's scoped-directory
-    // helper names its UserManager parameter `manager`.
+    // gap. `manager` covers the UserManager parameter in AccountScopedUserValidator.
     // True if an invocation's method name is a banned bypass method — used by
     // the wrapper-forwarding detection to decide whether a method body forwards
     // a banned call. Matches the same BannedMethods set as the main walk.

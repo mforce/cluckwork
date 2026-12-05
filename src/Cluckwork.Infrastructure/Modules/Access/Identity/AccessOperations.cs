@@ -8,7 +8,7 @@ public sealed class AccessOperations(
     FirstRunAdminService firstRunAdmin,
     AdminRecoveryService recovery,
     AccountProvisioner provisioner,
-    IIdentityProvider identity,
+    IUserAdministrationService identity,
     IPasskeyService passkeys) : IAccessOperations
 {
     public Task<Result<FirstRunAdminOutcome>> BootstrapAdminAsync(string? email, CancellationToken ct) =>

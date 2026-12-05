@@ -388,7 +388,7 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
         var ownerId = await factory.WithTenantScopeAsync(user.AccountId, db =>
             db.Users.Where(u => u.AccountId == user.AccountId && u.Email!.StartsWith("gate-owner-")).Select(u => u.Id).SingleAsync());
         using var scope = factory.Services.CreateScope().ResolveTenantAndActor(user.AccountId, ownerId);
-        var changed = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+        var changed = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
             .ChangeUserRoleAsync(user.AccountId, user.UserId, role, ownerId);
         Assert.True(changed.IsSuccess, changed.IsFailure ? changed.Error.Code : null);
     }
@@ -439,7 +439,7 @@ public sealed class OwnerTwoFactorGateTests(SecondFactorFactory factory) : IDisp
 
         using (var scope = factory.Services.CreateScope().ResolveTenantAndActor(owner.AccountId, owner.UserId))
         {
-            var reset = await scope.ServiceProvider.GetRequiredService<IIdentityProvider>()
+            var reset = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
                 .ResetUserTwoFactorAsync(owner.AccountId, other.UserId, owner.UserId);
             Assert.True(reset.IsSuccess);
         }

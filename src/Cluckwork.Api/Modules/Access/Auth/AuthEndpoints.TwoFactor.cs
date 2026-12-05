@@ -18,18 +18,17 @@ public static partial class AuthEndpoints
     // when it was on, because every other session ended; 204 otherwise.
     private static async Task<IResult> TurnOffTwoFactor(
         [FromHeader(Name = StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access, ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user,
+        ISelfServiceFactorsContract factors, IAuthSessionContract sessions, ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user,
         HttpResponse response, IWebHostEnvironment env, IOptions<OwnerGraceOptions> ownerGrace, CancellationToken ct)
     {
-        if (!currentUser.IsResolved || !tenant.IsResolved || ActingEpoch(user) is not { } epoch)
+        if (!TryGetActingEpoch(currentUser, tenant, user, out var epoch))
             return Results.Unauthorized();
-        var result = await access.TurnOffTwoFactorAsync(
+        var result = await factors.TurnOffTwoFactorAsync(
             tenant.AccountId, currentUser.UserId, epoch, stepUpToken, keepLastFactor: KeepLastFactor(user, ownerGrace), ct);
-        if (!result.IsSuccess) return StepUpRouteProblem(result.Error);
+        if (!result.IsSuccess) return AuthRouteProblem(result.Error);
         if (result.Value is not { } pair) return Results.NoContent();
 
-        AuthCookies.SetRefreshCookie(response, pair.AccountId, pair.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
-        return Results.Ok(new AccessTokenResponse(pair.AccessToken, pair.AccessTokenExpiry));
+        return IssueSessionResponse(response, pair, sessions.RefreshTokenLifetimeDays, env);
     }
 
     // #1277, #1443 — whether two-factor is on, how many recovery codes are
@@ -37,12 +36,12 @@ public static partial class AuthEndpoints
     // Owner also gets the grace deadline while the requirement is on; nobody
     // else must enrol, so nobody else gets one.
     private static async Task<IResult> TwoFactorStatus(
-        IAccessModule access, ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user,
+        ISelfServiceFactorsContract factors, ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user,
         IOptions<OwnerGraceOptions> ownerGrace, CancellationToken ct)
     {
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
 
-        var status = await access.GetTwoFactorStatusAsync(tenant.AccountId, currentUser.UserId, ct);
+        var status = await factors.GetTwoFactorStatusAsync(tenant.AccountId, currentUser.UserId, ct);
         var requiredBy = ownerGrace.Value.RequireForOwners && user.IsInRole(Roles.Owner)
             ? status.RequiredSince?.AddDays(ownerGrace.Value.OwnerGraceDays)
             : null;
@@ -53,50 +52,55 @@ public static partial class AuthEndpoints
     // keeps working until confirm.
     private static async Task<IResult> StartTwoFactorEnrolment(
         [FromHeader(Name = StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access, ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user, CancellationToken ct)
+        ISelfServiceFactorsContract factors, ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user, CancellationToken ct)
     {
-        if (!currentUser.IsResolved || !tenant.IsResolved || ActingEpoch(user) is not { } epoch)
+        if (!TryGetActingEpoch(currentUser, tenant, user, out var epoch))
             return Results.Unauthorized();
 
-        var result = await access.StartTwoFactorEnrolmentAsync(tenant.AccountId, currentUser.UserId, epoch, stepUpToken, ct);
+        var result = await factors.StartTwoFactorEnrolmentAsync(tenant.AccountId, currentUser.UserId, epoch, stepUpToken, ct);
         return result.IsSuccess
             ? Results.Ok(new EnrolmentStartResponse(result.Value.Key, result.Value.OtpauthUri))
-            : StepUpRouteProblem(result.Error);
+            : AuthRouteProblem(result.Error);
     }
 
     // #1277 — the code from the new key turns two-factor on or swaps the key,
     // and ends every other session and connected app. 400 keeps a wrong
     // confirm from looking like an expired session to the SPA (decision 12).
     private static async Task<IResult> ConfirmTwoFactorEnrolment(
-        ConfirmEnrolmentRequest request, IAccessModule access, ICurrentUser currentUser, TenantContext tenant,
+        ConfirmEnrolmentRequest request, ISelfServiceFactorsContract factors, IAuthSessionContract sessions, ICurrentUser currentUser, TenantContext tenant,
         HttpResponse response, IWebHostEnvironment env, CancellationToken ct)
     {
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
 
-        var result = await access.ConfirmTwoFactorEnrolmentAsync(tenant.AccountId, currentUser.UserId, request.Code, ct);
-        if (result.Error is EnrolmentCodeIncorrectError incorrect)
+        var result = await factors.ConfirmTwoFactorEnrolmentAsync(tenant.AccountId, currentUser.UserId, request.Code, ct);
+        if (result.IsFailure) return ConfirmEnrolmentProblem(result.Error);
+        var pair = result.Value.Tokens;
+        return IssueSessionResponse(response, pair, sessions.RefreshTokenLifetimeDays, env,
+            new EnrolmentConfirmedResponse(pair.AccessToken, pair.AccessTokenExpiry, result.Value.RecoveryCodes));
+    }
+
+    internal static IResult ConfirmEnrolmentProblem(Error error)
+    {
+        if (error is EnrolmentCodeIncorrectError incorrect)
             return Results.Problem(incorrect.Description, statusCode: StatusCodes.Status400BadRequest, title: incorrect.Code,
                 extensions: incorrect.AttemptsLeft is { } left
                     ? new Dictionary<string, object?> { ["attemptsLeft"] = left }
                     : null);
-        if (!result.IsSuccess)
-            return Results.Problem(result.Error.Description, statusCode: StatusCodes.Status409Conflict, title: result.Error.Code);
-
-        var pair = result.Value.Tokens;
-        AuthCookies.SetRefreshCookie(response, pair.AccountId, pair.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
-        return Results.Ok(new EnrolmentConfirmedResponse(pair.AccessToken, pair.AccessTokenExpiry, result.Value.RecoveryCodes));
+        if (error.Code == EnrolmentErrorCodes.Expired)
+            return Results.Problem(error.Description, statusCode: StatusCodes.Status409Conflict, title: error.Code);
+        throw new InvalidOperationException($"No enrolment answer is mapped for {error.Code}.");
     }
 
     // #1277 — ten new recovery codes; the old ones stop working. No session ends.
     private static async Task<IResult> RegenerateRecoveryCodes(
         [FromHeader(Name = StepUpHeaderName)] string? stepUpToken,
-        IAccessModule access, ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user, CancellationToken ct)
+        ISelfServiceFactorsContract factors, ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user, CancellationToken ct)
     {
-        if (!currentUser.IsResolved || !tenant.IsResolved || ActingEpoch(user) is not { } epoch)
+        if (!TryGetActingEpoch(currentUser, tenant, user, out var epoch))
             return Results.Unauthorized();
 
-        var result = await access.RegenerateRecoveryCodesAsync(tenant.AccountId, currentUser.UserId, epoch, stepUpToken, ct);
-        return result.IsSuccess ? Results.Ok(new RecoveryCodesResponse(result.Value)) : StepUpRouteProblem(result.Error);
+        var result = await factors.RegenerateRecoveryCodesAsync(tenant.AccountId, currentUser.UserId, epoch, stepUpToken, ct);
+        return result.IsSuccess ? Results.Ok(new RecoveryCodesResponse(result.Value)) : AuthRouteProblem(result.Error);
     }
 
     // True when the caller is an Owner and TwoFactor:RequireForOwners is on,
@@ -104,10 +108,9 @@ public static partial class AuthEndpoints
     private static bool KeepLastFactor(ClaimsPrincipal user, IOptions<OwnerGraceOptions> ownerGrace) =>
         ownerGrace.Value.RequireForOwners && user.IsInRole(Roles.Owner);
 
-    private static int? ActingEpoch(ClaimsPrincipal user) =>
-        int.TryParse(user.FindFirst("credential_epoch")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var epoch)
-            ? epoch
-            : null;
+    private static bool TryGetActingEpoch(ICurrentUser currentUser, TenantContext tenant, ClaimsPrincipal user, out int epoch) =>
+        int.TryParse(user.FindFirst("credential_epoch")?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out epoch)
+        && currentUser.IsResolved && tenant.IsResolved;
 
     // The refusals of the /auth routes whose codes are mapped here: the routes
     // that spend a step-up grant, and the passkey routes. A missing or spent
@@ -115,7 +118,7 @@ public static partial class AuthEndpoints
     // under the request is 401, as CredentialEpochMiddleware answers it,
     // because the SPA refreshes and resends on a 401. Anything else is a bug,
     // and reaches the exception handler.
-    internal static IResult StepUpRouteProblem(Error error) =>
+    internal static IResult AuthRouteProblem(Error error) =>
         Results.Problem(error.Description, title: error.Code, statusCode: error.Code switch
         {
             StepUpErrorCodes.Required or EnrolmentErrorCodes.OwnerCannotTurnOff => StatusCodes.Status403Forbidden,

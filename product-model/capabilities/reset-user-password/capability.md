@@ -11,7 +11,7 @@ references:
   target: web/src/routes/UsersPage.tsx
 - kind: code
   role: implementation
-  target: src/Cluckwork.Application/Modules/Access/Users/SetUserPassword/SetUserPasswordHandler.cs
+  target: src/Cluckwork.Infrastructure/Modules/Access/Identity/AdminPasswordReset.cs
 ---
 
 # Reset a user's password

@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Farm.Accounts;
 using Cluckwork.Application.Modules.GeneralInventory.Contracts;
 using Cluckwork.Application.Modules.GeneralInventory.Inventory;
 using Cluckwork.Application.Modules.GeneralInventory.Inventory.CreateInventoryItem;
@@ -16,6 +17,9 @@ internal static class GeneralInventoryModuleServiceCollectionExtensions
 {
     public static IServiceCollection AddGeneralInventoryModule(this IServiceCollection services)
     {
+        services.AddScoped<ICurrencyBoundRowSource, InventoryLotRepository>();
+        services.AddScoped<ICurrencyBoundRowSource, FeedUsageRepository>();
+        services.AddScoped<ICurrencyBoundRowSource, InventoryItemRepository>();
         services.AddScoped<IInventoryItemRepository, InventoryItemRepository>();
         services.AddScoped<IInventoryLotRepository, InventoryLotRepository>();
         services.AddScoped<

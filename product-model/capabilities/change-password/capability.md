@@ -5,7 +5,7 @@ domain: account
 references:
 - kind: code
   role: implementation
-  target: src/Cluckwork.Application/Modules/Access/Users/ChangeOwnPassword/ChangeOwnPasswordHandler.cs
+  target: src/Cluckwork.Infrastructure/Modules/Access/Identity/PasswordChangeService.cs
 - kind: code
   role: implementation
   target: src/Cluckwork.Api/Modules/Access/Auth/AuthEndpoints.Password.cs

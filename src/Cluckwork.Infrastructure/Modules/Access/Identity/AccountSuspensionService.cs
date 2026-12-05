@@ -40,7 +40,7 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // The guarantee above is IMMEDIATE for USE, not for ISSUANCE, and this is said
 // plainly rather than over-claimed: login checks Account.IsActive (the
 // `if (!account.IsActive)` branch in AuthEndpoints) and mints inside
-// IdentityProvider.LoginAsync, in two separate steps. A suspension that commits in
+// PasswordSignIn.LoginAsync, in two separate steps. A suspension that commits in
 // that window leaves a refresh-token row that POST-DATES the revocation sweep,
 // and login returns 200. The minted credential is inert, though: the access
 // token is refused on its next request (CredentialEpochMiddleware re-reads
@@ -109,7 +109,7 @@ public sealed class AccountSuspensionService(
             // locks an account does the same, and inverting it is the only way to
             // deadlock against them.
             // No account.Id != accountId clause here (it IS live in
-            // IdentityProvider.ChangeUserRoleAsync, where the tenant comes from
+            // OwnerRoleChange.ChangeUserRoleAsync, where the tenant comes from
             // middleware): the repository read is already tenant-keyed —
             // tenant.Resolve(accountId) above set the ambient tenant, and
             // GetCurrentLockedAsync selects WHERE "Id" = {tenant.AccountId} —

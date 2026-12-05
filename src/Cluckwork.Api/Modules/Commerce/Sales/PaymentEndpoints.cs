@@ -53,16 +53,16 @@ public static class PaymentEndpoints
 
     private static async Task<IResult> ListOrderPayments(
         Guid id,
-        ICommerceModule commerce,
+        ISalesContract sales, IPaymentsContract payments,
         TenantContext tenant,
         CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
 
-        var order = await commerce.GetSalesOrderAsync(id, ct);
+        var order = await sales.GetSalesOrderAsync(id, ct);
         if (order is null) return Results.NotFound();
 
-        var list = await commerce.ListOrderPaymentsAsync(id, ct);
+        var list = await payments.ListOrderPaymentsAsync(id, ct);
         var paid = list.Where(p => !p.Voided).Sum(p => p.AmountMinorUnits);
         return Results.Ok(new OrderPaymentsResponse(
             list.Select(ToResponse).ToList(),
@@ -76,7 +76,7 @@ public static class PaymentEndpoints
     private static async Task<IResult> RecordPayment(
         Guid id,
         RecordPaymentRequest request,
-        ICommerceModule commerce,
+        IPaymentsContract payments,
         IValidator<RecordPaymentCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -91,7 +91,7 @@ public static class PaymentEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await commerce.RecordPaymentAsync(command, tenant.AccountId, ct);
+        var result = await payments.RecordPaymentAsync(command, tenant.AccountId, ct);
         return result.IsSuccess
             ? Results.Created($"/api/v1/sales/{id}/payments", new { Id = result.Value })
             : MapFailure(result.Error);
@@ -100,7 +100,7 @@ public static class PaymentEndpoints
     private static async Task<IResult> VoidPayment(
         Guid id,
         VoidPaymentRequest request,
-        ICommerceModule commerce,
+        IPaymentsContract payments,
         IValidator<VoidPaymentCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -112,22 +112,22 @@ public static class PaymentEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await commerce.VoidPaymentAsync(command, ct);
+        var result = await payments.VoidPaymentAsync(command, ct);
         if (result.IsFailure) return MapFailure(result.Error);
 
-        var updated = await commerce.GetPaymentAsync(id, ct);
+        var updated = await payments.GetPaymentAsync(id, ct);
         return updated is null ? Results.NotFound() : Results.Ok(ToResponse(updated));
     }
 
     private static async Task<IResult> ListCustomerBalances(
-        ICommerceModule commerce,
+        IPaymentsContract payments,
         Cluckwork.Application.Modules.Farm.Contracts.IFarmModule farm,
         TenantContext tenant,
         CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
 
-        var rows = await commerce.ListCustomerBalancesAsync(ct);
+        var rows = await payments.ListCustomerBalancesAsync(ct);
         var settings = await farm.GetSettingsAsync(ct);
         return Results.Ok(new CustomerBalancesResponse(
             rows.Select(r => new CustomerBalanceResponse(

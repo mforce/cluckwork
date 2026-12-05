@@ -10,7 +10,7 @@ namespace Cluckwork.Api.Modules.Access.Auth;
 public static partial class AuthEndpoints
 {
     private static async Task<IResult> ChangePassword(
-        ChangeOwnPasswordRequest request, HttpRequest http, IAccessModule access,
+        ChangeOwnPasswordRequest request, HttpRequest http, IUserProfileContract profiles, IAuthSessionContract sessions,
         IValidator<ChangeOwnPasswordCommand> validator, ICurrentUser currentUser,
         TenantContext tenant, HttpResponse response, IWebHostEnvironment env,
         CancellationToken ct)
@@ -26,7 +26,7 @@ public static partial class AuthEndpoints
 
         // The user id comes from the token, never the request: a caller can only
         // ever change their OWN password here.
-        var result = await access.ChangeOwnPasswordAsync(command, tenant.AccountId, currentUser.UserId, ct);
+        var result = await profiles.ChangeOwnPasswordAsync(command, tenant.AccountId, currentUser.UserId, ct);
         if (!result.IsSuccess)
             // #1274 decision 12: 400, never 401, which would make the SPA
             // refresh and send the code again; a spent daily budget is 429;
@@ -43,8 +43,7 @@ public static partial class AuthEndpoints
         // (ChangeOwnPasswordHandler returns it), not an ICurrentUser property:
         // the interface is the authorization input, and adding account
         // resolution to it would widen that surface for no gain.
-        AuthCookies.SetRefreshCookie(response, result.Value.AccountId, result.Value.RefreshToken, access.RefreshTokenLifetimeDays, CookieSecure(env));
-        return Results.Ok(new AccessTokenResponse(result.Value.AccessToken, result.Value.AccessTokenExpiry));
+        return IssueSessionResponse(response, result.Value, sessions.RefreshTokenLifetimeDays, env);
     }
 
     // #308 — mints the step-up grant. Non-enumerating on failure: a wrong
@@ -52,7 +51,7 @@ public static partial class AuthEndpoints
     // specific authenticated user re-confirming their OWN credential — see
     // the class-level threat model on StepUpGrantService).
     private static async Task<IResult> StepUp(
-        StepUpRequest request, HttpRequest http, IAccessModule access, IValidator<StepUpRequest> validator,
+        StepUpRequest request, HttpRequest http, IStepUpGrantContract grants, IValidator<StepUpRequest> validator,
         ICurrentUser currentUser, TenantContext tenant, HttpResponse response, CancellationToken ct)
     {
         if (!currentUser.IsResolved || !tenant.IsResolved) return Results.Unauthorized();
@@ -63,7 +62,7 @@ public static partial class AuthEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await access.IssueStepUpGrantAsync(
+        var result = await grants.IssueStepUpGrantAsync(
             tenant.AccountId, currentUser.UserId,
             passkey is null ? request.Password : null,
             passkey is null ? request.Code : null,

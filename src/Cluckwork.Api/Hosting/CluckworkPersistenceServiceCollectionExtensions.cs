@@ -107,13 +107,19 @@ internal static class CluckworkPersistenceServiceCollectionExtensions
             services.AddScoped<IFinanceFixture, FinanceFixture>();
             services.AddScoped<IFlockFixture, FlockFixture>();
             services.AddScoped<IInventoryFixture, InventoryFixture>();
+            services.AddScoped<DemoSalesSeed>();
+            services.AddScoped<DemoEggHistorySeed>();
             services.AddScoped<DemoDataSeeder>();
         }
 
         services.Configure<SimulationOptions>(
             configuration.GetSection(SimulationOptions.SectionName));
         if (!environment.IsProduction())
+        {
+            services.AddScoped<SimulationSalesSeed>();
+            services.AddScoped<SimulationEggHistorySeed>();
             services.AddScoped<SimulationDataSeeder>();
+        }
 
         return new CluckworkPersistenceRegistration(connectionStringWarnings);
     }
