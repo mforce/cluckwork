@@ -17,7 +17,7 @@ namespace Cluckwork.Application.Tests.Common;
 //      (mirrors #231's validator-errorCode guard) — a raw string literal can no
 //      longer reach WriteAsync's action argument without failing this test,
 //      which also means the vocabulary is enumerable without re-deriving it by
-//      grepping call sites (impossible in general: IdentityProvider's
+//      grepping call sites (impossible in general: AdminPasswordReset's
 //      ResetPasswordAndRevokeAsync takes its action as a PARAMETER, so the
 //      literal lives at its two callers, not at the WriteAsync call itself).
 //   2. entityType has no such indirection today (every call site is either
@@ -55,17 +55,16 @@ public sealed class AuditVocabularyCoverageTests
     }
 
     [Fact]
-    public void Audit_calls_in_every_part_of_IdentityProvider_are_walked()
+    public void Audit_calls_in_every_Access_identity_file_are_walked()
     {
-        // #1215: only the part holding the primary constructor declares
-        // `audit`, so these calls are walked only through partial-type pooling.
         var srcRoot = Path.Combine(RepositoryRoot, "src");
+        // Each Access identity file that writes an audit event must appear in the call-site walk.
         var parts = Directory.GetFiles(
-                Path.Combine(srcRoot, "Cluckwork.Infrastructure", "Modules", "Access", "Identity"), "IdentityProvider.*.cs")
+                Path.Combine(srcRoot, "Cluckwork.Infrastructure", "Modules", "Access", "Identity"), "*.cs")
             .Where(file => StripComments(File.ReadAllText(file)).Contains("audit.WriteAsync("))
             .Select(file => Path.GetRelativePath(srcRoot, file).Replace(Path.DirectorySeparatorChar, '/'))
             .ToList();
-        Assert.True(parts.Count >= 5, $"expected at least 5 IdentityProvider parts calling audit.WriteAsync, found {parts.Count}");
+        Assert.True(parts.Count >= 13, $"expected at least 13 Access identity files calling audit.WriteAsync, found {parts.Count}");
 
         var walked = FindCallSites().Select(c => c.File).ToHashSet();
         Assert.All(parts, part => Assert.Contains(part, walked));
@@ -196,7 +195,7 @@ public sealed class AuditVocabularyCoverageTests
                 }
             }
 
-            // IdentityProvider.ResetPasswordAndRevokeAsync forwards its action
+            // AdminPasswordReset.ResetPasswordAndRevokeAsync forwards its action
             // through a parameter rather than passing it to WriteAsync directly
             // (see AssertActionIsRegistryReference's exemption below) — so the
             // registry check has to happen at ITS call sites instead. Every
@@ -475,7 +474,7 @@ public sealed class AuditVocabularyCoverageTests
     }
 
     // The one place today where WriteAsync's action argument is a bare
-    // parameter, not a direct AuditActions reference: IdentityProvider's
+    // parameter, not a direct AuditActions reference: AdminPasswordReset's
     // ResetPasswordAndRevokeAsync (#165/#265's shared core) takes `auditAction`
     // as a parameter because it has two distinct callers — SetUserPasswordAsync
     // and BreakGlassResetAsync — that each pass a DIFFERENT action. Both of
@@ -507,7 +506,7 @@ public sealed class AuditVocabularyCoverageTests
     //   string parameter, and the forwarder's callers were actually checked.
     private static readonly HashSet<(string File, string Parameter)> KnownIndirectActionCallSites =
     [
-        ("Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.Passwords.cs", "auditAction"),
+        ("Cluckwork.Infrastructure/Modules/Access/Identity/AdminPasswordReset.cs", "auditAction"),
     ];
 
     // Fails closed on anything but a direct AuditActions.X reference, a

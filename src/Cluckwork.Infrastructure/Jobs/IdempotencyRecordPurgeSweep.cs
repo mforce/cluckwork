@@ -73,7 +73,7 @@ namespace Cluckwork.Infrastructure.Jobs;
 public sealed class IdempotencyRecordPurgeSweep(
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
-    ILogger<IdempotencyRecordPurgeSweep> logger)
+    ILogger<IdempotencyRecordPurgeSweep> logger) : IRecurringSweep
 {
     // Comfortably beyond any client retry horizon (the point at which replaying a
     // cached response could still matter), so a row is only ever collected once

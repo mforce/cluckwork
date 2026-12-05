@@ -17,7 +17,7 @@ namespace Cluckwork.Api.IntegrationTests;
 // RefreshTokenPurgeSweep.PurgeGrace. Keyed on ExpiresAt, never on
 // RevokedAt/CreatedAt: a token rotated on day one of its life is retained for
 // its full remaining nominal lifetime, exactly as long as
-// IdentityProvider.RefreshAsync's reuse-detection (the RevokedAt-set branch,
+// RefreshTokenRotation.RefreshAsync's reuse-detection (the RevokedAt-set branch,
 // which never itself consults ExpiresAt) needs the row to survive a replay.
 [Collection(IntegrationCollection.Name)]
 public sealed class RefreshTokenPurgeSweepTests(CluckworkWebApplicationFactory factory)

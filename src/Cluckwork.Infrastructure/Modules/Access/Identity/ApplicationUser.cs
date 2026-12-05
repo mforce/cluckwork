@@ -27,7 +27,7 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IMutableRecord
     // blocks every endpoint except auth/change-password and auth/logout, so a
     // freshly generated first-run secret can't sit unchanged indefinitely. Any
     // successful password reset (self-service change, an Owner's SetUserPassword,
-    // or break-glass recovery) clears it — see IdentityProvider.
+    // or break-glass recovery) clears it.
     public bool MustChangePassword { get; set; }
 
     // #364 — every access and refresh credential is bound to this monotonic

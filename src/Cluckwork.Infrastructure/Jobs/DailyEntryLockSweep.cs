@@ -15,7 +15,7 @@ namespace Cluckwork.Infrastructure.Jobs;
 // the Version race simply leaves nothing for the sweep to lock.
 public sealed class DailyEntryLockSweep(
     IServiceScopeFactory scopeFactory,
-    ILogger<DailyEntryLockSweep> logger)
+    ILogger<DailyEntryLockSweep> logger) : IRecurringSweep
 {
     public const int LockAfterDays = 7;
 
@@ -25,6 +25,8 @@ public sealed class DailyEntryLockSweep(
     // behind it (SimulationDataSeeder) must drain instead, and derives its own
     // pass bound from this number rather than guessing one.
     public const int BatchSize = 200;
+
+    Task IRecurringSweep.RunAsync(CancellationToken ct) => RunAsync(ct);
 
     /// <summary>
     /// Runs one lock pass over every account.
@@ -78,7 +80,7 @@ public sealed class DailyEntryLockSweep(
         using var scope = scopeFactory.CreateScope();
         var tenant = scope.ServiceProvider.GetRequiredService<TenantContext>();
         tenant.Resolve(accountId);
-        var eggs = scope.ServiceProvider.GetRequiredService<IEggOperationsModule>();
+        var eggs = scope.ServiceProvider.GetRequiredService<IDailyEntriesContract>();
         var clock = scope.ServiceProvider.GetRequiredService<IClock>();
 
         // Strictly OLDER than 7 days: an entry exactly 7 days old keeps its

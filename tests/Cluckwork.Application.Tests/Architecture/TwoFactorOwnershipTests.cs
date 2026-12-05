@@ -9,8 +9,8 @@ namespace Cluckwork.Application.Tests.Architecture;
 // #1278 G3.20: one oracle and one protect site (#1274 "The rule"). A symbol
 // walk of src/ binds every name, so an alias, a using static or a renamed
 // receiver cannot hide a reference. Each owned reference must sit in
-// TwoFactorCredentials, or in a member that OutsideReaders lists for that
-// property; read or write makes no difference. Identity's two-factor stores
+// its writer (OwnerGraceStart for the grace timestamp, TwoFactorCredentials
+// for factor state) or in a listed reader. Identity's two-factor stores
 // are banned outright, by their declaring interface, together with the
 // UserManager members that use them, and no method in src/ may take one of
 // their names.
@@ -41,24 +41,24 @@ public sealed class TwoFactorOwnershipTests
     private static readonly OutsideReader[] OutsideReaders =
     [
         new(PasswordStepRead, "SecondFactorSignIns", "the challenge carries the count the code step compares (decision 2)"),
-        new(InInfrastructure + Identity + "IdentityProvider.PasskeyLoginCoreAsync(System.Guid, string, string?, string, System.Threading.CancellationToken)",
+        new(InInfrastructure + Identity + "FactorSignIn.PasskeyLoginCoreAsync",
             "SecondFactorSignIns", "a passkey sign-in binds its proof to the count, as the password step does (#1282 decision 7, #1285)"),
-        new(InInfrastructure + Identity + "JwtTokenService.CreateTokenPair(" + Identity + "ApplicationUser, System.Collections.Generic.IReadOnlyCollection<string>, string)",
+        new(InInfrastructure + Identity + "JwtTokenService.CreateTokenPair",
             "TwoFactorEnabled", "the two_factor claim the SPA shows step-up's code field from"),
-        new(InInfrastructure + Identity + "IdentityProvider.ListUsersAsync(System.Guid, System.Threading.CancellationToken)",
+        new(InInfrastructure + Identity + "AccountUserEditor.ListUsersAsync",
             "TwoFactorEnabled", "the Users page offers the reset only for an enrolled user (decision 17)"),
-        new(InInfrastructure + Identity + "PasskeyCredentials.RegisterAsync(" + Identity + "ConsumedCeremony, System.Guid, System.Guid, string, string, string, System.Threading.CancellationToken)",
+        new(InInfrastructure + Identity + "PasskeyCredentials.RegisterAsync",
             "TwoFactorEnabled", "a first passkey with no app ends every other session; one beside the app ends nothing (#1282 decision 10)"),
         new(VerifierRead, "TwoFactorEnabled", "the Owner two-factor gate reads enrolment from the credential check's row (#1281)"),
         new(VerifierRead, "SecondFactorRequiredSince", "the Owner two-factor gate reads the grace start from the same row (#1281)"),
     ];
 
     private const string VerifierRead = InInfrastructure + Identity
-        + "CredentialEpochVerifier.VerifyAsync(System.Guid, System.Guid, int, bool, System.Threading.CancellationToken)";
+        + "CredentialEpochVerifier.VerifyAsync";
 
     // The password step's read of the sign-in count, which the challenge
     // carries (decision 2): the record requires the walk to find it.
-    private const string PasswordStepRead = InInfrastructure + Identity + "SecondFactorChallenge.Issue(" + Identity + "ApplicationUser, System.Collections.Generic.IReadOnlyList<string>, " + Identity + "JwtOptions, System.DateTimeOffset)";
+    private const string PasswordStepRead = InInfrastructure + Identity + "SecondFactorChallenge.Issue";
 
     private static readonly HashSet<string> BannedStores =
     [
@@ -81,7 +81,7 @@ public sealed class TwoFactorOwnershipTests
     private const int OwnedFloor = 20;
 
     // Position is the node's start in its file, so two hits of one member compare by order in the tree.
-    private sealed record Hit(string Kind, string Container, string? Method, string Member, string Location, int Position = 0);
+    private sealed record Hit(string Kind, string Container, string? Method, string Member, string Location, int Position = 0, string? MemberKey = null);
 
     private static readonly Lazy<IReadOnlyList<Hit>> RealTree = new(() => Walk(SourceRoot()));
 
@@ -94,23 +94,41 @@ public sealed class TwoFactorOwnershipTests
             $"the walk found {owned.Count(h => h.Container == Owner)} owned references in {Owner}, below its floor of {OwnedFloor}");
 
         var listed = OutsideReaders.Select(r => (r.Member, r.Property)).ToHashSet();
-        var offenders = owned.Where(h => h.Container != Owner && !listed.Contains((h.Method ?? "", h.Member)))
+        var offenders = owned.Where(h => h.Container != Owner && !IsGraceWriter(h) && !listed.Contains((h.MemberKey ?? "", h.Member)))
             .Select(h => $"{h.Location} {h.Member} in {h.Method}").ToList();
         Assert.True(offenders.Count == 0, "two-factor state reached outside TwoFactorCredentials and OutsideReaders:\n  "
             + string.Join("\n  ", offenders));
-        Assert.Contains(owned, h => h.Method == PasswordStepRead && h.Member == "SecondFactorSignIns");
+        Assert.Contains(owned, h => h.MemberKey == PasswordStepRead && h.Member == "SecondFactorSignIns");
+    }
+
+    private const string GraceWriter = InInfrastructure + Identity + "OwnerGraceStart.StartAsync";
+
+    private static bool IsGraceWriter(Hit hit) =>
+        hit.MemberKey == GraceWriter && hit.Member == "SecondFactorRequiredSince";
+
+    [Fact]
+    public void OnlyTheColumnOwner_CanWriteAnOwnedColumn()
+    {
+        var hits = RealTree.Value;
+        Assert.Single(hits, h => h.Kind == "declares" && h.MemberKey == GraceWriter);
+        var columns = hits.Where(h => h.Kind == "column").Select(h => h.Member).ToHashSet();
+        var writes = hits.Where(h => h.Kind == "assigns" && columns.Contains(h.Member)).ToList();
+        Assert.Contains(writes, IsGraceWriter);
+        Assert.All(writes, h => Assert.True(
+            h.Member == "SecondFactorRequiredSince" ? IsGraceWriter(h) : h.Container == Owner,
+            $"{h.Location}: {h.Method} writes {h.Member}"));
     }
 
     [Fact]
     public void EveryOutsideReaderRow_IsUsedOnce()
     {
         var hits = RealTree.Value;
-        var used = hits.Where(h => h.Kind == "owned").Select(h => (h.Method ?? "", h.Member)).ToHashSet();
+        var used = hits.Where(h => h.Kind == "owned").Select(h => (h.MemberKey ?? "", h.Member)).ToHashSet();
         Assert.True(OutsideReaders.Length >= 4, $"OutsideReaders holds {OutsideReaders.Length} rows, below its floor of 4");
         var columns = hits.Where(h => h.Kind == "column").Select(h => h.Member).ToHashSet();
         var notColumns = OutsideReaders.Where(r => !columns.Contains(r.Property)).Select(r => $"{r.Member} {r.Property}").ToList();
         Assert.True(notColumns.Count == 0, "OutsideReaders rows whose property is not an owned column:\n  " + string.Join("\n  ", notColumns));
-        var declared = hits.Where(h => h.Kind == "declares").GroupBy(h => h.Member).ToDictionary(g => g.Key, g => g.Count());
+        var declared = hits.Where(h => h.Kind == "declares").GroupBy(h => h.MemberKey!).ToDictionary(g => g.Key, g => g.Count());
         var unmatched = OutsideReaders.Where(r => declared.GetValueOrDefault(r.Member) != 1)
             .Select(r => $"{r.Member}: {declared.GetValueOrDefault(r.Member)} declarations").ToList();
         Assert.True(unmatched.Count == 0, "OutsideReaders rows that do not name exactly one declared member:\n  " + string.Join("\n  ", unmatched));
@@ -321,12 +339,12 @@ public sealed class TwoFactorOwnershipTests
             var container = enclosing?.ContainingType ?? enclosing as INamedTypeSymbol;
             while (container?.ContainingType is { } outer) container = outer;
             var line = node.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
-            return new Hit(kind, container is null ? "<none>" : Key(container), method is null ? null : Key(method), member, $"{file}:{line}", node.SpanStart);
+            return new Hit(kind, container is null ? "<none>" : Key(container), method is null ? null : Key(method), member, $"{file}:{line}", node.SpanStart, method is IMethodSymbol ? MemberKey(method) : null);
         }
 
         foreach (var declaration in root.DescendantNodes().Where(n => n is BaseMethodDeclarationSyntax or AccessorDeclarationSyntax))
             if (model.GetDeclaredSymbol(declaration) is IMethodSymbol declared && declared.PartialImplementationPart is null)
-                yield return new Hit("declares", "", null, Key(declared), file);
+                yield return new Hit("declares", "", null, Key(declared), file, MemberKey: MemberKey(declared));
 
         foreach (var method in root.DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Where(m => BannedManagerMembers.Contains(m.Identifier.ValueText) || StoreMemberNames.Contains(m.Identifier.ValueText)))
@@ -390,8 +408,13 @@ public sealed class TwoFactorOwnershipTests
             }
 
             if (symbol is IPropertySymbol property && IsUserColumn(property)
-                && ownedColumns.Contains(property.Name) && !IsEntityConfiguration(name, model))
-                yield return At(name, "owned", property.Name);
+                && ownedColumns.Contains(property.Name))
+            {
+                if (!IsEntityConfiguration(name, model))
+                    yield return At(name, "owned", property.Name);
+                if (name.Ancestors().OfType<InvocationExpressionSyntax>().Any(i => model.GetOperation(i) is INameOfOperation))
+                    yield return At(name, "assigns", property.Name);
+            }
         }
 
         // Every user-column assignment and every flag selection through an EF
@@ -415,6 +438,8 @@ public sealed class TwoFactorOwnershipTests
                 yield return At(node, "adds a token row", "AddRow");
         }
     }
+
+    private static string MemberKey(ISymbol member) => $"{Key(member.ContainingType)}.{member.MetadataName}";
 
     private static string Key(ISymbol symbol) => $"{symbol.ContainingAssembly?.Name}: {symbol.ToDisplayString()}";
 

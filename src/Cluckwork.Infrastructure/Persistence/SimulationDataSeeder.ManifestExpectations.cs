@@ -67,7 +67,7 @@ public sealed partial class SimulationDataSeeder
     // #627 — the customer band SeedCustomersAsync creates on top of the three
     // lifecycle customers in the Sales partial (97 zero-padded fillers + the page-two
     // sentinel). Total customers is CustomersWanted.Length + this.
-    private const int CustomerBandCount = CustomerFillerCount + 1;
+    private const int CustomerBandCount = SimulationSalesSeed.CustomerFillerCount + 1;
 
     // #627 — mirrors SeedExplicitBirdMovementsAsync's explicit row count.
     private const int ExplicitBirdMovementsCount = 51;
@@ -132,7 +132,7 @@ public sealed partial class SimulationDataSeeder
     // — this is that loop's iteration count, computed once so the manifest's
     // expectations never drift from what those two loops actually do.
     private static int RecurringPointCount(int historyDays) =>
-        historyDays < RecurringStartDay ? 0 : (historyDays - RecurringStartDay) / RecurringCadenceDays + 1;
+        historyDays < SimulationSalesSeed.RecurringStartDay ? 0 : (historyDays - SimulationSalesSeed.RecurringStartDay) / SimulationSalesSeed.RecurringCadenceDays + 1;
 
     // #638 — DRAIN the sweep; one pass is not enough at depth.
     //

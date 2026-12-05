@@ -2,8 +2,7 @@ using Cluckwork.Application.Modules.Access.Contracts;
 
 namespace Cluckwork.Application.Modules.Access.Users;
 
-// #165, #1274 decision 11, #1443: self-service password change, beside
-// IIdentityProvider (#849 amendment).
+// #165, #1274 decision 11, #1443: self-service password change.
 public interface IPasswordChangeService
 {
     // #165 — self-service change, proving the current password. Revokes every

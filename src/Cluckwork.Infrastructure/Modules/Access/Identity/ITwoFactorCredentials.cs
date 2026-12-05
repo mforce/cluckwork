@@ -15,19 +15,20 @@ public interface ITwoFactorCredentials
     // The one read: untracked, unlocked, by Id and AccountId.
     Task<TwoFactorStatus> GetStatusAsync(Guid accountId, Guid userId, CancellationToken ct);
 
-    Task<FactorOutcome> VerifyAsync(Guid accountId, Guid userId, FactorProof proof, ProofBinding binding, CancellationToken ct);
+    internal Task<FactorOutcome> VerifyCodeAsync(UserRowLock held, SecondFactorCode code, ProofBinding binding, CancellationToken ct);
+    internal Task RecordAcceptanceAsync(UserRowLock held, ProofBinding binding);
 
     // Runs under the resolved tenant of accountId, like ConfirmEnrolmentAsync.
-    Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct);
+    Task<EnrolmentStart> StartEnrolmentAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null);
 
     Task<ConfirmOutcome> ConfirmEnrolmentAsync(
-        Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct);
+        Guid accountId, Guid userId, SecondFactorCode.Totp code, CancellationToken ct, UserRowLock? held = null);
 
     // Null when the user is missing or not enrolled. Replaces every code.
-    Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct);
+    Task<IReadOnlyList<string>?> RegenerateRecoveryCodesAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null);
 
     // Never reads a protected value, so recover-admin runs it under any key ring.
-    Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct);
+    Task<ClearOutcome> ClearAsync(Guid accountId, Guid userId, CancellationToken ct, UserRowLock? held = null);
 }
 
 public enum ClearOutcome { NotFound, NotEnrolled, PendingDeleted, Cleared }
@@ -113,7 +114,8 @@ public static class TwoFactorCredentialsServiceCollectionExtensions
         // Type mappings, not factory delegates, so the MCP scope walk can follow
         // them. It holds no state of its own, so two instances in a scope are fine.
         services.AddScoped<ITwoFactorCredentials, TwoFactorCredentials>();
-        services.AddScoped<IOwnerGraceStart, TwoFactorCredentials>();
+        services.AddScoped<IOwnerGraceStart, OwnerGraceStart>();
+        services.AddScoped<SecondFactorVerifier>();
         return services;
     }
 }

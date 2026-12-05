@@ -12,13 +12,7 @@ public sealed partial class SimulationDataSeeder
         Guid accountId, DateOnly today, SimulationOptions sim, CancellationToken ct)
     {
         var (counts, states) = await ComputeCountsAsync(accountId, ct);
-        // Same farm-local "today" lookup DailyEntryLockSweep itself just used
-        // (DrainLockSweepAsync already ran it to exhaustion, in
-        // SeedAsync — #638) — recomputing
-        // it here mirrors the sweep's OWN cutoff derivation exactly instead
-        // of approximating it, at the cost of the same vanishingly small
-        // UTC-midnight-mid-SeedAsync race the class header already documents
-        // for MinSentinelAgeDays.
+        // Use the same farm-local cutoff as the lock sweep.
         var farmToday = clock.TodayInZone(sim.TimeZoneId);
         var expected = ComputeExpectedCounts(sim, today, farmToday);
 
@@ -161,7 +155,7 @@ public sealed partial class SimulationDataSeeder
             FlocksActive: FlockTopologyCount + NumberedCatalogFlockCount + 1,
             FlocksDepleted: 1,
             FlocksArchived: 1,
-            Customers: CustomersWanted.Length + CustomerBandCount,
+            Customers: SimulationSalesSeed.NamedCustomerCount + CustomerBandCount,
             // #627 — automatic mortality baseline (explicit day loop, per
             // flock) plus the explicit adjustment band on the first
             // operational flock. No other flock carries explicit rows, and no

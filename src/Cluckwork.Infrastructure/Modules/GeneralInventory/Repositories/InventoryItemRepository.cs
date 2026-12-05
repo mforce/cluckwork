@@ -11,6 +11,9 @@ public sealed class InventoryItemRepository(AppDbContext db) : IInventoryItemRep
 {
     // An item's default cost is what a purchase falls back to when no cost is
     // given, which would stamp a new lot in the old currency after a change.
+    int ICurrencyBoundRowSource.ProbeOrder => 70;
+    Type ICurrencyBoundRowSource.EntityType => typeof(InventoryItem);
+
     Task<bool> ICurrencyBoundRowSource.AnyAsync(CancellationToken ct) =>
         db.InventoryItems.AnyAsync(i => i.DefaultUnitCost != null, ct);
 

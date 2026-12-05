@@ -3,7 +3,6 @@ using Cluckwork.Api.Configuration;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace Cluckwork.Api.Middleware;
@@ -69,13 +68,7 @@ public sealed class OwnerTwoFactorGateMiddleware(
             return;
         }
 
-        context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        await context.Response.WriteAsJsonAsync(new ProblemDetails
-        {
-            Title = EnrolmentErrorCodes.EnrolmentRequired,
-            Detail = "Set up two-factor authentication to continue.",
-            Status = StatusCodes.Status403Forbidden,
-        }, options: null, contentType: "application/problem+json");
+        await ProblemJson.WriteAsync(context.Response, StatusCodes.Status403Forbidden, EnrolmentErrorCodes.EnrolmentRequired, "Set up two-factor authentication to continue.");
     }
 
     // The start is now, for this request, whether or not the write lands. A

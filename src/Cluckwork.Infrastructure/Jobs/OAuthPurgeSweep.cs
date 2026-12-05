@@ -13,7 +13,7 @@ namespace Cluckwork.Infrastructure.Jobs;
 public sealed class OAuthPurgeSweep(
     IServiceScopeFactory scopeFactory,
     TimeProvider timeProvider,
-    ILogger<OAuthPurgeSweep> logger)
+    ILogger<OAuthPurgeSweep> logger) : IRecurringSweep
 {
     // OpenIddict's default. A dead row is kept this long after creation so a replayed
     // code or revoked token still reads as such, rather than as unknown.

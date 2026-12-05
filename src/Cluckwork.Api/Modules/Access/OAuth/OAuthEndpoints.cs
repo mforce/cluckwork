@@ -100,7 +100,7 @@ public static class OAuthEndpoints
         ICurrentUser currentUser,
         TenantContext tenant,
         FlockScope flockScope,
-        IAccessModule access,
+        IFlockAssignmentsContract assignments, IStepUpGrantContract grants,
         IFarmModule farm,
         IOpenIddictApplicationManager applications,
         IOpenIddictAuthorizationManager authorizations,
@@ -192,10 +192,10 @@ public static class OAuthEndpoints
                 [.. requestedScopes.Where(usable.Contains)],
                 AlreadyApproved: requestedCovered,
                 AssignedFlocks: flockScope.IsUnrestricted ? null
-                    : [.. (await access.ListFlockAssignmentsAsync(currentUser.UserId, ct))
+                    : [.. (await assignments.ListFlockAssignmentsAsync(currentUser.UserId, ct))
                         .Select(assignment => assignment.FlockName).OfType<string>()]));
 
-        var proof = await access.ConsumeStepUpGrantAsync(tenant.AccountId, currentUser.UserId, stepUpToken, ct);
+        var proof = await grants.ConsumeStepUpGrantAsync(tenant.AccountId, currentUser.UserId, stepUpToken, ct);
         if (proof.IsFailure)
             return Results.Problem(proof.Error.Description,
                 statusCode: StatusCodes.Status403Forbidden, title: proof.Error.Code);

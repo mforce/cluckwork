@@ -12,13 +12,15 @@ namespace Cluckwork.Api.Mcp;
 [McpServerToolType]
 public sealed class StockTools
 {
-    private readonly IEggOperationsModule eggs;
+    private readonly IEggStockContract stock;
+    private readonly IEggGradesContract eggGrades;
     private readonly IFarmClock farmClock;
 
     // Constructing McpCallContext is the identity check (#805); nothing here reads it.
-    public StockTools(McpCallContext _, IEggOperationsModule eggs, IFarmClock farmClock)
+    public StockTools(McpCallContext _, IEggStockContract stock, IEggGradesContract eggGrades, IFarmClock farmClock)
     {
-        this.eggs = eggs;
+        this.stock = stock;
+        this.eggGrades = eggGrades;
         this.farmClock = farmClock;
     }
 
@@ -40,7 +42,7 @@ public sealed class StockTools
     {
         var today = await farmClock.TodayAsync(ct);
         return await McpPage<StockRow>.ReadAsync(limit, offset,
-            async (take, skip, ct) => (IReadOnlyList<StockByGrade>)[.. (await eggs.GetStockByGradeAsync(today, ct)).Skip(skip).Take(take)],
+            async (take, skip, ct) => (IReadOnlyList<StockByGrade>)[.. (await stock.GetStockByGradeAsync(today, ct)).Skip(skip).Take(take)],
             r => new StockRow(r.GradeName, r.Available, r.Restricted, r.LowStockFloor, r.BelowFloor),
             ct);
     }
@@ -59,11 +61,11 @@ public sealed class StockTools
         int offset = 0,
         CancellationToken ct = default)
     {
-        var grades = await eggs.ListAllGradesAsync(ct);
+        var grades = await eggGrades.ListAllGradesAsync(ct);
         var gradeId = grade is null ? (Guid?)null : ResolveGrade(grades, grade);
         var names = grades.ToDictionary(g => g.Id, g => g.Name);
         return await McpPage<EggLotRow>.ReadAsync(limit, offset,
-            (take, skip, ct) => eggs.ListLotsAsync(gradeId, from, to, take, skip, ct),
+            (take, skip, ct) => stock.ListLotsAsync(gradeId, from, to, take, skip, ct),
             l => new EggLotRow(
                 l.Id, names.GetValueOrDefault(l.EggGradeId), l.ProductionDate, l.QuantityProduced,
                 l.QuantityAvailable, l.RestrictedUntil, l.DailyEntryId),
@@ -83,7 +85,7 @@ public sealed class StockTools
         CancellationToken ct = default)
     {
         return await McpPage<EggLotMovementRow>.ReadAsync(limit, offset,
-            async (take, skip, ct) => await eggs.ListLotMovementsAsync(lotId, take, skip, ct)
+            async (take, skip, ct) => await stock.ListLotMovementsAsync(lotId, take, skip, ct)
                 ?? throw new McpException($"No egg lot {lotId} exists on this farm."),
             m => new EggLotMovementRow(
                 m.MovementType.ToString(), m.QuantityDelta, m.ReferenceType, m.ReferenceId, m.CreatedAtUtc),

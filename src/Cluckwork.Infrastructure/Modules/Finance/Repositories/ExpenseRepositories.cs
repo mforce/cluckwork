@@ -43,6 +43,9 @@ public sealed class ExpenseCategoryRepository(AppDbContext db) : IExpenseCategor
 public sealed class ExpenseRepository(AppDbContext db) : IExpenseRepository,
     ICurrencyBoundRowSource
 {
+    int ICurrencyBoundRowSource.ProbeOrder => 30;
+    Type ICurrencyBoundRowSource.EntityType => typeof(Expense);
+
     Task<bool> ICurrencyBoundRowSource.AnyAsync(CancellationToken ct) =>
         db.Expenses.AnyAsync(ct);
 

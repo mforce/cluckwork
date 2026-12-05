@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Cluckwork.Api.IntegrationTests.Infrastructure;
@@ -15,6 +16,22 @@ public sealed class BeforeCommandHook : DbCommandInterceptor
     private Armed? _armed;
     private int _left;
     private int _fired;
+
+    private (DbContext Context, List<string> Sql)? capture;
+
+    internal async Task<(T Result, List<string> Sql)> CaptureAsync<T>(DbContext context, Func<Task<T>> work)
+    {
+        var commands = new List<string>();
+        capture = (context, commands);
+        try
+        {
+            return (await work(), commands);
+        }
+        finally
+        {
+            capture = null;
+        }
+    }
 
     // Whether the armed action ran, so a test proves its race happened.
     public bool Fired => Volatile.Read(ref _fired) == 1;
@@ -34,7 +51,7 @@ public sealed class BeforeCommandHook : DbCommandInterceptor
         DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
         CancellationToken cancellationToken = default)
     {
-        await RunIfArmedAsync(command);
+        await RunIfArmedAsync(command, eventData.Context);
         return result;
     }
 
@@ -42,12 +59,14 @@ public sealed class BeforeCommandHook : DbCommandInterceptor
         DbCommand command, CommandEventData eventData, InterceptionResult<int> result,
         CancellationToken cancellationToken = default)
     {
-        await RunIfArmedAsync(command);
+        await RunIfArmedAsync(command, eventData.Context);
         return result;
     }
 
-    private async Task RunIfArmedAsync(DbCommand command)
+    private async Task RunIfArmedAsync(DbCommand command, DbContext? context)
     {
+        if (capture is { } active && ReferenceEquals(active.Context, context))
+            active.Sql.Add(command.CommandText);
         if (Volatile.Read(ref _armed) is not { } armed
             || !command.CommandText.Contains(armed.Fragment, StringComparison.Ordinal))
             return;

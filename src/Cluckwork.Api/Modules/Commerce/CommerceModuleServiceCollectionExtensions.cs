@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Commerce.Catalog;
 using Cluckwork.Application.Modules.Commerce.Contracts;
 using Cluckwork.Application.Modules.Commerce.Customers;
 using Cluckwork.Application.Modules.Commerce.Customers.CreateCustomer;
@@ -12,6 +13,7 @@ using Cluckwork.Application.Modules.Commerce.Sales.RemoveOrderItem;
 using Cluckwork.Application.Modules.Commerce.Sales.UpdateOrderItem;
 using Cluckwork.Application.Modules.Commerce.Sales.VoidPayment;
 using Cluckwork.Application.Modules.Commerce.Sales.VoidSale;
+using Cluckwork.Application.Modules.Farm.Accounts;
 using Cluckwork.Infrastructure.Modules.Commerce.Repositories;
 using FluentValidation;
 
@@ -21,6 +23,9 @@ internal static class CommerceModuleServiceCollectionExtensions
 {
     public static IServiceCollection AddCommerceModule(this IServiceCollection services)
     {
+        services.AddScoped<ICurrencyBoundRowSource, SalesOrderRepository>();
+        services.AddScoped<ICurrencyBoundRowSource, PaymentRepository>();
+        services.AddScoped<ICurrencyBoundRowSource, ProductRepository>();
         services.AddScoped<
             Cluckwork.Application.Modules.Commerce.Catalog.IProductRepository,
             ProductRepository>();
@@ -75,9 +80,10 @@ internal static class CommerceModuleServiceCollectionExtensions
         services.AddScoped<ConfirmSaleHandler>();
         services.AddScoped<VoidSaleHandler>();
         services.AddScoped<RecordPaymentHandler>();
-        services.AddScoped<
-            ICommerceModule,
-            CommerceModule>();
+        services.AddScoped<ICatalogContract, CatalogContract>();
+        services.AddScoped<ICustomersContract, CustomersContract>();
+        services.AddScoped<ISalesContract, SalesContract>();
+        services.AddScoped<IPaymentsContract, PaymentsContract>();
         services.AddScoped<
             Cluckwork.Application.Modules.Commerce.Contracts.IEggUnitConversionLookup,
             Cluckwork.Application.Modules.Commerce.Catalog.EggUnitConversionLookup>();

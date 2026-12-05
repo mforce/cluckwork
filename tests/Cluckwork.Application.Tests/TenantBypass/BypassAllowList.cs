@@ -61,22 +61,29 @@ internal static class BypassAllowList
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.RefreshAsync(string refreshToken, CancellationToken ct, Guid? expectedAccountId)",
-            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.Refresh.cs",
-            Hash = "146f491a",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.RefreshTokenRotation.RefreshAsync(string refreshToken, CancellationToken ct, Guid? expectedAccountId)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/RefreshTokenRotation.cs",
+            Hash = "b3299bc4",
             Justification = "Refresh-token rotation reads the account to verify it is active; scoped to the token's account id, IgnoreQueryFilters because TenantContext may be unresolved during the auth handshake. #1443 widens the session-cap check to TwoFactorCredentials.SecondFactorsOf, which does not touch the account bypass.",
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.CompleteSecondFactorCoreAsync(string challenge, SecondFactorInput input, CancellationToken ct)",
-            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.SecondFactor.cs",
-            Hash = "92961218",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.FactorSignIn.CompleteSecondFactorCoreAsync(string challenge, SecondFactorInput input, CancellationToken ct)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/FactorSignIn.cs",
+            Hash = "4312cb73",
             Justification = "The login code step reads the challenge's account through AccountStateAsync to refuse a suspended farm (#579); scoped to the challenge's account id (#1278, #1285).",
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.AccountStateAsync(Guid accountId, CancellationToken ct)",
-            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.SecondFactor.cs",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.FactorSignIn.PasskeyLoginCoreAsync(Guid ceremony, string credentialJson, string? farmCode, string requestHost, CancellationToken ct)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/FactorSignIn.cs",
+            Hash = "e3f2ae70",
+            Justification = "Anonymous passkey sign-in checks the active farm through AccountStateAsync, using the account id on the credential's stored owner row.",
+        },
+        new()
+        {
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.FactorSignIn.AccountStateAsync(Guid accountId, CancellationToken ct)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/FactorSignIn.cs",
             Hash = "93c69f15",
             Justification = "The sign-in finishes' suspended-farm read, the read refresh uses, which also reads the farm's code that passkey sign-in hands back: by the account id the challenge or the passkey's row names, IgnoreQueryFilters because the code step and passkey sign-in are anonymous and TenantContext is unresolved (#1278, #1285).",
         },
@@ -84,15 +91,15 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.UserRowLock.TakeAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/UserRowLock.cs",
-            Hash = "907d1c00",
+            Hash = "812436b1",
             Justification = "Raw-SQL user-row lock (SELECT 1 ... FOR NO KEY UPDATE) that every two-factor write takes first (#1274 \"Locks\"); filtered by Id AND AccountId, so it can lock only that farm's row, and it loads no entity.",
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.UserRowLock.LoadLockedAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct)",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.UserRowLock.LoadLockedAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct, int? expectedEpoch)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/UserRowLock.cs",
-            Hash = "aa84dcec",
-            Justification = "Takes TakeAsync's user-row lock, then loads that user by Id AND AccountId and reloads it, for the two-factor and passkey owners (#1274 \"Locks\", #1284).",
+            Hash = "5b76d8a1",
+            Justification = "Takes TakeAsync's user-row lock, then loads that user by Id AND AccountId and refreshes pretracked state under that lock, for the two-factor and passkey owners (#1274 \"Locks\", #1284).",
         },
         new()
         {
@@ -103,8 +110,8 @@ internal static class BypassAllowList
         },
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.IdentityProvider.ExecuteLineageFenceAsync(string currentHash, string[] ancestorHashes, Guid rootUserId, Guid rootAccountId, int rootIssuedEpoch, DateTimeOffset now, string rotatedStamp, CancellationToken ct)",
-            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/IdentityProvider.Logout.cs",
+            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.SessionLogout.ExecuteLineageFenceAsync(string currentHash, string[] ancestorHashes, Guid rootUserId, Guid rootAccountId, int rootIssuedEpoch, DateTimeOffset now, string rotatedStamp, CancellationToken ct)",
+            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/SessionLogout.cs",
             Hash = "82fdf44e",
             Justification = "Low-level raw-SQL data-modifying CTE for logout lineage fencing. Both refresh-token UPDATE arms are explicitly constrained by UserId, AccountId, and IssuedEpoch; the dedicated atomic-logout CTE guard pins both arms and the builder-to-RelationalCommand execution seam.",
         },

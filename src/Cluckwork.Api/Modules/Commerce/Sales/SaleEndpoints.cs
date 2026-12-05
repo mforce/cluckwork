@@ -80,7 +80,7 @@ public static class SaleEndpoints
 
     private static async Task<IResult> CreateSalesOrder(
         CreateSalesOrderRequest request,
-        ICommerceModule commerce,
+        ISalesContract sales,
         IValidator<CreateSalesOrderCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -92,7 +92,7 @@ public static class SaleEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await commerce.CreateSalesOrderAsync(command, tenant.AccountId, ct);
+        var result = await sales.CreateSalesOrderAsync(command, tenant.AccountId, ct);
         if (result.IsSuccess)
             return Results.Created($"/api/v1/sales/{result.Value}", new { Id = result.Value });
         return result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal)
@@ -103,7 +103,7 @@ public static class SaleEndpoints
     private static async Task<IResult> AddOrderItem(
         Guid id,
         AddOrderItemRequest request,
-        ICommerceModule commerce,
+        ISalesContract sales,
         IValidator<AddOrderItemCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -118,7 +118,7 @@ public static class SaleEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await commerce.AddOrderItemAsync(command, tenant.AccountId, ct);
+        var result = await sales.AddOrderItemAsync(command, tenant.AccountId, ct);
         if (result.IsSuccess)
             return Results.Created($"/api/v1/sales/{id}", new { OrderId = id, ItemId = result.Value });
         if (result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal))
@@ -142,7 +142,7 @@ public static class SaleEndpoints
         Guid id,
         Guid itemId,
         UpdateOrderItemRequest request,
-        ICommerceModule commerce,
+        ISalesContract sales,
         IValidator<UpdateOrderItemCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -154,31 +154,31 @@ public static class SaleEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await commerce.UpdateOrderItemAsync(command, ct);
+        var result = await sales.UpdateOrderItemAsync(command, ct);
         return result.IsSuccess ? Results.NoContent() : MapItemMutationFailure(result.Error);
     }
 
     private static async Task<IResult> RemoveOrderItem(
         Guid id,
         Guid itemId,
-        ICommerceModule commerce,
+        ISalesContract sales,
         TenantContext tenant,
         CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
-        var result = await commerce.RemoveOrderItemAsync(id, itemId, ct);
+        var result = await sales.RemoveOrderItemAsync(id, itemId, ct);
         return result.IsSuccess ? Results.NoContent() : MapItemMutationFailure(result.Error);
     }
 
     private static async Task<IResult> CancelSalesOrder(
         Guid id,
-        ICommerceModule commerce,
+        ISalesContract sales,
         TenantContext tenant,
         CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
 
-        var result = await commerce.CancelSalesOrderAsync(id, ct);
+        var result = await sales.CancelSalesOrderAsync(id, ct);
         if (result.IsSuccess) return Results.NoContent();
         if (result.Error.Code.EndsWith(".NotFound", StringComparison.Ordinal))
             return Results.NotFound();
@@ -188,16 +188,16 @@ public static class SaleEndpoints
     }
 
     private static async Task<IResult> GetSalesOrder(
-        Guid id, ICommerceModule commerce, IEggGradeLookup grades, IInsightsModule audit,
+        Guid id, ISalesContract sales, ICustomersContract customers, IPaymentsContract payments, IEggGradeLookup grades, IInsightsModule audit,
         IAuthorizationService authorization, ClaimsPrincipal caller,
         TenantContext tenant, CancellationToken ct)
     {
         if (!tenant.IsResolved) return Results.Unauthorized();
-        var order = await commerce.GetSalesOrderAsync(id, ct);
+        var order = await sales.GetSalesOrderAsync(id, ct);
         if (order is null) return Results.NotFound();
-        var provenance = await audit.GetProvenanceAsync(ICommerceModule.SalesOrderAuditEntityType, [id], ct);
+        var provenance = await audit.GetProvenanceAsync(ISalesContract.SalesOrderAuditEntityType, [id], ct);
         // Detail and list must answer identically (#512): same read, one id.
-        var customer = (await commerce.GetCustomerNamesAsync([order.CustomerId], ct))
+        var customer = (await customers.GetCustomerNamesAsync([order.CustomerId], ct))
             .GetValueOrDefault(order.CustomerId);
         // #769 — same figure, same tier, same NULL-off-Confirmed rule as the
         // list. Leaving this null while the list carries it would make the two
@@ -205,7 +205,7 @@ public static class SaleEndpoints
         long? outstanding = null;
         if (order.Status == SalesOrderStatus.Confirmed && await MaySeeMoneyAsync(authorization, caller))
             outstanding = order.TotalAmount.MinorUnits
-                - await commerce.SumNonVoidedPaymentsAsync(id, ct);
+                - await payments.SumNonVoidedPaymentsAsync(id, ct);
         var gradeNames = await grades.GetDisplayNamesAsync(order.Items.Select(i => i.EggGradeId).Distinct().ToList(), ct);
         return Results.Ok(ToResponse(
             order, provenance.GetValueOrDefault(id), gradeNames, customer, outstanding));
@@ -233,7 +233,7 @@ public static class SaleEndpoints
         (await authorization.AuthorizeAsync(caller, AuthPolicies.SalesAccess)).Succeeded;
 
     private static async Task<IResult> ListSalesOrders(
-        ICommerceModule commerce,
+        ISalesContract sales, ICustomersContract customers,
         IEggGradeLookup grades,
         IInsightsModule audit,
         IAuthorizationService authorization, ClaimsPrincipal caller,
@@ -275,16 +275,16 @@ public static class SaleEndpoints
             : unpaid == true ? SettlementScope.UnpaidOnly
             : SettlementScope.Visible;
 
-        var list = await commerce.ListSalesOrdersAsync(
+        var list = await sales.ListSalesOrdersAsync(
             new SalesOrderListFilter(statusFilter, customerId, from, to, settlement),
             take, skip, ct);
         var provenance = await audit.GetProvenanceAsync(
-            ICommerceModule.SalesOrderAuditEntityType, list.Select(r => r.Order.Id).ToList(), ct);
+            ISalesContract.SalesOrderAuditEntityType, list.Select(r => r.Order.Id).ToList(), ct);
         // #512 T048 — one scoped bulk customer read for the page, not one per
         // order. A missing key means the customer left this tenant, which the
         // tenant filter makes unreachable on a scoped route; the row then carries
         // a null name rather than an identifier fragment.
-        var names = await commerce.GetCustomerNamesAsync(
+        var names = await customers.GetCustomerNamesAsync(
             list.Select(r => r.Order.CustomerId).ToList(), ct);
         var gradeNames = await grades.GetDisplayNamesAsync(
             list.SelectMany(r => r.Order.Items).Select(i => i.EggGradeId).Distinct().ToList(), ct);
@@ -314,7 +314,7 @@ public static class SaleEndpoints
     private static async Task<IResult> VoidSale(
         Guid id,
         VoidSaleRequest request,
-        ICommerceModule commerce,
+        ISalesContract sales,
         IValidator<VoidSaleCommand> validator,
         TenantContext tenant,
         CancellationToken ct)
@@ -327,7 +327,7 @@ public static class SaleEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await commerce.VoidSaleAsync(command, tenant.AccountId, ct);
+        var result = await sales.VoidSaleAsync(command, tenant.AccountId, ct);
         if (result.IsSuccess)
             return Results.Ok(result.Value);
 
@@ -347,7 +347,7 @@ public static class SaleEndpoints
     private static async Task<IResult> ConfirmSale(
         Guid id,
         ConfirmSaleRequest? request,
-        ICommerceModule commerce,
+        ISalesContract sales,
         IValidator<ConfirmSaleCommand> validator,
         TenantContext tenant,
         ICurrentUser currentUser,
@@ -362,7 +362,7 @@ public static class SaleEndpoints
         if (!validation.IsValid)
             return ValidationResponse.Problem(validation);
 
-        var result = await commerce.ConfirmSaleAsync(
+        var result = await sales.ConfirmSaleAsync(
             command, tenant.AccountId, currentUser.UserId, ct);
 
         // TenantMismatch is surfaced as NotFound to avoid revealing that the
@@ -393,70 +393,3 @@ public static class SaleEndpoints
         return Results.Ok(result.Value);
     }
 }
-
-// CurrencyMinorUnit included so clients render non-2-decimal currencies (JPY,
-// KWD) correctly instead of assuming cents.
-public sealed record SalesOrderResponse(
-    Guid Id, Guid CustomerId, string ReferenceNumber, DateOnly OrderDate, string Status,
-    long TotalMinorUnits, string CurrencyCode, int CurrencyMinorUnit,
-    string? VoidReason,
-    IReadOnlyList<SalesOrderItemResponse> Items,
-    // #494 provenance, derived from the audit trail: null together for a
-    // record created before that shipped (no backfill).
-    string? CreatedByEmail, DateTimeOffset? CreatedAtUtc,
-    string? LastChangedByEmail, DateTimeOffset? LastChangedAtUtc,
-    // #494 — when the order was confirmed, i.e. when its stock was allocated.
-    // Carried separately because a self-confirm is excluded from LastChanged*.
-    DateTimeOffset? MadeOfficialAtUtc,
-    // #512 US4 — the customer's CURRENT name, additive, so a sales list row reads
-    // as a customer rather than an id. Null only when the customer is outside the
-    // caller's tenant.
-    string? CustomerName = null,
-    // #721 — why this order was sold below list. Both NULL on an order confirmed
-    // before that shipped (no backfill), which reads as "not recorded", never as
-    // "no discount". The code is the enum MEMBER NAME; the SPA renders it
-    // through i18n/enums.ts and never displays it raw.
-    string? DiscountReasonCode = null, string? DiscountReasonNote = null,
-    // #769 — what this order still owes: confirmed total − non-voided
-    // payments. NULL means the figure does not exist for this row, and it has
-    // exactly two causes: the order is not Confirmed (payments attach to
-    // confirmed orders only, so a 0 would read as settled), or the caller is
-    // outside the money tier — for whom the repository never queries Payments
-    // at all. One field, never a paid companion: paid is total − outstanding,
-    // so there is no second number to drift.
-    long? OutstandingMinorUnits = null);
-
-public sealed record CreateSalesOrderRequest(Guid CustomerId, DateOnly OrderDate);
-
-public sealed record VoidSaleRequest(string Reason);
-
-// Optional on purpose: every existing caller POSTs /confirm with no body at all.
-// See the `.Accepts` call on the route for why the wildcard content type there
-// is what makes that keep working.
-public sealed record ConfirmSaleRequest(
-    string? DiscountReasonCode = null, string? DiscountReasonNote = null);
-
-public sealed record AddOrderItemRequest(
-    Guid ProductId, int Quantity, string? Unit, long? UnitPriceMinorUnits,
-    int? ExpectedEggsPerUnit = null, long? ExpectedListUnitPriceMinorUnits = null,
-    bool ExpectedListPriceIsUnset = false);
-
-public sealed record UpdateOrderItemRequest(int Quantity, long UnitPriceMinorUnits);
-
-// Quantity is selling units; QuantityBase is individual eggs (Quantity ×
-// BaseUnitFactor, snapshotted at line creation — spec §10.5/§9.7).
-public sealed record SalesOrderItemResponse(
-    Guid Id, Guid ProductId, Guid EggGradeId, string EggGradeName, string Unit, int BaseUnitFactor,
-    int Quantity, int QuantityBase,
-    long UnitPriceMinorUnits, string CurrencyCode, int CurrencyMinorUnit,
-    // #720 — the list price this line was sold against, in the SAME currency
-    // and minor unit as UnitPriceMinorUnits above. NULL is one of three
-    // states, and ListPriceBasis below is what names which; read surfaces
-    // render it as text, never as 0.
-    long? ListUnitPriceMinorUnits,
-    // #773 — WHY ListUnitPriceMinorUnits is what it is, as the enum MEMBER
-    // NAME, like DiscountReasonCode (#721). Required and never defaulted: the
-    // domain decides the value and its basis in one expression so they cannot
-    // disagree (AddOrderItemHandler.cs:142), and a default here would be the
-    // one place they could. The SPA renders it through i18n/enums.ts, never raw.
-    string ListPriceBasis);

@@ -15,7 +15,7 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // use, commit refused outcomes too, and answer 400/429.
 internal sealed class SecondFactorProof(
     AppDbContext db,
-    ITwoFactorCredentials twoFactor,
+    SecondFactorVerifier factorVerifier,
     IPasskeyCredentials passkeys,
     AuthSecurityEventLogger securityEvents)
 {
@@ -53,7 +53,7 @@ internal sealed class SecondFactorProof(
                     passkey.CredentialJson, ExpectedCredentialId: null, passkey.RequestHost)
                 : parsedCode!;
 
-            var outcome = await twoFactor.VerifyAsync(accountId, user.Id, proof, binding, token);
+            var outcome = await factorVerifier.VerifyAsync(accountId, user.Id, proof, binding, token);
             Result<T> result;
             if (outcome is FactorOutcome.Accepted accepted)
             {

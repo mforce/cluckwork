@@ -23,7 +23,7 @@ namespace Cluckwork.Api.IntegrationTests;
 //
 // Deliberately narrow in scope, matching what the tests it supplements actually
 // covered: the CLI command boundary, not the full call graph down through
-// FirstRunAdminService/AdminRecoveryService/IdentityProvider. Widening further
+// FirstRunAdminService and AdminRecoveryService into account creation and password reset. Widening further
 // would mean parsing C# rather than grepping it, which is a different, heavier
 // tool for a marginal gain here — TemporaryPassword.Generate() and its callers
 // pass the raw string as a parameter, never format it into a log template

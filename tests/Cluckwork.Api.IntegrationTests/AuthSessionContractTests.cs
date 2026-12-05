@@ -13,7 +13,7 @@ using SetCookie = Microsoft.Net.Http.Headers.SetCookieHeaderValue;
 namespace Cluckwork.Api.IntegrationTests;
 
 // #857 — two things the auth endpoints decide themselves rather than through
-// IIdentityProvider, which no suite pinned. The refresh cookie's lifetime comes
+// IAuthSessionContract. The refresh cookie's lifetime comes
 // from Jwt:RefreshTokenDays, and the unknown-farm and suspended-farm login
 // branches log their own LoginFailed event before any credential is checked.
 [Collection(SecurityEventLoggingCollection.Name)]
