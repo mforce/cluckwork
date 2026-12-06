@@ -27,6 +27,7 @@
 
 import { expect, test } from "../src/fixtures";
 import type { Page } from "@playwright/test";
+import { assertBuildSha } from "../src/build-sha";
 import { BASE_URL } from "../src/env";
 import { tEn } from "../src/i18n";
 
@@ -52,6 +53,20 @@ function cspViolations(page: Page): string[] {
   });
   return seen;
 }
+
+test("the served SPA stamp matches the checkout and capture rejects stale or missing stamps", async ({ page }) => {
+  const expectedSha = process.env.GITHUB_SHA;
+  test.skip(!expectedSha && process.env.GITHUB_ACTIONS !== "true", "requires a stamped build and GITHUB_SHA");
+  if (!expectedSha) throw new Error("GITHUB_SHA is required in GitHub Actions");
+
+  await page.goto(`${BASE_URL}/login`);
+  await assertBuildSha(page, expectedSha);
+  const root = page.locator("#root");
+  await root.evaluate((node) => node.setAttribute("data-build-sha", "stale-build"));
+  await expect(assertBuildSha(page, expectedSha)).rejects.toThrow(/Received:.*stale-build/);
+  await root.evaluate((node) => node.removeAttribute("data-build-sha"));
+  await expect(assertBuildSha(page, expectedSha)).rejects.toThrow(/Received:.*<missing>/);
+});
 
 test.describe("CSP nonce (#873)", () => {
   test("the page's nonce is its own response's, and nothing is CSP-refused", async ({ page }) => {

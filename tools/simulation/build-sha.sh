@@ -4,8 +4,10 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 tracked="$(git status --porcelain --untracked-files=no)"
-backend="$(git ls-files --others --exclude-standard -- src/ \
-  Directory.Build.props Directory.Build.targets Directory.Packages.props global.json NuGet.Config NuGet.config nuget.config .dockerignore)"
+backend="$(git ls-files --others -- src/ \
+  Directory.Build.props Directory.Build.targets Directory.Packages.props global.json NuGet.Config NuGet.config nuget.config .dockerignore \
+  ':(top,exclude,glob)src/**/bin/**' ':(top,exclude,glob)src/**/obj/**' \
+  ':(top,exclude,glob)src/**/.vs/**' ':(top,exclude,glob)src/**/*.tsbuildinfo')"
 
 # Exclude generated web outputs and the local .env file as .dockerignore does.
 frontend="$(git ls-files --others -- web/ \

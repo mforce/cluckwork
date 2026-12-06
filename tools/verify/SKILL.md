@@ -61,7 +61,9 @@ ls tools/simulation/.sim-cast.json tools/simulation/.env.sim                    
 
 Use [`capture.sh`](capture.sh) for screenshots. It checks the running SPA's build SHA against
 the committed checkout before each frame. If the stamp is missing or different, coordinate
-a reset from the intended checkout before retrying.
+a reset from the intended checkout before retrying. When driving manually, compare
+`#root`'s `data-build-sha` in the browser with `git rev-parse HEAD`. This checks the
+compiled SPA only.
 
 ## Drive
 
@@ -138,7 +140,7 @@ tools/verify/capture.sh 888-after /daily-entry readme
 tools/verify/capture.sh 888      /daily-entry readme before   # on a stack built from main
 ```
 
-Capture reads the running stack. It publishes frames only when all four checks pass.
+Capture reads the running stack. It publishes frames only after all four captures pass.
 A missing or mismatched stamp leaves no frames for the attempted prefix, even if that
 prefix had frames from a prior run. One `401 (Unauthorized)` resource error per run is
 the sign-in page's session probe on a fresh browser context. Report other errors.

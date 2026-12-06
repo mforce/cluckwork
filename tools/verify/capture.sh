@@ -34,7 +34,6 @@ root="$(git rev-parse --show-toplevel)"
 expected_sha="$(bash "$root/tools/simulation/build-sha.sh")"
 [[ -n "$expected_sha" ]] || { echo "capture requires clean source at a committed SHA" >&2; exit 1; }
 ui="$root/tools/simulation/ui"
-spec="$ui/specs-screenshots/verify-capture-$slug-screenshots.spec.ts"
 
 [ -f "$root/tools/simulation/.sim-cast.json" ] || { echo "no .sim-cast.json in $root: run tools/simulation/bootstrap.sh" >&2; exit 1; }
 curl -fsS -o /dev/null http://127.0.0.1:8081/health/ready || { echo "stack not ready on 127.0.0.1:8081" >&2; exit 1; }
@@ -42,11 +41,14 @@ curl -fsS -o /dev/null http://127.0.0.1:8081/health/ready || { echo "stack not r
 
 mkdir -p "$out"
 staged="$(mktemp -d "$out/.capture.XXXXXXXX")"
+spec_name="verify-capture-$slug-${staged##*.}-screenshots.spec.ts"
+spec="$ui/specs-screenshots/$spec_name"
 cleanup() { rm -f "$spec"; rm -r "$staged"; }
 trap cleanup EXIT
 
 cat > "$spec" <<EOF
-import { expect, test } from "../src/fixtures";
+import { test } from "../src/fixtures";
+import { assertBuildSha } from "../src/build-sha";
 import { owner, readmeFarmOwner } from "../src/cast";
 
 const OUT = "$staged/";
@@ -69,10 +71,7 @@ test.describe("verify capture $slug", () => {
       await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
       await page.waitForTimeout(800);
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-      await expect.poll(
-        () => page.evaluate(() => document.querySelector("#root")?.getAttribute("data-build-sha") ?? "<missing>"),
-        { message: "Served SPA build SHA must match the capture checkout" },
-      ).toBe(EXPECTED_SHA);
+      await assertBuildSha(page, EXPECTED_SHA);
       await page.screenshot({ path: \`\${OUT}$prefix-\${w}-\${theme}.png\`, animations: "disabled" });
       if (errors.length) console.log(\`[console errors at \${w} \${theme}] \` + errors.join(" | "));
     });
@@ -81,13 +80,16 @@ test.describe("verify capture $slug", () => {
 EOF
 
 set +e
-(cd "$ui" && npx playwright test --config playwright.screenshots.config.ts --grep "verify-capture" --project=chromium) 2>&1 |
+(cd "$ui" && npx playwright test --config playwright.screenshots.config.ts --project=chromium "/\/specs-screenshots\/${spec_name//./[.]}$/") 2>&1 |
   grep -E "passed|failed|console errors|Error|Expected:|Received:"
 status=${PIPESTATUS[0]}
 set -e
 [ "$status" -eq 0 ] || { echo "playwright exited $status" >&2; exit "$status"; }
+files=()
 for frame in "${frames[@]}"; do
-  [ -s "$staged/$frame" ] || { echo "missing evidence: $frame" >&2; exit 1; }
+  file="$staged/$frame"
+  [ -s "$file" ] || { echo "missing evidence: $frame" >&2; exit 1; }
+  files+=("$file")
 done
-mv -- "$staged/"*.png "$out/"
+mv -- "${files[@]}" "$out/"
 ls -1 "$out"
