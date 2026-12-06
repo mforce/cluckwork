@@ -18,7 +18,7 @@ public sealed partial class SimulationDataSeeder
     // opening lot per item); the adjustment by "does the lot already carry a
     // correction movement"; usage/expense rows by the (flock/item, date) or
     // Description natural key this seeder controls, same convention as
-    // SeedFlockHistoryAsync's natural-key skip and FindOrderAsync in the ProductionHistory and Sales partials.
+    // SeedFlockHistoryAsync's natural-key skip and FindOrderAsync in SimulationEggHistorySeed and SimulationSalesSeed.
 
     private static readonly (string Name, string Category, string Unit, long DefaultUnitCostMinorUnits)[]
         InventoryItemsWanted =
@@ -249,7 +249,7 @@ public sealed partial class SimulationDataSeeder
             for (var d = 1; d <= FeedUsageDays; d++)
             {
                 // Day 1+ past, matching the daily-entry-history convention
-                // in the ProductionHistory partial (day-of-anchor could spuriously read as "future"
+                // in SimulationEggHistorySeed (day-of-anchor could spuriously read as "future"
                 // against the farm's own, timezone-skewed today).
                 var date = today.AddDays(-d);
                 if (await inventoryFixture.FeedUsageExistsAsync(flockId, feedItemId, date, ct)) continue;

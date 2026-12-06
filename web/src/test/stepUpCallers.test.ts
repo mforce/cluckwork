@@ -2,9 +2,9 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   applyActionExclusions,
-  assertStepUpPasskeyCallers,
+  actionInventory,
+  callerInventory,
   isProductionSource,
-  listPasskeysCallers,
   productionAssertStepUpPasskeyCallers,
   productionListPasskeysCallers,
   productionStartStepUpPasskeyCallers,
@@ -14,14 +14,36 @@ import {
   productionStepUpProofCallers,
   productionStepUpProofCoreCallers,
   productionStepUpUses,
-  startStepUpPasskeyCallers,
-  stepUpActions,
-  stepUpDialogCallers,
-  stepUpPasskeyCallers,
-  stepUpProofCallers,
-  stepUpProofCoreCallers,
-  stepUpUses,
 } from "./stepUpCallers";
+
+import { openReferences, SRC, type ReferenceProject } from "./references";
+
+const modules = {
+  [resolve(SRC, "api/session.ts")]: "export function stepUp() {}",
+  [resolve(SRC, "api/client.ts")]: 'export { stepUp } from "./session";',
+  [resolve(SRC, "api/cluckwork/passkeys.ts")]: "export function listPasskeys() {} export function startStepUpPasskey() {}",
+  [resolve(SRC, "api/cluckwork.ts")]: 'export * from "./cluckwork/passkeys";',
+  [resolve(SRC, "auth/passkey.ts")]: "export function assertStepUpPasskey() {}",
+  [resolve(SRC, "components/useStepUpProof.ts")]: "function useStepUpProofCore() {} export function useStepUpProof() {} export function useStepUpPasskey() {}",
+  [resolve(SRC, "components/useStepUpDialog.ts")]: "export function useStepUpDialog<T>(_value?: T) {}",
+};
+function fixture<T>(files: Record<string, string>, check: (project: ReferenceProject) => T) {
+  const project = openReferences({ ...modules, ...files });
+  try { return check(project); } finally { project.close(); }
+}
+
+const callers = (target: Parameters<typeof callerInventory>[2]) => (source: string, file: string) =>
+  fixture({ [file]: source }, (project) => callerInventory(project, [file], target));
+const stepUpActions = (source: string, file: string) =>
+  fixture({ [file]: source }, (project) => actionInventory(project, file));
+const stepUpUses = callers("stepUp");
+const assertStepUpPasskeyCallers = callers("assertStepUpPasskey");
+const startStepUpPasskeyCallers = callers("startStepUpPasskey");
+const stepUpDialogCallers = callers("useStepUpDialog");
+const stepUpPasskeyCallers = callers("useStepUpPasskey");
+const stepUpProofCallers = callers("useStepUpProof");
+const stepUpProofCoreCallers = callers("useStepUpProofCore");
+const listPasskeysCallers = callers("listPasskeys");
 
 // #1279 — the walk's own behaviour, pinned against synthetic sources, so a
 // caller written in a shape the real tree lacks today is still found, and any
@@ -33,6 +55,34 @@ const flagged = (source: string) => uses(source).violations.length;
 
 const DIRECT = 'import { stepUp } from "../../api/client";\n';
 const NAMESPACE = 'import * as api from "../../api/client";\n';
+
+describe("runtime and erased step-up references", () => {
+  const dialogImport = 'import { useStepUpDialog } from "../../components/useStepUpDialog";';
+
+  it("rejects a runtime instantiation used as a value", () => {
+    const source = dialogImport + '\nexport const special = useStepUpDialog<{ kind: "reset" }>;';
+    expect(stepUpDialogCallers(source, FILE).violations).toHaveLength(1);
+  });
+
+  it("finds the call evaluated by a class extends clause", () => {
+    expect(uses(DIRECT + 'function make() { return class Extra extends (stepUp({ password: "" }), Object) {}; }'))
+      .toEqual({ sites: ["make"], violations: [] });
+  });
+
+  it("allows a namespace type query", () => {
+    expect(uses(NAMESPACE + "export type Api = typeof api;")).toEqual({ sites: [], violations: [] });
+  });
+
+  it("allows a type query on a destructured action", () => {
+    const result = stepUpActions("function f(proof: { prove(): void }) { const { prove } = proof; type Action = typeof prove; }", FILE);
+    expect(result).toEqual({ sites: [], assertPasskeySites: [], violations: [] });
+  });
+
+  it("allows a generic hook type query in a type argument", () => {
+    expect(stepUpDialogCallers(dialogImport + "\nexport type Hook<T> = ReturnType<typeof useStepUpDialog<T>>;", FILE))
+      .toEqual({ sites: [], violations: [] });
+  });
+});
 
 describe("stepUpUses: calls", () => {
   it.each([
@@ -73,6 +123,7 @@ describe("stepUpUses: every other use is a violation", () => {
     ["a non-null call", `${DIRECT}stepUp!({ password: "" });`],
     ["a sequence call", `${DIRECT}(0, stepUp)({ password: "" });`],
     ["a namespace destructured", `${NAMESPACE}const { stepUp } = api;`],
+    ["an import-equals namespace passed on", 'import api = require("../../api/client"); run(api);'],
     ["a namespace passed on", `${NAMESPACE}run(api);`],
     ["a computed namespace member", `${NAMESPACE}const name = "stepUp";\napi[name]({ password: "" });`],
     ["a namespace member read, not called", `${NAMESPACE}export const prove = api.stepUp;`],
@@ -129,7 +180,6 @@ describe("isProductionSource", () => {
 
 describe("productionStepUpUses", () => {
   // #1443 — one production stepUp() call site in the entire SPA.
-  // Cold AST walk over 278 production files measured 1,085 ms under idle V8 coverage (3,093 ms under full-suite load); 20s gives headroom on slower CI runners.
   it("has useStepUpProof.prove as the single production stepUp() call site and no violations", () => {
     const { sites: found, violations } = productionStepUpUses();
 
@@ -170,7 +220,6 @@ describe("stepUpProofCallers", () => {
     )).toEqual({ sites: ["sneak"], violations: [] });
   });
 
-  // Cold walk when run in isolation with -t; see productionStepUpUses timeout note above.
   it("pins every production step-up hook and low-level passkey caller with no violations", () => {
     const startPasskey = productionStartStepUpPasskeyCallers();
     expect(startPasskey.violations).toEqual([]);
@@ -223,7 +272,16 @@ describe("stepUpProofCallers", () => {
     )).toEqual({ sites: ["DirectStartPage"], violations: [] });
   }, 20_000);
 
-  // Cold walk when run in isolation with -t; see productionStepUpUses timeout note above.
+  it.each([
+    "({ prove: run } = proof)",
+    "({ nested: { assertPasskey: run } } = proof)",
+    "({ [key]: run } = proof)",
+    "for ({ prove: run } of proofs) run()",
+  ])("refuses assigning an action to an existing variable through %s", (assignment) => {
+    const { violations } = stepUpActions(`function f() { let run; ${assignment}; }`, CALLER_FILE);
+    expect(violations).toHaveLength(1);
+  });
+
   it("walks every .prove( and .assertPasskey( action keyed by file:function, supports EXCLUDED, and pins the exact production list", () => {
     const relFake = "routes/users/useFake.ts";
     const propPassed = stepUpActions(
@@ -357,4 +415,26 @@ describe("stepUpProofCallers", () => {
       resolve(process.cwd(), "src/routes/SneakPage.tsx"),
     ).violations).toHaveLength(1);
   }, 20_000);
+});
+
+describe("references across modules", () => {
+  it.each([
+    ["import-equals", 'import * as api from "../../api/session"; import x = api.stepUp; function actual() { x(); }'],
+    ["import-equals of a direct binding", 'import { stepUp } from "../../api/session"; import x = stepUp; function actual() { x(); }'],
+    ["namespace import-equals", 'import api = require("../../api/session"); function actual() { api.stepUp(); }'],
+    ["renamed barrel", 'import { s } from "./barrel"; function actual() { s(); }'],
+    ["explicit .js edge", 'import { stepUp } from "../../api/session.js"; function actual() { stepUp(); }'],
+  ])("finds the downstream call through %s", (_, source) => {
+    const files = {
+      [FILE]: source + '\nimport { stepUp as unrelated } from "./decoy"; function other() { unrelated(); }',
+      [resolve(SRC, "routes/users/barrel.ts")]: 'export { stepUp as s } from "../../api/session";',
+      [resolve(SRC, "routes/users/decoy.ts")]: "export function stepUp() {}",
+    };
+    expect(fixture(files, (project) => callerInventory(project, [FILE], "stepUp")).sites).toEqual(["actual"]);
+  });
+
+  it("reports only the tracked static template import", () => {
+    const result = uses("async function f() { await import(`./elsewhere`);\n await import(`../../api/session.js`); }");
+    expect(result.violations).toEqual(["routes/users/useFake.ts:2: dynamic import of a possible tracked module"]);
+  });
 });

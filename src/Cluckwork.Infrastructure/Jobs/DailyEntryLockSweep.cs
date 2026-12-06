@@ -80,7 +80,7 @@ public sealed class DailyEntryLockSweep(
         using var scope = scopeFactory.CreateScope();
         var tenant = scope.ServiceProvider.GetRequiredService<TenantContext>();
         tenant.Resolve(accountId);
-        var eggs = scope.ServiceProvider.GetRequiredService<IEggOperationsModule>();
+        var eggs = scope.ServiceProvider.GetRequiredService<IDailyEntriesContract>();
         var clock = scope.ServiceProvider.GetRequiredService<IClock>();
 
         // Strictly OLDER than 7 days: an entry exactly 7 days old keeps its
