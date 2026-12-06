@@ -11,7 +11,7 @@ Rules for the React SPA. The root [`AGENTS.md`](../AGENTS.md) applies too.
 
 ## Glossary
 
-- Every `specs/product/GLOSSARY.md` term needs an in-app glossary entry (`glossary<Key>Term` and `Def` in en, es and tl, in `helpGlossary.ts`) or a `SPEC_ONLY` row in `glossaryCoverage.ts` whose reason says why users never meet it. To clear a `NOT_YET` row, add the entry, delete the row and lower the pinned count.
+- Give a term a `SPEC_ONLY` entry only when users never meet it, and explain why.
 
 ## Data loading
 
