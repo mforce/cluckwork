@@ -62,10 +62,11 @@ test("the served SPA stamp matches the checkout and capture rejects stale or mis
   await page.goto(`${BASE_URL}/login`);
   await assertBuildSha(page, expectedSha);
   const root = page.locator("#root");
+  const negativeOptions = { timeout: 500 };
   await root.evaluate((node) => node.setAttribute("data-build-sha", "stale-build"));
-  await expect(assertBuildSha(page, expectedSha)).rejects.toThrow(/Received:.*stale-build/);
+  await expect(assertBuildSha(page, expectedSha, negativeOptions)).rejects.toThrow(/Received:.*stale-build/);
   await root.evaluate((node) => node.removeAttribute("data-build-sha"));
-  await expect(assertBuildSha(page, expectedSha)).rejects.toThrow(/Received:.*<missing>/);
+  await expect(assertBuildSha(page, expectedSha, negativeOptions)).rejects.toThrow(/Received:.*<missing>/);
 });
 
 test.describe("CSP nonce (#873)", () => {
