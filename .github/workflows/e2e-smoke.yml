@@ -203,7 +203,9 @@ jobs:
         run: |
           set -euo pipefail
           docker buildx create --driver docker-container --name e2e-builder --use
+          build_sha="$(bash tools/simulation/build-sha.sh)"
           docker buildx build \
+            --build-arg "VITE_BUILD_SHA=$build_sha" \
             --cache-from type=local,src=/tmp/.buildx-cache \
             --cache-to type=local,dest=/tmp/.buildx-cache-new,mode=max \
             --load -f src/Cluckwork.Api/Dockerfile -t cluckwork-sim-app:latest .

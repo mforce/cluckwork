@@ -5,7 +5,10 @@
 **/obj
 **/.vs
 web/node_modules
+web/lint/node_modules
 web/dist
+web/dev-dist
+web/coverage
 web/.vite
 **/*.tsbuildinfo
 .git

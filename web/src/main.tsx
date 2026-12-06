@@ -13,6 +13,9 @@ import "./styles.css";
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root element");
 
+const buildSha = import.meta.env.VITE_BUILD_SHA as string | undefined;
+if (buildSha) root.dataset.buildSha = buildSha;
+
 void i18nReady.then(() =>
   createRoot(root).render(
     <StrictMode>

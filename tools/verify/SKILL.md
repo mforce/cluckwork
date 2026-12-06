@@ -17,8 +17,8 @@ takes one convenient entry point is incomplete when the map lists others.
 
 ## Launch
 
-Run these in the repo root or in a worktree of the branch under review (the stack is built from the
-checkout you run this in, so a worktree at the PR head captures the PR head):
+Run these from the checkout you want to build. For screenshot evidence, start from a clean
+committed checkout.
 
 ```sh
 bash tools/simulation/bootstrap.sh            # once per checkout: writes .env.sim + .sim-cast.json (git-ignored)
@@ -51,17 +51,19 @@ is not.
 
 ## Doctor
 
-Run this before driving whenever anything looks off. All four answers must be yes.
+Check stack readiness before driving whenever anything looks off.
 
 ```sh
 sg docker -c 'docker ps --filter name=cluckwork-sim --format "{{.Names}} {{.Status}}"'   # app, db, redis healthy
 curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8081/health/ready              # 200
 ls tools/simulation/.sim-cast.json tools/simulation/.env.sim                              # both present in THIS checkout
-git rev-parse --short HEAD                                                                # the commit the image was built from is this checkout's HEAD
 ```
 
-The fourth line is the one people skip: a long-running stack serves the bytes it was built
-from, not the branch you are looking at. If the stack predates your head, reset.
+Use [`capture.sh`](capture.sh) for screenshots. It checks the running SPA's build SHA against
+the committed checkout before each frame. If the stamp is missing or different, coordinate
+a reset from the intended checkout before retrying. When driving manually, compare
+`#root`'s `data-build-sha` in the browser with `git rev-parse HEAD`. This checks the
+compiled SPA only.
 
 ## Drive
 
@@ -138,12 +140,10 @@ tools/verify/capture.sh 888-after /daily-entry readme
 tools/verify/capture.sh 888      /daily-entry readme before   # on a stack built from main
 ```
 
-It signs in as the named farm's owner, sets the theme through `data-theme`, captures the
-four frames into `/tmp/<slug>/`, prints any console errors it saw, and removes its
-throwaway spec. It reads the running stack; it never resets it. One `401 (Unauthorized)`
-resource error per run is the sign-in page's session probe on a fresh browser context,
-observed on every proof run against a healthy stack; anything else in that line is a
-finding to report.
+Capture reads the running stack. It publishes frames only after all four captures pass.
+A missing or mismatched stamp leaves no frames for the attempted prefix, even if that
+prefix had frames from a prior run. One `401 (Unauthorized)` resource error per run is
+the sign-in page's session probe on a fresh browser context. Report other errors.
 
 ## Cleanup
 
