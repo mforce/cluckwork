@@ -1,17 +1,14 @@
 # Cluckwork — Technical Specification (v1)
 
-**Companion to:** functional spec `specs.md` v4.2
-**Status:** initial technical design for Phase 1 build
-**Audience:** implementing developer(s) + AI coding agents
-**Name:** *Cluckwork* (working name; the system the functional spec calls "Egg Farm Manager" — the broader name reflects the planned pullet/broiler/meat/breeder modules)
-
-This document defines *how* the system in `specs.md` is built. It does not restate functional behavior; it references functional sections (e.g. §8.5, §10.9.1, §23) where the two interlock. Where the functional spec already made a decision (money as integer minor units, idempotency keys, `account_id` on every business table, daily-entry uniqueness, egg-lot `FOR UPDATE` + `version`), this document treats it as fixed and builds on it.
+Initial Phase 1 technical design for the [functional spec](../product/specs.md).
+This design records the original choices and subsequent amendments.
+Start with the [architecture guide](../../docs/architecture.md), [decision records](../../docs/decisions/README.md)
+and [contributor guide](../../CONTRIBUTING.md) for current implementation rules.
+The offline queue in §6 describes planned work.
 
 ---
 
 # 1. Key Decisions (read this first)
-
-These are the load-bearing choices. Everything else follows from them. Challenge these before reading further if you disagree.
 
 | # | Decision | Choice | Rationale |
 |---|---|---|---|
@@ -20,9 +17,9 @@ These are the load-bearing choices. Everything else follows from them. Challenge
 | KD-3 | Tenancy | **Multi-tenant on one shared database, row-level** | Several farms per self-hosted deployment since #530; SaaS later without a rewrite. Achieved via mandatory `account_id` scoping + global query filter (see §4) |
 | KD-4 | Offline | **Local-first for data capture only**; allocation/financial stay online | Daily entry must work in low-connectivity barns. Allocation needs server row locks and cannot be safely queued offline (see §6) |
 | KD-5 | Auth | **ASP.NET Core Identity + JWT (access + refresh)** behind an `IIdentityProvider` abstraction | Zero extra infra, free, self-hosted; abstraction preserves swap to Keycloak/Entra for SaaS (see §7) |
-| KD-6 | Frontend | **React + TypeScript PWA**, typed client generated from OpenAPI | Best offline/PWA + forms + charting ecosystem; OpenAPI codegen recovers end-to-end type safety (see §8) |
+| KD-6 | Frontend | **React + TypeScript PWA** with a typed JSON API client | Supports installable browser delivery for field workers (see §8) |
 | KD-7 | Mapping/validation | **Mapperly** (source-gen) + **FluentValidation** | Avoids MediatR/AutoMapper commercial licensing; compile-time-checked mapping |
-| KD-8 | Hosting reference | Docker Compose on homelab behind Traefik; cloud-portable | Matches existing infra; no cloud lock-in |
+| KD-8 | Hosting reference | One app image behind a TLS reverse proxy | Same-origin delivery keeps the SPA and API on the same version (see §13) |
 
 ---
 
@@ -76,10 +73,10 @@ tests/
   Cluckwork.Domain.Tests/         (pure unit)
   Cluckwork.Application.Tests/     (handler unit, in-memory ports)
   Cluckwork.Api.IntegrationTests/  (Testcontainers Postgres, full stack)
-frontend/
+web/
   (see §8)
 deploy/
-  docker-compose.yml  traefik/  .env.example
+  (see §13)
 ```
 
 ---
@@ -349,38 +346,34 @@ Maps to the functional permission matrix (§2.2–2.3):
 
 ## 8.1 Stack
 
-```text
-Framework:      React + TypeScript (Vite)
-Routing:        TanStack Router  (or React Router)
-Server state:   TanStack Query   (cache, retries, offline mutation persistence)
-Forms:          React Hook Form + Zod
-Local store:    IndexedDB via Dexie (offline cache + mutation queue)
-UI:             MUI (@mui/material), themed from the farm palette tokens in styles/tokens.css
-                (Tailwind CSS + shadcn/ui declined 2026-09-13; docs/decisions/674-ui-component-library.md)
-Charts:         Recharts (or visx for custom dashboard viz)
-API client:     generated from OpenAPI (Kiota or NSwag) → typed client + types
-PWA:            service worker (Workbox) for app shell + offline; Web App Manifest
-```
+The [web package manifest](../../web/package.json) lists the dependencies. The
+[lockfile](../../web/package-lock.json) fixes their resolved versions. Vite builds
+the React and TypeScript app. React Router handles navigation.
+[MUI](../../docs/decisions/674-ui-component-library.md) uses the farm palette from
+[the CSS tokens](../../web/src/styles/tokens.css).
 
-## 8.2 End-to-end type safety without Blazor
+## 8.2 Typed API client
 
-The main reason teams pick Blazor — sharing C# types across the wire — is recovered here by generating the TypeScript client + DTO types from the API's OpenAPI document on every build. A backend contract change that breaks the frontend becomes a **compile error**, not a runtime surprise. This is what makes React the stronger pick for this app rather than a tradeoff.
+The [fetch client](../../web/src/api/client.ts) handles authenticated requests and refresh.
+Feature [endpoint wrappers and their DTO types](../../web/src/api/cluckwork/)
+are handwritten. TypeScript checks consumers of these types. When an API response changes,
+update the affected TypeScript types and verify the HTTP behavior.
+The API exposes [OpenAPI in Development](../../src/Cluckwork.Api/Program.cs) for inspection.
 
 ## 8.3 Offline-first frontend specifics
 
-```text
-- Reads: render from IndexedDB cache first, sync in background (local-first read).
-- Writes (offline-capable forms): optimistic local write + enqueue (see §6.2).
-- The SAME Zod schema validates online and offline — single source of truth,
-  ideally generated/derived to mirror server FluentValidation rules.
-- Clear connectivity + per-record sync status UI (Pending / Synced / Needs review).
-- Online-only actions (sales, allocation) are disabled with an explanatory state
-  when offline — never silently queued.
-```
+The [Vite PWA configuration](../../web/vite.config.ts) defines service-worker caching.
+It caches static assets and leaves application data on the network. CI checks the
+[built worker's cache policy](../../web/scripts/verify-sw.mjs).
+For the planned daily-entry queue (§6), read cached data first and sync in the
+background. Show connectivity and the per-record status from §6.4. Use the same
+local validation online and offline. Keep allocation, financial confirmation and
+other shared-state mutations online (§6.1). Explain why these actions are
+unavailable when disconnected.
 
 ## 8.4 Mobile
 
-PWA (installable, offline, app-like) covers the field-worker daily-entry flow without an app-store release. A native shell (React Native / Capacitor) is a later option if push notifications or device hardware (barcode scan) become requirements — the React + TS core ports over.
+The PWA gives field workers an installable app without an app-store release.
 
 ---
 
@@ -418,21 +411,18 @@ When multiple API instances run (HA or SaaS later), a naive `BackgroundService` 
 
 # 11. Testing Strategy
 
-```text
-- Domain unit tests:       pure, fast, no I/O (money math, withdrawal logic, KPIs).
-- Application handler tests: in-memory ports, assert behavior + validation.
-- Integration tests:       Testcontainers real Postgres, full WebApplicationFactory
-                           stack; assert idempotency replay, concurrency 409s,
-                           and TENANT ISOLATION (required).
-- Contract:                OpenAPI doc is generated and diffed in CI to catch
-                           accidental breaking changes; frontend client regenerates
-                           from it.
-- Frontend:                component tests (Vitest + Testing Library); offline path
-                           tests that kill the network mid-flow and assert queue +
-                           resync + conflict handling.
-```
+Use the [contributor test commands](../../CONTRIBUTING.md#tests) for .NET and Vitest.
+The [CI workflow](../../.github/workflows/ci.yml) defines the test matrix and the
+SPA typecheck, lint, coverage and build steps. The
+[Playwright suite](../../tools/simulation/ui/README.md) exercises the served app.
 
-Critical-path tests that must exist before Phase 1 is "done": idempotent daily-entry resync, egg-lot allocation under concurrent confirmation, withdrawal-restricted lot cannot be sold, cross-tenant isolation.
+Use real Postgres for database integration tests (§5.4). Keep coverage for
+[daily-entry replay](../../tests/Cluckwork.Api.IntegrationTests/IdempotencyReplayTests.cs),
+[concurrent egg allocation](../../tests/Cluckwork.Api.IntegrationTests/EggLotConcurrencyTests.cs),
+[withdrawal restrictions](../../tests/Cluckwork.Api.IntegrationTests/WithdrawalRestrictedLotTests.cs)
+and [tenant isolation](../../tests/Cluckwork.Api.IntegrationTests/TenantIsolationTests.cs).
+When offline capture lands, test a mid-write disconnect, replay after reconnect
+and conflict handling.
 
 ---
 
@@ -456,28 +446,19 @@ Critical-path tests that must exist before Phase 1 is "done": idempotent daily-e
 
 ## 13.1 Pipeline
 
-```text
-- Build + restore (backend: dotnet; frontend: npm/pnpm).
-- Test: unit + integration (Testcontainers needs Docker in CI).
-- Generate OpenAPI → regenerate + typecheck frontend client (fail on drift).
-- Vulnerability scan (NuGet + npm).
-- Build container images (API, frontend static assets).
-- Apply EF migrations on deploy (gated, not auto on every boot in prod).
-```
+[CI](../../.github/workflows/ci.yml) builds, tests and checks dependencies.
+[Publishing and promotion](../../docs/releasing.md) describe how tested commit images
+become versioned releases. The [Dockerfile](../../src/Cluckwork.Api/Dockerfile)
+includes the built SPA in the API image so both ship together.
 
-## 13.2 Reference deployment (homelab)
+## 13.2 Reference deployment
 
-```text
-deploy/docker-compose.yml:
-  - traefik         (reverse proxy, TLS, routing)
-  - api             (.NET 10 container)
-  - frontend        (static PWA assets via nginx/caddy, or served by API)
-  - postgres        (volume-backed; backups scheduled)
-  - otel-collector  (optional)
-Migrations: run as a one-shot init step / job before api starts serving.
-```
-
-Cloud portability: nothing here is homelab-specific except the compose file and Traefik labels. The same images run on any container host; Postgres swaps to a managed instance via connection string.
+The [deployment guide](../../deploy/README.md) describes the
+[Compose stack](../../deploy/docker-compose.yml), including the TLS proxy, Postgres and Redis.
+The serving app waits for the one-shot `migrate` service to succeed. The same app
+image can connect to an external Postgres instance through its connection string.
+Keep `Database:MigrateOnStartup` disabled in production and run the
+[one-shot migration command](../../docs/decisions/263-migrate-command.md) before serving traffic.
 
 ---
 
@@ -514,7 +495,6 @@ SaaS readiness (when triggered, not Phase 1):
 ```text
 - Access-token TTL exact value: tune to observed field-shift length.
 - Whether Zod schemas are generated from FluentValidation or hand-mirrored.
-- pnpm vs npm; TanStack Router vs React Router (both fine).
 - Quartz.NET: NOT needed for Phase 1 (BackgroundService + PeriodicTimer +
   FOR UPDATE SKIP LOCKED covers it). Only revisit if complex cron, user-editable
   schedules, or clustered misfire recovery actually emerge.
@@ -522,9 +502,3 @@ SaaS readiness (when triggered, not Phase 1):
   keep the seam (§5) clean meanwhile, don't pre-build the implementation.
 - Native mobile shell: only if push/hardware needs materialize.
 ```
-
----
-
-## Summary
-
-A .NET 10 vertical-slice API over EF Core (Postgres-primary, provider-portable by discipline), multi-tenant on one shared database via mandatory `account_id` query-filter enforcement, with ASP.NET Identity + JWT behind a swappable provider. Offline is local-first **for data capture only**, synced through the existing idempotent API with a client mutation queue and state-machine-based conflict resolution — allocation and money stay online by necessity. Frontend is a React + TypeScript PWA with a typed client generated from OpenAPI for end-to-end type safety. Everything ships on Docker Compose behind Traefik today and lifts to the cloud or SaaS without an architectural rewrite.
