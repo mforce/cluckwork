@@ -1,0 +1,75 @@
+name: CI scripts and guards
+
+# The guards for CI itself: the changed-path classifier, the agent git-guard
+# and git-hooks table tests, the image-scan issue logic, the release-line
+# decision and the Aspire bundle fingerprint. They were a job in `ci.yml`
+# (`classifier-self-test`) until the slice that added `image_skip`; nothing
+# about them is specific to one workflow, so they live in their own file.
+#
+# PATH-FILTERED ON PURPOSE. Each of these tests only changes verdict when one of
+# the files below changes, so running them on every pull request spends a
+# runner on nothing. The cost of the filter is that this workflow is NOT a
+# required check: a PR outside the filter never runs it, and a required check
+# that never reports waits at "Expected" forever (#1182). Nothing depends on
+# this workflow, and it is not in `publish.needs`, so it cannot reintroduce the
+# no-image-on-main skip chain (#351).
+#
+# THE CLASSIFIER'S OWN GUARD LIVES HERE. It cannot sit inside `ci.yml`'s
+# `changes` job, because `changes` is `continue-on-error` and a guard that
+# cannot fail the run is not a guard; and it must not become a `needs` of
+# anything `publish` depends on, or a broken test file would reintroduce exactly
+# the skip chain that design exists to avoid. A red run here is a red PR, which
+# is the whole job.
+#
+# `ci.yml` and `dependabot-lockfix.yml` are in the filter because two of these
+# tests read them: `changed-paths.test.mjs` pins the one classifying `git diff`
+# line and its `--no-renames` flag, and `aspire-bundle-fingerprint.test.mjs`
+# pins the `aspire-fingerprint` job and the lockfix's handoff.
+
+on:
+  pull_request:
+    paths:
+      - ".github/scripts/**"
+      - ".github/aspire-bundle.fingerprint"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/dependabot-lockfix.yml"
+      - ".github/workflows/ci-scripts-tests.yml"
+      - ".githooks/**"
+      - "tools/agent-guard/**"
+  push:
+    branches:
+      - main
+      - release/v*.*.x
+    paths:
+      - ".github/scripts/**"
+      - ".github/aspire-bundle.fingerprint"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/dependabot-lockfix.yml"
+      - ".github/workflows/ci-scripts-tests.yml"
+      - ".githooks/**"
+      - "tools/agent-guard/**"
+
+permissions:
+  contents: read
+
+jobs:
+  scripts-tests:
+    name: Test the CI scripts and guards
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      # Node and the runner's Python 3, no toolchain setup needed.
+      - name: Run the classifier self-tests
+        run: node --test .github/scripts/changed-paths.test.mjs
+      - name: Run the git hooks table test
+        run: python3 tools/agent-guard/git_hooks_test.py
+      - name: Run the image-scan issue logic self-tests
+        run: node --test .github/scripts/image-scan-issues.test.mjs
+      - name: Run the release-line decision self-tests
+        run: node --test .github/scripts/release-line.test.mjs
+      - name: Run the Aspire bundle fingerprint self-tests
+        run: node --test .github/scripts/aspire-bundle-fingerprint.test.mjs
+      - name: Run the agent git-guard table test
+        run: python3 tools/agent-guard/git_guard_test.py
