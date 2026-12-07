@@ -2,6 +2,24 @@
 
 > **Rule** — CI enforces the audit gates, and `CONTRIBUTING.md` and `SECURITY.md` document them, so no `AGENTS.md` restates them. The remaining compact constraint, pinning third-party Actions to a full commit SHA, lives in [`.github/AGENTS.md`](../../.github/AGENTS.md). This file is the rationale (what shipped and what not to break).
 
+## Amendment, 2026-12-07: CodeQL removed
+
+The repo is private on a personal GitHub plan. CodeQL needs GitHub Code
+Security, which is organization-only, so the scan cannot run here at all. The
+`.github/workflows/codeql.yml` workflow is deleted rather than left failing on
+every push.
+
+- **What still runs:** the `dotnet list package --vulnerable` and npm
+  `npm audit` gates in `ci.yml` (and weekly in `security-audit.yml`), the weekly
+  Trivy scan of the published image in `image-scan.yml`, `dependency-review`,
+  Dependabot alerts, and GitGuardian.
+- **What is no longer covered:** first-party C# and TypeScript SAST. A
+  vulnerability written in this repo's own source is not scanned for. Nothing
+  replaces that today.
+- **To restore it:** an organization with GitHub Code Security enabled, or a
+  different SAST tool wired into CI.
+- **Rulesets:** no change. CodeQL was advisory and was never a required check
+  ([#1182](1182-required-checks.md)).
 
 CI fails a PR when a dependency carries a known **high+** advisory:
 
@@ -13,9 +31,7 @@ CI fails a PR when a dependency carries a known **high+** advisory:
   dep. Needs the repo's **Dependency graph** (Settings → Advanced Security); while
   it's off the step self-skips with a loud CI warning and activates automatically
   once enabled.
-- **CodeQL** (`.github/workflows/codeql.yml`) — SAST, **advisory** (reports to the
-  Security tab; not a required check). To gate on it, enable code-scanning merge
-  protection in a branch ruleset ("Require code scanning results").
+- **CodeQL** — removed on 2026-12-07; see the amendment at the top.
 - **Scheduled audit** (`.github/workflows/security-audit.yml`) — the same two
   audit gates on a weekly cron against `main`, plus `workflow_dispatch`. The CI
   gates only fire on a PR or a push, so without this an advisory published
