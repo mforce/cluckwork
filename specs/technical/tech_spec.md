@@ -380,26 +380,27 @@ The PWA gives field workers an installable app without an app-store release.
 
 # 9. Background Jobs
 
-The [worker](../../src/Cluckwork.Infrastructure/Jobs/DurableJobWorker.cs) polls
-`durable_jobs` and runs the
+The [worker](../../src/Cluckwork.Infrastructure/Jobs/DurableJobWorker.cs) runs the
 [registered sweeps](../../src/Cluckwork.Api/Hosting/CluckworkJobServiceCollectionExtensions.cs).
-Pending-job handling is a scaffold. The recurring sweeps lock old daily entries
-and purge expired records. The worker delays between polls and backs off on failure.
+The pending `durable_jobs` rows are a scaffold awaiting handlers.
 
-The [Postgres leader lease](../../src/Cluckwork.Infrastructure/Jobs/PostgresLeaderLease.cs)
-gates each poll. Its dedicated connection requires a session-pinned database
-endpoint. Set `ConnectionStrings:LeaderLease` to one when the request connection
-uses transaction pooling. A lost lease can overlap work already in flight, so
-sweeps and future handlers must tolerate repeated execution and preserve tenant
-scope. Follow the [serving-instance rule](../../docs/decisions/271-single-serving-instance.md)
-before scaling.
+The [leader lease](../../src/Cluckwork.Infrastructure/Jobs/PostgresLeaderLease.cs)
+requires a dedicated session-pinned connection for at most one active leader.
+Set `ConnectionStrings:LeaderLease` to a session-pinned endpoint when
+`ConnectionStrings:Default` uses transaction pooling. Lease loss can overlap work
+in flight. Sweeps and future handlers must be idempotent, safe to run concurrently
+and preserve tenant isolation. Follow the
+[serving-instance rule](../../docs/decisions/271-single-serving-instance.md) before scaling.
 
-Keep the [lease tests](../../tests/Cluckwork.Api.IntegrationTests/PostgresLeaderLeaseTests.cs),
-[worker gate tests](../../tests/Cluckwork.Api.IntegrationTests/DurableJobWorkerLeaderGateTests.cs)
-and [sweep registration tests](../../tests/Cluckwork.Api.IntegrationTests/DurableJobWorkerSweepTests.cs).
-Withdrawal eligibility uses the farm-local date in the
-[stock queries](../../src/Cluckwork.Infrastructure/Modules/EggOperations/Repositories/EggLotRepository.cs).
-Alert evaluation and notification scheduling remain future work.
+Tests cover [lease recovery](../../tests/Cluckwork.Api.IntegrationTests/PostgresLeaderLeaseTests.cs),
+[worker gating](../../tests/Cluckwork.Api.IntegrationTests/DurableJobWorkerLeaderGateTests.cs),
+[sweep registration](../../tests/Cluckwork.Api.IntegrationTests/DurableJobWorkerSweepTests.cs)
+and [failure recovery](../../tests/Cluckwork.Api.IntegrationTests/DurableJobWorkerResilienceTests.cs).
+
+Keep `RestrictedUntil` as recorded. The
+[stock queries](../../src/Cluckwork.Infrastructure/Modules/EggOperations/Repositories/EggLotRepository.cs)
+evaluate withdrawal eligibility against the farm-local date.
+Alert evaluation and notification dispatch remain future work.
 
 Revisit a scheduler when complex cron expressions, user-editable schedules or
 clustered misfire recovery require one.
