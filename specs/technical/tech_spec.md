@@ -16,7 +16,7 @@ The offline queue in §6 describes planned work.
 | KD-2 | Database | PostgreSQL through EF Core | Keep provider-specific persistence behind ports so a future port has a clear boundary (see §5) |
 | KD-3 | Tenancy | **Multi-tenant on one shared database, row-level** | Several farm accounts can share one deployment and migration path (see §4) |
 | KD-4 | Offline | **Local-first for data capture only**; allocation/financial stay online | Daily entry must work in low-connectivity barns. Allocation needs server row locks and cannot be safely queued offline (see §6) |
-| KD-5 | Auth | **ASP.NET Core Identity + JWT (access + refresh)** behind an `IIdentityProvider` abstraction | Zero extra infra, free, self-hosted; abstraction preserves swap to Keycloak/Entra for SaaS (see §7) |
+| KD-5 | Auth | **ASP.NET Core Identity** with first-party JWT sessions and OAuth for connected apps | Self-hosted identity with a separate authorization path for connected apps (see §7) |
 | KD-6 | Frontend | **React + TypeScript PWA** with a typed JSON API client | Supports installable browser delivery for field workers (see §8) |
 | KD-7 | Mapping/validation | **Mapperly** (source-gen) + **FluentValidation** | Avoids MediatR/AutoMapper commercial licensing; compile-time-checked mapping |
 | KD-8 | Hosting reference | One app image behind a TLS reverse proxy | Same-origin delivery keeps the SPA and API on the same version (see §13) |
@@ -40,7 +40,7 @@ Api  ──►  Application  ──►  Domain
 ```
 
 - `Domain` depends on nothing. Entities, value objects, domain rules (e.g. withdrawal restriction logic, money value object).
-- `Application` depends only on `Domain`. Use-case handlers, port interfaces (per-feature repositories such as `IFlockRepository`, `IIdentityProvider`, `IClock`, `IUnitOfWork`), DTOs.
+- `Application` depends only on `Domain`. Use-case handlers, port interfaces (per-feature repositories such as `IFlockRepository`, `IClock`, `IUnitOfWork`), DTOs.
 - `Infrastructure` implements `Application` ports. EF Core, migrations, Identity, provider config, file/PDF/Excel, background jobs.
 - `Api` composes everything. Minimal API endpoints, middleware, DI wiring, OpenAPI.
 
@@ -62,7 +62,7 @@ src/
       EggLots/  Inventory/  Feed/  Health/  Reports/  Accounts/
   Cluckwork.Infrastructure/
     Persistence/       (AppDbContext, configurations, interceptors, migrations/)
-    Identity/          (IdentityProvider, JWT, token service)
+    Modules/Access/Identity/ (sign-in, JWT, refresh tokens)
     Providers/         (Postgres configuration and database options)
     Jobs/  Files/  Time/
   Cluckwork.Api/
@@ -296,7 +296,9 @@ Field workers get a clear per-record status: Pending / Synced / Needs review. No
 
 ## 6.5 Offline auth
 
-A previously-authenticated user keeps a cached, unexpired JWT and can work offline within its window; the refresh token renews on reconnect (§7). **First** login requires connectivity. Access-token lifetime is tuned long enough for a normal field shift; refresh handles the rest.
+First sign-in requires connectivity. Planned offline capture starts from an
+authenticated session and keeps the access token in page memory (§7.4). Restore
+or renew the session for the same account before syncing queued writes.
 
 ## 6.6 Phasing note
 
@@ -308,40 +310,35 @@ Recommend Phase 1 ship **online-first** daily entry (queue present but thin: buf
 
 ## 7.1 Choice
 
-ASP.NET Core Identity (user store in the same Postgres) issuing **JWT access tokens (short-lived) + refresh tokens (rotating)**, all behind an `IIdentityProvider` port in `Application`. Identity provides password hashing, lockout, MFA, email confirmation out of the box.
+ASP.NET Core Identity in Postgres keeps sign-in self-hosted. Callers use
+[Access contracts](../../docs/decisions/857-access-contract.md). Follow the
+[backend auth rules](../../src/AGENTS.md#auth-and-credentials) for sign-in,
+two-factor authentication and passkeys.
 
-Why not Keycloak/Entra/Auth0 now: extra infra (Keycloak) or external dependency + per-MAU cost and a cloud tie for barn-side login (Entra/Auth0). For self-host-now at modest scale, Identity is the lowest-friction path.
+## 7.2 OAuth for connected apps
 
-## 7.2 SaaS-ready escape hatches
-
-```text
-- IIdentityProvider abstraction: swapping to an external OIDC IdP (Keycloak realms
-  per tenant, or Entra) later means a new implementation, not domain changes.
-- If the system must BECOME an OAuth/OIDC server (third-party access, SSO),
-  layer OpenIddict on top of Identity — still self-hosted, still free.
-```
+When enabled, OpenIddict uses authorization codes with PKCE for connected apps. Keep OAuth
+credentials separate from first-party session JWTs. See
+[consent](../../docs/decisions/798-oauth-consent.md) and
+[token validation](../../docs/decisions/796-oauth-fail-closed.md).
 
 ## 7.3 Authorization model
 
-Maps to the functional permission matrix (§2.2–2.3):
-
-```text
-- Roles: Owner, Manager, Worker, ReadOnly (per functional spec), scoped per farm.
-- Claims: account_id (tenant), user_id, roles, farm scope.
-- Policy-based authorization in the API; handlers receive a scoped principal.
-- Tenant claim (account_id) feeds TenantContext (§4.2) — auth and tenancy are linked:
-  a token for account A can never resolve a TenantContext for account B.
-```
+[API policies](../../src/Cluckwork.Api/AuthPolicies.cs) apply
+[farm roles](../../src/Cluckwork.Domain/Modules/Farm/Contracts/Roles.cs).
+Owner is stored as `Admin`. No assigned role means Worker.
+The authenticated account claim sets tenant scope (§4.2).
 
 ## 7.4 Token handling
 
-```text
-- Access token: JWT, short TTL (tuned for a field shift), signed (asymmetric keys).
-- Refresh token: rotating, stored hashed server-side, revocable.
-- Frontend: access token in memory; refresh token in a secure, httpOnly cookie
-  (web) — avoids localStorage token theft. PWA caches the access token for the
-  offline window only.
-```
+The SPA keeps the short-lived, asymmetrically signed access JWT in memory.
+Refresh uses an account-scoped HttpOnly cookie with `Secure` outside Development.
+The server stores the refresh token hash and rotates the token on use.
+After reload, session restoration requires an online refresh.
+See the [web auth flow](../../web/README.md#auth-flow) and
+[refresh tests](../../tests/Cluckwork.Api.IntegrationTests/RefreshTokenFlowTests.cs).
+The [credential epoch](../../docs/decisions/364-credential-epoch-revocation.md)
+lets a credential change invalidate the session before the JWT expires.
 
 ---
 
@@ -496,7 +493,6 @@ SaaS readiness (when triggered, not Phase 1):
 # 15. Open Technical Decisions (revisit, don't block)
 
 ```text
-- Access-token TTL exact value: tune to observed field-shift length.
 - Whether Zod schemas are generated from FluentValidation or hand-mirrored.
 - Quartz.NET: NOT needed for Phase 1 (BackgroundService + PeriodicTimer +
   FOR UPDATE SKIP LOCKED covers it). Only revisit if complex cron, user-editable
