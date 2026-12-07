@@ -13,8 +13,8 @@ The offline queue in §6 describes planned work.
 | # | Decision | Choice | Rationale |
 |---|---|---|---|
 | KD-1 | Backend | .NET 10 (LTS), C#, Minimal APIs, vertical-slice architecture | Stated requirement; LTS; slices map 1:1 to functional use cases |
-| KD-2 | Database | PostgreSQL primary, **provider-agnostic via EF Core 10** | Stated requirement. "Swappable with deliberate effort," not "one-line toggle" (see §5) |
-| KD-3 | Tenancy | **Multi-tenant on one shared database, row-level** | Several farms per self-hosted deployment since #530; SaaS later without a rewrite. Achieved via mandatory `account_id` scoping + global query filter (see §4) |
+| KD-2 | Database | PostgreSQL through EF Core | Keep provider-specific persistence behind ports so a future port has a clear boundary (see §5) |
+| KD-3 | Tenancy | **Multi-tenant on one shared database, row-level** | Several farm accounts can share one deployment and migration path (see §4) |
 | KD-4 | Offline | **Local-first for data capture only**; allocation/financial stay online | Daily entry must work in low-connectivity barns. Allocation needs server row locks and cannot be safely queued offline (see §6) |
 | KD-5 | Auth | **ASP.NET Core Identity + JWT (access + refresh)** behind an `IIdentityProvider` abstraction | Zero extra infra, free, self-hosted; abstraction preserves swap to Keycloak/Entra for SaaS (see §7) |
 | KD-6 | Frontend | **React + TypeScript PWA** with a typed JSON API client | Supports installable browser delivery for field workers (see §8) |
@@ -63,7 +63,7 @@ src/
   Cluckwork.Infrastructure/
     Persistence/       (AppDbContext, configurations, interceptors, migrations/)
     Identity/          (IdentityProvider, JWT, token service)
-    Providers/         (Postgres/, SqlServer/  — provider-specific config only)
+    Providers/         (Postgres configuration and database options)
     Jobs/  Files/  Time/
   Cluckwork.Api/
     Endpoints/         (feature endpoint groups)
@@ -140,80 +140,74 @@ Pessimistic lock here is deliberate: allocation is a correctness-critical, short
 
 # 4. Multi-Tenancy (self-host now, SaaS-ready)
 
-Goal: ship single-tenant, carry zero code debt that blocks multi-tenant later. Approach: **shared schema, `account_id` discriminator, enforced globally** — never per-feature.
-
 ## 4.1 Model
 
-- Every business table already carries `account_id` (functional spec). This is the tenant key.
-- A self-hosted deployment carries as many account rows as the operator provisions (#530); before that epic it ran one. The code never assumed one, which is why the change was an index swap rather than a rewrite.
-- The functional spec models the §4.5 localization settings (timezone, locale, currency, unit system, first day of week, format overrides) on `farms`. There is no farms aggregate yet — `SeedDefaults.FarmId` is a stand-in id — so those columns live on the `accounts` row (#123) — one farm per account, which is why an account is presented to users as a farm. That is where `IFarmClock` already reads the timezone from and where financial rows already copy the currency at creation, so no consumer changes when a real farms table arrives: the settings move, the ports do not.
-- The farm **logo** (#123) is the one thing deliberately kept off that row. `accounts` is read on every dated and every priced operation (`IFarmClock`, and every handler that snapshots the currency), and EF generates a `SELECT` over all mapped columns — so a `bytea` there would be detoasted and put on the wire for all of them. It lives in `farm_logos`, one row per farm, touched only by the logo endpoints. Its read port is split by cost: a projection without the bytes answers "is there one, and which", and only the serve endpoint's cache-miss path selects `content`.
-- Tenant strategy is **shared-database/shared-schema**. This is the most SaaS-portable, and it is what #530 activated: several accounts coexist on one deployment, isolated by row. DB-per-tenant is deliberately *not* chosen — it complicates migrations, breaks the single `migrate` verb, and is unnecessary at expected scale. Full reasoning and the accepted costs: [`docs/decisions/530-multi-farm-tenancy.md`](../../docs/decisions/530-multi-farm-tenancy.md).
+A deployment can host several farm accounts in one Postgres schema. Tenant-owned
+rows carry `AccountId`. The shared schema keeps one migration path and one
+connection pool per database configuration. Separate databases would need
+migration fan-out and per-tenant pools. See the
+[tenancy decision](../../docs/decisions/530-multi-farm-tenancy.md) for tradeoffs,
+including tenant-level backups and isolation.
+
+One farm is presented per account. The [account](../../src/Cluckwork.Domain/Modules/Farm/Accounts/Account.cs)
+holds localization settings, including the time zone and default currency.
+Keep logo bytes in their own row so routine account reads stay small.
+The [logo repository](../../src/Cluckwork.Infrastructure/Modules/Farm/Repositories/FarmLogoRepository.cs)
+has separate metadata and content reads.
 
 ## 4.2 Enforcement (the important part)
 
-```text
-1. A TenantContext (scoped) is resolved from the authenticated principal's
-   account_id claim by middleware, before any handler runs.
-2. EF Core global query filter on every entity:
-       modelBuilder.Entity<T>().HasQueryFilter(e => e.AccountId == _tenant.AccountId)
-   → every read is automatically tenant-scoped; a missing WHERE can't leak data.
-3. A SaveChanges interceptor stamps account_id on every inserted row from
-   TenantContext → writes can't be mis-tagged.
-4. Integration tests assert cross-tenant isolation (seed two accounts, assert
-   account A can never read/write account B) — this is a required test, not optional.
-```
-
-When SaaS arrives: tenant resolution changes from "the one configured account" to "from subdomain/host/JWT," and an account-provisioning + onboarding flow is added. The data layer, query filters, and handlers do **not** change. That is the whole point of doing this now.
+1. [Tenant resolution middleware](../../src/Cluckwork.Api/Middleware/TenantResolutionMiddleware.cs)
+   sets the request tenant from the authenticated principal's `account_id` before
+   endpoint handling.
+2. [EF query filters](../../src/Cluckwork.Infrastructure/Persistence/AppDbContext.cs)
+   scope tenant-owned entities to that account. Include an explicit tenant predicate
+   in custom SQL that accesses tenant-owned rows. Review filter bypasses under the [backend rules](../../src/AGENTS.md).
+3. On scoped tracked writes, the
+   [interceptor](../../src/Cluckwork.Infrastructure/Persistence/Interceptors/TenantStampInterceptor.cs)
+   fills an empty account ID on insert and rejects mismatched IDs. It verifies
+   both original and current IDs on update, and the original ID on delete.
+   The EF model uses non-key `AccountId` as a concurrency token, so the database
+   also checks account ownership on updates and deletes.
+4. Keep the integration checks for
+   [read isolation](../../tests/Cluckwork.Api.IntegrationTests/TenantIsolationTests.cs),
+   [tracked writes](../../tests/Cluckwork.Api.IntegrationTests/TenantWriteGuardTests.cs)
+   and [detached writes](../../tests/Cluckwork.Api.IntegrationTests/DetachedTenantWriteTests.cs).
 
 ## 4.3 What is deferred (do not build in Phase 1)
 
-Per-tenant billing, subdomain routing, tenant self-signup, plan/quota enforcement, per-tenant config overrides. Reserved; not blocked.
+Tenant self-signup, host-based resolution, per-tenant billing, plan quotas and
+per-tenant config overrides. Keep tenant scope in the application and data layers
+when adding new ways to resolve the tenant.
 
 ---
 
 # 5. Data Access & Provider-Agnostic Strategy
 
-The requirement is provider portability. EF Core delivers it *if disciplined*. Honest target: swapping Postgres → SQL Server/SQLite is a **deliberate, tested task**, not a runtime switch.
-
 ## 5.1 Rules to stay portable
 
-```text
-- All EF/provider code lives in Infrastructure. Domain/Application never see Npgsql.
-- No provider-only column types: NO jsonb, NO Postgres arrays, NO hstore.
-  Use EF owned types / value conversions for structured data instead.
-- No raw SQL with provider-specific syntax in handlers. If raw SQL is ever
-  needed, isolate it behind a port with one implementation per provider.
-- Concurrency tokens via EF abstraction (IsRowVersion / xmin mapped generically),
-  not a hand-written Postgres-only column.
-- Decimal/money is integer minor units — provider-neutral by construction.
-- Booleans, dates, enums: use EF conventions, not provider literals.
-```
+Keep EF Core and provider-specific SQL behind Infrastructure implementations.
+Use portable mappings for domain data, such as EF owned types or value conversions
+for structured values. Use EF conventions for booleans, dates and enums,
+explicit aggregate `Version` tokens for concurrency, and integer minor units
+for money (§3.2).
 
 ## 5.2 Migrations are the real boundary
 
-Generated migration SQL differs per provider. Do **not** pretend one migration set serves all.
-
-```text
-- Postgres is the primary, with its own migrations assembly + history.
-- Adding a second provider = a separate migrations assembly generated against
-  that provider, selected at startup by configuration.
-- Provider is chosen via config:  "Database:Provider": "Postgres" | "SqlServer"
-  → DI registers the matching DbContext options + migrations assembly.
-```
+The [Postgres configurator](../../src/Cluckwork.Infrastructure/Providers/Postgres/PostgresDbContextConfigurator.cs)
+selects the Postgres migrations. Adding a second provider requires its own
+migrations and implementations of provider-specific queries and locking.
 
 ## 5.3 Provider selection shape
 
-```text
-Infrastructure/Providers/
-  Postgres/   PostgresDbContextConfigurator.cs   (UseNpgsql, migrations asm)
-  SqlServer/  SqlServerDbContextConfigurator.cs  (UseSqlServer, migrations asm)
-A single IDbProviderConfigurator is resolved from "Database:Provider".
-```
+[Startup](../../src/Cluckwork.Api/Hosting/CluckworkPersistenceServiceCollectionExtensions.cs)
+defaults `Database:Provider` to `Postgres` and rejects every other value.
 
 ## 5.4 Testing implication
 
-Integration tests run against **real Postgres via Testcontainers**, not SQLite. SQLite's SQL semantics differ enough (collation, concurrency, type affinity) to hide real bugs. If a second provider is added, its own Testcontainers suite runs the same scenarios.
+Use real Postgres through Testcontainers for database integration tests.
+SQLite has different collation, concurrency and type semantics. A second provider
+needs to pass the same scenarios on its own database engine.
 
 ---
 
@@ -485,7 +479,7 @@ Phase 2+ (per functional spec):
 
 SaaS readiness (when triggered, not Phase 1):
   - Tenant resolution from host/subdomain, account onboarding, billing/quotas.
-    No data-layer changes required (§4.2).
+    Preserve the tenant isolation rules in §4.2.
 ```
 
 ---
