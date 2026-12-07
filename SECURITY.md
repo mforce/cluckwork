@@ -51,7 +51,8 @@ for why each gate exists and what it alone misses.
   review one thing and run another — the 2026-03 `aquasecurity/trivy-action` and
   2025-03 `tj-actions/changed-files` compromises both retargeted tags to
   secret-exfiltrating code.
-- **GitGuardian** scans PRs for committed credentials.
+- **GitGuardian** scans PRs for committed credentials. It is an external check,
+  and its coverage of this private repo is unverified.
 
 ## Muting an advisory
 

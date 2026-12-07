@@ -6,13 +6,15 @@
 
 The repo is private on a personal GitHub plan. CodeQL needs GitHub Code
 Security, which is organization-only, so the scan cannot run here at all. The
+maintainer approved the removal on 2026-12-07, and the
 `.github/workflows/codeql.yml` workflow is deleted rather than left failing on
 every push.
 
-- **What still runs:** the `dotnet list package --vulnerable` and npm
-  `npm audit` gates in `ci.yml` (and weekly in `security-audit.yml`), the weekly
-  Trivy scan of the published image in `image-scan.yml`, `dependency-review`,
-  Dependabot alerts, and GitGuardian.
+- **What still runs:** four controls, the weekly Trivy scan of the published
+  image (`image-scan.yml`), the NuGet `dotnet list package --vulnerable` audit,
+  the npm `npm audit` gates in `ci.yml` (and weekly in `security-audit.yml`),
+  and Dependabot alerts. GitGuardian also scans PRs, but it is an external
+  check and its coverage of a private repo is unverified.
 - **What is no longer covered:** first-party C# and TypeScript SAST. A
   vulnerability written in this repo's own source is not scanned for. Nothing
   replaces that today.
