@@ -94,9 +94,7 @@ Auth:          ASP.NET Core Identity + JWT bearer
 Logging:       Serilog (structured) → console/file; OTLP exporter optional
 Telemetry:     OpenTelemetry (traces + metrics), ASP.NET + EF Core instrumentation
 Health:        Microsoft.Extensions.Diagnostics.HealthChecks
-Jobs:          BackgroundService + PeriodicTimer + durable job table
-               (no scheduler library needed — see §9; Quartz.NET only if
-               complex cron or clustered scheduling later emerges)
+Jobs:          BackgroundService with a Postgres leader lease (see §9)
 PDF export:    QuestPDF — FREE under its Community license ONLY for orgs under
                ~$1M USD annual revenue; paid above that. Free-fallback if that
                threshold is ever crossed: PdfSharpCore (MIT), or HTML→PDF via a
@@ -382,19 +380,29 @@ The PWA gives field workers an installable app without an app-store release.
 
 # 9. Background Jobs
 
-Functional rules that run on a schedule, not on request:
+The [worker](../../src/Cluckwork.Infrastructure/Jobs/DurableJobWorker.cs) polls
+`durable_jobs` and runs the
+[registered sweeps](../../src/Cluckwork.Api/Hosting/CluckworkJobServiceCollectionExtensions.cs).
+Pending-job handling is a scaffold. The recurring sweeps lock old daily entries
+and purge expired records. The worker delays between polls and backs off on failure.
 
-```text
-- Egg-lot withdrawal expiry: clear restricted_until when withdrawal period ends.
-- Alert rule evaluation: low stock, production drops, withdrawal nearing, etc.
-- Notification dispatch (if/when added).
-```
+The [Postgres leader lease](../../src/Cluckwork.Infrastructure/Jobs/PostgresLeaderLease.cs)
+gates each poll. Its dedicated connection requires a session-pinned database
+endpoint. Set `ConnectionStrings:LeaderLease` to one when the request connection
+uses transaction pooling. A lost lease can overlap work already in flight, so
+sweeps and future handlers must tolerate repeated execution and preserve tenant
+scope. Follow the [serving-instance rule](../../docs/decisions/271-single-serving-instance.md)
+before scaling.
 
-Implementation: a `BackgroundService` driven by a `PeriodicTimer` that sweeps a durable `jobs` table (so work survives restarts and is observable). These are simple periodic sweeps (e.g. hourly/daily), not complex schedules, so **no scheduling library is needed** — plain .NET primitives cover it with zero dependencies. Jobs are tenant-aware (iterate accounts) and idempotent (safe to re-run).
+Keep the [lease tests](../../tests/Cluckwork.Api.IntegrationTests/PostgresLeaderLeaseTests.cs),
+[worker gate tests](../../tests/Cluckwork.Api.IntegrationTests/DurableJobWorkerLeaderGateTests.cs)
+and [sweep registration tests](../../tests/Cluckwork.Api.IntegrationTests/DurableJobWorkerSweepTests.cs).
+Withdrawal eligibility uses the farm-local date in the
+[stock queries](../../src/Cluckwork.Infrastructure/Modules/EggOperations/Repositories/EggLotRepository.cs).
+Alert evaluation and notification scheduling remain future work.
 
-When multiple API instances run (HA or SaaS later), a naive `BackgroundService` fires on every instance, so each sweep would run N times. Handle that with a claim-on-pull pattern — `SELECT … FOR UPDATE SKIP LOCKED` against the `jobs` table so exactly one instance processes each job — rather than reaching for a scheduler.
-
-**Quartz.NET only earns a place** if one of these actually materializes: complex cron expressions, admin-managed/user-editable schedules, or clustered scheduling with misfire recovery. None apply to the Phase 1 workloads above, so it is deliberately *not* a Phase 1 dependency.
+Revisit a scheduler when complex cron expressions, user-editable schedules or
+clustered misfire recovery require one.
 
 ---
 
@@ -498,9 +506,6 @@ SaaS readiness (when triggered, not Phase 1):
 ```text
 - Access-token TTL exact value: tune to observed field-shift length.
 - Whether Zod schemas are generated from FluentValidation or hand-mirrored.
-- Quartz.NET: NOT needed for Phase 1 (BackgroundService + PeriodicTimer +
-  FOR UPDATE SKIP LOCKED covers it). Only revisit if complex cron, user-editable
-  schedules, or clustered misfire recovery actually emerge.
 - Second DB provider: only wire SqlServer/SQLite when an actual need appears —
   keep the seam (§5) clean meanwhile, don't pre-build the implementation.
 - Native mobile shell: only if push/hardware needs materialize.
