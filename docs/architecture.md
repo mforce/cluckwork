@@ -139,21 +139,27 @@ flowchart LR
   and its CSP header share a nonce. Handle binding failures directly inside
   request logging so malformed input records a 400 completion.
 - **MCP ingress.** Validate Origin for the entire `/mcp` path, including unmapped
-  methods, before rate limiting and authentication. Resolve the forwarded client
-  address before applying the per-address authentication limits. Body caps run
-  before authentication and replay. [MCP design](decisions/806-mcp-endpoint.md)
+  methods, before rate limiting and authentication. Apply per-address limits
+  after resolving the forwarded client address and before per-token limits and
+  token lookup. The per-token key comes from unverified bearer text.
+  [MCP design](decisions/806-mcp-endpoint.md)
+- **Body caps.** Run the auth and upload caps after request logging and rate
+  limiting so oversized requests are logged and use any applicable permit.
+  Run the caps before authentication and idempotency buffering.
 - **Request scope.** Clear the ambient principal before resolving the tenant on
   routes such as sign-in. Resolve live flock assignments before endpoint queries.
   Skip the assignment read during `/error` re-execution so a database failure
   can still return a problem response.
 - **Credential gates.** Check the current credential epoch before authorization
-  or replay. A fresh database read makes revocation effective on the next
-  checked request. Logout and error re-execution skip the check. Return the
+  or replay. Keep the database read uncached so revocation takes effect on the
+  next checked request. Logout and error re-execution skip the check. Return the
   OAuth authentication permit after the epoch check so tool work holds no permit.
   [Credential epoch design](decisions/364-credential-epoch-revocation.md)
-- **Owner enrolment.** Run `OwnerTwoFactorGateMiddleware` after the forced
-  password-change gate. An Owner with both requirements can change the
-  password first, then enrol. When `TwoFactor:RequireForOwners` is enabled,
+- **Password change and Owner enrolment.** Run the forced password-change gate
+  before authorization to cover every policy tier and before replay so blocked
+  writes leave their idempotency keys unused. Run `OwnerTwoFactorGateMiddleware`
+  next so an Owner with both requirements can change the password first, then
+  enrol. When `TwoFactor:RequireForOwners` is enabled,
   unenrolled Owners past the deadline can still reach the enrolment flow.
   [Owner gate tests](../tests/Cluckwork.Api.IntegrationTests/OwnerTwoFactorGateTests.cs)
 - **Authorization before replay.** Idempotency can return a stored response
@@ -190,7 +196,9 @@ stateDiagram-v2
 ```
 
 Drafts can have incomplete grading. Submit and manager adjustments reconcile
-manual grade quantities exactly to total eggs minus cracked, dirty and discarded. The [lock sweep](../src/Cluckwork.Infrastructure/Jobs/DailyEntryLockSweep.cs)
+manual grade quantities exactly to total eggs minus cracked, dirty and discarded.
+Only submitted, locked or adjusted entries can be voided. Adjust and void both
+require a reason. The [lock sweep](../src/Cluckwork.Infrastructure/Jobs/DailyEntryLockSweep.cs)
 locks submitted entries strictly older than `LockAfterDays` in the farm's time
 zone. [Daily entry tests](../tests/Cluckwork.Domain.Tests/Eggs/DailyEntryTests.cs)
 cover the transitions and grade rules.
@@ -216,9 +224,9 @@ stateDiagram-v2
 ```
 
 Confirmation needs a complete allocation plan before drawing stock. The order,
-draws and allocation rows commit together. Confirmation and void lock lots in
-`(ProductionDate, Id)` order to avoid reversing the lock order. Confirmation
-draws the oldest eligible lots first. Void restores the exact source lots and
+draws and allocation rows commit together. Confirmation and void lock lots
+`FOR UPDATE` in `(ProductionDate, Id)` order to avoid deadlocks from opposite lot
+lock order. Confirmation draws the oldest eligible lots first. Void restores the exact source lots and
 marks allocation rows released for provenance. `IEggStock` uses the caller's
 transaction and leaves saving to the caller.
 [Atomicity tests](../tests/Cluckwork.Api.IntegrationTests/ConfirmSaleAtomicityTests.cs) ·
