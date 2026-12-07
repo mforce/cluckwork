@@ -4,28 +4,24 @@
 
 ## Amendment, 2026-12-07: CodeQL removed
 
-The repo is moving private on a personal GitHub plan. CodeQL needs GitHub Code
-Security, which is organization-only, so the scan cannot run here at all. The
-maintainer approved the removal on 2026-12-07, and the
-`.github/workflows/codeql.yml` workflow is deleted rather than left failing on
-every push.
+CodeQL is advisory here: it gates no merge and no release. Its two languages,
+C# and TypeScript, cost about 3,000 Actions minutes a month, so it is retired as
+part of trimming CI spend. The maintainer approved the removal on 2026-12-07,
+and the `.github/workflows/codeql.yml` workflow is deleted rather than left
+running.
 
-- **What survives the private cutover:** four controls, the weekly Trivy scan of
-  the published image (`image-scan.yml`), the NuGet `dotnet list package
-  --vulnerable` audit, the npm `npm audit` gates, and Dependabot alerts.
-  `security-audit.yml` runs BOTH audits weekly, NuGet and npm.
-  `dependency-submission.yml` submits the resolved NuGet graph, transitives
-  included, which is what feeds Dependabot alerts beyond the manifests.
-  GitGuardian also scans PRs, but it is an external check and its coverage of a
-  private repo is unverified.
-- **Active only until the private-cutover PR:** `dependency-review` and the
-  SARIF upload in `image-scan.yml`. Both need GitHub Code Security once the repo
-  is private, so the cutover PR removes them.
+- **What remains:** four controls, the weekly Trivy scan of the published image
+  (`image-scan.yml`), the NuGet `dotnet list package --vulnerable` audit, the
+  npm `npm audit` gates, and Dependabot alerts. `security-audit.yml` runs BOTH
+  audits weekly, NuGet and npm. `dependency-submission.yml` submits the resolved
+  NuGet graph, transitives included, which is what feeds Dependabot alerts
+  beyond the manifests. GitGuardian also scans PRs, but it is an external check
+  and its coverage is unverified.
 - **What is no longer covered:** first-party C# and TypeScript SAST. A
   vulnerability written in this repo's own source is not scanned for. Nothing
   replaces that today.
-- **To restore it:** an organization with GitHub Code Security enabled, or a
-  different SAST tool wired into CI.
+- **To restore it:** an account that licenses GitHub Code Security, with
+  `.github/workflows/codeql.yml` restored from history.
 - **Rulesets:** no change. CodeQL was advisory and was never a required check
   ([#1182](1182-required-checks.md)).
 
