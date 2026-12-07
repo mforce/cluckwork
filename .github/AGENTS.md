@@ -8,10 +8,10 @@ Rules for CI, releases and deployment. Read the [root guide](../AGENTS.md) and [
 - Use a specific runner label such as `ubuntu-26.04`.
 - Only PRs can skip `web` and `image` as docs-only. Always run `build-and-test`. Keep `changes` on `continue-on-error: true`, its self-test independent, and the skip condition `!cancelled() && … != 'true'` so a missing verdict still runs CI. The [classifier tests](scripts/changed-paths.test.mjs) cover path classes and rename handling. → [CI job gating](../docs/decisions/782-ci-job-gating.md)
 - Update the [Main required checks ruleset](https://github.com/mforce/cluckwork/rules/24852475) in the same PR if you rename a required job or matrix leg, or add a PR path filter to `ci.yml`. Require a summary job for a skippable matrix. Keep path-filtered workflows, `Classify the changed paths` and CodeQL out of required checks. Never grant `statuses: write`. Merge current `origin/main` into a stale PR branch. → [Required checks](../docs/decisions/1182-required-checks.md)
-- Keep `fail-fast: true` for the `tests` matrix. Keep `if:` and `continue-on-error` off it. The project inventory test does not check whether each leg runs. → [Test matrix](../docs/decisions/775-ci-test-matrix.md)
+- Keep `fail-fast: true` for the `tests` matrix. Keep `if:` and `continue-on-error` off it. Check scheduling in the workflow. The project inventory test checks the list of projects. → [Test matrix](../docs/decisions/775-ci-test-matrix.md)
 - A new restore input goes into the Dockerfile restore layer, the CI drift guard and every path filter that names `Directory.Packages.props`.
 - For a conflicting Dependabot NuGet PR after lockfix commits, use `@dependabot recreate`. Rebase and branch update cannot resolve that conflict. → [issue #1410](https://github.com/mforce/cluckwork/issues/1410)
-- Only the maintainer merges a Dependabot PR that changes `.github/aspire-bundle.fingerprint`. → [Lockfix design amendment](../docs/superpowers/specs/2026-07-25-dependabot-lockfix-design.md#amendment-2026-11-20-the-aspire-bundle-fingerprint-1453)
+- Only the maintainer merges a Dependabot PR that changes `.github/aspire-bundle.fingerprint`, after reviewing the fingerprint diff. → [Lockfix design amendment](../docs/superpowers/specs/2026-07-25-dependabot-lockfix-design.md#amendment-2026-11-20-the-aspire-bundle-fingerprint-1453)
 
 ## Releases and image publishing (#351)
 
@@ -22,7 +22,7 @@ Rules for CI, releases and deployment. Read the [root guide](../AGENTS.md) and [
 - Build the image index from verified per-arch digests and verify it by digest. Keep the arm64 cache prefix outside the amd64 `image-layers-` restore prefix. → [Multi-arch images](../docs/decisions/995-multi-arch-images.md)
 - Deploy by the index digest from `image.json.reference`. Verify the attestation with `--bundle-from-oci`, `--signer-workflow` and `--source-ref` from the [deploy runbook](../docs/releasing.md#deploying). Compare the version tag's digest to the verified reference.
 
-  Promotion's artifact and attestation checks protect against a leaked registry credential. Deploy verification also rejects attestations from an untrusted branch. An actor who can replace the asset and move the tag can still substitute other attested bytes. Changes merged into `main` or a release branch can produce valid attestations, and the rulesets require PRs with zero approvals. Review of those changes protects that boundary.
+  Promotion's artifact and attestation checks protect against a leaked registry credential. Deploy verification also rejects attestations from an untrusted branch. A branch writer who can dispatch a workflow may also be able to replace the asset and move the tag to other attested bytes. Restrict branch and dispatch permissions or enforce immutable version tags. Changes merged into `main` or a release branch can produce valid attestations. Main branch protection and the Release Lines ruleset require PRs with zero approvals. Review these changes before merging.
 
   This is the canonical boundary. Apply corrections here, in the runbook and in the CI comment.
 - Package visibility and the host's pull credential belong to the deployment repo.
