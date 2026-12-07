@@ -119,135 +119,111 @@ generated [coupling matrix](../tests/Cluckwork.Application.Tests/Architecture/Da
 
 ## The request pipeline
 
-The diagram follows the registration order in `src/Cluckwork.Api/Program.cs`
-and shows only the steps whose order matters. See `Program.cs` for the full list.
+[One-shot commands](../src/Cluckwork.Api/Hosting/ProcessRole.cs) exit without serving HTTP.
+For serving processes, [Program.cs](../src/Cluckwork.Api/Program.cs) registers the
+pipeline. [CredentialEpochMiddlewareOrderTests](../tests/Cluckwork.Api.IntegrationTests/CredentialEpochMiddlewareOrderTests.cs)
+pins the sequence from authentication through idempotency and checks that the
+exception handler wraps flock-scope resolution.
 
 ```mermaid
-flowchart TD
-    CLI{"one-shot verb?<br/><i>migrate · seed · recover-admin · bootstrap-admin<br/>list-accounts · suspend-account · reactivate-account<br/>provision-account · rename-account · rewrap-key-ring · clear-passkeys · healthcheck</i>"}
-    CLI -->|yes| EXIT["run, then exit — the HTTP<br/>pipeline is never registered"]
-    CLI -->|no| EDGE
-
-    EDGE["forwarded headers <i>(trusted proxies only)</i> · security headers · cache defaults<br/>HSTS <i>(not in Development)</i> · exception handler<br/>HTTPS redirect · SPA shell · static files · request logging<br/>binding-error response <i>(directly inside request logging)</i>"]
-    EDGE --> ORIGIN["UseMcpOriginCheck <i>(only with an OAuth issuer)</i><br/><i>foreign Origin on /mcp → 403</i>"]
-    ORIGIN --> ADDRESS["UseOAuthApiAddressLimits<br/><i>/mcp: refused-bearer budget and in-flight cap per client address</i>"]
-    ADDRESS --> LIMITS["rate limiter · per-endpoint body caps"]
-    LIMITS --> AUTHN["UseAuthentication<br/><i>session JWT, or OpenIddict reference token on /mcp → HttpContext.User</i>"]
-    AUTHN --> AMBIENT["AmbientPrincipalMiddleware<br/><i>blanks the ambient principal for endpoints that must ignore a bearer</i>"]
-    AMBIENT --> TENANT["TenantResolutionMiddleware<br/><i>account_id claim → TenantContext</i>"]
-    TENANT --> FLOCKSCOPE["FlockScopeResolutionMiddleware<br/><i>live UserRoleAssignment read → per-request FlockScope</i>"]
-    FLOCKSCOPE --> EPOCH["CredentialEpochMiddleware<br/><i>fresh DB read, every request<br/>revokes a superseded app token · stamps an app's last use</i>"]
-    EPOCH --> RELEASE["UseOAuthApiInFlightRelease<br/><i>gives back the /mcp in-flight permit</i>"]
-    RELEASE --> MUSTCHANGE["MustChangePasswordMiddleware<br/><i>403s everything but change-password + logout</i>"]
-    MUSTCHANGE --> AUTHZ["UseAuthorization"]
-    AUTHZ --> IDEM["IdempotencyMiddleware"]
-    IDEM --> ENDPOINT["endpoint · /health · SPA shell fallback"]
+flowchart LR
+    EDGE["Request setup and early limits"] --> AUTHN["Authentication"]
+    AUTHN --> SCOPE["Principal, tenant and flock scope"]
+    SCOPE --> GATES["Credential gates"]
+    GATES --> AUTHZ["Authorization"]
+    AUTHZ --> REPLAY["Idempotency"]
+    REPLAY --> ENDPOINT["Endpoint"]
 ```
 
-The table explains nine of those positions:
-
-| Placement | Why | Break it and |
-|---|---|---|
-| `UseCluckworkBindingFailureResponse` **directly after** request logging | It answers a JSON-binding failure with a 400 inside the logger, so the logger records an ordinary 400 completion (#398) | Outside the logger, malformed JSON logs a 500 at Error while the client still gets a 400. `RequestLoggingTests` pins this |
-| `UseMcpOriginCheck` **before** the rate limits and authentication | Both MCP revisions require Origin validation against DNS rebinding. It matches the `/mcp` path, not the endpoint, so it also covers methods that `/mcp` does not map, such as DELETE, PUT and OPTIONS (#806) | After the rate limits, a foreign request can get 429 first. After `UseAuthorization`, a tokenless POST can get 401 first, and after the endpoint runs, a GET gets 405. After authentication, a foreign request with a bearer also costs a token lookup |
-| `UseOAuthApiAddressLimits` **after** forwarded headers, **before** `UseRateLimiter` | It keys on the client address, so it must follow the forwarded headers. The rate limiter's per-token key is unverified text, so a caller who rotates forged bearers gets a fresh budget for each one. This step counts each address's refused bearers and caps its bearer authentications in flight, before any token lookup (#806) | After the rate limiter, a refused address still spends a per-token permit. After authentication, every forged bearer costs a token lookup before it is refused |
-| `FlockScopeResolutionMiddleware` **after** tenant/user resolution, **before** endpoint queries | It resolves the caller's live `UserRoleAssignment` flock scope for the whole request. It skips resolution when `IExceptionHandlerFeature` is present, which marks a `/error` re-execution, so a database fault can render `/error` without another assignment query | Moving or removing it lets a restricted Worker read unassigned flock rows (#388); removing the re-execution skip makes error rendering itself fail whenever the original failure was the database, so the client gets no mapped `ProblemDetails` response |
-| `CredentialEpochMiddleware` **after** authentication, **before** `UseAuthorization` and `IdempotencyMiddleware` | It reads the user and account IDs from the token's claims, and its query does not depend on tenant resolution (`CredentialEpochVerifier`). It must refuse a revoked credential before authorization runs and before idempotency can replay a cached response | Removing or bypassing it lets a revoked credential keep working (#364) |
-| `UseOAuthApiInFlightRelease` **after** `CredentialEpochMiddleware`, **before** `UseAuthorization` | The in-flight permit covers authentication and the credential gates only. Once they have decided, the request gives the permit back, so a valid call's body and tool work hold none (#806). `CredentialEpochMiddlewareOrderTests` pins the position | Before the epoch gate, its database reads escape the cap. After the endpoint, 32 slow tool calls from one address refuse its next authentication |
-| `MustChangePasswordMiddleware` **before** `UseAuthorization` | The gate then applies uniformly, whatever policy tier an endpoint carries | An endpoint's own policy decides whether a forced reset is enforced (#283) |
-| `IdempotencyMiddleware` **after** `UseAuthorization` | A replay returns a cached response *without invoking the endpoint* | A role-denied caller replaying someone else's key gets the cached response instead of a 403 |
-| `SpaShell` **before** the static-file middleware | It templates `/` and `/index.html` with this response's CSP nonce (#873), and the static middleware would otherwise serve the untemplated file from `wwwroot` first | The browser refuses MUI's Emotion styles and nothing reports it. Clients that installed the service worker are hit hardest, because it precaches `/index.html` and answers every navigation from it |
-
-The epoch check reads the database on **every authenticated request** except
-logout and the `/error` re-execution. That read is what makes a revoked
-credential fail closed, so do not cache it. If a token's user or account claim
-does not parse, the middleware rejects it without reading the database.
+- **Shell and logging.** Serve the SPA shell before static files so the document
+  and its CSP header share a nonce. Handle binding failures directly inside
+  request logging so malformed input records a 400 completion.
+- **MCP ingress.** Validate Origin for the entire `/mcp` path, including unmapped
+  methods, before rate limiting and authentication. Resolve the forwarded client
+  address before applying the per-address authentication limits. Body caps run
+  before authentication and replay. [MCP design](decisions/806-mcp-endpoint.md)
+- **Request scope.** Clear the ambient principal before resolving the tenant on
+  routes such as sign-in. Resolve live flock assignments before endpoint queries.
+  Skip the assignment read during `/error` re-execution so a database failure
+  can still return a problem response.
+- **Credential gates.** Check the current credential epoch before authorization
+  or replay. A fresh database read makes revocation effective on the next
+  checked request. Logout and error re-execution skip the check. Return the
+  OAuth authentication permit after the epoch check so tool work holds no permit.
+  [Credential epoch design](decisions/364-credential-epoch-revocation.md)
+- **Owner enrolment.** Run `OwnerTwoFactorGateMiddleware` after the forced
+  password-change gate. An Owner with both requirements can change the
+  password first, then enrol. When `TwoFactor:RequireForOwners` is enabled,
+  unenrolled Owners past the deadline can still reach the enrolment flow.
+  [Owner gate tests](../tests/Cluckwork.Api.IntegrationTests/OwnerTwoFactorGateTests.cs)
+- **Authorization before replay.** Idempotency can return a stored response
+  without running the endpoint, so policy checks must already have passed.
 
 ## The egg loop
 
-The egg loop has three aggregates and one background job. `DailyEntry` produces
-stock and `SalesOrder` consumes it. **`EggLot` is an aggregate root of its own,
-and handlers write it directly**, so the two state machines below are not the
-complete set of inventory writers:
+`DailyEntry` produces stock and `SalesOrder` consumes it. `EggLot` is its own
+aggregate. Changes to lot concurrency or the movement ledger must account for
+all four write paths.
 
-| Writer | Path | Effect on a lot |
-|---|---|---|
-| `DailyEntry.Submit` | `SubmitDailyEntryHandler` | creates lots |
-| `DailyEntry` adjust / void | `AdjustDailyEntryHandler`, `VoidDailyEntryHandler` | `EggLot.AdjustProduction` reconciles the lot down to what the corrected day says, with the already-sold amount as the floor |
-| `SalesOrder.Confirm` / `Void` | `ConfirmSaleHandler`, `VoidSaleHandler`, through Egg Operations' `IEggStock` | `Allocate` / `Restore` |
-| **Manual stock movement** | `RecordEggLotMovementHandler` (`/stock`) | `EggLot.AdjustAvailable` for a `Discard`, `InternalUse` or `Reconciliation` movement, with no daily entry or sale |
-
-Anything touching lot concurrency or the movement ledger has to account for all
-four, not just the two drawn below.
+| Writer | Effect |
+|---|---|
+| `SubmitDailyEntryHandler` | Opens lots and records their production movements |
+| `AdjustDailyEntryHandler` and `VoidDailyEntryHandler` | Reconcile production while preserving quantities already sold, allocated or written off |
+| `ConfirmSaleHandler` and `VoidSaleHandler` | Draw or restore stock through [`IEggStock`](../src/Cluckwork.Application/Modules/EggOperations/Contracts/IEggStock.cs) |
+| `RecordEggLotMovementHandler` | Changes availability for a discard, internal use or reconciliation through `/stock` |
 
 ### Daily entry
 
 ```mermaid
 stateDiagram-v2
     [*] --> Draft: Create
-    Draft --> Draft: RecordProduction<br/>(grades ≤ sellable)
-    Draft --> Submitted: Submit<br/>(grades must reconcile EXACTLY)
-    Submitted --> Locked: lock sweep, 7 days<br/>(farm-local date)
-    Submitted --> ManagerAdjusted: ManagerAdjust(reason)
-    Locked --> ManagerAdjusted: ManagerAdjust(reason)
-    ManagerAdjusted --> ManagerAdjusted: ManagerAdjust(reason)
-    Submitted --> Voided: Void(reason)
-    Locked --> Voided: Void(reason)
-    ManagerAdjusted --> Voided: Void(reason)
+    Draft --> Draft: RecordProduction
+    Draft --> Submitted: Submit
+    Submitted --> Locked: Farm-local lock sweep
+    Submitted --> ManagerAdjusted: ManagerAdjust
+    Locked --> ManagerAdjusted: ManagerAdjust
+    ManagerAdjusted --> ManagerAdjusted: ManagerAdjust
+    Submitted --> Voided: Void
+    Locked --> Voided: Void
+    ManagerAdjusted --> Voided: Void
     Voided --> [*]
 ```
 
-A linear "Draft → Submitted → Locked → Voided" sketch gets three things wrong
-that the diagram shows: **`ManagerAdjusted` is re-enterable**, **`Void` is
-reachable from three states**, and **a Draft cannot be voided at all**, because
-it never generated anything to reverse. States and guards live in
-`src/Cluckwork.Domain/Modules/EggOperations/Eggs/DailyEntry.cs`. The sweep,
-`Infrastructure/Jobs/DailyEntryLockSweep.cs`, picks each farm's cutoff
-(`Submitted` entries strictly older than `LockAfterDays` farm-local days) and locks them
-through `IDailyEntriesContract`; the lock loop itself is
-`Application/Modules/EggOperations/DailyEntries/LockDueDailyEntries/LockDueDailyEntriesHandler.cs`.
+Drafts can have incomplete grading. Submit and manager adjustments reconcile
+manual grade quantities exactly to total eggs minus cracked, dirty and discarded. The [lock sweep](../src/Cluckwork.Infrastructure/Jobs/DailyEntryLockSweep.cs)
+locks submitted entries strictly older than `LockAfterDays` in the farm's time
+zone. [Daily entry tests](../tests/Cluckwork.Domain.Tests/Eggs/DailyEntryTests.cs)
+cover the transitions and grade rules.
 
-`Submit` creates stock in the same transaction as the state change
-(`Application/Modules/EggOperations/DailyEntries/SubmitDailyEntry/`):
-
-```mermaid
-flowchart LR
-    SUBMIT["Submit"] --> LOTS["one EggLot per grade line<br/>+ the cracked / dirty condition lots"]
-    LOTS --> MOVES["one EggInventoryMovement PER LOT<br/><i>type: Production</i>"]
-    SUBMIT --> BIRDS["BirdMovement <i>type: Mortality</i><br/>only when mortality > 0"]
-    SUBMIT --> AUDIT["audit event"]
-```
+Submit commits the entry, its lots and production movements, any mortality
+movement, and the audit event together. It snapshots the saleable condition
+grades at submit time. Later corrections use those snapshots so a settings
+change cannot reclassify past stock.
+[Submit tests](../tests/Cluckwork.Api.IntegrationTests/SubmitDailyEntryTests.cs) ·
+[Adjustment and void tests](../tests/Cluckwork.Api.IntegrationTests/DailyEntryAdjustTests.cs)
 
 ### Sale
 
 ```mermaid
 stateDiagram-v2
     [*] --> Draft: Create
-    Draft --> Draft: AddItem · UpdateItem · RemoveItem
+    Draft --> Draft: Edit items
     Draft --> Cancelled: Cancel
-    Draft --> Confirmed: Confirm<br/>(needs ≥ 1 item — ALLOCATES STOCK)
-    Confirmed --> Voided: Void(reason)<br/>(RESTORES STOCK)
+    Draft --> Confirmed: Confirm and allocate
+    Confirmed --> Voided: Void and restore
     Cancelled --> [*]
     Voided --> [*]
 ```
 
-`Confirm` is the only transition that decrements stock, and it does the whole
-allocation before the state changes. Insufficient stock on any line aborts the
-transaction, so a half-allocated confirmed order cannot exist. The confirm locks
-lots `FOR UPDATE` and draws them **FIFO by `ProductionDate`, then `Id`** as
-tiebreaker (`Infrastructure/Modules/EggOperations/Repositories/EggLotRepository.cs`),
-and each draw writes a `SalesOrderAllocation` row. Commerce reaches the lots only
-through Egg Operations' `IEggStock` port, which locks, plans and draws inside
-the confirm's transaction and never saves (#854). `Void` re-locks those same lots
-**in the same order**, so confirm and void cannot deadlock each other. It then
-restores each quantity and marks the allocation rows released rather than
-deleting them.
+Confirmation needs a complete allocation plan before drawing stock. The order,
+draws and allocation rows commit together. Confirmation and void lock lots in
+`(ProductionDate, Id)` order to avoid reversing the lock order. Confirmation
+draws the oldest eligible lots first. Void restores the exact source lots and
+marks allocation rows released for provenance. `IEggStock` uses the caller's
+transaction and leaves saving to the caller.
+[Atomicity tests](../tests/Cluckwork.Api.IntegrationTests/ConfirmSaleAtomicityTests.cs) ·
+[Sale void tests](../tests/Cluckwork.Api.IntegrationTests/VoidSaleTests.cs)
 
-Two things the enums imply but the code does not do:
-
-- **`Shipped` and `Invoiced` are declared and never set.** They exist for later
-  phases. The simulation seeder asserts both counts stay zero.
-- **`EggLot.RestrictedUntil` is enforced but never written.** `Allocate` refuses
-  a restricted lot and the FIFO query filters them out, so the guarantee
-  holds. No production path sets the field yet, because medication tracking is
-  a later phase.
+`Shipped` and `Invoiced` are reserved enum values. The FIFO query and
+`EggLot.Allocate` enforce `RestrictedUntil`, which current production handlers
+leave unset.
