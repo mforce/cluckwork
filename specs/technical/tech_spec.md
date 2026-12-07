@@ -297,8 +297,8 @@ Field workers get a clear per-record status: Pending / Synced / Needs review. No
 ## 6.5 Offline auth
 
 First sign-in requires connectivity. Planned offline capture starts from an
-authenticated session and keeps the access token in page memory (§7.4). Restore
-or renew the session for the same account before syncing queued writes.
+authenticated session with an in-memory token (§7.4). The client needs an
+online session for the same account before syncing queued writes.
 
 ## 6.6 Phasing note
 
@@ -310,15 +310,15 @@ Recommend Phase 1 ship **online-first** daily entry (queue present but thin: buf
 
 ## 7.1 Choice
 
-ASP.NET Core Identity in Postgres keeps sign-in self-hosted. Callers use
-[Access contracts](../../docs/decisions/857-access-contract.md). Follow the
-[backend auth rules](../../src/AGENTS.md#auth-and-credentials) for sign-in,
-two-factor authentication and passkeys.
+Postgres-backed Identity keeps sign-in self-hosted. Other modules use
+[Access contracts](../../docs/decisions/857-access-contract.md). The
+[auth rules](../../src/AGENTS.md#auth-and-credentials) cover two-factor
+authentication and passkeys where enabled.
 
 ## 7.2 OAuth for connected apps
 
-When enabled, OpenIddict uses authorization codes with PKCE for connected apps. Keep OAuth
-credentials separate from first-party session JWTs. See
+When enabled, OpenIddict issues reference tokens via authorization code with
+PKCE. Protected business endpoints require session JWTs. See
 [consent](../../docs/decisions/798-oauth-consent.md) and
 [token validation](../../docs/decisions/796-oauth-fail-closed.md).
 
@@ -327,14 +327,15 @@ credentials separate from first-party session JWTs. See
 [API policies](../../src/Cluckwork.Api/AuthPolicies.cs) apply
 [farm roles](../../src/Cluckwork.Domain/Modules/Farm/Contracts/Roles.cs).
 Owner is stored as `Admin`. No assigned role means Worker.
-The authenticated account claim sets tenant scope (§4.2).
+Tenant scope comes from the authenticated `account_id` claim (§4.2). An
+authenticated request with a missing or malformed account claim gets 401.
 
 ## 7.4 Token handling
 
 The SPA keeps the short-lived, asymmetrically signed access JWT in memory.
 Refresh uses an account-scoped HttpOnly cookie with `Secure` outside Development.
-The server stores the refresh token hash and rotates the token on use.
-After reload, session restoration requires an online refresh.
+The server stores only the refresh token hash, rotates the token on use and
+revokes it on logout. Reload needs an online refresh to recover the session.
 See the [web auth flow](../../web/README.md#auth-flow) and
 [refresh tests](../../tests/Cluckwork.Api.IntegrationTests/RefreshTokenFlowTests.cs).
 The [credential epoch](../../docs/decisions/364-credential-epoch-revocation.md)
@@ -493,6 +494,7 @@ SaaS readiness (when triggered, not Phase 1):
 # 15. Open Technical Decisions (revisit, don't block)
 
 ```text
+- Whether offline capture continues after access-token expiry or an offline reload (§6.5).
 - Whether Zod schemas are generated from FluentValidation or hand-mirrored.
 - Quartz.NET: NOT needed for Phase 1 (BackgroundService + PeriodicTimer +
   FOR UPDATE SKIP LOCKED covers it). Only revisit if complex cron, user-editable
