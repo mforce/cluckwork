@@ -150,8 +150,9 @@ migration fan-out and per-tenant pools. See the
 including tenant-level backups and isolation.
 
 One farm is presented per account. The [account](../../src/Cluckwork.Domain/Modules/Farm/Accounts/Account.cs)
-holds localization settings, including the time zone and default currency.
-Keep logo bytes in their own row so routine account reads stay small.
+holds localization settings. The farm clock reads its time zone. New sales orders
+and expenses snapshot its currency. Store logo bytes in `FarmLogos`, at most one
+row per account and farm, so routine account reads stay small.
 The [logo repository](../../src/Cluckwork.Infrastructure/Modules/Farm/Repositories/FarmLogoRepository.cs)
 has separate metadata and content reads.
 
@@ -161,18 +162,24 @@ has separate metadata and content reads.
    sets the request tenant from the authenticated principal's `account_id` before
    endpoint handling.
 2. [EF query filters](../../src/Cluckwork.Infrastructure/Persistence/AppDbContext.cs)
-   scope tenant-owned entities to that account. Include an explicit tenant predicate
-   in custom SQL that accesses tenant-owned rows. Review filter bypasses under the [backend rules](../../src/AGENTS.md).
-3. On scoped tracked writes, the
+   scope tenant-owned entities to that account. Register a tenant `HasQueryFilter`
+   for every new tenant-owned entity. Include an explicit tenant predicate in
+   custom SQL that accesses tenant-owned rows. Review filter bypasses under the
+   [backend rules](../../src/AGENTS.md).
+3. When a tenant is resolved, the
    [interceptor](../../src/Cluckwork.Infrastructure/Persistence/Interceptors/TenantStampInterceptor.cs)
-   fills an empty account ID on insert and rejects mismatched IDs. It verifies
+   fills an empty account ID on tracked inserts and rejects mismatches. It verifies
    both original and current IDs on update, and the original ID on delete.
    The EF model uses non-key `AccountId` as a concurrency token, so the database
-   also checks account ownership on updates and deletes.
+   also checks account ownership on updates and deletes. With no resolved tenant,
+   the interceptor skips checks. Seeders and CLI paths that write in this mode
+   supply the intended account ID. Preserve tenant scope in bulk updates and
+   deletes, which bypass `SaveChanges`.
 4. Keep the integration checks for
    [read isolation](../../tests/Cluckwork.Api.IntegrationTests/TenantIsolationTests.cs),
-   [tracked writes](../../tests/Cluckwork.Api.IntegrationTests/TenantWriteGuardTests.cs)
-   and [detached writes](../../tests/Cluckwork.Api.IntegrationTests/DetachedTenantWriteTests.cs).
+   [tracked writes](../../tests/Cluckwork.Api.IntegrationTests/TenantWriteGuardTests.cs),
+   [detached writes](../../tests/Cluckwork.Api.IntegrationTests/DetachedTenantWriteTests.cs)
+   and [concurrency token mappings](../../tests/Cluckwork.Api.IntegrationTests/AccountIdConcurrencyTokenModelTests.cs).
 
 ## 4.3 What is deferred (do not build in Phase 1)
 
@@ -187,8 +194,9 @@ when adding new ways to resolve the tenant.
 ## 5.1 Rules to stay portable
 
 Keep EF Core and provider-specific SQL behind Infrastructure implementations.
-Use portable mappings for domain data, such as EF owned types or value conversions
-for structured values. Use EF conventions for booleans, dates and enums,
+Use portable column types in domain mappings. Use EF owned types or value
+conversions for structured values and avoid provider-only types such as `jsonb`,
+Postgres arrays and `hstore`. Use EF conventions for booleans, dates and enums,
 explicit aggregate `Version` tokens for concurrency, and integer minor units
 for money (§3.2).
 
@@ -200,8 +208,9 @@ migrations and implementations of provider-specific queries and locking.
 
 ## 5.3 Provider selection shape
 
-[Startup](../../src/Cluckwork.Api/Hosting/CluckworkPersistenceServiceCollectionExtensions.cs)
-defaults `Database:Provider` to `Postgres` and rejects every other value.
+The [persistence registration](../../src/Cluckwork.Api/Hosting/CluckworkPersistenceServiceCollectionExtensions.cs)
+defaults `Database:Provider` to `Postgres`. Other values fail when EF configures
+`AppDbContext`.
 
 ## 5.4 Testing implication
 
