@@ -5,12 +5,13 @@
 # The quick suite runs NIGHTLY ON `main` (04:00 UTC), plus workflow_dispatch.
 # From 2026-08-08 it ran on pull requests, after #433 merged a deliberate
 # session-contract change that broke the suite and nothing reported it for a
-# day. That trigger is reversed — see docs/decisions/277-spa-e2e.md for what
-# is given up. In short: a PR run booted a whole stack and built the image to
-# test a commit that was not yet `main`, and the three-way shard split it
-# needed (#966) bought wall clock the nightly does not need. What replaces it
-# is the `preflight` job below: a scheduled run skips when `main`'s head commit
-# already has a green `e2e` run, so an unchanged day costs one API call.
+# day. The maintainer reversed that on 2026-12-07 to cut about 5,500 Actions
+# minutes a month: every PR run built the app image, pulled the Playwright
+# image and booted the whole simulation stack, three times over under the #966
+# shard split. What replaces it is the `preflight` job below: a scheduled run
+# skips when `main`'s head commit already has a green `e2e` run, so an
+# unchanged day costs one API call. The price is latency — up to a day — and
+# the #433 class of break reaching `main`.
 #
 # The cost figures this header carried went stale twice. Measured over 15 PR
 # runs on 2026-09-26 (#966): 115 specs, a median 380s of a 570s job, 600s cap.
@@ -109,6 +110,9 @@ jobs:
   preflight:
     name: Decide whether this commit needs a run
     runs-on: ubuntu-26.04
+    # A hung `gh api` must not hold the runner for the 360-minute default while
+    # it sits in the shared concurrency group and blocks the night's run.
+    timeout-minutes: 5
     permissions:
       actions: read
       contents: read
@@ -157,13 +161,15 @@ jobs:
               echo "should_run=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            conclusion="$(jq -er '[.jobs[] | select(.name | startswith("Playwright smoke"))] | (.[0].conclusion // empty)' <<<"$jobs" 2>/dev/null)" || conclusion=""
+            # Every `Playwright smoke*` job must be green, and there must be at
+            # least one: an empty match is not a pass.
+            conclusion="$(jq -er '[.jobs[] | select(.name | startswith("Playwright smoke"))] | if (length > 0 and all(.[]; .conclusion == "success")) then "success" else "not-green" end' <<<"$jobs" 2>/dev/null)" || conclusion=""
             if [ "$conclusion" = "success" ]; then
               echo "run $run_id already ran the e2e job green at $SHA: skipping"
               echo "should_run=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "run $run_id at $SHA has e2e conclusion '${conclusion:-none}'"
+            echo "run $run_id at $SHA has no all-green e2e job (${conclusion:-unreadable})"
           done
 
           echo "no run at $SHA has a green e2e job: running"
@@ -177,9 +183,9 @@ jobs:
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.preflight.outputs.should_run != 'false') }}
     runs-on: ubuntu-26.04
     # One unsharded run. 45 minutes normally; 60 only when a dispatch asks for
-    # `slow` and `canary` together, because those two add ~16 minutes of sleep
-    # and a probe on top of the suite. A hung stack must still fail rather than
-    # hold the runner.
+    # `slow` and `canary` together, because the slow spec waits out a two-minute
+    # token lifetime and the canary adds its own run on top of the suite. A hung
+    # stack must still fail rather than hold the runner.
     timeout-minutes: ${{ inputs.slow && inputs.canary && 60 || 45 }}
     env:
       # Its version must equal @playwright/test in tools/simulation/ui/package-lock.json (checked below).
