@@ -355,7 +355,7 @@ the React and TypeScript app. React Router handles navigation.
 ## 8.2 Typed API client
 
 The [fetch client](../../web/src/api/client.ts) handles authenticated requests and refresh.
-Feature [endpoint wrappers](../../web/src/api/cluckwork/) and [DTO types](../../web/src/api/types.ts)
+Feature [endpoint wrappers and their DTO types](../../web/src/api/cluckwork/)
 are handwritten. TypeScript checks consumers of these types. When an API response changes,
 update the affected TypeScript types and verify the HTTP behavior.
 The API exposes [OpenAPI in Development](../../src/Cluckwork.Api/Program.cs) for inspection.
@@ -365,14 +365,15 @@ The API exposes [OpenAPI in Development](../../src/Cluckwork.Api/Program.cs) for
 The [Vite PWA configuration](../../web/vite.config.ts) defines service-worker caching.
 It caches static assets and leaves application data on the network. CI checks the
 [built worker's cache policy](../../web/scripts/verify-sw.mjs).
-The planned daily-entry queue follows §6. Keep allocation, financial confirmation
-and other shared-state mutations online (§6.1). Explain why these actions are
-unavailable when disconnected. Use the same local validation online and offline.
+For the planned daily-entry queue (§6), read cached data first and sync in the
+background. Show connectivity and the per-record status from §6.4. Use the same
+local validation online and offline. Keep allocation, financial confirmation and
+other shared-state mutations online (§6.1). Explain why these actions are
+unavailable when disconnected.
 
 ## 8.4 Mobile
 
 The PWA gives field workers an installable app without an app-store release.
-Revisit a native shell if device hardware access or push notifications require it.
 
 ---
 
@@ -420,7 +421,8 @@ Use real Postgres for database integration tests (§5.4). Keep coverage for
 [concurrent egg allocation](../../tests/Cluckwork.Api.IntegrationTests/EggLotConcurrencyTests.cs),
 [withdrawal restrictions](../../tests/Cluckwork.Api.IntegrationTests/WithdrawalRestrictedLotTests.cs)
 and [tenant isolation](../../tests/Cluckwork.Api.IntegrationTests/TenantIsolationTests.cs).
-When offline capture lands, test retries after a lost response and conflict handling across reconnects.
+When offline capture lands, test a mid-write disconnect, replay after reconnect
+and conflict handling.
 
 ---
 
@@ -453,8 +455,10 @@ includes the built SPA in the API image so both ship together.
 
 The [deployment guide](../../deploy/README.md) describes the
 [Compose stack](../../deploy/docker-compose.yml), including the TLS proxy, Postgres and Redis.
-The serving app waits for the one-shot `migrate` service to succeed.
-Apply migrations before serving traffic on other production deployments too.
+The serving app waits for the one-shot `migrate` service to succeed. The same app
+image can connect to an external Postgres instance through its connection string.
+Keep `Database:MigrateOnStartup` disabled in production and run the
+[one-shot migration command](../../docs/decisions/263-migrate-command.md) before serving traffic.
 
 ---
 
