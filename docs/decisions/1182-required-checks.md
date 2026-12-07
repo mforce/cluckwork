@@ -65,10 +65,12 @@ a merge commit from `origin/main`, never a force-push.
 
 The obvious move is to require every check CI reports. These must stay out:
 
-- **A path-filtered workflow's checks**, such as `e2e-smoke.yml`'s Playwright
-  shards. A PR outside the filter never runs them, so a required one waits at
-  "Expected" forever. This is the hazard [#782](782-ci-job-gating.md) records
-  for `on.pull_request.paths`.
+- **A path-filtered workflow's checks.** A PR outside the filter never runs
+  them, so a required one waits at "Expected" forever. `e2e-smoke.yml` was the
+  example until 2026-12-07, when its pull-request trigger became a nightly run
+  ([277](277-spa-e2e.md)); any workflow that adds `on.pull_request.paths`
+  carries the same hazard. This is the hazard [#782](782-ci-job-gating.md)
+  records for `on.pull_request.paths`.
 - **A matrix job that a job-level `if:` can skip.** Skipped, it reports one
   unexpanded name, not its per-leg names, so a required leg name never appears.
   This is why `Image build + smoke test (amd64)` and `(arm64)` cannot be

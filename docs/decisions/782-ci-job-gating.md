@@ -101,7 +101,8 @@ correct for both jobs by construction rather than by a coincidence that could
 drift. #782's decision 2 — that the gate's path set would be a second copy of
 `e2e-smoke.yml`'s `paths:` filter and the two would drift — dissolves the same
 way: this set is not that set and is not trying to be, because it enumerates
-documentation rather than code.
+documentation rather than code. (That filter is gone: the E2E suite became a
+nightly run on `main` on 2026-12-07 — [277](277-spa-e2e.md).)
 
 **Use `on.pull_request.paths`.** A path filter gates the whole workflow, so it
 cannot skip two jobs and keep `build-and-test`, which the section above shows is
@@ -126,8 +127,8 @@ all contain documentation and must all answer `false`.
 The gate never applies on `push` or `workflow_dispatch`, so it changes nothing
 about what `main` builds, publishes or attests; `image`'s `image_id` output and
 the artifact-handoff proof `publish` does with it (#351) are untouched. It does
-not touch `e2e-smoke.yml`, which already path-filters and already skips
-documentation pull requests.
+not touch `e2e-smoke.yml`, which no longer runs on pull requests at all — it is
+a nightly run on `main` since 2026-12-07 ([277](277-spa-e2e.md)).
 
 **What it does to #146's security gates, stated exactly.** `build-and-test`'s
 NuGet `vuln-gate`, `dependency-review`, GitGuardian and CodeQL are untouched and
