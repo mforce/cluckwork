@@ -111,19 +111,27 @@ export function plan(ctx, openIssues) {
   }));
 }
 
+const MAX_BUFFER = 16 * 1024 * 1024;
+
 function ghJson(args, bodyObj) {
   const input = bodyObj === undefined ? undefined : JSON.stringify(bodyObj);
   const fullArgs = bodyObj === undefined ? args : [...args, "--input", "-"];
   const stdout = execFileSync("gh", fullArgs, {
     encoding: "utf8",
     input,
+    maxBuffer: MAX_BUFFER,
     stdio: ["pipe", "pipe", "inherit"],
   });
   return JSON.parse(stdout);
 }
 
 function listOpenIssues(repo) {
-  const pages = ghJson(["api", "--paginate", "--slurp", `repos/${repo}/issues?state=open&per_page=100`]);
+  const pages = ghJson([
+    "api",
+    "--paginate",
+    "--slurp",
+    `repos/${repo}/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100`,
+  ]);
   if (!Array.isArray(pages)) throw new Error("unexpected response from paginated issues lookup");
   return pages.flat();
 }
@@ -136,7 +144,7 @@ function readComment(repo, commentId) {
   return ghJson(["api", `repos/${repo}/issues/comments/${commentId}`]);
 }
 
-function applyAction(repo, action, runUrl) {
+function applyAction(repo, action, { sha, runUrl }) {
   if (action.kind === "create") {
     const created = ghJson(["api", "-X", "POST", `repos/${repo}/issues`], {
       title: action.title,
@@ -152,6 +160,8 @@ function applyAction(repo, action, runUrl) {
       verified.title !== ISSUE_TITLE ||
       typeof verified.body !== "string" ||
       !verified.body.includes(ISSUE_MARKER) ||
+      !verified.body.includes(runUrl) ||
+      !verified.body.includes(sha) ||
       !assigneeLogins.includes(ASSIGNEE)
     ) {
       throw new Error(`read-back verification failed for created issue #${created.number}`);
@@ -236,7 +246,7 @@ function main() {
       console.log(`e2e-nightly-issue: no-op (${action.why})`);
       continue;
     }
-    const summary = applyAction(ctx.repo, action, ctx.runUrl);
+    const summary = applyAction(ctx.repo, action, ctx);
     console.log(`e2e-nightly-issue: ${summary}`);
   }
 }

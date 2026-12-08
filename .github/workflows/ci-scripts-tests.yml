@@ -1,10 +1,11 @@
 name: CI scripts and guards
 
 # The guards for CI itself: the changed-path classifier, the agent git-guard
-# and git-hooks table tests, the image-scan issue logic, the release-line
-# decision and the Aspire bundle fingerprint. They were a job in `ci.yml`
-# (`classifier-self-test`) until the slice that added `image_skip`; nothing
-# about them is specific to one workflow, so they live in their own file.
+# and git-hooks table tests, the image-scan issue logic, the nightly E2E issue
+# reporter, the release-line decision and the Aspire bundle fingerprint. They
+# were a job in `ci.yml` (`classifier-self-test`) until the slice that added
+# `image_skip`; nothing about them is specific to one workflow, so they live in
+# their own file.
 #
 # PATH-FILTERED ON PURPOSE. Each of these tests only changes verdict when one of
 # the files below changes, so running them on every pull request spends a

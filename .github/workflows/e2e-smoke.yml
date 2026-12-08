@@ -88,12 +88,12 @@ on:
 permissions:
   contents: read
 
-# One group, never cancelled. Two runs landing together — a schedule run and a
-# dispatch, or two dispatches — must both report; nothing supersedes a nightly
-# the way a force-push superseded a PR run. A cancelled nightly leaves no
-# answer at all, and the next one is a day away. Because the group is
-# workflow-level, `report` finishes before the next run starts, preventing
-# overlapping issue updates or recovery races.
+# One workflow-level group with `cancel-in-progress: false`. GitHub Actions
+# preserves the active run plus at most one pending run (a third queued run
+# replaces the pending slot, and runs are not strictly FIFO across overlapping
+# triggers), unlike PR runs where a force-push cancelled the active run.
+# Because the group is workflow-level, `report` finishes before the next run
+# starts, preventing overlapping issue updates or recovery races.
 concurrency:
   group: e2e-smoke
   cancel-in-progress: false
