@@ -171,15 +171,17 @@ executed to ~100% by every test that boots the container, were folded in.
 ## How it is enforced
 
 **Nothing enforces the numbers; that is by design, not an oversight** — #776
-asked for a measurement, not a gate, and no CI job reads
-`coverage-out/SUMMARY.md` or fails on anything in it. What IS enforced: the
-`pull_request` path filter on `.github/workflows/coverage.yml` runs collection on
-every PR targeting `main` that touches `tools/coverage/**`,
-`.github/workflows/coverage.yml`, or `tests/Directory.Build.props`, so a
-change to the collection mechanism gets a collection run on its own PR instead
-of first running on the Monday schedule — the failure mode `src/AGENTS.md`
-records for the sim harness (#370) and the AppHost (#565): a workflow nobody
-runs on a normal PR rots silently. `dotnet restore Cluckwork.slnx --locked-mode`
-in that workflow still enforces #146's lock-file discipline for the packages
-this decision adds (`coverlet.collector`, the
-`dotnet-reportgenerator-globaltool` manifest entry).
+asked for a measurement, not a gate. The coverage job publishes
+`coverage-out/SUMMARY.md` to the job summary, and no CI check fails on a number
+in it or enforces a threshold. What IS enforced: the `pull_request` path filter
+on `.github/workflows/coverage.yml` runs collection on every PR targeting
+`main` that touches `tools/coverage/**`, `.github/workflows/coverage.yml`, or
+`tests/Directory.Build.props`, so a change to the collection mechanism gets a
+collection run on its own PR instead of first running on the Monday schedule —
+the failure mode `src/AGENTS.md` records for the sim harness (#370) and the
+AppHost (#565): a workflow nobody runs on a normal PR rots silently. `dotnet
+restore Cluckwork.slnx --locked-mode` in that workflow enforces #146's lock-file
+discipline for `coverlet.collector` and the other project packages.
+`dotnet-reportgenerator-globaltool` has no lock file; `dotnet tool restore` in
+`tools/coverage/collect.sh` installs it at the version pinned in
+`.config/dotnet-tools.json`.

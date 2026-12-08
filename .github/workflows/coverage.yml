@@ -1,11 +1,8 @@
 name: Backend coverage
 
-# #776 — coverage MEASUREMENT, deliberately a separate workflow rather than a
-# step in ci.yml. `Build and test` is the critical path of every PR at roughly
-# 570 seconds (issue #775 exists to SHORTEN that), and instrumented collection
-# — coverlet's XPlat Code Coverage collector plus a reportgenerator merge over
-# four projects, one of them a Postgres integration suite — adds directly to
-# that job. So collection runs on its own cadence and gates nothing: see
+# #776 — backend coverage measurement, separate from ci.yml. Instrumented
+# collection is slower than a plain test run and gates nothing, so it stays out
+# of ci.yml's required jobs and runs on its own cadence. See
 # docs/decisions/776-backend-coverage.md.
 #
 # The `pull_request` filter keeps three paths for PRs targeting `main`, omitting
