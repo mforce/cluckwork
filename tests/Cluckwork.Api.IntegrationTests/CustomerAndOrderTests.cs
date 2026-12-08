@@ -20,6 +20,7 @@ public sealed class CustomerAndOrderTests(CluckworkWebApplicationFactory factory
         Guid Id, Guid CustomerId, string ReferenceNumber, string Status,
         long TotalMinorUnits, string CurrencyCode, List<OrderItemDto> Items);
     private sealed record StockDto(Guid EggGradeId, int Available, int Restricted);
+    private sealed record ProblemDto(string? Title, string? Detail);
 
     private async Task<(HttpClient Client, Guid AccountId, Guid FarmId,
         Dictionary<string, Guid> Grades, Dictionary<string, Guid> Products)>
@@ -215,38 +216,54 @@ public sealed class CustomerAndOrderTests(CluckworkWebApplicationFactory factory
             $"/api/v1/sales/{orderId}/items", Guid.NewGuid().ToString(),
             new { productId = products["Large"], quantity = 1, unitPriceMinorUnits = 1 });
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("SalesOrder.TotalTooLarge", await response.Content.ReadAsStringAsync());
+        await AssertTotalTooLarge(response);
         var order = await client.GetFromJsonAsync<OrderDto>($"/api/v1/sales/{orderId}");
         Assert.Single(order!.Items);
         Assert.Equal(long.MaxValue, order.TotalMinorUnits);
     }
 
-    // #1529 — each line fits alone and the two together do not, so at most one
-    // may be stored: the other loses the Version race (409) or is refused (422).
+    // #1529 — a draft stored before the fix can hold lines whose sum does not
+    // fit, under a wrapped total. Confirming it must not sell at that total.
     [Fact]
-    public async Task ParallelAddItems_OverflowingTogether_StoreOneLine()
+    public async Task Confirm_DraftWhoseStoredLinesOverflow_422_StaysDraft_AndDrawsNoStock()
     {
-        var (client, _, _, _, products) = await SetupAsync("Large");
+        var (client, accountId, _, grades, products) = await SetupAsync("Large");
+        await factory.SeedEggLotAsync(accountId, grades["Large"], 500);
         var customerId = await CreatedId(await client.PostWithKeyAsync(
             "/api/v1/customers", Guid.NewGuid().ToString(), new { name = "C", phone = "1" }));
         var orderId = await CreatedId(await client.PostWithKeyAsync(
             "/api/v1/sales", Guid.NewGuid().ToString(),
             new { customerId, orderDate = DateOnly.FromDateTime(DateTime.UtcNow.Date) }));
-        const long overHalf = long.MaxValue / 2 + 1;
+        for (var line = 0; line < 2; line++)
+            await client.PostWithKeyAsync(
+                $"/api/v1/sales/{orderId}/items", Guid.NewGuid().ToString(),
+                new { productId = products["Large"], quantity = 10, unitPriceMinorUnits = 100 });
+        const long wrappedTotal = 100;
+        await factory.WithTenantScopeAsync(accountId, async db =>
+        {
+            await db.SalesOrderItems.Where(i => i.SalesOrderId == orderId)
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.UnitPrice.MinorUnits, long.MaxValue / 10));
+            await db.SalesOrders.Where(o => o.Id == orderId)
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.TotalAmount.MinorUnits, wrappedTotal));
+        });
 
-        var responses = await Task.WhenAll(
-            client.PostWithKeyAsync($"/api/v1/sales/{orderId}/items", Guid.NewGuid().ToString(),
-                new { productId = products["Large"], quantity = 1, unitPriceMinorUnits = overHalf }),
-            client.PostWithKeyAsync($"/api/v1/sales/{orderId}/items", Guid.NewGuid().ToString(),
-                new { productId = products["Large"], quantity = 1, unitPriceMinorUnits = overHalf }));
+        var response = await client.PostWithKeyAsync(
+            $"/api/v1/sales/{orderId}/confirm", Guid.NewGuid().ToString());
 
-        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
-        Assert.Single(responses, r =>
-            r.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity);
+        await AssertTotalTooLarge(response);
         var order = await client.GetFromJsonAsync<OrderDto>($"/api/v1/sales/{orderId}");
-        Assert.Single(order!.Items);
-        Assert.Equal(overHalf, order.TotalMinorUnits);
+        Assert.Equal("Draft", order!.Status);
+        Assert.Equal(wrappedTotal, order.TotalMinorUnits);
+        var stock = await client.GetFromJsonAsync<List<StockDto>>("/api/v1/stock");
+        Assert.Equal(500, stock!.Single(s => s.EggGradeId == grades["Large"]).Available);
+    }
+
+    private static async Task AssertTotalTooLarge(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemDto>();
+        Assert.Equal("SalesOrder.TotalTooLarge", problem!.Title);
+        Assert.Equal("Order total exceeds the supported amount range.", problem.Detail);
     }
 
     // #398 — a fractional quantity (e.g. 2.5) used to fail deep inside

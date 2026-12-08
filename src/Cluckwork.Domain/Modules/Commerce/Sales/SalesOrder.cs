@@ -140,21 +140,29 @@ public sealed class SalesOrder : AggregateRoot<Guid>, IMutableRecord
     }
 
     // Recomputed from the lines rather than adjusted incrementally — one source
-    // of truth, no drift across add/remove/update paths. Null when the total
-    // does not fit the stored amount (#1529). Callers compute it BEFORE they
-    // mutate, so a refusal leaves the order as it was.
+    // of truth, no drift across add/remove/update paths. Null when a line
+    // total or the order total does not fit the stored amount (#1529). Callers
+    // compute it BEFORE they mutate, so a refusal leaves the order as it was.
+    //
+    // The line totals are summed in Int128 and the range is tested once, on
+    // the final sum: lines can be negative, so a running long sum can leave
+    // the range and come back.
     private Money? TotalOf(IEnumerable<(Money UnitPrice, int Quantity)> lines)
     {
+        var zero = Money.Zero(TotalAmount.CurrencyCode, TotalAmount.CurrencyMinorUnit);
+        Int128 sum = 0;
         try
         {
-            return lines.Aggregate(
-                Money.Zero(TotalAmount.CurrencyCode, TotalAmount.CurrencyMinorUnit),
-                (total, line) => total.Add(line.UnitPrice.Multiply(line.Quantity)));
+            // Adding to zero keeps Money's currency check on every line.
+            foreach (var (unitPrice, quantity) in lines)
+                sum += zero.Add(unitPrice.Multiply(quantity)).MinorUnits;
         }
         catch (OverflowException)
         {
             return null;
         }
+
+        return sum < long.MinValue || sum > long.MaxValue ? null : zero with { MinorUnits = (long)sum };
     }
 
     public Result Cancel()
@@ -185,6 +193,10 @@ public sealed class SalesOrder : AggregateRoot<Guid>, IMutableRecord
         if (_items.Count == 0)
             return Result.Failure(Error.Domain(
                 "SalesOrder.NoItems", "Cannot confirm an order with no items."));
+        // #1529 — a draft stored before totals were range-checked can hold lines
+        // whose sum does not fit, under a wrapped total. It must not be sold.
+        if (TotalOf(_items.Select(i => (i.UnitPrice, i.Quantity))) is null)
+            return Result.Failure(TotalTooLarge);
 
         // #720 R10, same reasoning: a cast can produce a value no member names,
         // and it must not persist. Checked before the rules below, which reason

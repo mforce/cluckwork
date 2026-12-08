@@ -122,7 +122,62 @@ public sealed class SalesOrderTests
         Assert.Equal(before, order.Version);
     }
 
-    // Reachable only with a negative line, which the validators refuse.
+    [Fact]
+    public void AddItem_TotalBelowTheStorableRange_IsRefused()
+    {
+        var order = MakeDraft();
+        AddLine(order, long.MinValue);
+
+        var result = AddLine(order, -1);
+
+        Assert.Equal("SalesOrder.TotalTooLarge", result.Error.Code);
+        Assert.Single(order.Items);
+    }
+
+    // Each line total must fit on its own, even when another line would bring
+    // the order total back into range.
+    [Fact]
+    public void AddItem_LineTotalPastTheStorableRange_IsRefused_EvenWhenTheOrderTotalFits()
+    {
+        var order = MakeDraft();
+        AddLine(order, long.MinValue);
+
+        var result = AddLine(order, long.MaxValue, quantity: 2);
+
+        Assert.Equal("SalesOrder.TotalTooLarge", result.Error.Code);
+        Assert.Single(order.Items);
+    }
+
+    [Fact]
+    public void AddItem_PriceInAnotherCurrency_Throws_AndAddsNoLine()
+    {
+        var order = MakeDraft();
+
+        Assert.Throws<InvalidOperationException>(() => order.AddItem(
+            Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, 1,
+            new Money(100, "EUR", 2), null, ListPriceBasis.ProductUnpriced));
+
+        Assert.Empty(order.Items);
+    }
+
+    // The lines are summed exactly: a running sum that passes the range and
+    // comes back must not refuse a total that fits.
+    [Fact]
+    public void UpdateItem_TotalThatFits_IsAccepted_WhateverTheLineOrder()
+    {
+        var order = MakeDraft();
+        var first = AddLine(order, 0).Value;
+        AddLine(order, long.MaxValue);
+        AddLine(order, -1);
+
+        var result = order.UpdateItem(first.Id, 1, new Money(1, "USD", 2));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(long.MaxValue, order.TotalAmount.MinorUnits);
+    }
+
+    // Reachable with a negative line, which the validators refuse, or on a
+    // draft stored before #1529.
     [Fact]
     public void RemoveItem_TotalPastTheStorableRange_IsRefused()
     {
