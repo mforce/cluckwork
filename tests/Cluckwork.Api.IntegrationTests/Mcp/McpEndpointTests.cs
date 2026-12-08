@@ -42,6 +42,7 @@ public sealed class McpEndpointTests(CluckworkWebApplicationFactory factory)
     }
 
     // Row 17: the exemption is endpoint metadata, and exactly one endpoint carries it.
+    // #1530: SkipIdempotencyAttribute is equally narrow — only the /api/{**rest} 404 catch-all.
     [Fact]
     public void IdempotencyExemption_IsCarriedByTheMcpPostAlone()
     {
@@ -50,6 +51,8 @@ public sealed class McpEndpointTests(CluckworkWebApplicationFactory factory)
         Assert.True(endpoints.Count > 100, $"walked only {endpoints.Count} endpoints");
         var exempt = Assert.Single(endpoints, e => e.Metadata.GetMetadata<HandlesOwnIdempotencyAttribute>() is not null);
         Assert.Same(McpPost(factory), exempt);
+        var skipped = Assert.Single(endpoints, e => e.Metadata.GetMetadata<SkipIdempotencyAttribute>() is not null);
+        Assert.Equal("/api/{**rest}", skipped.RoutePattern.RawText);
     }
 
     // #1230: exactly the [McpServerTool] methods are served, and an optional parameter is
