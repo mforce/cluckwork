@@ -250,12 +250,12 @@ guard both refuse it there) — see "Why `seed --profile simulation` needs a
 non-Production environment" below.
 
 1. **Five per-IP rate-limit buckets raised** (Login, Refresh,
-   ClientErrors, SecondFactor, PasskeyOptions) to `1000000`. The per-IP OAuth
-   buckets (OAuthRegister, OAuthToken, OAuthAuthorize) keep their Production
-   limits. Production keeps these tight to stop
+   ClientErrors, SecondFactor, PasskeyOptions) to `1000000`. Production keeps these tight to stop
    credential spraying / log flooding from one address; a load test from a
    single IP would trip the real limits almost immediately and the results
-   would measure the limiter, not the app. **Invalidates:** any claim about
+   would measure the limiter, not the app. The per-IP OAuth
+   buckets (OAuthRegister, OAuthToken, OAuthAuthorize) keep their Production
+   limits. **Invalidates:** any claim about
    real-world per-IP throttling behavior under load.
 2. **A local Postgres sidecar** — plaintext connection, uncapped host
    resources, no managed-PG connection limits or TLS. **Invalidates:** any
