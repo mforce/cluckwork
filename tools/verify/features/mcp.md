@@ -322,7 +322,8 @@ Expect the nine read tools and `0 errors`.
 
 - **The SDK requests every scope the resource metadata lists** and ignores
   `clientMetadata.scope`. `client.ts` narrows the scope on the authorize URL; without that,
-  every token holds every scope and step 8 proves nothing.
+  every token holds every scope its role may use, so the Owner's write-only token also
+  holds `farm:read` and step 8 proves nothing.
 - **The throwaway certificate is trusted only for the local proxy.** `client.ts` ignores
   certificate errors only when `MCP_BASE` is localhost or 127.0.0.1, and then aborts every
   browser request to another origin. `probe.cs` trusts exactly the certificate in

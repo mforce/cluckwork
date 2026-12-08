@@ -11,18 +11,22 @@ record payment. The Dashboard's Recent sales list reads the same orders.
 - Draft order, then confirm: allocation decrements stock; an under-stocked confirm is
   refused with the shortfall.
 - Record payment: method, amount; "Unpaid only" filter.
-- Status vocabulary: Draft, Confirmed, Shipped, Invoiced, Cancelled, Voided, as dot plus
-  word. Payment is separate: the Outstanding column, and a "Settled" badge when it is zero.
+- Status vocabulary: Draft, Confirmed, Cancelled, Voided, as dot plus word. The enum also
+  has Shipped and Invoiced, which nothing sets today. Payment is separate: the
+  Outstanding column, and a "Settled" badge on the order's row in the Orders list when
+  it is zero.
 
 ## How to get to it (user POV)
 
 Nav: Sales & stock, Sales; the Sales tab on the phone. Route `/sales`; customers at
-`/customers`. A Worker has both entries. The Dashboard's "Review to confirm" link lands here filtered by customer.
+`/customers`. A Worker has both entries and the draft-to-confirm flow only; Outstanding,
+the Settled badge, Unpaid only and payments are for Owner, Manager and Sales. The
+Dashboard's "Review to confirm" link lands here filtered by customer.
 
 ## Driving it with Playwright
 
 `sales.spec.ts` drives the whole path "takes an order from new customer through to a
-recorded payment". The handles:
+recorded payment" as `castMember("Sales")`. An excerpt of its handles, inside that test:
 
 ```ts
 await page.goto("/customers");
@@ -30,15 +34,20 @@ await page.getByRole("button", { name: tEn("customers:newCustomerButton") }).cli
 // fill the dialog, save
 await page.goto("/sales");
 await page.getByRole("button", { name: tEn("sales:newOrder") }).click();
-await commitNamedPicker(page, tEn("sales:customer"), customerName);
-await page.getByRole("button", { name: tEn("sales:addLine") }).click();
+const orderDialog = page.getByRole("dialog", { name: tEn("sales:newOrder") });
+await commitNamedPicker(orderDialog, tEn("sales:customer"), customerName);
+await orderDialog.getByLabel(tEn("sales:date")).fill(farmToday(farm.timeZoneId));
+await orderDialog.getByRole("button", { name: tEn("sales:newDraftOrder") }).click();
+await expect(orderDialog).toBeHidden();
 await selectOptionContaining(page.getByLabel(tEn("sales:product")), "Sim Large Eggs");
-// quantity, unit tEn("sales:unitEgg"), save the draft, confirm, then
+// quantity and unit price, then
+await page.getByRole("button", { name: tEn("sales:addLine") }).click();
+// confirm (the button, then the confirm dialog), then
 await page.getByRole("button", { name: tEn("sales:recordPayment") }).click();
 ```
 
 Proof: the order's status walks Draft, then Confirmed; the payment appears in the order's
-payments table and the order reads Settled; `/stock` shows the allocated lots
+payments table and its row in the Orders list reads Settled; `/stock` shows the allocated lots
 decremented. `worker-sale-allocation.spec.ts` proves that a restricted Worker's refused
 confirm names no grade and no remaining count.
 

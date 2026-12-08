@@ -9,7 +9,7 @@ others. Keep this map honest with `/maintain-verification-skill` when the app ch
 | --- | --- | --- | --- |
 | [Dashboard](dashboard.md) | `/` | every role | `owner.spec.ts`, `phone.spec.ts`, `readonly.spec.ts` |
 | [Daily entry](daily-entry.md) | `/daily-entry` | Worker, Manager, Owner | `worker.spec.ts`, `manager.spec.ts`, `phone.spec.ts` |
-| [Sales](sales.md) | `/sales`, `/customers` | Worker, Sales, Manager, Owner | `sales.spec.ts`, `worker-sale-allocation.spec.ts` |
+| [Sales](sales.md) | `/sales`, `/customers` | Sales, Manager, Owner; Worker without payments (see the guide) | `sales.spec.ts`, `worker-sale-allocation.spec.ts` |
 | [Stock](stock.md) | `/stock`, `/inventory` | every role reads; Manager, Owner write | `manager.spec.ts`, `readonly.spec.ts`, `pagination.spec.ts` |
 | [Flocks](flocks.md) | `/flocks` | Worker, Manager, Owner read; Manager, Owner write | `manager.spec.ts`, `named-entity-picker.spec.ts` |
 | [MCP server](mcp.md) | `/mcp`, `/connect` | every role, through a connected app | none; real clients in `tools/verify/mcp/` |
