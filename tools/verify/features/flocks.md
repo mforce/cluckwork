@@ -15,7 +15,12 @@ movements, deplete it at end of lay.
 
 ## How to get to it (user POV)
 
-Nav: Production, Flocks. Route `/flocks`. Also reachable from Daily entry's "+ new flock".
+Nav: Production, Flocks, shown to Worker, Manager and Owner. Route `/flocks`; any other
+signed-in role can open it by direct link and read. Only an Owner or Manager gets the
+write controls: New flock, Edit, Deplete, Archive, Reactivate and Record movement.
+
+Second entry point: Daily entry's "+ new flock" opens a create dialog on `/daily-entry`
+itself, for an Owner or Manager.
 
 ## Driving it with Playwright
 
@@ -41,5 +46,6 @@ void.
 
 - Names starting with `E2E` sort ahead of the seeded `Sim` ones and persist until the next
   reset; a capture taken after a smoke run photographs test data.
-- The Dashboard caps Today at twelve rows, so a new flock on `default-farm` is not visible
-  there; prove creation on `/flocks` or in the picker.
+- The Dashboard pages its collection list, and `default-farm` has about 100 unrecorded
+  houses, so do not look for a new flock there; prove creation on `/flocks` or in the
+  picker.
