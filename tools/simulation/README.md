@@ -229,7 +229,7 @@ reading or changing it:
 | `Simulation__HistoryDays` | `90` | #243 Task 3d's chosen depth — enough for the production report and sales/expense/profit summaries to scan a meaningful volume. |
 | `Simulation__TimeZoneId` | `America/Chicago` | Non-UTC, so the primary account's timezone handling is actually exercised. |
 | `Simulation__CredentialOutputPath` | `/app/sim-cast/manifest.json` | Mounted to the host at `tools/simulation/out/manifest.json` via the `app` service's `./out:/app/sim-cast` volume. |
-| `RateLimiting__Login__PermitLimit` / `…Refresh…` / `…ClientErrors…` / `…SecondFactor…` / `…PasskeyOptions…` | `1000000` (windows unchanged) | All five per-IP buckets raised — see deviation list below. |
+| `RateLimiting__Login__PermitLimit` / `…Refresh…` / `…ClientErrors…` / `…SecondFactor…` / `…PasskeyOptions…` | `1000000` (windows unchanged) | Five per-IP buckets raised — see deviation list below. |
 | `Otlp__Endpoint` / `Otlp__Protocol` | `http://otel-collector:4317` / `grpc` | See "Monitoring" and deviation list below. |
 | `AllowedHosts` | `cluckwork-sim.local` | A concrete placeholder host, **not** `*`. There is no traefik/public hostname in front of the sim stack, but the serving container runs Production config and #319 **fails that boot** on a missing, blank, or wildcard value — a `*` here does not merely weaken Host filtering, it stops the stack booting. Loopback is force-added by `AddCluckworkEdgeSecurity` whenever the list is not wildcard, so k6 and the browser still reach the app on `http://127.0.0.1:8081/`. |
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `cluckwork_sim` / `cluckwork_sim` / generated | Isolated database, isolated named volume (`cluckwork-sim-postgres-pg18`, namespaced by the compose project to `cluckwork-sim_cluckwork-sim-postgres-pg18`) — never the real dev DB. |
@@ -249,8 +249,10 @@ in Production (Program.cs's DI registration + the `seed` command's own
 guard both refuse it there) — see "Why `seed --profile simulation` needs a
 non-Production environment" below.
 
-1. **All five per-IP rate-limit buckets raised** (Login, Refresh,
-   ClientErrors, SecondFactor, PasskeyOptions) to `1000000`. Production keeps these tight to stop
+1. **Five per-IP rate-limit buckets raised** (Login, Refresh,
+   ClientErrors, SecondFactor, PasskeyOptions) to `1000000`. The per-IP OAuth
+   buckets (OAuthRegister, OAuthToken, OAuthAuthorize) keep their Production
+   limits. Production keeps these tight to stop
    credential spraying / log flooding from one address; a load test from a
    single IP would trip the real limits almost immediately and the results
    would measure the limiter, not the app. **Invalidates:** any claim about
