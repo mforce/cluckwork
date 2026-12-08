@@ -1,10 +1,11 @@
 name: CI scripts and guards
 
 # The guards for CI itself: the changed-path classifier, the agent git-guard
-# and git-hooks table tests, the image-scan issue logic, the release-line
-# decision and the Aspire bundle fingerprint. They were a job in `ci.yml`
-# (`classifier-self-test`) until the slice that added `image_skip`; nothing
-# about them is specific to one workflow, so they live in their own file.
+# and git-hooks table tests, the image-scan issue logic, the nightly E2E issue
+# reporter, the release-line decision and the Aspire bundle fingerprint. They
+# were a job in `ci.yml` (`classifier-self-test`) until the slice that added
+# `image_skip`; nothing about them is specific to one workflow, so they live in
+# their own file.
 #
 # PATH-FILTERED ON PURPOSE. Each of these tests only changes verdict when one of
 # the files below changes, so running them on every pull request spends a
@@ -21,11 +22,13 @@ name: CI scripts and guards
 # the skip chain that design exists to avoid. A red run here is a red PR, which
 # is the whole job.
 #
-# `ci.yml`, `dependabot-lockfix.yml`, and `.hermes/plugins/git-guard/**` are in
-# the filter because three of these tests read them: `changed-paths.test.mjs`
-# pins the one classifying `git diff` line and its `--no-renames` flag,
-# `aspire-bundle-fingerprint.test.mjs` pins the `aspire-fingerprint` job and the
-# lockfix's handoff, and `git_guard_test.py` loads the Hermes plugin directly.
+# `ci.yml`, `dependabot-lockfix.yml`, `e2e-smoke.yml`, and
+# `.hermes/plugins/git-guard/**` are in the filter because four of these tests
+# read them: `changed-paths.test.mjs` pins the one classifying `git diff` line
+# and its `--no-renames` flag, `aspire-bundle-fingerprint.test.mjs` pins the
+# `aspire-fingerprint` job and the lockfix's handoff, `e2e-nightly-issue.test.mjs`
+# pins `e2e-smoke.yml`'s `report` job permissions and gating, and
+# `git_guard_test.py` loads the Hermes plugin directly.
 
 on:
   pull_request:
@@ -34,6 +37,7 @@ on:
       - ".github/aspire-bundle.fingerprint"
       - ".github/workflows/ci.yml"
       - ".github/workflows/dependabot-lockfix.yml"
+      - ".github/workflows/e2e-smoke.yml"
       - ".github/workflows/ci-scripts-tests.yml"
       - ".githooks/**"
       - ".hermes/plugins/git-guard/**"
@@ -47,6 +51,7 @@ on:
       - ".github/aspire-bundle.fingerprint"
       - ".github/workflows/ci.yml"
       - ".github/workflows/dependabot-lockfix.yml"
+      - ".github/workflows/e2e-smoke.yml"
       - ".github/workflows/ci-scripts-tests.yml"
       - ".githooks/**"
       - ".hermes/plugins/git-guard/**"
@@ -70,6 +75,8 @@ jobs:
         run: python3 tools/agent-guard/git_hooks_test.py
       - name: Run the image-scan issue logic self-tests
         run: node --test .github/scripts/image-scan-issues.test.mjs
+      - name: Run the nightly E2E issue reporting self-tests
+        run: node --test .github/scripts/e2e-nightly-issue.test.mjs
       - name: Run the release-line decision self-tests
         run: node --test .github/scripts/release-line.test.mjs
       - name: Run the Aspire bundle fingerprint self-tests

@@ -50,8 +50,7 @@ PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install   # on NixOS — see "Browsers"
 #                              npm install && npx playwright install chromium   # elsewhere
 
 # 3. Run.
-npm test                    # the smoke suite (6.2 min on one worker, measured 2026-11-08;
-                            # CI's e2e job splits it across three shards)
+npm test                    # the smoke suite (6.2 min on one worker, measured 2026-11-08)
 npm run report              # open the HTML report
 npm run mutation            # prove the suite can actually fail (~3 min)
 bash run-canary.sh          # Core Web Vitals on a quiet system
@@ -185,11 +184,19 @@ its kill is reported as `NOT WIDTH-SPECIFIC` rather than counted.
 
 ## What runs for you, and what still doesn't
 
-The **quick suite now runs on pull requests** (`.github/workflows/e2e-smoke.yml`,
-path-filtered, three shards of about 5.5 min each since #966 — owner call
-2026-08-08 after #433 broke it silently), so a PR that breaks a covered screen
-or boot guard gets told. Everything else keeps
+The **quick suite runs nightly on `main`** (`.github/workflows/e2e-smoke.yml`,
+04:00 UTC, one unsharded stack; the pull-request trigger and the three-way
+shard split from #966 were reversed on 2026-12-07 — see
+[`docs/decisions/277-spa-e2e.md`](../../../docs/decisions/277-spa-e2e.md)), and
+a scheduled run skips when `main`'s head already has a green run. So a merge
+that breaks a covered screen or boot guard is reported the next night, not on
+the pull request. When an actual `e2e` run on `main` (scheduled or manually
+dispatched) fails, the workflow opens or updates a single issue titled
+`Nightly E2E failing` assigned to `mforce` with the run link and commit SHA;
+the next actual passing `e2e` run on `main` posts the recovery link and closes
+that issue. Skipped runs, cancelled runs, and manual dispatches on feature
+branches leave the issue untouched. Everything else keeps
 the standing #370 warning from `tools/simulation/README.md`: the `slow` and
-`canary` dispatch modes, the k6 harness, and any change a docs-only path filter
-skips — **nothing runs those for you**, and you are the only thing that will
-notice breaking them.
+`canary` dispatch modes, the k6 harness, and anything no run touches — **nothing
+runs those for you**, and you are the only thing that will notice breaking
+them.

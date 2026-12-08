@@ -2,17 +2,22 @@
 #
 # ================== WHEN THIS RUNS — AND WHY ==================
 #
-# The quick suite runs ON PULL REQUESTS (owner call, 2026-08-08, revising the
-# original dispatch-only decision): #433 merged a deliberate session-contract
-# change that broke this suite and nothing reported it for a day — the exact
-# #370 rot the dispatch-only header used to warn about. Path-filtered to
-# changes the suite can actually see, and superseded runs are cancelled, so
-# docs-only PRs and force-push churn cost nothing.
+# The quick suite runs NIGHTLY ON `main` (04:00 UTC), plus workflow_dispatch.
+# From 2026-08-08 it ran on pull requests, after #433 merged a deliberate
+# session-contract change that broke the suite and nothing reported it for a
+# day. The maintainer reversed that on 2026-12-07 to cut about 5,500 Actions
+# minutes a month: every PR run built the app image, pulled the Playwright
+# image and booted the whole simulation stack, three times over under the #966
+# shard split. What replaces it is the `preflight` job below: a scheduled run
+# skips when `main`'s head commit already has a green `e2e` run, so an
+# unchanged day costs one API call. The price is latency — up to a day — and
+# the #433 class of break reaching `main`.
 #
 # The cost figures this header carried went stale twice. Measured over 15 PR
 # runs on 2026-09-26 (#966): 115 specs, a median 380s of a 570s job, 600s cap.
-# Read any number here as an order of magnitude; the shard block below is how
-# the run stays inside the cap.
+# Read any number here as an order of magnitude. One unsharded run is one
+# image build, one stack boot and the whole spec list inside a 45-minute cap,
+# or 60 when a dispatch asks for `slow` and `canary` together.
 #
 # ================== TWO PROJECTS, ONE COMMAND ==================
 #
@@ -22,28 +27,21 @@
 # already, which is why nothing in the steps below changes: the phone project
 # is a config fact, not a second job.
 #
-# ================== THREE SHARDS, ONE STACK EACH (#966) ==================
+# ================== ONE SHARD (#966, reversed) ==================
 #
-# The specs share one seeded database and run serially within a stack
-# (`workers: 1` in playwright.config.ts). The PR run therefore splits the
-# suite across a matrix of three jobs, each booting its own stack and running
-# `--shard=N/3`. Playwright shards by whole spec file, so a file's tests stay
-# together and in order, and every test lands in exactly one shard. Each spec
-# file already owns the rows it mutates, so it does not matter which files
-# share a stack. The cost is three image builds and three stack boots per PR;
-# the wall clock is one boot plus the busiest shard, ~5.5 minutes instead of
-# ~9.5. Both projects still run: the phone project is simply the last group
-# of files in the shard order.
+# #966 split the suite across a matrix of three jobs, each booting its own
+# stack and running `--shard=N/3`, to fit the 600s pull-request cap. The PR
+# trigger is gone, so that cap and its wall-clock pressure went with it: a
+# nightly has the night. One job runs `npm test` over every spec file on one
+# stack, in Playwright's own order. That removes what the split cost — three
+# image builds, three stack boots, three image pulls — and what it
+# complicated: the shard-numbering step, the per-shard artifact names, and
+# the canary gated to shard 1.
 #
-# A job's shard is `strategy.job-index + 1` of `strategy.job-total`, so the
-# jobs always cover the whole list whatever the matrix entries say: the
-# entries only make the jobs and name them. The first step checks each name
-# matches the shard its job runs, so a mistyped list fails instead of
-# labelling one shard as another.
-#
-# workflow_dispatch remains for the modes a PR run never exercises — `slow`
+# workflow_dispatch remains for the modes a nightly never exercises — `slow`
 # (the real 15-minute expiry spec) and `canary` — and for the k6 sibling the
-# #370 warning still fully applies: nothing runs those for you.
+# #370 warning still fully applies: nothing runs those for you. A dispatch
+# always runs, whatever `preflight` finds, because a person asked for it.
 #
 # ================== THE SECOND BROWSER PATH ==================
 #
@@ -53,8 +51,8 @@
 # no system chromium, and Playwright's own build is the working path.
 #
 # So there are two live paths, and **this workflow is the only thing that
-# exercises the downloaded one** — routinely now, since every covered PR runs
-# it. `CLUCKWORK_E2E_BUNDLED_BROWSER=1` below pins it explicitly rather than
+# exercises the downloaded one** — once a night now, since no PR runs it.
+# `CLUCKWORK_E2E_BUNDLED_BROWSER=1` below pins it explicitly rather than
 # relying on the absence of a system binary, so the run proves the path on
 # purpose instead of by accident.
 #
@@ -69,26 +67,9 @@
 name: E2E smoke
 
 on:
-  pull_request:
-    # Only what the suite can observe: the app (image), the SPA it serves, the
-    # harness that boots it, and this workflow itself. Docs/specs-only PRs
-    # skip it. On pull_request the dispatch inputs below are empty, so the
-    # slow and canary steps are off by construction.
-    paths:
-      - "src/**"
-      - "web/**"
-      - "tools/simulation/**"
-      # Root-level image build inputs (codex review of #456): the Dockerfile
-      # itself lives under src/ (covered above), but it COPYs these from the
-      # repo root, and .dockerignore governs its whole build context.
-      - "Directory.Build.props"
-      - "Directory.Packages.props"
-      - "Cluckwork.slnx"
-      - ".dockerignore"
-      - "deploy/**"
-      # #1285 — the passkey spec's TLS proxy.
-      - "tools/verify/mcp/**"
-      - ".github/workflows/e2e-smoke.yml"
+  # 04:00 UTC. The workflow runs on the default branch's head at that moment.
+  schedule:
+    - cron: "0 4 * * *"
   workflow_dispatch:
     inputs:
       slow:
@@ -107,26 +88,107 @@ on:
 permissions:
   contents: read
 
-# A force-push obsoletes the previous run's answer — stop paying for it.
+# One workflow-level group with `cancel-in-progress: false`. GitHub Actions
+# preserves the active run plus at most one pending run (a third queued run
+# replaces the pending slot, and runs are not strictly FIFO across overlapping
+# triggers), unlike PR runs where a force-push cancelled the active run.
+# Because the group is workflow-level, `report` finishes before the next run
+# starts, preventing overlapping issue updates or recovery races.
 concurrency:
-  group: e2e-smoke-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: e2e-smoke
+  cancel-in-progress: false
 
 jobs:
-  e2e:
-    name: Playwright smoke over the simulation fixture (${{ matrix.shard }}/${{ strategy.job-total }})
+  # Skip-if-unchanged. A scheduled run is on `main`'s head; when that commit
+  # already has a green `e2e` run, there is nothing new to test.
+  #
+  # A SKIPPED run also concludes `success` at workflow level, so "a successful
+  # run at this SHA" would count a skipped one as evidence. The check reads the
+  # `e2e` job conclusion of every run at this exact `head_sha`, newest first,
+  # and stops at the first green one. Every way this can go wrong — a non-200,
+  # a rate limit, an empty list, a run with no `e2e` job — answers `true`: a
+  # missed skip costs one nightly run, and a wrong skip costs the only coverage
+  # this suite has.
+  preflight:
+    name: Decide whether this commit needs a run
     runs-on: ubuntu-26.04
-    # A red shard says nothing about the other two, and cancelling them buys
-    # back a couple of minutes at the cost of a full re-run to learn what else
-    # is red, so every shard reports.
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    # PR runs are the quick suite with a headroom cap (a hung stack must fail
-    # fast, not burn minutes). Dispatch stays generous because a `slow: true`
-    # run spends 16 of these minutes asleep on purpose.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 20 || 45 }}
+    # A hung `gh api` must not hold the runner for the 360-minute default while
+    # it sits in the shared concurrency group and blocks the night's run.
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      should_run: ${{ steps.decide.outputs.should_run }}
+    steps:
+      - name: Check for an already-green run of this commit
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -uo pipefail
+
+          # A dispatch is a person asking for this run now.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "workflow_dispatch: running"
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if ! runs="$(gh api "repos/$REPO/actions/workflows/e2e-smoke.yml/runs?branch=main&status=success&per_page=10" 2>&1)"; then
+            echo "::warning::could not list this workflow's runs, so the run goes ahead: $runs"
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Every successful run of this commit, newest first. A run that
+          # SKIPPED also concludes success at workflow level, and its e2e job
+          # concludes `skipped` — so the newest match is often a skip, and
+          # taking only that one would re-run the suite every other night.
+          # Walk the matches until one has a green e2e job.
+          mapfile -t run_ids < <(jq -r --arg sha "$SHA" \
+            '(.workflow_runs // []) | map(select(.head_sha == $sha)) | .[].id' <<<"$runs" 2>/dev/null)
+          if [ "${#run_ids[@]}" -eq 0 ]; then
+            echo "no successful run of this workflow at $SHA: running"
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          for run_id in "${run_ids[@]}"; do
+            if ! jobs="$(gh api "repos/$REPO/actions/runs/$run_id/jobs?per_page=100" 2>&1)"; then
+              echo "::warning::could not read the jobs of run $run_id, so the run goes ahead: $jobs"
+              echo "should_run=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # Every `Playwright smoke*` job must be green, and there must be at
+            # least one: an empty match is not a pass.
+            conclusion="$(jq -er '[.jobs[] | select(.name | startswith("Playwright smoke"))] | if (length > 0 and all(.[]; .conclusion == "success")) then "success" else "not-green" end' <<<"$jobs" 2>/dev/null)" || conclusion=""
+            if [ "$conclusion" = "success" ]; then
+              echo "run $run_id already ran the e2e job green at $SHA: skipping"
+              echo "should_run=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "run $run_id at $SHA has no all-green e2e job (${conclusion:-unreadable})"
+          done
+
+          echo "no run at $SHA has a green e2e job: running"
+          echo "should_run=true" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    name: Playwright smoke over the simulation fixture
+    needs: [preflight]
+    # `!cancelled()` so a preflight that errored out (no verdict, not a 'false')
+    # still runs the suite; the output decides only on a clean 'false'.
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.preflight.outputs.should_run != 'false') }}
+    runs-on: ubuntu-26.04
+    # One unsharded run. 45 minutes normally; 60 only when a dispatch asks for
+    # `slow` and `canary` together, because the slow spec waits out a two-minute
+    # token lifetime and the canary adds its own run on top of the suite. A hung
+    # stack must still fail rather than hold the runner.
+    timeout-minutes: ${{ inputs.slow && inputs.canary && 60 || 45 }}
     env:
       # Its version must equal @playwright/test in tools/simulation/ui/package-lock.json (checked below).
       PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.62.1-resolute@sha256:aebd85bce8056dcdc2269853fd94ea432b6a201da4f0ef125b509489ecd52ddb
@@ -139,12 +201,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-
-      - name: Number this shard and check the job name agrees
-        run: |
-          shard=$(( ${{ strategy.job-index }} + 1 ))
-          test "${{ matrix.shard }}" -eq "$shard"
-          echo "SHARD=$shard/${{ strategy.job-total }}" >> "$GITHUB_ENV"
 
       # Dependabot does not watch tools/simulation/ui, so a lock bump arrives
       # by hand; fail here, not after the image build, when the two disagree.
@@ -271,12 +327,12 @@ jobs:
           # absence of a system one — see the header.
           CLUCKWORK_E2E_BUNDLED_BROWSER: "1"
           CLUCKWORK_E2E_SLOW: ${{ inputs.slow && '1' || '' }}
-        run: bash in-playwright-image.sh npm test -- --shard="$SHARD"
+        run: bash in-playwright-image.sh npm test
 
       - name: Run the canary probe
-        # One probe per dispatch, not one per shard: the canary has its own
-        # config and never shards.
-        if: ${{ inputs.canary && matrix.shard == 1 }}
+        # A dispatch that asked for it, and nothing else. The canary has its
+        # own config and never shards, so there is one probe per run.
+        if: ${{ inputs.canary }}
         working-directory: tools/simulation/ui
         env:
           CLUCKWORK_E2E_BUNDLED_BROWSER: "1"
@@ -324,7 +380,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-failure-media-${{ matrix.shard }}
+          name: playwright-failure-media
           path: |
             tools/simulation/ui/test-results/**/*.png
             tools/simulation/ui/test-results/**/*.webm
@@ -458,3 +514,50 @@ jobs:
             echo "::${token}::"
             echo "::endgroup::"
           done
+
+  # Keeps one open tracking issue (`Nightly E2E failing`) in sync with actual
+  # `e2e` outcomes on `main`. Scoped `issues: write` lives only on this job;
+  # `e2e` stays `contents: read`.
+  report:
+    name: Report nightly E2E outcome
+    needs: [e2e]
+    # Runs even when `e2e` failed (or when `preflight` failed and `e2e` still
+    # ran). Strictly gated to default-branch (`refs/heads/main`) schedule or
+    # dispatch runs with an actual `e2e` outcome (`failure` or `success`), so
+    # skipped/cancelled runs and manual feature-branch dispatches never touch
+    # issues and never execute non-main code with `issues: write`.
+    if: >-
+      ${{ always() && !cancelled()
+      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      && github.ref == 'refs/heads/main'
+      && (needs.e2e.result == 'failure' || needs.e2e.result == 'success') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Sync nightly E2E failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+        run: |
+          set -euo pipefail
+          node .github/scripts/e2e-nightly-issue.mjs \
+            --repo "$REPO" \
+            --sha "$SHA" \
+            --run-url "$RUN_URL" \
+            --event "$EVENT_NAME" \
+            --ref "$REF" \
+            --result "$E2E_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
