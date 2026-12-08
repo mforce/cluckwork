@@ -81,8 +81,9 @@ and draws fourteen identical floor stubs. That is the product's rule working
 correctly, and the fixture's counts are pinned by the picker-paging specs, k6 and
 the e2e suite — so the fixture stays as it is and the capture moved to a farm
 shaped like a real small one. The demo profile is exactly that shape: two houses,
-~240 days of submitted history on one, and today deliberately unrecorded on the
-other, which is the "no entry" alarm state the README's caption describes.
+240 days of submitted history on each, today as a draft on House 1, and today
+deliberately unrecorded on House 2, which is the "no entry" alarm state the
+README's caption describes.
 
 `reset.sh` provisions it with `provision-account`, rotates its Owner off the
 printed one-time password onto the stable one `bootstrap.sh` generated, and then

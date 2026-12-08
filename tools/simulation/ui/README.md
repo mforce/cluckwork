@@ -12,7 +12,7 @@ Three modes:
 | --- | --- | --- |
 | **Smoke** (#385) | Key flow per persona + cross-cutting session/i18n/PWA guarantees, at two viewports (#814) | `npm test` |
 | **Canary** (#386) | 1–2 browsers recording Core Web Vitals, optionally while k6 loads the backend | `bash run-canary.sh [--with-load]` |
-| **Screenshots** (#549) | Captures the root README's four images into `docs/images/` | `npm run screenshots` |
+| **Screenshots** (#549) | Captures the root README's five images into `docs/images/` | `npm run screenshots` |
 
 **Screenshots are a third config on purpose.** That run WRITES FILES into the
 repo, so folding it into `npm test` would rewrite committed images on every

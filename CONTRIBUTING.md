@@ -41,13 +41,15 @@ environment inherits it and loses these checks.
 Prerequisites: **.NET 10 SDK**, **Docker**, **Node 26+**, **Aspire CLI 17.0**.
 
 `dotnet build Cluckwork.slnx` compiles the Aspire AppHost, which takes its
-dashboard and orchestrator from an extracted Aspire CLI bundle: the one next to
-the `aspire` on `PATH`, else the one in `~/.aspire`. The build does not check
-that bundle's version, so an older bundle left in `~/.aspire` builds and runs
-silently. Put Aspire CLI 17.0 on `PATH` and run `aspire setup` once. To point
-the build at another bundle, set `ASPIRE_HOME` or pass
-`-p:AspireCliBundlePath=<dir>`. Only when no bundle exists at all does the
-build run `dnx aspire.cli@<version> setup` itself, at the `Aspire.Hosting.AppHost`
+dashboard and orchestrator from an extracted Aspire CLI bundle.
+`-p:AspireCliBundlePath=<dir>` overrides every other source. Without it, the
+build uses the bundle next to the `aspire` on `PATH`, else the one in
+`ASPIRE_HOME`, which defaults to `~/.aspire`. The build does not check that
+bundle's version, so an older bundle left in `~/.aspire` builds and runs
+silently. Put Aspire CLI 17.0 on `PATH` and run `aspire setup` once. When the
+build finds no usable bundle, it runs `aspire setup` with the `aspire` on
+`PATH`. Only when no `aspire` is on `PATH`, or that setup still leaves no usable
+bundle, does it run `dnx aspire.cli@<version> setup`, at the `Aspire.Hosting.AppHost`
 version in `Directory.Packages.props`. That fallback needs Microsoft's
 portable .NET SDK; a distro-built SDK fails it with `ASPIRE009`. CI is not
 affected: it fetches the bundle itself, or restores one cached under the same
