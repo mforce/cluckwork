@@ -46,9 +46,17 @@ base lacks the job, because none of them can report it.
 
 `Image build + smoke test` is the `image-summary` job. It needs `changes` and
 `image`, runs under `always()`, and passes only when `image` succeeded on every
-leg, or when `image` was skipped and `changes` classified the PR as
-documentation-only. A skip for any other reason, a cancellation or a failure
-fails it. It is not in `publish.needs`, which already waits on `image`.
+leg, or when `image` was skipped and `changes` answered `docs_only=true` (the PR
+is documentation only) or `image_skip=true` (every changed path is one the
+container image cannot read). A skip for any other reason, a cancellation or a
+failure fails it. It is not in `publish.needs`, which already waits on `image`.
+
+`image-summary` is the only summary-style job that may be required. The
+classifier's self-test is not: it moved to
+`.github/workflows/ci-scripts-tests.yml`, which is path-filtered, and a required
+check from a path-filtered workflow waits at "Expected" forever on a PR outside
+the filter. It still paints the PR red on the runs where it does run, which is
+all it needs to do ([#782](782-ci-job-gating.md)).
 
 All seven are `ci.yml` jobs. The names live in the ruleset, not in this
 repository. Renaming a job's `name:` or a matrix value one of them matches

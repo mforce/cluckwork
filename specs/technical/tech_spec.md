@@ -27,112 +27,76 @@ The offline queue in §6 describes planned work.
 
 ## 2.1 Style
 
-Vertical-slice architecture over a thin Clean Architecture base. Each functional use case (UC-030 "record daily entry," UC-072 "confirm sale," etc.) is a self-contained slice: endpoint + handler + request/response models + validators, co-located in a feature folder. Cross-cutting concerns (auth, tenancy, logging, idempotency) live in shared middleware/pipeline, not in each slice.
-
-Why not heavy CQRS/MediatR ceremony: the build is solo + AI-assisted at modest scale. Slices give organization and testability without a mediator indirection layer (which is also now a commercial dependency). Handlers are plain classes invoked directly from Minimal API endpoints.
+Keep use-case handlers directly callable, without a mediator. This keeps the
+call path visible at the project's scale. Endpoints reach modules through their
+contracts. Shared middleware handles request concerns such as authentication,
+tenancy, logging and idempotency. See the [architecture guide](../../docs/architecture.md)
+for the module boundaries and request pipeline.
 
 ## 2.2 Dependency rule
 
-```text
-Api  ──►  Application  ──►  Domain
- │             │
- └──►  Infrastructure  ──► (EF Core, Identity, providers, external)
-```
+The [code-layer diagram](../../docs/architecture.md#code-layers) follows the
+runtime project references. Domain stays independent of application frameworks.
+Application depends on Domain, not Infrastructure. Infrastructure implements
+Application ports, and Api composes the runtime projects. Keep ASP.NET, EF Core
+and Npgsql types out of Domain and Application.
 
-- `Domain` depends on nothing. Entities, value objects, domain rules (e.g. withdrawal restriction logic, money value object).
-- `Application` depends only on `Domain`. Use-case handlers, port interfaces (per-feature repositories such as `IFlockRepository`, `IClock`, `IUnitOfWork`), DTOs.
-- `Infrastructure` implements `Application` ports. EF Core, migrations, Identity, provider config, file/PDF/Excel, background jobs.
-- `Api` composes everything. Minimal API endpoints, middleware, DI wiring, OpenAPI.
-
-No layer below `Api` references ASP.NET types. No layer references Npgsql except `Infrastructure`.
+Follow the [backend boundary rules](../../src/AGENTS.md#application-shape)
+when adding a module dependency or changing a contract. The
+[assembly checks](../../tests/Cluckwork.Application.Tests/Architecture/SeamSurfaceRealAssemblyTests.cs)
+reject Application references to EF, Npgsql or Infrastructure and persistence types on
+public Application interfaces. Those checks do not cover every boundary rule.
 
 ## 2.3 Solution layout
 
-```text
-Cluckwork.slnx
-src/
-  Cluckwork.Domain/
-    Common/            (Entity, AggregateRoot, ValueObject, Money, Result)
-    Flocks/  Eggs/  Sales/  Inventory/  Health/  Feed/  Accounts/
-  Cluckwork.Application/
-    Common/            (ports, behaviors, pagination, errors)
-    Features/
-      DailyEntries/    (RecordDailyEntry/, EditDailyEntry/, ...)
-      Sales/           (ConfirmSale/, ...)
-      EggLots/  Inventory/  Feed/  Health/  Reports/  Accounts/
-  Cluckwork.Infrastructure/
-    Persistence/       (AppDbContext, configurations, interceptors, migrations/)
-    Modules/Access/Identity/ (sign-in, JWT, refresh tokens)
-    Providers/         (Postgres configuration and database options)
-    Jobs/  Files/  Time/
-  Cluckwork.Api/
-    Endpoints/         (feature endpoint groups)
-    Middleware/        (tenant resolution, idempotency, exception → ProblemDetails)
-    Program.cs
-tests/
-  Cluckwork.Domain.Tests/         (pure unit)
-  Cluckwork.Application.Tests/     (handler unit, in-memory ports)
-  Cluckwork.Api.IntegrationTests/  (Testcontainers Postgres, full stack)
-web/
-  (see §8)
-deploy/
-  (see §13)
-```
+Use the [solution](../../Cluckwork.slnx) for project membership and the
+[root guide](../../AGENTS.md#layout) for project responsibilities. Feature code
+lives under `Modules/<Module>/` in the layers it uses. The
+[generated coupling matrix](../../tests/Cluckwork.Application.Tests/Architecture/Data/coupling-matrix.md)
+records module dependencies and adapter reach.
 
 ---
 
 # 3. Backend Stack & Conventions
 
-## 3.1 Libraries (all free / no commercial-license trap)
+## 3.1 Libraries
 
-```text
-Web:           ASP.NET Core 10 Minimal APIs
-ORM:           EF Core 10 (Npgsql provider primary)
-Mapping:       Mapperly (source generator)
-Validation:    FluentValidation
-Auth:          ASP.NET Core Identity + JWT bearer
-Logging:       Serilog (structured) → console/file; OTLP exporter optional
-Telemetry:     OpenTelemetry (traces + metrics), ASP.NET + EF Core instrumentation
-Health:        Microsoft.Extensions.Diagnostics.HealthChecks
-Jobs:          BackgroundService with a Postgres leader lease (see §9)
-PDF export:    QuestPDF — FREE under its Community license ONLY for orgs under
-               ~$1M USD annual revenue; paid above that. Free-fallback if that
-               threshold is ever crossed: PdfSharpCore (MIT), or HTML→PDF via a
-               headless browser. (Verify the current revenue threshold at build
-               time — vendor terms change.)
-Excel export:  ClosedXML (MIT)
-Testing:       xUnit, FluentValidation.TestHelper, Testcontainers (Postgres), WebApplicationFactory
-API docs:      built-in OpenAPI (Microsoft.AspNetCore.OpenApi)
-```
-
-Explicitly avoided: MediatR, AutoMapper, MassTransit, FluentAssertions (all moved to commercial dual-licenses in 2025). Where a mediator is wanted later, a source-generated one or a hand-rolled dispatcher is the substitute.
+Package choices live in the project files. [Central package versions](../../Directory.Packages.props)
+set the version policy. Each project's `packages.lock.json` pins resolved versions.
+Follow the [dependency workflow](../../CONTRIBUTING.md#dependencies) when changing them.
+Keep MediatR, AutoMapper, MassTransit and FluentAssertions out of the stack.
+Check license eligibility before adding a dependency, including a PDF or spreadsheet exporter.
+The current [export endpoints](../../src/Cluckwork.Api/Modules/Insights/Export/ExportEndpoints.cs)
+stream CSV datasets and ZIP backups.
 
 ## 3.2 API conventions
 
-- **Versioning:** URL segment `/api/v1/...`. Additive changes don't bump; breaking changes do.
-- **Errors:** RFC 9457 `ProblemDetails` for every non-2xx. Validation failures → 400 with per-field errors, each carrying a stable machine-readable code (FluentValidation `ErrorCode`) so clients can localize (functional §4.5); message text is an English fallback, not a contract. Domain rule violations → 422 with a machine-readable `code`. Other response classes (auth, idempotency, concurrency) carry no localization contract.
-- **Pagination:** cursor-based for ledgers/lists (`?cursor=&limit=`); never offset for large tables.
-- **Idempotency:** all write endpoints honor an `Idempotency-Key` header (functional §23). Key + account + endpoint hashed → stored result; replays return the original response. This is the backbone of safe offline retry (§6).
-- **Concurrency:** optimistic via `version`/row-version token on mutable aggregates (functional §10.9.1 already mandates `egg_lots.version`). Mismatch → 409 with current state.
-- **Money:** integer minor units only, carried with `currency_code` + `currency_minor_unit` per row (functional §4.6). A `Money` value object in `Domain` enforces same-currency arithmetic.
-- **Time:** UTC at rest for audit timestamps; operational dates in farm timezone (functional §3). `IClock` injected, never `DateTime.Now`.
+- **Versioning:** use `/api/v1/...`. Additive changes keep the version. Breaking changes need a new version.
+- **Errors:** use RFC 9457 `ProblemDetails` for every non-2xx response. Validation failures return 400 through [ValidationResponse](../../src/Cluckwork.Api/Validation/ValidationResponse.cs). Keep stable per-field codes for client localization and domain-rule codes on 422 responses (functional §4.5). English messages are fallbacks, not contracts. Auth, idempotency and concurrency responses have no localization contract.
+- **Pagination:** use [cursor pagination types](../../src/Cluckwork.Application/Common/PagedResult.cs) for ledgers and lists. Do not use offsets for large tables.
+- **Idempotency:** tracked writes require `Idempotency-Key` (functional §23). [The middleware](../../src/Cluckwork.Api/Middleware/IdempotencyMiddleware.cs) defines the tracked requests, credential-response exclusions and account or user scope. Retrying the same key and request replays the stored successful response. This supports offline retry (§6).
+- **Concurrency:** use aggregate `Version` tokens for optimistic concurrency. Conflicts return 409. Clients reload current state before retrying. See the [exception mapping](../../src/Cluckwork.Api/Program.cs) and the explicit row-locking paths in §3.3.
+- **Money:** store integer minor units with `currency_code` and `currency_minor_unit` (functional §4.6). [Money](../../src/Cluckwork.Domain/Common/Money.cs) checks same-currency arithmetic.
+- **Time:** store audit timestamps in UTC and use the farm's time zone for operational dates (functional §3). Inject [IClock](../../src/Cluckwork.Application/Common/IClock.cs) and use [IFarmClock](../../src/Cluckwork.Application/Common/IFarmClock.cs) for the tenant's date. Do not read `DateTime.Now`.
 
 ## 3.3 Transactions & the unit of work
 
-Each command handler runs in one transaction (`IUnitOfWork.SaveChangesAsync`). The sale-confirmation handler implements functional §10.9.1 exactly:
+Keep each mutation and its audit event atomic. [UnitOfWork](../../src/Cluckwork.Infrastructure/Persistence/UnitOfWork.cs)
+saves changes and runs explicit transaction delegates. It joins an existing
+request transaction instead of nesting or committing that transaction.
+The idempotency protocol commits the mutation and completed replay record together.
+[Protocol tests](../../tests/Cluckwork.Api.IntegrationTests/AtomicIdempotencyProtocolTests.cs)
+cover key conflicts and lease recovery. [Sale atomicity tests](../../tests/Cluckwork.Api.IntegrationTests/ConfirmSaleAtomicityTests.cs)
+exercise rollback after movement, allocation or audit failures.
 
-```text
-BEGIN
-  SELECT candidate egg_lots ... FOR UPDATE     (pessimistic lock)
-  re-read quantity_available
-  validate allocation still fits
-  insert sales_order_item_egg_allocations
-  insert egg_inventory_movements
-  update egg_lots.quantity_available + version
-COMMIT  (on conflict / insufficient stock → rollback, 409)
-```
-
-Pessimistic lock here is deliberate: allocation is a correctness-critical, short-lived, contended write. Everywhere else uses optimistic concurrency.
+[Sale confirmation](../../src/Cluckwork.Application/Modules/Commerce/Sales/ConfirmSale/ConfirmSaleHandler.cs)
+locks the account, order and candidate lots before applying a complete allocation
+plan. Lots lock `FOR UPDATE` in `(ProductionDate, Id)` order to avoid deadlocks
+from opposite lot lock order. Pessimistic locking prevents competing sales from overselling stock
+(functional §10.9.1). See the [egg-loop guide](../../docs/architecture.md#the-egg-loop)
+for confirmation and void, and the
+[race tests](../../tests/Cluckwork.Api.IntegrationTests/EggLotConcurrencyTests.cs).
+Other operations also use row locks, including inventory consumption.
 
 ---
 

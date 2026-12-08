@@ -39,21 +39,24 @@ would stop all four running on exactly the changes they were written to catch.
 
 ## The rule
 
-`ci.yml`'s `changes` job computes one predicate, `docs_only`, and `web` and
-`image` carry `needs: [changes]` plus
-`if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}`. **The
-gate is `pull_request`-only**: the classify step short-circuits to
-`docs_only=false` on every other event without consulting git, because `publish`
-declares `needs: [tests, build-and-test, web, image]` and a job whose `needs` dependency
-was skipped is skipped too. A push to `main` that skipped `image` would publish
+`ci.yml`'s `changes` job computes `docs_only`, and `web` and `image` carry
+`needs: [changes]` plus
+`if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}`; `image`
+adds the `image_skip` clause described under the amendment below. **Both gates
+are `pull_request`-only**: the classify step short-circuits to
+`docs_only=false` and `image_skip=false` on every other event without consulting
+git, because `publish` declares `needs: [tests, build-and-test, web, image]` and
+a job whose `needs` dependency was skipped is skipped too. A push to `main` that
+skipped `image` would publish
 no `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351 a release
 drafted at a commit with no image can never be promoted — it stays a draft with
 no git tag, recoverable only through the repair dispatch at the top of `ci.yml`.
 **Every failure direction resolves to "run both jobs."** An unclassified path is
 code, an empty diff is code, an unreadable stdin is code, a git or node failure
-inside the step still writes `docs_only=false`, and a `changes` job that somehow
-failed anyway leaves its outputs as empty strings, which `!= 'true'` runs on.
-Break either half of that `if:` and the gate becomes fail-open.
+inside the step still writes `docs_only=false` and `image_skip=false`, and a
+`changes` job that somehow failed anyway leaves its outputs as empty strings,
+which `!= 'true'` runs on. Break either half of either `if:` and that gate
+becomes fail-open.
 
 **`changes` carries `continue-on-error: true`, and that is a correctness
 requirement rather than tidiness.** GitHub's `needs` documentation says "a
@@ -68,12 +71,18 @@ arriving by a second route, opened by the fix for the first. `continue-on-error`
 closes it: the job's conclusion is success whatever happens inside it, so there
 is no point of failure for the chain rule to propagate from.
 
-**The classifier's self-test is a separate job with no dependents**
-(`classifier-self-test`). It cannot live inside `changes`, because a
-`continue-on-error` job cannot fail a run and a guard that cannot fail a run is
-not a guard. It must also not become a `needs` of anything `publish` depends on,
-or a broken test file would reintroduce the same skip chain. In its own job a red
-self-test paints the pull request red, which is all it needs to do.
+**The classifier's self-test is a separate, path-filtered workflow with no
+dependents** (`.github/workflows/ci-scripts-tests.yml`, job "Test the CI scripts
+and guards"). It cannot live inside `changes`, because a `continue-on-error` job
+cannot fail a run and a guard that cannot fail a run is not a guard. It must
+also not become a `needs` of anything `publish` depends on, or a broken test
+file would reintroduce the same skip chain. It was a job in `ci.yml`
+(`classifier-self-test`) until the `image_skip` amendment below moved it:
+nothing about those tests is specific to one workflow, and an `on`-level `paths`
+filter skips the whole thing on a pull request that touches none of the files it
+reads. That filter is also why it can never be a required check — see
+[#1182](1182-required-checks.md) — and a red run there paints the pull request
+red, which is all it needs to do.
 
 **`git diff` runs with `--no-renames`.** `diff.renames` defaults to true, and
 with detection on `--name-only` prints only a rename's DESTINATION. Measured on
@@ -83,6 +92,56 @@ documentation-only while a source file had in fact been deleted. Two guards hold
 the flag in place, because the module and the workflow each had their own copy of
 it: an end-to-end test that performs that exact `git mv`, and a test that reads
 `ci.yml` and asserts the one classifying `git diff` line carries the flag.
+
+### Amendment: `image_skip`, a second and wider predicate
+
+`docs_only` answers "is this pull request prose". A second predicate,
+`image_skip`, answers a narrower question about a wider set: "does this pull
+request touch anything the container image reads?" It gates `image` alone, and
+`web` keeps the `docs_only` condition.
+
+**The two sets are different on purpose and must not be merged.** `specs/` is
+CODE for `docs_only`, because `web/src/routes/helpGlossary.test.mjs` reads
+`../specs/product/GLOSSARY.md`; it is non-image, because the Dockerfile never
+reads it. `tests/` and `tools/` are non-image for the same reason. The closed
+non-image set is: `docs/`, `specs/`, `product-model/`, `graphify-out/`,
+`tests/`, `tools/`, `.githooks/`, `.claude/`, `.codex/`, `.pi/`, `.hermes/`,
+`.agents/`, `.specify/`, `.github/ISSUE_TEMPLATE/`,
+`.github/PULL_REQUEST_TEMPLATE.md`, a root `*.md`, and `LICENSE`. Everything
+else is image-relevant, including `src/`, `web/`, the Dockerfile,
+`Directory.Build.props`, `Directory.Packages.props`, `Cluckwork.slnx`,
+`.editorconfig`, `.dockerignore`, `.github/workflows/ci.yml`, and any top-level
+directory nobody has classified yet.
+
+**It is inverted and fail-closed in exactly the way `docs_only` is.**
+`image_skip=true` only when the event is `pull_request` AND every changed path
+is in that set. An empty list, an unreadable or malformed input, a path git
+could not hand over verbatim, and every non-PR event answer `false`. The
+`pull_request`-only rule is the same #351 hazard stated twice, because it
+arrives twice: a push to `main` that skipped `image` publishes no `:sha-` image,
+and a release drafted at that commit can never be promoted.
+
+**The wiring is three lines and every one of them is load-bearing.** `changes`
+publishes `image_skip` next to `docs_only`; `image` carries
+`if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.image_skip != 'true' }}`;
+and `image-summary`, the one required check in this group, exits 0 for a
+skipped `image` only when `IMAGE_RESULT=skipped` and `DOCS_ONLY=true` OR
+`IMAGE_SKIP=true`, and fails closed on anything else. `changed-paths.test.mjs`
+reads `ci.yml` and asserts each of the three appears exactly once, because a
+correct predicate wired into two of three places is the failure this design can
+least afford.
+
+**What it gives up, stated exactly.** A change under `tests/` or `tools/` is
+still copied into the build stage by the Dockerfile's `COPY . .` (only `.git`
+and `.github` are excluded from the build context), so it can invalidate that
+layer and force a `dotnet publish`. What it cannot do is change the published
+app: no project the Dockerfile publishes references either tree, and neither
+reaches the runtime stage. So the runtime bytes cannot differ, and what a
+`tests/`-only pull request no longer gets is the incidental proof that the image
+still builds and boots on a day nobody touched `src/` or `web/`.
+`build-and-test` still builds the whole solution on that pull request, so a
+compile break is still caught; only the container build and its boot smoke test
+are skipped. The same holds for the documentation and spec trees.
 
 ## Why not the obvious alternative
 
@@ -183,15 +242,16 @@ The gate costs `web` and `image` the `changes` job's own latency (a checkout, a
 `git diff` and the changed-path classifier, well under a minute) on every pull
 request, because both now wait on it. That is the price of the mechanism and it
 is paid on code pull requests too. The classifier's self-test is NOT on that
-path: it runs in `classifier-self-test`, which nothing depends on, for the
-reason given under "How it is enforced" below.
+path: it runs in `.github/workflows/ci-scripts-tests.yml`, which nothing depends
+on, for the reason given under "How it is enforced" below.
 
 ## How it is enforced
 
-`.github/scripts/changed-paths.test.mjs`, run by `node --test` in the
-`classifier-self-test` job on every event — the same self-test pattern the web
-job already uses for `vuln-gate` and `lockfix`, moved into its own job for the
-reason given under "The rule". Sixteen tests, each watched going red under a
+`.github/scripts/changed-paths.test.mjs`, run by `node --test` in
+`.github/workflows/ci-scripts-tests.yml` ("Test the CI scripts and guards") on
+every push to `main` and on every pull request that touches one of the files
+those tests read — the same self-test pattern the web job already uses for
+`vuln-gate` and `lockfix`. Twenty-five tests, each watched going red under a
 mutation before it was claimed to catch anything: dropping the empty-list check,
 dropping the trailing slash from the documentation prefixes, letting any `*.md`
 count as root documentation, turning `every` into `some`, accepting a path git
@@ -199,11 +259,18 @@ could not hand over verbatim, emptying the exact-filename table, keeping git's
 trailing empty line as a path, failing open on an unreadable stdin, losing the
 reason it fell back, adding `graphify-out/` to the prefixes, putting `specs/`
 back, dropping the non-string guard, hardcoding the CLI's answer to `true`, and
-dropping `--no-renames` from `ci.yml`.
+dropping `--no-renames` from `ci.yml`. For `image_skip`, the mutations are the
+same shape plus the wiring: removing `specs/` from the non-image set, adding
+`src/` to it, dropping the suspicious-path guard from `isNonImage`, turning its
+`every` into `some`, dropping the empty-list check from `isImageSkippable`,
+dropping the event check, dropping the trailing slash from `tests/`, hardcoding
+the CLI's `image_skip` answer to `true`, and removing any one of the three
+`ci.yml` anchors (the `changes` output, the `image` condition, the summary's
+`IMAGE_SKIP`).
 
-**Nothing enforces the `pull_request`-only scope except the classify step's own
-first three lines and this record.** No test asserts that a future editor cannot
-widen it, because the thing to assert lives in a shell `if` inside a YAML string.
-That is the one place a reader should be most careful, and it is why the step
-carries the #351 hazard in a comment directly above it rather than a pointer to
-one.
+**Nothing enforces the `pull_request`-only scope of either predicate except the
+classify step's own first three lines and this record.** No test asserts that a
+future editor cannot widen it, because the thing to assert lives in a shell `if`
+inside a YAML string. That is the one place a reader should be most careful, and
+it is why the step carries the #351 hazard in a comment directly above it rather
+than a pointer to one.

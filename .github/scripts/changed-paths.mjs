@@ -1,6 +1,9 @@
-// Classify a pull request's changed paths as documentation-only (#782). Run with
+// Classify a pull request's changed paths as documentation-only and as
+// image-skippable (#782). Run with
 // `git diff --no-renames --name-only origin/main...HEAD | node .github/scripts/changed-paths.mjs`,
-// which writes `docs_only=true|false` in $GITHUB_OUTPUT format on stdout.
+// which writes `docs_only=true|false` and `image_skip=true|false` in
+// $GITHUB_OUTPUT format on stdout. The event name comes from $GITHUB_EVENT_NAME,
+// which Actions sets for every step.
 //
 // `--no-renames` is part of the contract, not a preference. `diff.renames`
 // defaults to true, and with detection on `--name-only` prints ONLY a rename's
@@ -70,6 +73,52 @@ export function isDocsOnly(paths) {
   return paths.every(isDocumentation);
 }
 
+// A second, WIDER closed set: paths that cannot reach the container image.
+// `image_skip` answers "does this pull request touch nothing the Dockerfile
+// reads", which is a different question from `docs_only` and deliberately a
+// different set. `specs/` is CODE for `docs_only` (the `web` job reads
+// GLOSSARY.md) but cannot reach the image, so it is non-image here; `tests/`
+// and `tools/` are non-image because neither is copied into the build context
+// the Dockerfile uses.
+//
+// Inverted and fail-closed in the same way as `isDocumentation`: every path
+// must be non-image, an unclassified path is image-relevant, and no input
+// answers `true` by accident. A wrong `false` costs one image build; a wrong
+// `true` skips the boot smoke test on a change that needed it.
+const NON_IMAGE_PREFIXES = [
+  "docs/",
+  "specs/",
+  "product-model/",
+  "graphify-out/",
+  "tests/",
+  "tools/",
+  ".githooks/",
+  ".claude/",
+  ".codex/",
+  ".pi/",
+  ".hermes/",
+  ".agents/",
+  ".specify/",
+  ".github/ISSUE_TEMPLATE/",
+];
+const NON_IMAGE_FILES = new Set(["LICENSE", ".github/PULL_REQUEST_TEMPLATE.md"]);
+
+export function isNonImage(path) {
+  if (typeof path !== "string" || path === "" || isSuspicious(path)) return false;
+  if (NON_IMAGE_FILES.has(path)) return true;
+  if (NON_IMAGE_PREFIXES.some((prefix) => path.startsWith(prefix))) return true;
+  return isRootMarkdown(path);
+}
+
+// Only a pull request may skip the image. A push to `main` that skipped it would
+// publish no `:sha-` image for that commit, and per #351 a release drafted there
+// can never be promoted — the same hazard that keeps `docs_only` PR-only.
+export function isImageSkippable(paths, eventName) {
+  if (eventName !== "pull_request") return false;
+  if (!Array.isArray(paths) || paths.length === 0) return false;
+  return paths.every(isNonImage);
+}
+
 export function parsePaths(stdin) {
   if (typeof stdin !== "string") return [];
   return stdin.split("\n").map((line) => line.replace(/\r$/, "")).filter((line) => line !== "");
@@ -77,18 +126,24 @@ export function parsePaths(stdin) {
 
 function main() {
   let docsOnly = false;
+  let imageSkip = false;
   try {
     // readFileSync over fd 0 rather than an async iterator over process.stdin:
     // the synchronous read surfaces an unreadable stdin as a throw (EISDIR on a
     // directory fd, EAGAIN on some TTYs), which is the failure the catch below
     // exists for and which the test suite can therefore actually provoke.
-    docsOnly = isDocsOnly(parsePaths(readFileSync(0, "utf8")));
+    const paths = parsePaths(readFileSync(0, "utf8"));
+    docsOnly = isDocsOnly(paths);
+    imageSkip = isImageSkippable(paths, process.env.GITHUB_EVENT_NAME);
   } catch (err) {
     console.error(`changed-paths: could not read the changed paths, treating the change as code — ${err.message}`);
     docsOnly = false;
+    imageSkip = false;
   }
   console.error(docsOnly ? "changed-paths: documentation only" : "changed-paths: contains code");
+  console.error(imageSkip ? "changed-paths: cannot reach the image" : "changed-paths: image is affected");
   console.log(`docs_only=${docsOnly}`);
+  console.log(`image_skip=${imageSkip}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
