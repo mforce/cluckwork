@@ -195,6 +195,60 @@ public sealed class CustomerAndOrderTests(CluckworkWebApplicationFactory factory
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
+    // #1529 — each line passes the per-line bound; the order total is what does
+    // not fit. The total used to wrap and the line was stored.
+    [Fact]
+    public async Task AddItem_OverflowingOrderTotal_422_AndNothingStored()
+    {
+        var (client, _, _, _, products) = await SetupAsync("Large");
+        var customerId = await CreatedId(await client.PostWithKeyAsync(
+            "/api/v1/customers", Guid.NewGuid().ToString(), new { name = "C", phone = "1" }));
+        var orderId = await CreatedId(await client.PostWithKeyAsync(
+            "/api/v1/sales", Guid.NewGuid().ToString(),
+            new { customerId, orderDate = DateOnly.FromDateTime(DateTime.UtcNow.Date) }));
+        var fits = await client.PostWithKeyAsync(
+            $"/api/v1/sales/{orderId}/items", Guid.NewGuid().ToString(),
+            new { productId = products["Large"], quantity = 1, unitPriceMinorUnits = long.MaxValue });
+        Assert.Equal(HttpStatusCode.Created, fits.StatusCode);
+
+        var response = await client.PostWithKeyAsync(
+            $"/api/v1/sales/{orderId}/items", Guid.NewGuid().ToString(),
+            new { productId = products["Large"], quantity = 1, unitPriceMinorUnits = 1 });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("SalesOrder.TotalTooLarge", await response.Content.ReadAsStringAsync());
+        var order = await client.GetFromJsonAsync<OrderDto>($"/api/v1/sales/{orderId}");
+        Assert.Single(order!.Items);
+        Assert.Equal(long.MaxValue, order.TotalMinorUnits);
+    }
+
+    // #1529 — each line fits alone and the two together do not, so at most one
+    // may be stored: the other loses the Version race (409) or is refused (422).
+    [Fact]
+    public async Task ParallelAddItems_OverflowingTogether_StoreOneLine()
+    {
+        var (client, _, _, _, products) = await SetupAsync("Large");
+        var customerId = await CreatedId(await client.PostWithKeyAsync(
+            "/api/v1/customers", Guid.NewGuid().ToString(), new { name = "C", phone = "1" }));
+        var orderId = await CreatedId(await client.PostWithKeyAsync(
+            "/api/v1/sales", Guid.NewGuid().ToString(),
+            new { customerId, orderDate = DateOnly.FromDateTime(DateTime.UtcNow.Date) }));
+        const long overHalf = long.MaxValue / 2 + 1;
+
+        var responses = await Task.WhenAll(
+            client.PostWithKeyAsync($"/api/v1/sales/{orderId}/items", Guid.NewGuid().ToString(),
+                new { productId = products["Large"], quantity = 1, unitPriceMinorUnits = overHalf }),
+            client.PostWithKeyAsync($"/api/v1/sales/{orderId}/items", Guid.NewGuid().ToString(),
+                new { productId = products["Large"], quantity = 1, unitPriceMinorUnits = overHalf }));
+
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
+        Assert.Single(responses, r =>
+            r.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity);
+        var order = await client.GetFromJsonAsync<OrderDto>($"/api/v1/sales/{orderId}");
+        Assert.Single(order!.Items);
+        Assert.Equal(overHalf, order.TotalMinorUnits);
+    }
+
     // #398 — a fractional quantity (e.g. 2.5) used to fail deep inside
     // minimal-API JSON binding, before AddOrderItemValidator or the handler
     // ever ran, and Program.cs's /error handler echoed the raw

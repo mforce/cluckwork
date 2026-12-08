@@ -126,7 +126,7 @@ public sealed class AddOrderItemHandler(
                 $"This product's default price is in {product.CurrencyCode} but the order is in " +
                 $"{order.TotalAmount.CurrencyCode}. Re-price the product or enter a unit price."));
         // The validator's overflow guard only sees an explicit price — the
-        // product-default path needs the same check (Money.Multiply is unchecked).
+        // product-default path needs the same check.
         if (priceMinorUnits.Value > long.MaxValue / command.Quantity)
             return Result.Failure<Guid>(Error.Validation(
                 "SalesOrder.LineTotalTooLarge", "Line total exceeds the supported amount range."));
@@ -187,7 +187,7 @@ public sealed class AddOrderItemHandler(
         // AddItem_WhenTheAuditWriteFails_RollsBackTheLine.
         //
         // Every validation above this point runs OUTSIDE the transaction on
-        // purpose. The only failure left inside is AddItem's own, and all three
+        // purpose. The only failure left inside is AddItem's own, and all
         // of its failure paths return before _items.Add (SalesOrder.cs:48-58),
         // so the `return false` below leaves nothing tracked — which matters
         // because a joined scope's RollbackAsync is a no-op

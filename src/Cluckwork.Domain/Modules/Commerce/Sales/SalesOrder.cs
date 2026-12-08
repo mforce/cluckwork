@@ -7,6 +7,9 @@ public sealed class SalesOrder : AggregateRoot<Guid>, IMutableRecord
     public const int MaxVoidReasonLength = 500;
     public const int MaxDiscountReasonNoteLength = 500;
 
+    private static readonly Error TotalTooLarge = Error.Validation(
+        "SalesOrder.TotalTooLarge", "Order total exceeds the supported amount range.");
+
     private readonly List<SalesOrderItem> _items = [];
 
     public string ReferenceNumber { get; private set; } = string.Empty;
@@ -73,12 +76,15 @@ public sealed class SalesOrder : AggregateRoot<Guid>, IMutableRecord
         if (quantity > 0 && quantity > int.MaxValue / baseUnitFactor)
             return Result.Failure<SalesOrderItem>(Error.Validation(
                 "SalesOrder.QuantityTooLarge", "The line exceeds the supported egg count."));
+        var total = TotalOf(_items.Select(i => (i.UnitPrice, i.Quantity)).Append((unitPrice, quantity)));
+        if (total is null)
+            return Result.Failure<SalesOrderItem>(TotalTooLarge);
 
         var item = SalesOrderItem.Create(
             AccountId, Id, productId, productTypeSnapshot, eggGradeId,
             unit, baseUnitFactor, quantity, unitPrice, listUnitPriceMinorUnits, listPriceBasis);
         _items.Add(item);
-        RecalculateTotal();
+        TotalAmount = total;
         // Version is the concurrency token (EF never auto-increments it): without
         // this bump, two parallel item mutations both match WHERE Version = N and
         // the second silently overwrites the first's TotalAmount.
@@ -95,9 +101,14 @@ public sealed class SalesOrder : AggregateRoot<Guid>, IMutableRecord
         var item = _items.FirstOrDefault(i => i.Id == itemId);
         if (item is null)
             return Result.Failure(Error.NotFound(nameof(SalesOrderItem), itemId));
+        // ReferenceEquals, here and in UpdateItem: Entity's == compares ids, and
+        // lines share the empty id until EF saves them.
+        var total = TotalOf(_items.Where(i => !ReferenceEquals(i, item)).Select(i => (i.UnitPrice, i.Quantity)));
+        if (total is null)
+            return Result.Failure(TotalTooLarge);
 
         _items.Remove(item);
-        RecalculateTotal();
+        TotalAmount = total;
         Version++;
         return Result.Success();
     }
@@ -118,19 +129,33 @@ public sealed class SalesOrder : AggregateRoot<Guid>, IMutableRecord
         if (quantity > 0 && quantity > int.MaxValue / item.BaseUnitFactor)
             return Result.Failure(Error.Validation(
                 "SalesOrder.QuantityTooLarge", "The line exceeds the supported egg count."));
+        var total = TotalOf(_items.Select(i => ReferenceEquals(i, item) ? (unitPrice, quantity) : (i.UnitPrice, i.Quantity)));
+        if (total is null)
+            return Result.Failure(TotalTooLarge);
 
         item.Update(quantity, unitPrice);
-        RecalculateTotal();
+        TotalAmount = total;
         Version++;
         return Result.Success();
     }
 
     // Recomputed from the lines rather than adjusted incrementally — one source
-    // of truth, no drift across add/remove/update paths.
-    private void RecalculateTotal() =>
-        TotalAmount = _items.Aggregate(
-            Money.Zero(TotalAmount.CurrencyCode, TotalAmount.CurrencyMinorUnit),
-            (acc, i) => acc.Add(i.LineTotal));
+    // of truth, no drift across add/remove/update paths. Null when the total
+    // does not fit the stored amount (#1529). Callers compute it BEFORE they
+    // mutate, so a refusal leaves the order as it was.
+    private Money? TotalOf(IEnumerable<(Money UnitPrice, int Quantity)> lines)
+    {
+        try
+        {
+            return lines.Aggregate(
+                Money.Zero(TotalAmount.CurrencyCode, TotalAmount.CurrencyMinorUnit),
+                (total, line) => total.Add(line.UnitPrice.Multiply(line.Quantity)));
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
+    }
 
     public Result Cancel()
     {
