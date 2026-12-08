@@ -234,15 +234,28 @@ public sealed class CustomerAndOrderTests(CluckworkWebApplicationFactory factory
         var orderId = await CreatedId(await client.PostWithKeyAsync(
             "/api/v1/sales", Guid.NewGuid().ToString(),
             new { customerId, orderDate = DateOnly.FromDateTime(DateTime.UtcNow.Date) }));
-        for (var line = 0; line < 2; line++)
-            await client.PostWithKeyAsync(
+        // The issue's first reproduction, one unit per line. The stored total
+        // is what the unchecked sum gave these lines, and it is positive, so
+        // neither recomputing it that way nor reading its sign finds the wrap.
+        long[] prices = [long.MaxValue, long.MaxValue - 5000, 5102];
+        var wrappedTotal = prices.Aggregate(0L, (sum, price) => unchecked(sum + price));
+        Assert.Equal(100, wrappedTotal);
+        // Every line is added before any price is rewritten: the add route now
+        // refuses a line once the stored lines overflow.
+        var itemIds = new List<Guid>();
+        foreach (var _ in prices)
+        {
+            var added = await client.PostWithKeyAsync(
                 $"/api/v1/sales/{orderId}/items", Guid.NewGuid().ToString(),
-                new { productId = products["Large"], quantity = 10, unitPriceMinorUnits = 100 });
-        const long wrappedTotal = 100;
+                new { productId = products["Large"], quantity = 1, unitPriceMinorUnits = 100 });
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+            itemIds.Add((await added.Content.ReadFromJsonAsync<ItemCreatedDto>())!.ItemId);
+        }
         await factory.WithTenantScopeAsync(accountId, async db =>
         {
-            await db.SalesOrderItems.Where(i => i.SalesOrderId == orderId)
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.UnitPrice.MinorUnits, long.MaxValue / 10));
+            foreach (var (itemId, price) in itemIds.Zip(prices))
+                Assert.Equal(1, await db.SalesOrderItems.Where(i => i.Id == itemId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(i => i.UnitPrice.MinorUnits, price)));
             await db.SalesOrders.Where(o => o.Id == orderId)
                 .ExecuteUpdateAsync(s => s.SetProperty(o => o.TotalAmount.MinorUnits, wrappedTotal));
         });
@@ -254,6 +267,7 @@ public sealed class CustomerAndOrderTests(CluckworkWebApplicationFactory factory
         var order = await client.GetFromJsonAsync<OrderDto>($"/api/v1/sales/{orderId}");
         Assert.Equal("Draft", order!.Status);
         Assert.Equal(wrappedTotal, order.TotalMinorUnits);
+        Assert.Equal(prices.Order(), order.Items.Select(i => i.UnitPriceMinorUnits).Order());
         var stock = await client.GetFromJsonAsync<List<StockDto>>("/api/v1/stock");
         Assert.Equal(500, stock!.Single(s => s.EggGradeId == grades["Large"]).Available);
     }
