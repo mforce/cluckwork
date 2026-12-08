@@ -23,15 +23,14 @@ maintainer approved narrowing the filter to the three paths below on 2026-12-08.
   targeting `main`. `Directory.Packages.props`, `tests/**/packages.lock.json`,
   and `.config/dotnet-tools.json` are dropped. The Monday schedule (`0 5 * * 1`)
   and `workflow_dispatch` are unchanged.
-- **What still runs on PRs:** any PR targeting `main` that touches one of the
-  three paths the filter keeps — including changes to the coverage tooling —
-  still proves itself before merge.
 - **What is no longer covered on PRs:** a `coverlet.collector` or
   `dotnet-reportgenerator-globaltool` bump alone no longer starts collection on
   its PR, however long the PR stays open. After the merge, the next scheduled
   run tests whatever is on `main` then; scheduled runs can start late.
-- **Gating and reporting:** nothing gates on this workflow, and no job reports a
-  failed scheduled run, so someone has to look.
+- **Gating and reporting:** nothing gates on this workflow. A PR run is not a
+  required check either, so a matching PR can merge with its coverage run
+  pending or failed. No job reports a failed scheduled run, so someone has to
+  look.
 - **To check a bump early:** run `gh workflow run coverage.yml --ref <branch>`.
 
 ## What happened
@@ -177,10 +176,10 @@ asked for a measurement, not a gate, and no CI job reads
 `pull_request` path filter on `.github/workflows/coverage.yml` runs collection on
 every PR targeting `main` that touches `tools/coverage/**`,
 `.github/workflows/coverage.yml`, or `tests/Directory.Build.props`, so a
-change to the collection mechanism proves itself before it reaches the
-Monday schedule — the failure mode `src/AGENTS.md` records for the sim harness
-(#370) and the AppHost (#565): a workflow nobody runs on a normal PR rots
-silently. `dotnet restore Cluckwork.slnx --locked-mode` in that workflow
-still enforces #146's lock-file discipline for the packages this decision
-adds (`coverlet.collector`, the `dotnet-reportgenerator-globaltool` manifest
-entry).
+change to the collection mechanism gets a collection run on its own PR instead
+of first running on the Monday schedule — the failure mode `src/AGENTS.md`
+records for the sim harness (#370) and the AppHost (#565): a workflow nobody
+runs on a normal PR rots silently. `dotnet restore Cluckwork.slnx --locked-mode`
+in that workflow still enforces #146's lock-file discipline for the packages
+this decision adds (`coverlet.collector`, the
+`dotnet-reportgenerator-globaltool` manifest entry).
