@@ -1,20 +1,17 @@
 name: Backend coverage
 
-# #776 — coverage MEASUREMENT, deliberately a separate workflow rather than a
-# step in ci.yml. `Build and test` is the critical path of every PR at roughly
-# 570 seconds (issue #775 exists to SHORTEN that), and instrumented collection
-# — coverlet's XPlat Code Coverage collector plus a reportgenerator merge over
-# four projects, one of them a Postgres integration suite — adds directly to
-# that job. So collection runs on its own cadence and gates nothing: see
+# #776 — backend coverage measurement, separate from ci.yml. Instrumented
+# collection is slower than a plain test run and gates nothing, so it stays out
+# of ci.yml's required jobs and runs on its own cadence. See
 # docs/decisions/776-backend-coverage.md.
 #
-# The `pull_request` path filter below exists so this workflow does not rot
-# silently the way src/AGENTS.md records for the sim harness (#370) and the
-# AppHost (#565): a workflow nobody runs on a normal PR only gets exercised on
-# the Monday schedule, so a change to the coverage tooling itself would land
-# broken and sit broken for up to a week. Scoping the filter to the tooling's
-# own inputs means a change there proves itself on its own PR, at no cost to
-# every other PR.
+# The `pull_request` filter keeps three paths for PRs targeting `main`, omitting
+# dependency manifests. A coverlet.collector or dotnet-reportgenerator-globaltool
+# bump alone does not start collection on its PR, however long the PR stays open;
+# after merge, the next scheduled run tests whatever is on `main` then, and
+# scheduled runs can start late. Check a bump early with
+# `gh workflow run coverage.yml --ref <branch>`. See
+# docs/decisions/776-backend-coverage.md.
 
 on:
   schedule:
@@ -25,18 +22,7 @@ on:
     paths:
       - "tools/coverage/**"
       - ".github/workflows/coverage.yml"
-      - ".config/dotnet-tools.json"
       - "tests/Directory.Build.props"
-      # The collector's VERSION is a coverage-tooling input too, and it lives
-      # away from the files above: centrally in Directory.Packages.props (#684)
-      # and resolved in the test projects' lock files. Without these two lines a
-      # Dependabot bump of coverlet.collector changes what collection does and
-      # never runs collection. The cost is that every grouped NuGet bump PR now
-      # runs this job for a package that has nothing to do with coverage; that
-      # is deliberate, and cheap, because the job gates nothing and sits off
-      # ci.yml's critical path. Do not drop these to quieten that.
-      - "Directory.Packages.props"
-      - "tests/**/packages.lock.json"
 
 permissions:
   contents: read

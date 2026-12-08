@@ -8,6 +8,31 @@
 **Date:** 2026-09-12
 **No incident** — accepted-risk record (no defect shipped; deliberate declination).
 
+## Amendment, 2026-12-08: PR path filter narrowed
+
+The `pull_request` path filter on `.github/workflows/coverage.yml` is narrowed to
+cut CI consumption. In the 30 days to 2026-12-08, the workflow had 30
+`pull_request` runs (23 of them Dependabot) against 5 scheduled runs — about 475
+and 73 elapsed minutes respectively (summed `updatedAt - createdAt`, which
+includes queue time). Six of the 30 PR runs touched a path the filter keeps (all
+six touched `.github/workflows/coverage.yml`), and 24 touched none. The
+maintainer approved narrowing the filter to the three paths below on 2026-12-08.
+
+- **What the filter keeps:** `tools/coverage/**`,
+  `.github/workflows/coverage.yml`, and `tests/Directory.Build.props` on PRs
+  targeting `main`. `Directory.Packages.props`, `tests/**/packages.lock.json`,
+  and `.config/dotnet-tools.json` are dropped. The Monday schedule (`0 5 * * 1`)
+  and `workflow_dispatch` are unchanged.
+- **What is no longer covered on PRs:** a `coverlet.collector` or
+  `dotnet-reportgenerator-globaltool` bump alone no longer starts collection on
+  its PR, however long the PR stays open. After the merge, the next scheduled
+  run tests whatever is on `main` then; scheduled runs can start late.
+- **Gating and reporting:** nothing gates on this workflow. A PR run is not a
+  required check either, so a matching PR can merge with its coverage run
+  pending or failed. No job reports a failed scheduled run, so someone has to
+  look.
+- **To check a bump early:** run `gh workflow run coverage.yml --ref <branch>`.
+
 ## What happened
 
 There was no defect to fix — this is a forward-looking decision, recorded so
@@ -27,8 +52,7 @@ merges the per-project cobertura output through `reportgenerator` into
 `coverage-out/SUMMARY.md` by concatenating each project's generated
 `SummaryGithub.md` under a fixed caveat preamble — never by re-parsing a
 percentage. `.github/workflows/coverage.yml` runs it on a Monday schedule,
-on `workflow_dispatch`, and on a `pull_request` scoped to the tooling's own
-inputs.
+on `workflow_dispatch`, and on a path-filtered `pull_request` targeting `main`.
 
 The first measured run (2026-09-12, this branch) produced:
 
@@ -147,24 +171,17 @@ executed to ~100% by every test that boots the container, were folded in.
 ## How it is enforced
 
 **Nothing enforces the numbers; that is by design, not an oversight** — #776
-asked for a measurement, not a gate, and no CI job reads
-`coverage-out/SUMMARY.md` or fails on anything in it. What IS enforced: the
-`pull_request` path filter on `.github/workflows/coverage.yml` runs the
-tooling itself (`tools/coverage/**`, the workflow file, `.config/dotnet-tools.json`,
-`tests/Directory.Build.props`, `Directory.Packages.props` and
-`tests/**/packages.lock.json`) on every PR that touches those paths, so a
-change to the collection mechanism proves itself before it reaches the
-Monday schedule — the failure mode `src/AGENTS.md` records for the sim harness
-(#370) and the AppHost (#565): a workflow nobody runs on a normal PR rots
-silently. `dotnet restore Cluckwork.slnx --locked-mode` in that workflow
-still enforces #146's lock-file discipline for the packages this decision
-adds (`coverlet.collector`, the `dotnet-reportgenerator-globaltool` manifest
-entry).
-
-The last two filter paths were missing from the first revision of this PR and
-were added after review. They are not optional: the collector's VERSION is a
-coverage-tooling input that lives away from `tools/coverage/`, so without them
-a Dependabot bump of `coverlet.collector` changes what collection does and
-never runs collection. #684 already required it in general terms — every path
-filter names `Directory.Packages.props` explicitly, and a new restore input
-goes in all of them — which is the rule the omission broke.
+asked for a measurement, not a gate. The coverage job publishes
+`coverage-out/SUMMARY.md` to the job summary, and no CI check fails on a number
+in it or enforces a threshold. What IS enforced: the `pull_request` path filter
+on `.github/workflows/coverage.yml` runs collection on every PR targeting
+`main` that touches `tools/coverage/**`, `.github/workflows/coverage.yml`, or
+`tests/Directory.Build.props`, so a change to the collection mechanism gets a
+collection run on its own PR instead of first running on the Monday schedule —
+the failure mode `src/AGENTS.md` records for the sim harness (#370) and the
+AppHost (#565): a workflow nobody runs on a normal PR rots silently. `dotnet
+restore Cluckwork.slnx --locked-mode` in that workflow enforces #146's lock-file
+discipline for `coverlet.collector` and the other project packages.
+`dotnet-reportgenerator-globaltool` has no lock file; `dotnet tool restore` in
+`tools/coverage/collect.sh` installs it at the version pinned in
+`.config/dotnet-tools.json`.
