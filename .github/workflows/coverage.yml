@@ -8,10 +8,13 @@ name: Backend coverage
 # that job. So collection runs on its own cadence and gates nothing: see
 # docs/decisions/776-backend-coverage.md.
 #
-# The `pull_request` path filter covers only the coverage tooling's own files,
-# so changes to the collection tooling prove themselves on their own PR without
-# running on unrelated PRs. Package and tool version bumps are checked by the
-# Monday schedule (see docs/decisions/776-backend-coverage.md).
+# The `pull_request` filter keeps three paths for PRs targeting `main`, omitting
+# dependency manifests. A coverlet.collector or dotnet-reportgenerator-globaltool
+# bump alone does not start collection on its PR, however long the PR stays open;
+# after merge, the next scheduled run tests whatever is on `main` then, and
+# scheduled runs can start late. Check a bump early with
+# `gh workflow run coverage.yml --ref <branch>`. See
+# docs/decisions/776-backend-coverage.md.
 
 on:
   schedule:
@@ -23,11 +26,6 @@ on:
       - "tools/coverage/**"
       - ".github/workflows/coverage.yml"
       - "tests/Directory.Build.props"
-      # Directory.Packages.props, tests/**/packages.lock.json, and
-      # .config/dotnet-tools.json are excluded so unrelated dependency bumps do
-      # not trigger collection. A coverlet.collector or
-      # dotnet-reportgenerator-globaltool bump is tested on the next Monday run
-      # (or early via workflow_dispatch on the branch).
 
 permissions:
   contents: read
