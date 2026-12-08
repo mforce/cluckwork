@@ -445,6 +445,7 @@ app.Map("/error", (HttpContext context) =>
 // is a bare non-file catch-all, so this /api-prefixed one wins for /api paths.
 app.Map("/api/{**rest}", () => Results.Problem(
     statusCode: StatusCodes.Status404NotFound, title: "Not found"))
+    .WithMetadata(new SkipIdempotencyAttribute())
     .ExcludeFromDescription();
 
 // #266 — same guard for /health/*: an unknown health path must 404, NOT fall

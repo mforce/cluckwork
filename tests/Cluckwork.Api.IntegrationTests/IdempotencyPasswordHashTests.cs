@@ -1,10 +1,15 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
+using Cluckwork.Api.IntegrationTests.Mcp;
 using Cluckwork.Api.Modules.Access.Auth;
+using Cluckwork.Infrastructure.Persistence;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -20,17 +25,22 @@ public sealed class IdempotencyPasswordHashTests(CluckworkWebApplicationFactory 
 
     private static string FreshPassword() => $"Aa1!{Guid.NewGuid():N}";
 
-    private static async Task<HttpResponseMessage> SendWithStepUpAsync(
-        HttpClient client, HttpMethod method, string path, string json, Encoding? encoding = null)
+    private static async Task<string> StepUpTokenAsync(HttpClient client)
     {
         var proof = await client.PostAsJsonAsync("/api/v1/auth/step-up", new { password = TestHarness.Password });
         proof.EnsureSuccessStatusCode();
+        return (await proof.Content.ReadFromJsonAsync<StepUpDto>())!.Token;
+    }
+
+    private static async Task<HttpResponseMessage> SendWithStepUpAsync(
+        HttpClient client, HttpMethod method, string path, string json, Encoding? encoding = null)
+    {
         var request = new HttpRequestMessage(method, path)
         {
             Content = new StringContent(json, encoding ?? Encoding.UTF8, "application/json")
         };
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
-        request.Headers.Add(AuthEndpoints.StepUpHeaderName, (await proof.Content.ReadFromJsonAsync<StepUpDto>())!.Token);
+        request.Headers.Add(AuthEndpoints.StepUpHeaderName, await StepUpTokenAsync(client));
         return await client.SendAsync(request);
     }
 
@@ -154,5 +164,58 @@ public sealed class IdempotencyPasswordHashTests(CluckworkWebApplicationFactory 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         var hash = Assert.Single(await StoredHashesAsync(accountId));
         Assert.Equal(Sha256Hex($"{query}\n{body}"), hash);
+    }
+
+    [Fact]
+    public async Task CreateUser_WithoutContentType_SkipsIdempotencyAndNeverInsertsClaim()
+    {
+        var adminEmail = $"admin-{Guid.NewGuid():N}@test.local";
+        var accountId = await factory.SeedAccountWithUserAsync(adminEmail);
+        var token = await factory.LoginForAccessTokenAsync(adminEmail);
+        var claims = new ClaimCounter();
+        using var host = factory.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(claims))));
+        using var admin = host.CreateClient();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var stepUp = await StepUpTokenAsync(admin);
+        claims.Reset();
+
+        var body = JsonSerializer.Serialize(new
+        {
+            email = $"new-{Guid.NewGuid():N}@test.local", password = FreshPassword(), role = "Worker"
+        });
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/users")
+        {
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(body))
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        request.Headers.Add(AuthEndpoints.StepUpHeaderName, stepUp);
+
+        var response = await admin.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(0, claims.Count);
+        Assert.Empty(await StoredHashesAsync(accountId));
+    }
+
+    [Fact]
+    public async Task SetUserPassword_QuotedUtf8Charset_RejectedWith400AndNoRecord()
+    {
+        var (accountId, admin, workerId) = await SeedAdminAndWorkerAsync();
+        var body = JsonSerializer.Serialize(new { newPassword = FreshPassword() });
+        var content = new ByteArrayContent(Encoding.UTF8.GetBytes(body));
+        content.Headers.TryAddWithoutValidation("Content-Type", "application/json; charset=\"UTF-8\"");
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/users/{workerId}/password")
+        {
+            Content = content
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        request.Headers.Add(AuthEndpoints.StepUpHeaderName, await StepUpTokenAsync(admin));
+
+        var response = await admin.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await StoredHashesAsync(accountId));
     }
 }

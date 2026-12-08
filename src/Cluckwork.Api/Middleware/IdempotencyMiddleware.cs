@@ -114,7 +114,9 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
         // included, and no MCP client sends an Idempotency-Key. A write tool keys its own
         // claim on the tool and its arguments (#809). Matched on endpoint metadata, never
         // a path, so the bearer set is what the endpoint table says it is.
-        if (context.GetEndpoint()?.Metadata.GetMetadata<HandlesOwnIdempotencyAttribute>() is not null)
+        var endpoint = context.GetEndpoint();
+        if (endpoint?.Metadata.GetMetadata<HandlesOwnIdempotencyAttribute>() is not null
+            || endpoint?.Metadata.GetMetadata<SkipIdempotencyAttribute>() is not null)
         {
             await next(context);
             return;
@@ -156,7 +158,7 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
         var userScoped = user.IsResolved
             && context.Request.Path.StartsWithSegments("/api/v1/me", StringComparison.OrdinalIgnoreCase);
         var keyHash = userScoped ? Sha256($"{user.UserId}:{rawKey}") : Sha256(rawKey.ToString());
-        var excludedFields = context.GetEndpoint()?.Metadata
+        var excludedFields = endpoint?.Metadata
             .GetMetadata<IdempotencyHashExcludeFieldsAttribute>()?.Fields;
         var requestHash = excludedFields is { Length: > 0 }
             ? await TryComputeRedactedRequestHashAsync(context.Request, excludedFields, context.RequestAborted)
@@ -309,7 +311,7 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
         {
             if (!param.Name.Equals("charset", StringComparison.OrdinalIgnoreCase))
                 continue;
-            if (!HeaderUtilities.RemoveQuotes(param.Value).Equals("utf-8", StringComparison.OrdinalIgnoreCase))
+            if (!param.Value.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
                 return false;
         }
         return true;
@@ -355,6 +357,11 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
 // writes. Only /mcp carries it; McpEndpointTests pins that set.
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
 public sealed class HandlesOwnIdempotencyAttribute : Attribute;
+
+// #1530 — marks an error-only endpoint (the /api/{**rest} 404 catch-all) that never
+// mutates state, so IdempotencyMiddleware skips it without hashing or claiming the body.
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
+public sealed class SkipIdempotencyAttribute : Attribute;
 
 // #1530 — marks a tracked JSON write whose named top-level fields must be dropped
 // before computing IdempotencyRecord.RequestHash (CreateUser, SetUserPassword).
