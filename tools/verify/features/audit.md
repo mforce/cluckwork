@@ -31,7 +31,7 @@ rows are written by the server inside the transactions they record.
 ## How to get to it (user POV)
 
 Nav: Setup, Audit (`web/src/routes/nav.tsx`, shown to the `isAdmin` tier —
-Admin or Manager, `isAdmin` in `web/src/auth/claims.ts`). Route
+Owner or Manager, `isAdmin` in `web/src/auth/claims.ts`). Route
 `/audit`. There is no SPA route gate by design: the API refuses other roles
 server-side, and the screen renders its error paragraph with no data
 (`tools/simulation/ui/specs/readonly.spec.ts`).

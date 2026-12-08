@@ -7,7 +7,7 @@ record payment. The Dashboard's Recent sales list reads the same orders.
 
 - Customers list and "New customer" (`/customers`).
 - New order: a dialog takes the customer and date and creates the draft; then lines
-  (product, unit egg, quantity) with "Add line".
+  (product, selling unit, quantity, unit price) with "Add line".
 - Draft order, then confirm: allocation decrements stock; an under-stocked confirm is
   refused with the shortfall.
 - Record payment: method, amount; "Unpaid only" filter.
@@ -19,9 +19,10 @@ record payment. The Dashboard's Recent sales list reads the same orders.
 ## How to get to it (user POV)
 
 Nav: Sales & stock, Sales; the Sales tab on the phone. Route `/sales`; customers at
-`/customers`. A Worker has both entries and the draft-to-confirm flow only; Outstanding,
-the Settled badge, Unpaid only and payments are for Owner, Manager and Sales. The
-Dashboard's "Review to confirm" link lands here filtered by customer.
+`/customers`. A Worker has both entries and can manage customers, work on draft
+orders, and confirm or cancel them. Outstanding, the Settled badge, Unpaid only and
+payments are for Owner, Manager and Sales; voiding a confirmed order or a payment is for
+Owner and Manager. The Dashboard's "Review to confirm" link lands here filtered by customer.
 
 ## Driving it with Playwright
 
@@ -47,7 +48,8 @@ await page.getByRole("button", { name: tEn("sales:recordPayment") }).click();
 ```
 
 Proof: the order's status walks Draft, then Confirmed; the payment appears in the order's
-payments table and its row in the Orders list reads Settled; `/stock` shows the allocated lots
+payments table and its row in the Orders list reads Settled. `sales.spec.ts` asserts
+those. It does not open `/stock`: compare the allocated lots there by hand and see them
 decremented. `worker-sale-allocation.spec.ts` proves that a restricted Worker's refused
 confirm names no grade and no remaining count.
 

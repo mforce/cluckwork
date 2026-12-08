@@ -15,8 +15,12 @@ movements, deplete it at end of lay.
 
 ## How to get to it (user POV)
 
-Nav: Production, Flocks. Route `/flocks`. Also reachable from Daily entry's "+ new flock".
-A Worker can open the list; only an Owner or Manager is offered New flock.
+Nav: Production, Flocks, shown to Worker, Manager and Owner. Route `/flocks`; any other
+signed-in role can open it by direct link and read. Only an Owner or Manager gets the
+write controls: New flock, Edit, Deplete, Archive, Reactivate and Record movement.
+
+Second entry point: Daily entry's "+ new flock" opens a create dialog on `/daily-entry`
+itself, for an Owner or Manager.
 
 ## Driving it with Playwright
 

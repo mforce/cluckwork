@@ -37,7 +37,7 @@ product stays referenced.
 ## How to get to it (user POV)
 
 Nav: Setup, Products (`web/src/routes/nav.tsx`, shown to the `isAdmin` tier —
-Admin or Manager, `isAdmin` in `web/src/auth/claims.ts`). Route
+Owner or Manager, `isAdmin` in `web/src/auth/claims.ts`). Route
 `/products`. The route itself is authenticated, not role-gated: the catalog
 and conversion reads accept any signed-in role, while every write
 (create/update/activate/deactivate) is `AdminOnly`

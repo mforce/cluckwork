@@ -311,7 +311,7 @@ Expect the nine read tools and `0 errors`.
 | Paging, filters, a real lot's movements | 5 | the read tools work through a real client |
 | Marked rows present, marker absent | 6 | farm-entered reasons and breed never reach a model |
 | Worker sees one flock, stock matches REST, foreign id reads as missing | 7 | flock scope reaches tools and does not leak existence |
-| Write-only token: empty list, forbidden call | 8 | scope gates both `tools/list` and `tools/call` |
+| Write-only token: no read tools listed, forbidden call | 8 | scope gates both `tools/list` and `tools/call` |
 | 2026-07-28 and 2025-11-25 | 9 | one endpoint serves both protocol versions |
 | Switch off refuses, on restores | 10 | the switch refuses without revoking |
 | Disconnect revokes | 11 | revocation reaches `/mcp` on the next request |
@@ -348,5 +348,5 @@ Expect the nine read tools and `0 errors`.
   refused before any fetch (`must be a plain https URL with a host name`), and a public URL
   that answers 404 gives `did not answer 200 OK` and logs
   `Client metadata document from {Host} refused`.
-- A token is a Data Protection blob, not a JWT, so its audience is proven by behavior
+- An access token is an opaque reference token, not a JWT, so its audience is proven by behavior
   (steps 3 and 8), not by decoding it.
