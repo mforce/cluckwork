@@ -196,8 +196,9 @@ for those forms, including farms, houses, flocks and grades.
 
 Keep sale confirmation and FIFO allocation, inventory reconciliation, manual
 stock adjustments, payments and financial confirmation, medication withdrawal
-events, and user or role administration online-only. This follows functional
-§8.5: shared stock and financial changes need server validation and locking.
+events, and user or role administration online-only. Functional §8.5 keeps
+medication, reconciliation and manual adjustments out of the fast daily-entry
+path. Shared stock and financial changes need server validation and locking.
 
 ## 6.2 Pattern: application-layer mutation queue (not a DB sync engine)
 
@@ -220,7 +221,8 @@ For each queued write:
 
 Phase 1 rejects ElectricSQL/PGlite and PowerSync database sync, Yjs/Automerge
 collaborative editing, and RxDB. Capture needs server validation, not
-collaborative editing. Revisit RxDB only if offline capture grows beyond this scope.
+collaborative editing. RxDB is heavier than this scope needs. Revisit it only if
+offline capture grows beyond this scope.
 
 ## 6.3 Why this is safe: idempotency + natural key
 
@@ -412,7 +414,7 @@ and conflict handling.
   stack traces out of client problem responses (§3.2).
 - **Dependencies:** follow the [security policy](../../SECURITY.md#what-is-enforced-automatically)
   for vulnerability gates, severity thresholds and coverage limits.
-- **Audit:** record who changed what and when for mutations (functional spec).
+- **Audit:** record who changed what and when for all mutations (functional spec).
   Commit the audit event with its mutation (§10).
 
 ---
