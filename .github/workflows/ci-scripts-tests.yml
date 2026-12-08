@@ -21,10 +21,11 @@ name: CI scripts and guards
 # the skip chain that design exists to avoid. A red run here is a red PR, which
 # is the whole job.
 #
-# `ci.yml` and `dependabot-lockfix.yml` are in the filter because two of these
-# tests read them: `changed-paths.test.mjs` pins the one classifying `git diff`
-# line and its `--no-renames` flag, and `aspire-bundle-fingerprint.test.mjs`
-# pins the `aspire-fingerprint` job and the lockfix's handoff.
+# `ci.yml`, `dependabot-lockfix.yml`, and `.hermes/plugins/git-guard/**` are in
+# the filter because three of these tests read them: `changed-paths.test.mjs`
+# pins the one classifying `git diff` line and its `--no-renames` flag,
+# `aspire-bundle-fingerprint.test.mjs` pins the `aspire-fingerprint` job and the
+# lockfix's handoff, and `git_guard_test.py` loads the Hermes plugin directly.
 
 on:
   pull_request:
@@ -35,6 +36,7 @@ on:
       - ".github/workflows/dependabot-lockfix.yml"
       - ".github/workflows/ci-scripts-tests.yml"
       - ".githooks/**"
+      - ".hermes/plugins/git-guard/**"
       - "tools/agent-guard/**"
   push:
     branches:
@@ -47,6 +49,7 @@ on:
       - ".github/workflows/dependabot-lockfix.yml"
       - ".github/workflows/ci-scripts-tests.yml"
       - ".githooks/**"
+      - ".hermes/plugins/git-guard/**"
       - "tools/agent-guard/**"
 
 permissions:
