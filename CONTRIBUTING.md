@@ -208,9 +208,6 @@ Full reasoning: [`docs/decisions/407-migration-freeze.md`](docs/decisions/407-mi
 - The PR body is prefilled from
   [`pull_request_template.md`](.github/pull_request_template.md). Delete lines
   that do not apply rather than ticking them.
-- **Keep the phase epic in sync**: a new slice issue goes on the epic's checklist
-  (epic #14 = Phase 1.1, #15 = Phase 1.5); tick it when the PR merges. Milestone
-  assignment alone is not enough — the epics are how work is navigated.
 
 ## Commit messages
 
