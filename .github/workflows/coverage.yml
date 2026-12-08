@@ -8,13 +8,10 @@ name: Backend coverage
 # that job. So collection runs on its own cadence and gates nothing: see
 # docs/decisions/776-backend-coverage.md.
 #
-# The `pull_request` path filter below exists so this workflow does not rot
-# silently the way src/AGENTS.md records for the sim harness (#370) and the
-# AppHost (#565): a workflow nobody runs on a normal PR only gets exercised on
-# the Monday schedule, so a change to the coverage tooling itself would land
-# broken and sit broken for up to a week. Scoping the filter to the tooling's
-# own inputs means a change there proves itself on its own PR, at no cost to
-# every other PR.
+# The `pull_request` path filter covers only the coverage tooling's own files,
+# so changes to the collection tooling prove themselves on their own PR without
+# running on unrelated PRs. Package and tool version bumps are checked by the
+# Monday schedule (see docs/decisions/776-backend-coverage.md).
 
 on:
   schedule:
@@ -25,18 +22,12 @@ on:
     paths:
       - "tools/coverage/**"
       - ".github/workflows/coverage.yml"
-      - ".config/dotnet-tools.json"
       - "tests/Directory.Build.props"
-      # The collector's VERSION is a coverage-tooling input too, and it lives
-      # away from the files above: centrally in Directory.Packages.props (#684)
-      # and resolved in the test projects' lock files. Without these two lines a
-      # Dependabot bump of coverlet.collector changes what collection does and
-      # never runs collection. The cost is that every grouped NuGet bump PR now
-      # runs this job for a package that has nothing to do with coverage; that
-      # is deliberate, and cheap, because the job gates nothing and sits off
-      # ci.yml's critical path. Do not drop these to quieten that.
-      - "Directory.Packages.props"
-      - "tests/**/packages.lock.json"
+      # Directory.Packages.props, tests/**/packages.lock.json, and
+      # .config/dotnet-tools.json are excluded so unrelated dependency bumps do
+      # not trigger collection. A coverlet.collector or
+      # dotnet-reportgenerator-globaltool bump is tested on the next Monday run
+      # (or early via workflow_dispatch on the branch).
 
 permissions:
   contents: read
