@@ -110,9 +110,10 @@ PR-controlled code, not because of the cap alone.
 **Dependabot** (`.github/dependabot.yml`) covers the other half: the gates
 *enforce* (a vulnerable dep fails the build), Dependabot *proposes* (it opens the
 bump PR, and — with Dependabot alerts enabled in repo settings — flags a new
-advisory the day it publishes). Neither replaces the other. Weekly grouped
-version updates for `github-actions`, `npm` (`web/`) and `nuget`; security fixes
-arrive ungrouped so they can be read and merged on their own.
+advisory the day it publishes). Neither replaces the other. Grouped version
+updates run weekly for `npm` (`web/`, majors ignored), `nuget` and `docker`
+(majors ignored), and monthly for `github-actions` and `npm` (`web/lint/`); the
+groups in `.github/dependabot.yml` apply only to version updates.
 
 Both audit gates run through `.github/scripts/vuln-gate.mjs` (self-tested with
 `node --test`), which shares one **escape hatch**: `.github/security-exceptions.json`.
