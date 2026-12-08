@@ -5,15 +5,15 @@ description: Launch, doctor, drive and capture evidence from the real Cluckwork 
 
 # Verifying Cluckwork at runtime
 
-Cluckwork's user surface is the web SPA (`web/`) served by the API. The primary way to
-verify it is the **simulation stack**: a Production-config app plus Postgres and Redis under
-the `cluckwork-sim` compose project, seeded with a deterministic fixture and driven by the
-Playwright suite in `tools/simulation/ui/`. Every revamp PR in September 2026 was verified
-this way. The dev-server path (Compose Postgres, `dotnet run`, Vite) still exists for
-debugging and is described at the end; it is not the evidence path.
+Cluckwork's user surface is the web SPA (`web/`) served by the API. Verify it on the
+**simulation stack**: a Production-config app with Postgres and Redis in the `cluckwork-sim`
+compose project, seeded with a deterministic fixture and driven by the Playwright harness
+in `tools/simulation/ui/`. The dev-server path at the end is for debugging, not evidence.
 
 Read `features/README.md` for the per-feature map before driving anything: a proof that
 takes one convenient entry point is incomplete when the map lists others.
+
+Paths are from the repo root, except `capture.sh` and `features/`, which sit beside this file.
 
 ## Launch
 
@@ -21,60 +21,57 @@ Run these from the checkout you want to build. For screenshot evidence, start fr
 committed checkout.
 
 ```sh
-bash tools/simulation/bootstrap.sh            # once per checkout: writes .env.sim + .sim-cast.json (git-ignored)
-sg docker -c 'bash tools/simulation/reset.sh' # wipe, rebuild the image, migrate, seed both farms, self-check (about 4-6 min)
+bash tools/simulation/bootstrap.sh   # once per checkout: writes the git-ignored .env.sim and .sim-cast.json
+bash tools/simulation/reset.sh       # wipe, rebuild the image, migrate, seed both farms, self-check (about 5 min)
 ```
 
-`sg docker` is required on this machine: the shell's group list predates the docker group
-(see the global CLAUDE.md note). Ready is the last three lines of `reset.sh`'s output:
+Those two files hold credentials. Never open, print or copy them. If `docker` fails with
+permission denied on its socket, run the command as `sg docker -c '<command>'`.
 
-```
-Manifest: .../tools/simulation/out/manifest.json
-Cast:     .../tools/simulation/.sim-cast.json
-Farms:    default-farm (simulation fixture), readme-farm (demo, README capture)
-```
-
-Run it in the background and poll for the `Farms:` line with an `until` loop in a
-foreground call; never end a turn to wait on it.
+Run `reset.sh` in the background and wait for the process to exit; never end a turn to wait
+on it. The stack is ready when it exits 0, and its last line then starts with `Farms:`. A
+failed reset exits non-zero and never prints that line, so wait on the exit, not on the
+line, and read the output for the step that failed.
 
 **Two farms come up.** `default-farm` is the simulation fixture: about 100 catalog flocks
 that never file, so the Dashboard's Today list is capped at twelve unrecorded rows and the
 fortnight strip has no complete day. `readme-farm` ("Meadowlark") is the demo profile: two
-houses, one seeded as today's draft, real orders. **Capture screenshots on `readme-farm`**;
-drive write flows on `default-farm`, which the smoke specs already do.
+houses, one with today's draft and one unrecorded today, and seeded orders. **Capture
+screenshots on `readme-farm`**; drive write flows on `default-farm`, as the smoke specs do.
 
 **Isolation: there is exactly one stack.** Both farms live in one compose project on
-`127.0.0.1:8081`, and `reset.sh` runs `down -v` on it. Never run `reset.sh` while another
+`127.0.0.1:8081`, and `reset.sh` deletes its volumes. Never run `reset.sh` while another
 agent is driving or capturing; check with the doctor first and coordinate through the
-coordinator. Reading the running stack (a capture, a smoke run) is safe to share; a reset
-is not.
+coordinator. A capture only reads the stack, so captures can share it. A smoke run writes:
+it leaves flocks and customers named `E2E …` that sort ahead of the seeded rows. Capture
+before you run the suite, and do not run the suite while another agent is capturing.
 
 ## Doctor
 
 Check stack readiness before driving whenever anything looks off.
 
 ```sh
-sg docker -c 'docker ps --filter name=cluckwork-sim --format "{{.Names}} {{.Status}}"'   # app, db, redis healthy
-curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8081/health/ready              # 200
-ls tools/simulation/.sim-cast.json tools/simulation/.env.sim                              # both present in THIS checkout
+docker ps --filter name=cluckwork-sim --format "{{.Names}} {{.Status}}"         # app, db, redis healthy
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8081/health/ready    # 200
+ls tools/simulation/.sim-cast.json tools/simulation/.env.sim                    # both present in THIS checkout
 ```
 
-Use [`capture.sh`](capture.sh) for screenshots. It checks the running SPA's build SHA against
-the committed checkout before each frame. If the stamp is missing or different, coordinate
-a reset from the intended checkout before retrying. When driving manually, compare
-`#root`'s `data-build-sha` in the browser with `git rev-parse HEAD`. This checks the
-compiled SPA only.
+Use `capture.sh` for screenshots. It checks the running SPA's build SHA against the
+committed checkout before each frame, and it refuses a checkout with uncommitted source. If
+the stamp is missing or different, coordinate a reset from the intended checkout before
+retrying. When driving manually, compare `#root`'s `data-build-sha` in the browser with
+`git rev-parse HEAD`. This checks the compiled SPA only, not the API.
 
 ## Drive
 
-Use the harness, not a scratch `playwright-core` script: its fixtures sign in through the
-real login form with credentials from `.sim-cast.json`, respect the farm clock, and run in
-two projects (`chromium` at 1280x720, `chromium-phone` at 390x844, partitioned by the
-`@phone` tag).
+Use the harness, not a scratch `playwright-core` script. Its fixtures sign in through the
+real login form with the cast's credentials, respect the farm clock, and run in two
+projects: `chromium` at 1280x720 and `chromium-phone` at 390x844, partitioned by the
+`@phone` tag. `tools/simulation/ui/README.md` has the suite's rules and timings.
 
 ```sh
 cd tools/simulation/ui
-npm test                                              # the whole smoke suite, about 30 s
+npm test                                                              # the whole smoke suite: several minutes, writes E2E rows
 npx playwright test specs/owner.spec.ts --project=chromium            # one spec
 npx playwright test specs/phone.spec.ts --project=chromium-phone      # the phone project
 ```
@@ -84,23 +81,21 @@ Inside a spec, the handles that matter:
 - `import { test, expect } from "../src/fixtures"` gives `page`, `signIn(member)`, `farm`
   (timezone), `nav` (desktop shell), `phone` (tab bar and More sheet at 390).
 - Personas from `../src/cast`: `owner()`, `castMember("Manager")`,
-  `unrestrictedWorker()`, `restrictedWorker()`, `readmeFarmOwner()` (the demo farm; its
-  `farmCode` is `readme-farm`), and `twoFactorOwner()`, a second Owner with two-factor on
-  whose sign-in takes a code from `../src/totp.ts` (#1281). `owner()` has no two-factor and
-  needs no code. Never type a credential; never print one.
+  `unrestrictedWorker()`, `restrictedWorker()`, `readmeFarmOwner()` (the demo farm), and
+  `twoFactorOwner()`, a second Owner of `default-farm` with two-factor on, whose sign-in
+  takes a code from `../src/totp.ts`. `owner()` has no two-factor and needs no code.
+  Never type a credential; never print one.
 - Labels through `tEn("<ns>:<key>")` from `../src/i18n`, never hardcoded English:
-  `tEn("dailyEntry:flockLabel")`, `tEn("sales:newOrder")`, `tEn("stock:lotsHeading")`.
+  `tEn("dailyEntry:flockLabel")`.
 - `commitNamedPicker(page, tEn("dailyEntry:flockLabel"), "Sim House A")` from `../src/dom`
   drives the searchable picker; `selectOptionContaining(select, needle)` for plain selects.
 - Anything about `inert` or the accessibility tree goes through CDP in `../src/ax.ts`;
-  Playwright's own APIs do not model `inert` (#501).
-- Rows on the new Dashboard are `getByRole("group", { name: <flock name> })`; the sales
-  list is `getByRole("list", { name: tEn("dashboard:salesPanelTitle") })`; footer actions
-  are buttons by their catalog label.
+  Playwright's own APIs do not model `inert`.
+- Feature-specific locators are in that feature's file under `features/`.
 
 A throwaway spec for a one-off proof goes under `specs-screenshots/` with a name ending in
-`-screenshots.spec.ts` (that config's `testMatch`) and is deleted before you commit; the
-`capture.sh` helper below writes and removes one for you.
+`screenshots.spec.ts` (that config's `testMatch`) and is deleted before you commit.
+`capture.sh` writes and removes one for you.
 
 ## Evidence
 
@@ -141,8 +136,8 @@ tools/verify/capture.sh 888      /daily-entry readme before   # on a stack built
 ```
 
 Capture reads the running stack. It publishes frames only after all four captures pass.
-A missing or mismatched stamp leaves no frames for the attempted prefix, even if that
-prefix had frames from a prior run. One `401 (Unauthorized)` resource error per run is
+It deletes the prefix's frames from any earlier run first, so a missing or mismatched
+stamp leaves no frames for that prefix. One `401 (Unauthorized)` resource error per run is
 the sign-in page's session probe on a fresh browser context. Report other errors.
 
 ## Cleanup
@@ -150,29 +145,37 @@ the sign-in page's session probe on a fresh browser context. Report other errors
 - Remove any throwaway spec you wrote under `specs-screenshots/` and any scratch files in
   the worktree (`git status --short` must be empty of your leftovers before the commit).
 - Leave the stack up unless you started it for yourself and nobody else is driving it. To
-  take it down: `sg docker -c 'docker compose -p cluckwork-sim down -v'` from the checkout
-  that started it. Never kill by process name.
+  take it down, run this from the root of the checkout that started it:
+
+  ```sh
+  docker compose -p cluckwork-sim --env-file tools/simulation/.env.sim \
+    -f tools/simulation/docker-compose.sim.yml down -v
+  ```
+
+  If the stack was started with `SIM_COMPOSE_OVERLAY`, add `-f "$SIM_COMPOSE_OVERLAY"`.
+  Never run a bare `docker compose down -v`: without the project it can delete another
+  stack's database volume. Never kill by process name.
 - Evidence survives cleanup: `/tmp/<slug>/` stays, and the attached PR comment is the
   durable copy.
 
 ## The dev-server path (debugging, not evidence)
 
-Useful when you need hot reload or a debugger, not for proofs. First check that no Aspire
-AppHost owns the ports (`pgrep -af 'Cluckwork\.AppHost'`, `ss -ltn | grep ':18888\b'`, or
-`aspire describe --apphost src/Cluckwork.AppHost/Cluckwork.AppHost.csproj --format Json --non-interactive`);
-Aspire's Postgres is a different database with a generated credential (#565), so do not
-run both.
+Useful when you need hot reload or a debugger, not for proofs. `CONTRIBUTING.md` (Local
+development) is the source for setup, including the JWT signing keypair a fresh clone needs.
+
+First check that no Aspire AppHost is running: `aspire ps --format Json --non-interactive`
+prints `[]` when none is. Aspire's Postgres is a different database with a generated
+credential, and its API and Vite default to the ports below, so do not run both
+(`docs/runbooks/aspire-local-development.md`).
 
 ```sh
 docker compose -f deploy/docker-compose.dev.yml up -d --wait                    # Postgres 5432
 ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=http://127.0.0.1:8080 \
-  dotnet run --project src/Cluckwork.Api --no-launch-profile                     # API; the env var is load-bearing
+  dotnet run --project src/Cluckwork.Api --no-launch-profile                     # API; unset environment means Production and a failed boot
 cd web && npm run dev                                                            # Vite on 5173, proxies /api
 ```
 
 A fresh database has no Owner: provision one per
-`docs/runbooks/first-admin-provisioning.md` and use that printed password. Seeded Compose
-credentials: `dotnet user-secrets list --project src/Cluckwork.Api | grep '^Seed:'`. API
-writes need `Authorization: Bearer` and an `Idempotency-Key: $(uuidgen)` header.
-Teardown: stop the two processes you started, then
-`docker compose -f deploy/docker-compose.dev.yml down`.
+`docs/runbooks/first-admin-provisioning.md` and use the password it prints. API writes need
+`Authorization: Bearer` and an `Idempotency-Key: $(uuidgen)` header. Teardown: stop the two
+processes you started, then `docker compose -f deploy/docker-compose.dev.yml down`.
