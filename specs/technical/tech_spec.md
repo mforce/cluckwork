@@ -409,9 +409,12 @@ clustered misfire recovery require one.
 
 [Telemetry registration](../../src/Cluckwork.Api/Hosting/CluckworkTelemetryServiceCollectionExtensions.cs)
 defines structured logging, tracing, metrics and config-gated OTLP export.
+Request logs carry `TraceId` and, once the tenant resolves, `AccountId`.
 
-`/health/live` checks that the process responds. `/health/ready` includes
-[database migrations and the worker heartbeat](../../src/Cluckwork.Api/Hosting/CluckworkHealthServiceCollectionExtensions.cs).
+`/health/live` checks that the process responds. In
+[readiness checks](../../src/Cluckwork.Api/Hosting/CluckworkHealthServiceCollectionExtensions.cs),
+an unreachable database or pending migrations fail `/health/ready`. A stale worker
+heartbeat reports `Degraded`, which keeps HTTP 200.
 
 Keep [domain audit events](../../src/Cluckwork.Infrastructure/Repositories/AuditWriter.cs)
 in the same transaction as their mutation.
