@@ -122,13 +122,16 @@ Chrome's virtual authenticator.
 
 ## KEEPING THIS HARNESS ALIVE (read before changing a boot guard) — #370
 
-**Nothing automated runs this harness.** It is deliberately not in CI — it is
-dev tooling, and a GitHub job on every push is out of proportion to five
-seconds of work. The consequence is the thing to internalise: **when you break
-it, nothing tells you.** Every path in is human-started — `reset.sh` directly,
-or `run-baseline.sh`, which invokes `reset.sh` once per rep. No schedule, no
-hook, no pipeline. (Both paths do get the `verify-harness.sh` self-check, since
-`reset.sh` runs it — so a baseline run fails fast on config drift too.)
+**No pull-request job boots this harness.** That is deliberate, and the header
+of `.github/workflows/e2e-smoke.yml` gives the cost. `e2e-smoke.yml` boots it
+nightly on `main` and on dispatch, and `k6-baseline.yml` boots it on dispatch
+only. The consequence is the thing to internalise: **when you break it, nothing
+tells you on the pull request.** The nightly run reports a broken boot up to a
+day later. A break in the k6 baseline or the canary is reported only when
+someone runs them. Every other path in is human-started: `reset.sh` directly, or
+`run-baseline.sh`, which invokes `reset.sh` once per rep. Every path gets the
+`verify-harness.sh` self-check, because `reset.sh` runs it, so a baseline run
+fails fast on config drift too.
 
 That is not hypothetical. By 2026-08 this harness could not boot `main` at
 all — four breakages had piled up, **three of them app-side Production boot
@@ -226,7 +229,7 @@ reading or changing it:
 | `Simulation__HistoryDays` | `90` | #243 Task 3d's chosen depth — enough for the production report and sales/expense/profit summaries to scan a meaningful volume. |
 | `Simulation__TimeZoneId` | `America/Chicago` | Non-UTC, so the primary account's timezone handling is actually exercised. |
 | `Simulation__CredentialOutputPath` | `/app/sim-cast/manifest.json` | Mounted to the host at `tools/simulation/out/manifest.json` via the `app` service's `./out:/app/sim-cast` volume. |
-| `RateLimiting__Login__PermitLimit` / `…Refresh…` / `…ClientErrors…` | `1000000` (windows unchanged) | All three per-IP buckets raised — see deviation list below. |
+| `RateLimiting__Login__PermitLimit` / `…Refresh…` / `…ClientErrors…` / `…SecondFactor…` / `…PasskeyOptions…` | `1000000` (windows unchanged) | All five per-IP buckets raised — see deviation list below. |
 | `Otlp__Endpoint` / `Otlp__Protocol` | `http://otel-collector:4317` / `grpc` | See "Monitoring" and deviation list below. |
 | `AllowedHosts` | `cluckwork-sim.local` | A concrete placeholder host, **not** `*`. There is no traefik/public hostname in front of the sim stack, but the serving container runs Production config and #319 **fails that boot** on a missing, blank, or wildcard value — a `*` here does not merely weaken Host filtering, it stops the stack booting. Loopback is force-added by `AddCluckworkEdgeSecurity` whenever the list is not wildcard, so k6 and the browser still reach the app on `http://127.0.0.1:8081/`. |
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `cluckwork_sim` / `cluckwork_sim` / generated | Isolated database, isolated named volume (`cluckwork-sim-postgres-pg18`, namespaced by the compose project to `cluckwork-sim_cluckwork-sim-postgres-pg18`) — never the real dev DB. |
@@ -246,8 +249,8 @@ in Production (Program.cs's DI registration + the `seed` command's own
 guard both refuse it there) — see "Why `seed --profile simulation` needs a
 non-Production environment" below.
 
-1. **All three per-IP rate-limit buckets raised** (Login, Refresh,
-   ClientErrors) to `1000000`. Production keeps these tight to stop
+1. **All five per-IP rate-limit buckets raised** (Login, Refresh,
+   ClientErrors, SecondFactor, PasskeyOptions) to `1000000`. Production keeps these tight to stop
    credential spraying / log flooding from one address; a load test from a
    single IP would trip the real limits almost immediately and the results
    would measure the limiter, not the app. **Invalidates:** any claim about
@@ -269,6 +272,9 @@ non-Production environment" below.
    which works because loopback is force-added to the host-filter list.
    **Invalidates:** anything about TLS-termination overhead or traefik
    routing.
+5. **A local Redis sidecar** for shared state: plaintext, no password, no
+   published port. **Invalidates:** any shared-state latency or
+   failure behavior as representative of a networked, authenticated Redis.
 
 Every consumer of this harness's output (k6 results, findings docs, #277's
 Playwright suite) must carry this list forward rather than presenting
@@ -355,7 +361,7 @@ unregistered trace service would make every span export fail loudly.
 ### `monitor/docker-stats-sampler.sh`
 
 Samples `docker stats --no-stream` for every container in the
-`cluckwork-sim` project (app, db, otel-collector) on an interval, appending
+`cluckwork-sim` project (app, db, redis, otel-collector) on an interval, appending
 CSV rows (`timestamp,container,cpu_pct,mem,net_io,block_io`). Runs under the
 same `-p cluckwork-sim` safety gate as `reset.sh`. Stops on Ctrl-C/SIGTERM or
 after `--duration SECONDS`:
@@ -500,13 +506,15 @@ throughput/latency figure as production capacity.
     row-count/completion manifest, written by the app itself).
 - `docker-compose.sim.yml` — the self-contained sim stack (see above; also
   defines `otel-collector`).
-- `reset.sh` — `down -v` (guarded to the `cluckwork-sim` project) → `config
-  -q` → `up -d --build` → poll `/health/ready` → preflight (plain HTTP `/` is
-  200 not 307, `pg_stat_statements` query works) → one-shot `docker compose
+- `reset.sh` — `verify-harness.sh` → `down -v` (guarded to the `cluckwork-sim`
+  project) → `config -q` → `up -d --build` → poll `/health/ready` → preflight
+  (plain HTTP `/` is 200 not 307, `pg_stat_statements` query works) → one-shot
+  `bootstrap-admin`, then the Owner's password rotation → one-shot `docker compose
   run --rm -e ASPNETCORE_ENVIRONMENT=Development app seed --profile
   simulation` (#279 — the serving `app` stays Production the whole time) →
   preflight (`out/manifest.json` is `complete` with the expected user
-  count) → `provision-account` + `seed --profile demo --farm-code` for the
+  count) → the second Owner with two-factor on (#1281) → `provision-account` +
+  `seed --profile demo --farm-code` for the
   README-capture farm → preflight (that farm's Owner signs in and it holds the
   demo fixture's three flocks).
 - `otel/collector.yaml` — the local OTLP collector's config (see

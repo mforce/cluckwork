@@ -6,7 +6,7 @@ browser** against the **same** `seed --profile simulation` fixture, so the
 screens under test are populated — real dashboards, reports, 90 days of history,
 orders in every lifecycle state — instead of empty.
 
-Two modes:
+Three modes:
 
 | | What it does | How to run |
 | --- | --- | --- |

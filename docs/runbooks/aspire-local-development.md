@@ -83,7 +83,7 @@ fail the launch or point this stack at the other stack's database. The API's
 own user-secrets `ConnectionStrings:Default` names `localhost:5432`, so sharing
 that port makes it mean "whichever stack is up" for every hand-run verb and IDE
 debug session. `AppHostConfigurationTests.Committed_appsettings_pins_every_local_port_to_a_usable_value`
-fails the build on a committed value of `5432` or `6379`
+fails on a committed value of `5432` or `6379`
 ([#565](../decisions/565-aspire-local-orchestration.md)) — so a machine that
 needs one of those ports uses an override below, never an edit to the committed
 file.

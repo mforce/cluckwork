@@ -13,9 +13,10 @@ git config core.hooksPath .githooks
 Run this yourself: the agent guard refuses a `core.hooksPath` write from an agent.
 Enables three hooks: **pre-commit** (refuses a commit on `main` or in the shared
 checkout, a main worktree that has linked worktrees beside it, then runs unit
-tests for staged .NET changes and `npm run typecheck` for staged `web/` changes),
+tests for staged .NET changes and, for staged `web/` changes, `npm run typecheck`
+and `npm run lint` on the staged `web/src` TypeScript files),
 **commit-msg** (rejects a message release-please would silently drop from the
-changelog) and **pre-push** (refuses a push to `main`, a force push, and a push
+changelog) and **pre-push** (refuses a push to `main`, a force push, a moved tag, and a push
 under another branch name, and warns when the Docs impact check would fail). Integration tests
 are deliberately excluded — Docker, slow; CI is the authority. Skip once with
 `--no-verify`.
@@ -46,7 +47,8 @@ that bundle's version, so an older bundle left in `~/.aspire` builds and runs
 silently. Put Aspire CLI 17.0 on `PATH` and run `aspire setup` once. To point
 the build at another bundle, set `ASPIRE_HOME` or pass
 `-p:AspireCliBundlePath=<dir>`. Only when no bundle exists at all does the
-build run `dnx aspire.cli@17.0.0 setup` itself. That fallback needs Microsoft's
+build run `dnx aspire.cli@<version> setup` itself, at the `Aspire.Hosting.AppHost`
+version in `Directory.Packages.props`. That fallback needs Microsoft's
 portable .NET SDK; a distro-built SDK fails it with `ASPIRE009`. CI is not
 affected: it fetches the bundle itself, or restores one cached under the same
 Aspire version, and checks its contents.
