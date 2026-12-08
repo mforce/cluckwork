@@ -70,7 +70,7 @@ Module boundaries: the ledger lives in `src/Cluckwork.Domain/Common/Architecture
 
 - Scope every boot guard by `ProcessRoles`, not by statement order, and scope the whole subsystem. Each serving-only guard gets rows in `ProcessRoleGuardTests.ServingOnlyGuards`, one per violation, not one per subsystem. → [`347-process-role.md`](../docs/decisions/347-process-role.md)
 - The runtime image needs tzdata and ICU: never an Alpine or chiseled base, never `InvariantGlobalization=true`. → [`264-farm-timezone.md`](../docs/decisions/264-farm-timezone.md)
-- A new Production boot guard that fails on missing config, and every config key added, renamed or retired, updates the sim harness in the same PR: `tools/simulation/bootstrap.sh`, `docker-compose.sim.yml`, `verify-harness.sh`. Only `e2e-smoke.yml` boots it, and only for some paths. Satisfy the guard there; never disable one to make the harness pass. → [`370-sim-harness-boot-guards.md`](../docs/decisions/370-sim-harness-boot-guards.md)
+- A new Production boot guard that fails on missing config, and every config key added, renamed or retired, updates the sim harness in the same PR: `tools/simulation/bootstrap.sh`, `docker-compose.sim.yml`, `verify-harness.sh`. Only `e2e-smoke.yml` boots it, nightly on `main` rather than on pull requests. Satisfy the guard there; never disable one to make the harness pass. → [`370-sim-harness-boot-guards.md`](../docs/decisions/370-sim-harness-boot-guards.md)
 - A new required config key also updates the AppHost (`src/Cluckwork.AppHost/Program.cs`) in the same PR. No CI job derives the API's required keys, so a miss breaks only `aspire run`. → [`565-aspire-local-orchestration.md`](../docs/decisions/565-aspire-local-orchestration.md)
 
 ### Operations and callers
