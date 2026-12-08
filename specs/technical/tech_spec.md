@@ -38,12 +38,13 @@ for the module boundaries and request pipeline.
 The [code-layer diagram](../../docs/architecture.md#code-layers) follows the
 runtime project references. Domain stays independent of application frameworks.
 Application depends on Domain, not Infrastructure. Infrastructure implements
-Application ports, and Api composes the runtime projects.
+Application ports, and Api composes the runtime projects. Keep ASP.NET, EF Core
+and Npgsql types out of Domain and Application.
 
 Follow the [backend boundary rules](../../src/AGENTS.md#application-shape)
 when adding a module dependency or changing a contract. The
 [assembly checks](../../tests/Cluckwork.Application.Tests/Architecture/SeamSurfaceRealAssemblyTests.cs)
-reject Application references to EF or Infrastructure and persistence types on
+reject Application references to EF, Npgsql or Infrastructure and persistence types on
 public Application interfaces. Those checks do not cover every boundary rule.
 
 ## 2.3 Solution layout
@@ -64,18 +65,18 @@ Package choices live in the project files. [Central package versions](../../Dire
 set the version policy. Each project's `packages.lock.json` pins resolved versions.
 Follow the [dependency workflow](../../CONTRIBUTING.md#dependencies) when changing them.
 Keep MediatR, AutoMapper, MassTransit and FluentAssertions out of the stack.
-Check license eligibility before selecting a PDF or spreadsheet exporter.
+Check license eligibility before adding a dependency, including a PDF or spreadsheet exporter.
 The current [export endpoints](../../src/Cluckwork.Api/Modules/Insights/Export/ExportEndpoints.cs)
 stream CSV datasets and ZIP backups.
 
 ## 3.2 API conventions
 
 - **Versioning:** use `/api/v1/...`. Additive changes keep the version. Breaking changes need a new version.
-- **Errors:** use RFC 9457 `ProblemDetails`. Validation failures return 400 through [ValidationResponse](../../src/Cluckwork.Api/Validation/ValidationResponse.cs). Keep stable per-field codes for client localization and domain-rule codes on 422 responses (functional §4.5). English messages are fallbacks, not contracts. Auth, idempotency and concurrency responses have no localization contract.
+- **Errors:** use RFC 9457 `ProblemDetails` for every non-2xx response. Validation failures return 400 through [ValidationResponse](../../src/Cluckwork.Api/Validation/ValidationResponse.cs). Keep stable per-field codes for client localization and domain-rule codes on 422 responses (functional §4.5). English messages are fallbacks, not contracts. Auth, idempotency and concurrency responses have no localization contract.
 - **Pagination:** use [cursor pagination types](../../src/Cluckwork.Application/Common/PagedResult.cs) for ledgers and lists. Do not use offsets for large tables.
 - **Idempotency:** tracked writes require `Idempotency-Key` (functional §23). [The middleware](../../src/Cluckwork.Api/Middleware/IdempotencyMiddleware.cs) defines the tracked requests, credential-response exclusions and account or user scope. Retrying the same key and request replays the stored successful response. This supports offline retry (§6).
 - **Concurrency:** use aggregate `Version` tokens for optimistic concurrency. Conflicts return 409. Clients reload current state before retrying. See the [exception mapping](../../src/Cluckwork.Api/Program.cs) and the explicit row-locking paths in §3.3.
-- **Money:** store integer minor units with `currency_code` and `currency_minor_unit` (functional §4.6). [Money](../../src/Cluckwork.Domain/Common/Money.cs) checks same-currency arithmetic. Convert to decimals only for display.
+- **Money:** store integer minor units with `currency_code` and `currency_minor_unit` (functional §4.6). [Money](../../src/Cluckwork.Domain/Common/Money.cs) checks same-currency arithmetic.
 - **Time:** store audit timestamps in UTC and use the farm's time zone for operational dates (functional §3). Inject [IClock](../../src/Cluckwork.Application/Common/IClock.cs) and use [IFarmClock](../../src/Cluckwork.Application/Common/IFarmClock.cs) for the tenant's date. Do not read `DateTime.Now`.
 
 ## 3.3 Transactions & the unit of work
