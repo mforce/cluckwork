@@ -115,7 +115,7 @@ disable it.
 | G2 | test | `.github/workflows/ci.yml`, job `web`, step `Test with coverage gate` | `npm run test:coverage` (in `web/`) | `Test Files 107 passed (107)` / `Tests 2370 passed (2370)` — driver-verified 2026-09-02, nothing already red | the same two lines with counts risen by the tests you added, and the coverage summary present. Read against the baseline, not against absolute green. |
 | G3 | coverage floors | `web/vite.config.ts`, `thresholds` | (same command as G2 — the floors are enforced inside it) | measured on `396ba233`: statements **90.77** (floor 89, headroom 1.77), branches **86.04** (floor 80, headroom 6.04), functions **85.84** (floor 85, **headroom 0.84**), lines **93.67** (floor 92, headroom 1.67) | no threshold error printed. **Functions has under one point of headroom.** Your two new files are `*.test.ts` and are excluded from coverage by `vite.config.ts`, so they should not move any denominator. **On a trip: STOP and report the four measured numbers. Do NOT edit `vite.config.ts` and do NOT add a test to pad a number.** |
 | G4 | service-worker guarantees | `.github/workflows/ci.yml`, job `web`, step `Verify service-worker guarantees` | `npm run verify:sw` (in `web/`) | clean — CI-attested on `396ba233`, not driver-verified; runnable by anyone with `web/` deps installed | exits 0. Unaffected by CSS, run once at the end as a regression check. |
-| — | GitGuardian, CodeQL, dependency-review | server-side integrations | no command to paste | n/a | reported on the PR; handled by the driver's reviewer sweep, not by you. |
+| — | GitGuardian, dependency-review | server-side integrations | no command to paste | n/a | reported on the PR; handled by the driver's reviewer sweep, not by you. |
 
 ## Documentation surfaces
 

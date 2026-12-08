@@ -27,7 +27,7 @@ name: Weekly image scan
 
 on:
   schedule:
-    # Mondays 07:00 UTC, after security-audit.yml (06:00) and CodeQL.
+    # Mondays 07:00 UTC, after security-audit.yml (06:00).
     - cron: "0 7 * * 1"
   workflow_dispatch:
     inputs:

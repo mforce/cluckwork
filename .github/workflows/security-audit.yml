@@ -18,8 +18,8 @@ name: Scheduled security audit
 
 on:
   schedule:
-    # Mondays 06:00 UTC — an hour before the CodeQL sweep, so a bad week surfaces
-    # in one sitting.
+    # Mondays 06:00 UTC — before the weekly image scan (07:00), so a bad week
+    # surfaces in one sitting.
     - cron: "0 6 * * 1"
   workflow_dispatch: # run it by hand when an advisory lands mid-week
 
