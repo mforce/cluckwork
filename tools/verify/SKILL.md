@@ -13,7 +13,9 @@ in `tools/simulation/ui/`. The dev-server path at the end is for debugging, not 
 Read `features/README.md` for the per-feature map before driving anything: a proof that
 takes one convenient entry point is incomplete when the map lists others.
 
-Paths are from the repo root, except `capture.sh` and `features/`, which sit beside this file.
+Paths are from the repo root, with two exceptions: `capture.sh` and `features/` sit beside
+this file, and a bare spec name such as `csp-nonce.spec.ts` is under
+`tools/simulation/ui/specs/`.
 
 ## Launch
 
@@ -25,8 +27,10 @@ bash tools/simulation/bootstrap.sh   # once per checkout: writes the git-ignored
 bash tools/simulation/reset.sh       # wipe, rebuild the image, migrate, seed both farms, self-check (about 5 min)
 ```
 
-Those two files hold credentials. Never open, print or copy them. If `docker` fails with
-permission denied on its socket, run the command as `sg docker -c '<command>'`.
+Those two files hold credentials. Never print their contents or paste them into a command
+line, log or PR; the harness, `capture.sh` and the MCP client read them for you. If
+`docker` fails with permission denied on its socket, run the command as
+`sg docker -c '<command>'`.
 
 Run `reset.sh` in the background and wait for the process to exit; never end a turn to wait
 on it. The stack is ready when it exits 0, and its last line then starts with `Farms:`. A
@@ -93,7 +97,8 @@ Inside a spec, the handles that matter:
   Playwright's own APIs do not model `inert`.
 - Feature-specific locators are in that feature's file under `features/`.
 
-A throwaway spec for a one-off proof goes under `specs-screenshots/` with a name ending in
+A throwaway spec for a one-off proof goes under `tools/simulation/ui/specs-screenshots/`
+with a name ending in
 `screenshots.spec.ts` (that config's `testMatch`) and is deleted before you commit.
 `capture.sh` writes and removes one for you.
 
@@ -137,12 +142,14 @@ tools/verify/capture.sh 888      /daily-entry readme before   # on a stack built
 
 Capture reads the running stack. It publishes frames only after all four captures pass.
 It deletes the prefix's frames from any earlier run first, so a missing or mismatched
-stamp leaves no frames for that prefix. One `401 (Unauthorized)` resource error per run is
-the sign-in page's session probe on a fresh browser context. Report other errors.
+stamp leaves no frames for that prefix. The script logs console errors and does not say
+what caused them. A `401 (Unauthorized)` resource error that you identify as the sign-in
+page's session probe on a fresh browser context is expected. Identify and report every
+other error.
 
 ## Cleanup
 
-- Remove any throwaway spec you wrote under `specs-screenshots/` and any scratch files in
+- Remove any throwaway spec you wrote under `tools/simulation/ui/specs-screenshots/` and any scratch files in
   the worktree (`git status --short` must be empty of your leftovers before the commit).
 - Leave the stack up unless you started it for yourself and nobody else is driving it. To
   take it down, run this from the root of the checkout that started it:
@@ -163,8 +170,8 @@ the sign-in page's session probe on a fresh browser context. Report other errors
 Useful when you need hot reload or a debugger, not for proofs. `CONTRIBUTING.md` (Local
 development) is the source for setup, including the JWT signing keypair a fresh clone needs.
 
-First check that no Aspire AppHost is running: `aspire ps --format Json --non-interactive`
-prints `[]` when none is. Aspire's Postgres is a different database with a generated
+First check that no Aspire AppHost is running: `pgrep -af 'Cluckwork\.AppHost'` prints
+nothing when none is. Aspire's Postgres is a different database with a generated
 credential, and its API and Vite default to the ports below, so do not run both
 (`docs/runbooks/aspire-local-development.md`).
 
