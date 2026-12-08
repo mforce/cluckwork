@@ -184,87 +184,85 @@ needs to pass the same scenarios on its own database engine.
 
 # 6. Offline-First / Sync Architecture (KD-4)
 
-The decision: **data capture works offline; shared-state mutation does not.**
+Offline capture remains planned. The current [HTTP client](../../web/src/api/request.ts)
+sends writes to the server. The [service worker](../../web/vite.config.ts) caches
+shell assets, not API data. There is no durable capture queue or conflict-review UI.
 
 ## 6.1 What is offline vs online
 
-```text
-OFFLINE-CAPABLE (queue + sync):
-  - Daily production entry: eggs by grade, cracked/dirty/discard, mortality,
-    feed usage, water usage, weight samples
-  - Draft daily entries
-  - Reading recently-cached reference data (farms/houses/flocks/grades)
+Plan offline capture for daily production counts and grades, mortality, feed,
+water, weight samples and draft daily entries. Cache the reference data needed
+for those forms, including farms, houses, flocks and grades.
 
-ONLINE-ONLY (require live server):
-  - Sales order confirmation + egg-lot FIFO allocation (needs FOR UPDATE lock)
-  - Inventory reconciliation
-  - Manual egg-lot adjustments
-  - Payments / financial confirmation
-  - Medication events that set withdrawal (safety-critical)
-  - User/role administration
-```
-
-This split is not arbitrary — it mirrors functional §8.5, which already scopes the fast daily-entry path to exclude medication, reconciliation, and manual adjustments. Anything that allocates shared inventory or touches money cannot be optimistically applied offline because two devices could allocate the same physical eggs; that conflict can only be resolved by a server holding a lock.
+Keep sale confirmation and FIFO allocation, inventory reconciliation, manual
+stock adjustments, payments and financial confirmation, medication withdrawal
+events, and user or role administration online-only. Functional §8.5 keeps
+medication, reconciliation and manual adjustments out of the fast daily-entry
+path. Shared stock and financial changes need server validation and locking.
 
 ## 6.2 Pattern: application-layer mutation queue (not a DB sync engine)
 
-Sync happens at the **application layer through the existing idempotent API**, not by replicating Postgres to the client. Reason: all domain rules (withdrawal enforcement, KPI calc, validation, allocation) live in the .NET API. A Postgres-direct sync engine (ElectricSQL, PowerSync) would stream rows past that logic and bypass it. So the client treats the API as the sync target.
+Sync commands through the API to preserve server domain rules. Database
+replication is not a substitute for those commands.
 
-```text
-Client (React PWA)
-  ├─ Local store: IndexedDB (via Dexie)
-  │    ├─ cache:  reference data needed offline (read-optimized)
-  │    └─ queue:  pending mutations (the outbox)
-  ├─ Write path (offline-capable forms only):
-  │    1. validate locally (same Zod schema as online)
-  │    2. write optimistically to local cache  → UI shows "pending sync"
-  │    3. enqueue mutation { clientId(UUID=Idempotency-Key),
-  │                          naturalKey(account/farm/house/flock/date),
-  │                          baseVersion, payload, timestamp }
-  ├─ Sync engine (foreground queue):
-  │    - flush FIFO on: `online` event, app focus, periodic timer
-  │    - each item POSTed with its Idempotency-Key header
-  │    - exponential backoff on failure; Background Sync API as enhancement
-  └─ on success: mark local record synced; on conflict: see §6.4
-```
+Plan IndexedDB via Dexie for the cache and queue, with the same Zod validation
+online and offline. Neither library is installed in the [current stack](../../web/package.json).
+Schema generation versus mirroring remains open (§15).
 
-Alternatives considered and rejected for Phase 1: **ElectricSQL/PGlite** and **PowerSync** (bypass server domain logic; add infra); **CRDTs (Yjs/Automerge)** (daily entry is single-writer per natural key — no collaborative-editing problem to justify the complexity); **RxDB** (heavier than needed for a scoped offline surface — revisit only if the offline surface grows beyond daily capture).
+For each queued write:
+
+1. Validate locally and update the local cache optimistically.
+2. Store the mutation's UUID `clientId`, natural key, `baseVersion`, payload and
+   timestamp. The natural key identifies the account, farm, house, flock and date.
+3. Flush FIFO when connectivity returns, the app gains focus or the periodic
+   timer fires. Back off exponentially after failure. Background Sync is an
+   optional enhancement.
+4. Mark successful records synced. Route conflicts through §6.4.
+
+Phase 1 rejects ElectricSQL/PGlite and PowerSync database sync, Yjs/Automerge
+collaborative editing, and RxDB. Capture needs server validation, not
+collaborative editing. RxDB is heavier than this scope needs. Revisit it only if
+offline capture grows beyond this scope.
 
 ## 6.3 Why this is safe: idempotency + natural key
 
-- The client generates the `Idempotency-Key` (a UUID) *before* the first send attempt and reuses it on every retry. A flushed-but-unacked mutation that resends is deduplicated server-side (functional §23). No double-posted daily entries from flaky reconnects.
-- The daily-entry **uniqueness constraint** `UNIQUE(account_id, farm_id, house_id, flock_id, date)` (functional spec) is the server's backstop: even two *different* devices creating the same logical entry collide deterministically at the DB, not silently.
+Generate the mutation UUID before its first send and reuse it as
+`Idempotency-Key` until acknowledgement. Server replay behavior is defined in
+§3.2 and tested by [IdempotencyReplayTests](../../tests/Cluckwork.Api.IntegrationTests/IdempotencyReplayTests.cs).
+
+The [daily-entry index](../../src/Cluckwork.Infrastructure/Modules/EggOperations/Configurations/DailyEntryConfiguration.cs)
+permits one non-voided entry per account, farm, house, flock and date. Voiding
+frees the key. A new idempotency key can rewrite an existing draft through the
+[record handler](../../src/Cluckwork.Application/Modules/EggOperations/DailyEntries/RecordDailyEntry/RecordDailyEntryHandler.cs).
+The index does not implement the planned sync conflict policy.
 
 ## 6.4 Conflict resolution
 
-Keyed on entry state (reuses the functional daily-entry state machine: draft / submitted / locked / manager_adjusted / voided):
+Preserve this planned policy for the same natural key:
 
-```text
-- Same natural key, server has no entry yet      → accept (normal case).
-- Same natural key, server entry is DRAFT,
-  client baseVersion == server version           → accept, bump version.
-- Same natural key, server entry is DRAFT,
-  client baseVersion < server version (another
-  device synced first)                           → last-write-wins on the entry,
-                                                    surface the superseded values
-                                                    to the user for review (do not
-                                                    silently discard).
-- Same natural key, server entry SUBMITTED/LOCKED → reject the offline mutation,
-                                                    flag for manager review →
-                                                    manager_adjusted path.
-```
+| Server entry | Planned sync result |
+|---|---|
+| None | Accept the new entry |
+| Draft, matching `baseVersion` | Accept and increment the version |
+| Draft, older `baseVersion` | Last write wins, but show the superseded values for review |
+| Submitted or locked | Reject the offline mutation and route it to manager review and adjustment |
 
-Field workers get a clear per-record status: Pending / Synced / Needs review. No silent data loss; contested entries route to the manager flow the functional spec already defines.
+Show connectivity and per-record Pending, Synced or Needs review status. Never
+silently discard contested values. Use the daily-entry lifecycle states: draft,
+submitted, locked, manager-adjusted and voided.
 
 ## 6.5 Offline auth
 
 First sign-in requires connectivity. Planned offline capture starts from an
 authenticated session with an in-memory token (§7.4). The client needs an
-online session for the same account before syncing queued writes.
+online session for the same account before syncing queued writes. Capture after
+token expiry or an offline reload remains an open decision (§15).
 
 ## 6.6 Phasing note
 
-Recommend Phase 1 ship **online-first** daily entry (queue present but thin: buffer-and-retry), then harden into full local-first cache + conflict UI in Phase 1.5. This de-risks the walking skeleton without changing the architecture — the queue and idempotency are there from day one; the richer local cache and review UI come second.
+The original rollout plan starts with an online-first buffer-and-retry queue,
+then adds full local caching and conflict review in Phase 1.5. Both queue stages
+remain planned. Keep the offline checks in §11 with the implementation.
 
 ---
 
@@ -404,17 +402,20 @@ and conflict handling.
 
 # 12. Security
 
-```text
-- Transport: HTTPS everywhere; TLS terminated at Traefik.
-- Secrets:   not in source. .env / user-secrets locally; a secrets store
-             (e.g. Docker secrets / vault) in deployment.
-- AuthN/Z:   per §7; least-privilege roles; policies enforced at the endpoint.
-- Tenant:    isolation enforced by query filter + interceptor + tested (§4.2).
-- Input:     validated (FluentValidation server-side, Zod client-side).
-- Output:    ProblemDetails leak no internals; stack traces never returned.
-- Dependencies: scanned (dotnet list package --vulnerable; npm audit) in CI.
-- Audit:     who/what/when on all mutations (functional spec).
-```
+- **Transport:** require HTTPS for client traffic. The reference deployment's
+  reverse proxy terminates TLS (§13).
+- **Secrets:** keep them out of source. Use local user-secrets or environment
+  configuration and a deployment secrets store. Follow the
+  [secret-handling rules](../../AGENTS.md#secrets).
+- **Access and tenancy:** apply least-privilege endpoint policies (§7) and the
+  tenant isolation requirements in §4.2.
+- **Input and output:** validate commands server-side with FluentValidation.
+  Client checks do not replace server validation. Keep exception internals and
+  stack traces out of client problem responses (§3.2).
+- **Dependencies:** follow the [security policy](../../SECURITY.md#what-is-enforced-automatically)
+  for vulnerability gates, severity thresholds and coverage limits.
+- **Audit:** record who changed what and when for all mutations (functional spec).
+  Commit the audit event with its mutation (§10).
 
 ---
 
