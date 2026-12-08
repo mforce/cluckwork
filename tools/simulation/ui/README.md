@@ -190,7 +190,12 @@ shard split from #966 were reversed on 2026-12-07 — see
 [`docs/decisions/277-spa-e2e.md`](../../../docs/decisions/277-spa-e2e.md)), and
 a scheduled run skips when `main`'s head already has a green run. So a merge
 that breaks a covered screen or boot guard is reported the next night, not on
-the pull request. Everything else keeps
+the pull request. When an actual `e2e` run on `main` (scheduled or manually
+dispatched) fails, the workflow opens or updates a single issue titled
+`Nightly E2E failing` assigned to `mforce` with the run link and commit SHA;
+the next actual passing `e2e` run on `main` posts the recovery link and closes
+that issue. Skipped runs, cancelled runs, and manual dispatches on feature
+branches leave the issue untouched. Everything else keeps
 the standing #370 warning from `tools/simulation/README.md`: the `slow` and
 `canary` dispatch modes, the k6 harness, and anything no run touches — **nothing
 runs those for you**, and you are the only thing that will notice breaking

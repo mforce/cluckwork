@@ -96,6 +96,8 @@ jobs:
         run: python3 tools/agent-guard/git_hooks_test.py
       - name: Run the image-scan issue logic self-tests
         run: node --test .github/scripts/image-scan-issues.test.mjs
+      - name: Run the nightly E2E issue reporting self-tests
+        run: node --test .github/scripts/e2e-nightly-issue.test.mjs
       - name: Run the release-line decision self-tests
         run: node --test .github/scripts/release-line.test.mjs
       - name: Run the Aspire bundle fingerprint self-tests

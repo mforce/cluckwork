@@ -91,7 +91,9 @@ permissions:
 # One group, never cancelled. Two runs landing together — a schedule run and a
 # dispatch, or two dispatches — must both report; nothing supersedes a nightly
 # the way a force-push superseded a PR run. A cancelled nightly leaves no
-# answer at all, and the next one is a day away.
+# answer at all, and the next one is a day away. Because the group is
+# workflow-level, `report` finishes before the next run starts, preventing
+# overlapping issue updates or recovery races.
 concurrency:
   group: e2e-smoke
   cancel-in-progress: false
@@ -512,3 +514,50 @@ jobs:
             echo "::${token}::"
             echo "::endgroup::"
           done
+
+  # Keeps one open tracking issue (`Nightly E2E failing`) in sync with actual
+  # `e2e` outcomes on `main`. Scoped `issues: write` lives only on this job;
+  # `e2e` stays `contents: read`.
+  report:
+    name: Report nightly E2E outcome
+    needs: [e2e]
+    # Runs even when `e2e` failed (or when `preflight` failed and `e2e` still
+    # ran). Strictly gated to default-branch (`refs/heads/main`) schedule or
+    # dispatch runs with an actual `e2e` outcome (`failure` or `success`), so
+    # skipped/cancelled runs and manual feature-branch dispatches never touch
+    # issues and never execute non-main code with `issues: write`.
+    if: >-
+      ${{ always() && !cancelled()
+      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      && github.ref == 'refs/heads/main'
+      && (needs.e2e.result == 'failure' || needs.e2e.result == 'success') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Sync nightly E2E failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+        run: |
+          set -euo pipefail
+          node .github/scripts/e2e-nightly-issue.mjs \
+            --repo "$REPO" \
+            --sha "$SHA" \
+            --run-url "$RUN_URL" \
+            --event "$EVENT_NAME" \
+            --ref "$REF" \
+            --result "$E2E_RESULT" | tee -a "$GITHUB_STEP_SUMMARY"
