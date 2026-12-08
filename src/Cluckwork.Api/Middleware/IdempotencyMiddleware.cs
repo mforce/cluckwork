@@ -2,8 +2,10 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Cluckwork.Api.Validation;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.Net.Http.Headers;
 
 namespace Cluckwork.Api.Middleware;
 
@@ -154,7 +156,16 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
         var userScoped = user.IsResolved
             && context.Request.Path.StartsWithSegments("/api/v1/me", StringComparison.OrdinalIgnoreCase);
         var keyHash = userScoped ? Sha256($"{user.UserId}:{rawKey}") : Sha256(rawKey.ToString());
-        var requestHash = await ComputeRequestHashAsync(context.Request, context.RequestAborted);
+        var excludedFields = context.GetEndpoint()?.Metadata
+            .GetMetadata<IdempotencyHashExcludeFieldsAttribute>()?.Fields;
+        var requestHash = excludedFields is { Length: > 0 }
+            ? await TryComputeRedactedRequestHashAsync(context.Request, excludedFields, context.RequestAborted)
+            : await ComputeRequestHashAsync(context.Request, context.RequestAborted);
+        if (requestHash is null)
+        {
+            await ValidationResponse.BindingFailureProblem(hasBody: true).ExecuteAsync(context);
+            return;
+        }
 
         var scope = new IdempotencyScope(accountId, endpointHash, keyHash, requestHash);
 
@@ -252,61 +263,88 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
     {
         request.EnableBuffering();
         request.Body.Position = 0;
+        using var ms = new MemoryStream();
+        if (request.QueryString.HasValue)
+            ms.Write(Encoding.UTF8.GetBytes(request.QueryString.Value + "\n"));
+        await request.Body.CopyToAsync(ms, ct);
+        request.Body.Position = 0;
+        return Convert.ToHexString(SHA256.HashData(ms.ToArray())).ToLowerInvariant();
+    }
+
+    // #1530 — credential endpoints (CreateUser, SetUserPassword) opt in via
+    // IdempotencyHashExcludeFieldsAttribute so idempotency_records never stores
+    // an unsalted SHA-256 over a password. Only UTF-8 JSON objects are accepted
+    // here; any other charset, malformed JSON, decoding failure or non-object
+    // root returns null so InvokeAsync answers 400 before inserting a claim row.
+    // All other endpoints stay on ComputeRequestHashAsync above with no JSON work.
+    private static async Task<string?> TryComputeRedactedRequestHashAsync(
+        HttpRequest request, string[] excludedFields, CancellationToken ct)
+    {
+        if (!HasSupportedUtf8Charset(request.ContentType))
+            return null;
+        request.EnableBuffering();
+        request.Body.Position = 0;
         using var body = new MemoryStream();
         await request.Body.CopyToAsync(body, ct);
         request.Body.Position = 0;
-        byte[] query = request.QueryString.HasValue
-            ? Encoding.UTF8.GetBytes(request.QueryString.Value + "\n")
-            : [];
+        var normalized = TryNormalizeCredentialBody(
+            body.GetBuffer().AsMemory(0, (int)body.Length), excludedFields);
+        if (normalized is null)
+            return null;
+        using var ms = new MemoryStream();
+        if (request.QueryString.HasValue)
+            ms.Write(Encoding.UTF8.GetBytes(request.QueryString.Value + "\n"));
+        ms.Write(normalized);
         return Convert.ToHexString(
-            SHA256.HashData([.. query, .. WithoutPasswords(body.ToArray())])).ToLowerInvariant();
+            SHA256.HashData(ms.GetBuffer().AsSpan(0, (int)ms.Length))).ToLowerInvariant();
     }
 
-    // #1530 — creating a user and setting a user's password send the new password in
-    // the body. Hashed as-is, idempotency_records would keep a fast, unsalted SHA-256
-    // of it for 48 h, which anyone reading the table could guess against far faster
-    // than the real PBKDF2 hash. So a JSON body's password fields are dropped before
-    // hashing. Every other body (and every non-JSON body) hashes byte-for-byte as
-    // before, so no stored hash changes on deploy. The cost: one key reused with only
-    // a different password replays the first answer instead of conflicting.
-    private static readonly string[] PasswordFields = ["password", "newPassword"];
+    private static bool HasSupportedUtf8Charset(string? contentType)
+    {
+        if (string.IsNullOrWhiteSpace(contentType))
+            return true;
+        if (!MediaTypeHeaderValue.TryParse(contentType, out var mediaType))
+            return false;
+        foreach (var param in mediaType.Parameters)
+        {
+            if (!param.Name.Equals("charset", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!HeaderUtilities.RemoveQuotes(param.Value).Equals("utf-8", StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
+    }
 
-    private static bool IsPasswordField(string name) =>
-        PasswordFields.Contains(name, StringComparer.OrdinalIgnoreCase);
-
-    private static byte[] WithoutPasswords(byte[] body)
+    private static byte[]? TryNormalizeCredentialBody(ReadOnlyMemory<byte> body, string[] excludedFields)
     {
         if (body.Length == 0)
-            return body;
-        var utf8 = body.AsSpan().StartsWith(Encoding.UTF8.Preamble)
-            ? body.AsMemory(Encoding.UTF8.Preamble.Length)
-            : body.AsMemory();
-        JsonDocument doc;
+            return null;
+        var utf8 = body.Span.StartsWith(Encoding.UTF8.Preamble)
+            ? body[Encoding.UTF8.Preamble.Length..]
+            : body;
         try
         {
-            doc = JsonDocument.Parse(utf8);
-        }
-        catch (JsonException)
-        {
-            return body;
-        }
-        using var owned = doc;
-        if (owned.RootElement.ValueKind != JsonValueKind.Object
-            || !owned.RootElement.EnumerateObject().Any(p => IsPasswordField(p.Name)))
-            return body;
+            using var doc = JsonDocument.Parse(utf8);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return null;
 
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
-        {
-            writer.WriteStartObject();
-            foreach (var prop in owned.RootElement.EnumerateObject())
+            var buffer = new ArrayBufferWriter<byte>();
+            using (var writer = new Utf8JsonWriter(buffer))
             {
-                if (!IsPasswordField(prop.Name))
-                    prop.WriteTo(writer);
+                writer.WriteStartObject();
+                foreach (var prop in doc.RootElement.EnumerateObject())
+                {
+                    if (!excludedFields.Contains(prop.Name, StringComparer.OrdinalIgnoreCase))
+                        prop.WriteTo(writer);
+                }
+                writer.WriteEndObject();
             }
-            writer.WriteEndObject();
+            return buffer.WrittenSpan.ToArray();
         }
-        return buffer.WrittenSpan.ToArray();
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static string Sha256(string value) => Convert.ToHexString(
@@ -317,3 +355,11 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
 // writes. Only /mcp carries it; McpEndpointTests pins that set.
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
 public sealed class HandlesOwnIdempotencyAttribute : Attribute;
+
+// #1530 — marks a tracked JSON write whose named top-level fields must be dropped
+// before computing IdempotencyRecord.RequestHash (CreateUser, SetUserPassword).
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
+public sealed class IdempotencyHashExcludeFieldsAttribute(params string[] fields) : Attribute
+{
+    public string[] Fields { get; } = fields;
+}

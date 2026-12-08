@@ -21,13 +21,13 @@ public sealed class IdempotencyPasswordHashTests(CluckworkWebApplicationFactory 
     private static string FreshPassword() => $"Aa1!{Guid.NewGuid():N}";
 
     private static async Task<HttpResponseMessage> SendWithStepUpAsync(
-        HttpClient client, HttpMethod method, string path, string json)
+        HttpClient client, HttpMethod method, string path, string json, Encoding? encoding = null)
     {
         var proof = await client.PostAsJsonAsync("/api/v1/auth/step-up", new { password = TestHarness.Password });
         proof.EnsureSuccessStatusCode();
         var request = new HttpRequestMessage(method, path)
         {
-            Content = new StringContent(json, Encoding.UTF8, "application/json")
+            Content = new StringContent(json, encoding ?? Encoding.UTF8, "application/json")
         };
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         request.Headers.Add(AuthEndpoints.StepUpHeaderName, (await proof.Content.ReadFromJsonAsync<StepUpDto>())!.Token);
@@ -109,5 +109,50 @@ public sealed class IdempotencyPasswordHashTests(CluckworkWebApplicationFactory 
         var hashes = await StoredHashesAsync(accountId);
         Assert.Equal(2, hashes.Count);
         Assert.All(hashes, h => Assert.Equal(Sha256Hex("{}"), h));
+    }
+
+    [Fact]
+    public async Task SetUserPassword_Utf16Charset_RejectedWith400AndNoRecord()
+    {
+        var (accountId, admin, workerId) = await SeedAdminAndWorkerAsync();
+        var body = JsonSerializer.Serialize(new { newPassword = FreshPassword() });
+
+        var response = await SendWithStepUpAsync(
+            admin, HttpMethod.Put, $"/api/v1/users/{workerId}/password", body, Encoding.Unicode);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await StoredHashesAsync(accountId));
+    }
+
+    [Fact]
+    public async Task SetUserPassword_UnpairedSurrogateKey_RejectedWith400AndNoRecord()
+    {
+        var (accountId, admin, workerId) = await SeedAdminAndWorkerAsync();
+        var body = $"{{\"\\uD800\":\"x\",\"newPassword\":\"{FreshPassword()}\"}}";
+
+        var response = await SendWithStepUpAsync(
+            admin, HttpMethod.Put, $"/api/v1/users/{workerId}/password", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Empty(await StoredHashesAsync(accountId));
+    }
+
+    [Fact]
+    public async Task OrdinaryWrite_NoncanonicalWhitespace_PreservesExactLegacyRequestHash()
+    {
+        var (accountId, admin, workerId) = await SeedAdminAndWorkerAsync();
+        const string query = "?note=keep";
+        const string body = "{\n  \"name\" :  \"Renamed Hand\"\n}";
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/users/{workerId}{query}")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
+        };
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+
+        var response = await admin.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        var hash = Assert.Single(await StoredHashesAsync(accountId));
+        Assert.Equal(Sha256Hex($"{query}\n{body}"), hash);
     }
 }
