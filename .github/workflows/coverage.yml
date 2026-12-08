@@ -98,4 +98,4 @@ jobs:
         with:
           name: backend-coverage-report
           path: coverage-out/report/
-          retention-days: 30
+          retention-days: 7

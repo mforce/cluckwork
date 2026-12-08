@@ -13,6 +13,7 @@
     <File Path=".github/dependabot.yml" />
   </Folder>
   <Folder Name="/.github/workflows/">
+    <File Path=".github/workflows/ci-scripts-tests.yml" />
     <File Path=".github/workflows/ci.yml" />
     <File Path=".github/workflows/coverage.yml" />
     <File Path=".github/workflows/dependabot-lockfix.yml" />

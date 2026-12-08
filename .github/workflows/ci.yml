@@ -34,6 +34,16 @@ on:
 permissions:
   contents: read
 
+# One pending run per group. A pull request's own group cancels its superseded
+# runs, which is all a PR needs. A push or a dispatch is keyed by its own
+# run_id instead, because a group holds only one pending run: a shared push
+# group would let a third merge evict a pending push run, and that commit would
+# then have no CI run, no image, and no release it could ever be promoted from
+# (#351).
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Gate for `web` and `image` on documentation-only pull requests (#782). About
   # 17% of merged PRs here change nothing but prose, and those two jobs are ~340s
@@ -49,21 +59,23 @@ jobs:
   # publish no `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351
   # a release drafted there can never be promoted — it stays a draft with no git
   # tag, needing exactly the repair dispatch described at the top of this file.
-  # So the classify step below short-circuits to `docs_only=false` on every event
-  # that is not `pull_request`, without consulting git at all, and the job carries
-  # `continue-on-error` so that it cannot break the dependency chain `publish`
-  # sits at the end of. Those two together are what keep push and dispatch
-  # behaving as they did before this job existed.
+  # So the classify step below short-circuits to `docs_only=false` and
+  # `image_skip=false` on every event that is not `pull_request`, without
+  # consulting git at all, and the job carries `continue-on-error` so that it
+  # cannot break the dependency chain `publish` sits at the end of. Those two
+  # together are what keep push and dispatch behaving as they did before this
+  # job existed.
   #
   # WHY THE CLASSIFICATION IS INVERTED. This does not enumerate what each job
   # needs ("image runs when src/** or a csproj or a lock file changed"). That is a
   # hand-maintained list of what someone thought of, and `AGENTS.md`'s guard rules
   # prefer "walk everything, exclude deliberately" for exactly this reason. It
-  # computes one predicate instead: is EVERY changed path documentation? An
-  # unclassified path is code, so a new top-level directory runs the full suite
-  # until someone deliberately says otherwise. Because the predicate is "this PR
-  # contains nothing but documentation", one shared condition is correct for both
-  # jobs by construction rather than by a coincidence that could drift.
+  # computes predicates of the form "is EVERY changed path in this closed set?"
+  # instead. An unclassified path is code, so a new top-level directory runs the
+  # full suite until someone deliberately says otherwise. `web` and `image` share
+  # the documentation predicate by construction rather than by a coincidence that
+  # could drift; `image` adds the wider, separate set described in the next
+  # paragraph.
   #
   # WHY `if:` AND NOT `on.pull_request.paths`. A path filter gates the WHOLE
   # workflow, so it cannot skip two jobs and keep `build-and-test`. It also leaves
@@ -76,35 +88,16 @@ jobs:
   # The changed paths come from plain `git diff`, not a third-party action:
   # `docs/decisions/146-ci-security-gates.md` cites the 2025-03 `tj-actions/changed-files`
   # compromise as the reason actions are SHA-pinned, and this needs no dependency at all.
-  # The classifier's own guard. It lives in its own job, and NOTHING depends on
-  # it, on purpose. It cannot sit inside `changes` below, because `changes` is
-  # `continue-on-error` and a guard that cannot fail the run is not a guard; and
-  # it must not become a `needs` of anything `publish` depends on, or a broken
-  # test file would reintroduce exactly the skip-chain this design exists to
-  # avoid. A red run here is a red PR, which is the whole job.
-  classifier-self-test:
-    name: Test the changed-path classifier
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-      # Node and the runner's Python 3, no toolchain setup needed.
-      - name: Run the classifier self-tests
-        run: node --test .github/scripts/changed-paths.test.mjs
-      - name: Run the git hooks table test
-        run: python3 tools/agent-guard/git_hooks_test.py
-      - name: Run the image-scan issue logic self-tests
-        run: node --test .github/scripts/image-scan-issues.test.mjs
-      - name: Run the nightly E2E issue reporting self-tests
-        run: node --test .github/scripts/e2e-nightly-issue.test.mjs
-      - name: Run the release-line decision self-tests
-        run: node --test .github/scripts/release-line.test.mjs
-      - name: Run the Aspire bundle fingerprint self-tests
-        run: node --test .github/scripts/aspire-bundle-fingerprint.test.mjs
-      - name: Run the agent git-guard table test
-        run: python3 tools/agent-guard/git_guard_test.py
-
+  #
+  # A SECOND PREDICATE, `image_skip`, answers a narrower question than
+  # `docs_only`: does this pull request touch nothing the container image reads?
+  # It is a separate closed set, not a widening of the documentation set, and
+  # the two must not be merged. `specs/` is code for `docs_only` because the
+  # `web` job reads GLOSSARY.md, but it cannot reach the image, so it is
+  # non-image; `tests/` and `tools/` are non-image for the same reason. The
+  # classifier's own self-tests live in `.github/workflows/ci-scripts-tests.yml`,
+  # path-filtered and with no dependents, because a guard inside this
+  # `continue-on-error` job could not fail a run.
   changes:
     name: Classify the changed paths
     runs-on: ubuntu-26.04
@@ -122,6 +115,7 @@ jobs:
     continue-on-error: true
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
+      image_skip: ${{ steps.classify.outputs.image_skip }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -141,13 +135,13 @@ jobs:
           set -uo pipefail
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             echo "Not a pull request ($GITHUB_EVENT_NAME) — every job runs."
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            printf 'docs_only=false\nimage_skip=false\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # No `set -e`, and every failure path below lands on the same
-          # `docs_only=false`. A git or node failure must leave this step green
-          # with a "run everything" verdict, not abort it.
-          verdict="docs_only=false"
+          # run-everything verdict. A git or node failure must leave this step
+          # green with a "run everything" verdict, not abort it.
+          verdict="$(printf 'docs_only=false\nimage_skip=false')"
           if paths="$(git fetch --no-tags --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" \
                         && git diff --no-renames --name-only "origin/$BASE_REF...HEAD")"; then
             printf '%s\n' "$paths"
@@ -156,11 +150,11 @@ jobs:
             # `git mv src/Foo.cs docs/Foo.cs` would arrive as one documentation
             # path while a source file was in fact deleted.
             verdict="$(printf '%s\n' "$paths" | node .github/scripts/changed-paths.mjs)" \
-              || verdict="docs_only=false"
+              || verdict="$(printf 'docs_only=false\nimage_skip=false')"
           else
             echo "Could not compute the changed paths — every job runs."
           fi
-          echo "$verdict" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$verdict" >> "$GITHUB_OUTPUT"
 
   # #775 — one `dotnet test Cluckwork.slnx` ran all four test projects inside
   # `build-and-test`, so the 791 Domain, Application and AppHost tests — about
@@ -293,7 +287,7 @@ jobs:
           name: integration-trx
           path: TestResults/integration.trx
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
 
   # No longer runs tests (#775): the four test projects are legs of the `tests`
   # matrix above, so a failing group can cancel the others. What is left here is
@@ -662,14 +656,16 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     needs: [changes]
-    # #782 — skipped only when the pull request changed nothing but documentation.
-    # `!= 'true'` and not `== 'false'` is load-bearing: if `changes` fails, its
-    # outputs are empty strings, and `'' != 'true'` RUNS this job. `!cancelled()`
-    # is what lets this `if:` be evaluated at all when a `needs` job failed —
-    # without it GitHub skips this job on a failed `changes`, which on a push to
-    # main would skip `publish` with it. Do not "simplify" either half; together
-    # they are the difference between fail-closed and fail-open.
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    # #782 — skipped when the pull request changed nothing but documentation
+    # (`docs_only`), or when every changed path is one the image cannot read
+    # (`image_skip`). `!= 'true'` and not `== 'false'` is load-bearing: if
+    # `changes` fails, its outputs are empty strings, and `'' != 'true'` RUNS
+    # this job. `!cancelled()` is what lets this `if:` be evaluated at all when a
+    # `needs` job failed — without it GitHub skips this job on a failed
+    # `changes`, which on a push to main would skip `publish` with it. Do not
+    # "simplify" either half; together they are the difference between
+    # fail-closed and fail-open.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.image_skip != 'true' }}
     strategy:
       fail-fast: true
       # Both native image legs must use the same pinned runner OS. A floating
@@ -927,8 +923,8 @@ jobs:
   # reports one check literally named `Image build + smoke test
   # (${{ matrix.arch }})` (run 37552204234), never the (amd64)/(arm64) names.
   # Passes when every leg succeeded, or when `image` was skipped because the PR
-  # is documentation-only; anything else fails closed. Not in `publish.needs`,
-  # which already waits on `image` itself.
+  # is documentation-only OR touches nothing the image can read; anything else
+  # fails closed. Not in `publish.needs`, which already waits on `image` itself.
   image-summary:
     name: Image build + smoke test
     runs-on: ubuntu-26.04
@@ -940,10 +936,12 @@ jobs:
         env:
           IMAGE_RESULT: ${{ needs.image.result }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          IMAGE_SKIP: ${{ needs.changes.outputs.image_skip }}
         run: |
           if [ "$IMAGE_RESULT" = "success" ]; then exit 0; fi
-          if [ "$IMAGE_RESULT" = "skipped" ] && [ "$DOCS_ONLY" = "true" ]; then exit 0; fi
-          echo "::error::The image legs ended '$IMAGE_RESULT' (docs_only='$DOCS_ONLY')."
+          if [ "$IMAGE_RESULT" = "skipped" ] \
+            && { [ "$DOCS_ONLY" = "true" ] || [ "$IMAGE_SKIP" = "true" ]; }; then exit 0; fi
+          echo "::error::The image legs ended '$IMAGE_RESULT' (docs_only='$DOCS_ONLY', image_skip='$IMAGE_SKIP')."
           exit 1
 
   # #351 — publish the image this run verified, named by COMMIT.
