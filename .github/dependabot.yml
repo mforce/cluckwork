@@ -55,10 +55,10 @@ updates:
     commit-message:
       prefix: "deps(web)"
       prefix-development: "chore(web)"
-    # Major updates are planned by hand; security updates still open PRs. A
-    # major bump of the vite/vitest cluster (`vite`, `vitest`, `@vitest/*`,
-    # `@vitejs/*`, `vite-plugin-pwa`) must move the whole cluster in one
-    # hand-made PR because it is peer-locked (#187/#189/#190).
+    # Major version updates are planned by hand (the ignore applies to version
+    # updates). For vite/vitest packages, check peer ranges and bump peer-locked
+    # ones together (e.g. `@vitest/coverage-v8` pins `vitest` exactly); a solo
+    # bump of a locked one fails `npm ci` with ERESOLVE (#187/#189/#190).
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
