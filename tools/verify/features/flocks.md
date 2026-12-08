@@ -16,6 +16,7 @@ movements, deplete it at end of lay.
 ## How to get to it (user POV)
 
 Nav: Production, Flocks. Route `/flocks`. Also reachable from Daily entry's "+ new flock".
+A Worker can open the list; only an Owner or Manager is offered New flock.
 
 ## Driving it with Playwright
 
@@ -41,5 +42,6 @@ void.
 
 - Names starting with `E2E` sort ahead of the seeded `Sim` ones and persist until the next
   reset; a capture taken after a smoke run photographs test data.
-- The Dashboard caps Today at twelve rows, so a new flock on `default-farm` is not visible
-  there; prove creation on `/flocks` or in the picker.
+- The Dashboard pages its collection list, and `default-farm` has about 100 unrecorded
+  houses, so do not look for a new flock there; prove creation on `/flocks` or in the
+  picker.

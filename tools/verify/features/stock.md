@@ -29,9 +29,10 @@ await page.getByRole("button", { name: tEn("stock:writeOffSubmitButton") }).clic
 ```
 
 Proof: the grade's available count drops by the written-off quantity, the ledger shows the
-movement with the actor, and the daily entry that created the lot is untouched
+movement with its reason, and the daily entry that created the lot is untouched
 (`manager.spec.ts` "writes off lost stock from its own lot without touching the entry").
-`readonly.spec.ts` proves a ReadOnly user pages lots with Load more and cannot write.
+`readonly.spec.ts` proves a ReadOnly user pages lots with Load more and is not offered
+Write off.
 
 ## Gotchas
 

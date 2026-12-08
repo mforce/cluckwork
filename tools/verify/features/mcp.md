@@ -14,7 +14,8 @@ real MCP clients.
 - Client registration: dynamic registration (`/api/v1/oauth/register`) and client ID
   metadata documents (#1148).
 - Consent at `/connect`: the app, the scopes, "Acts as you", the role, and a mandatory
-  password step-up (#798).
+  step-up (#798): the password, the password plus an authenticator code for a member with
+  two-factor on, or a passkey where passkeys are on.
 - Read tools (#807): `cluckwork_list_flocks`, `cluckwork_read_stock`,
   `cluckwork_list_egg_lots`, `cluckwork_list_egg_lot_movements`,
   `cluckwork_list_daily_entries`. Each reply is a page with `items`, `complete` and
@@ -60,7 +61,7 @@ in [`tools/verify/mcp/`](../mcp/README.md).
    gateway, not loopback, the address the app sees, so the trusted-proxy range must cover
    the docker networks or `X-Forwarded-Proto` is ignored and every OAuth request answers
    `This server only accepts HTTPS requests.`
-2. Reset (`sg docker -c 'bash tools/simulation/reset.sh'`), then start the TLS proxy at the
+2. Reset (`bash tools/simulation/reset.sh`), then start the TLS proxy at the
    issuer's port and install the clients:
 
    ```sh
@@ -128,9 +129,9 @@ node client.ts connect owner daily-entries:write $WO
 Expect `registered client_id=…`; an authorize URL with the asked `scope`,
 `resource=https://localhost:8495/mcp` and `code_challenge_method=S256`; `sign-in at /login`
 then `consent at /connect` listing the app, the scope, "Acts as you, with only your access"
-and the role; `form validation: … true`; `code=present`; `tools/list` naming the five read
-tools for `farm:read` and none of them for `daily-entries:write` (`(none)` before #809,
-then only `cluckwork_record_daily_entry`).
+and the role; `form validation: … true`; `code=present`; `tools/list` naming the read
+tools the role may use for `farm:read` (nine for the Owner, seven for the Worker) and only
+`cluckwork_record_daily_entry` for `daily-entries:write`.
 
 **3. Audience and resource refusals.**
 
@@ -234,7 +235,7 @@ Expect no read tool in the list, then `ERROR code=-32600 MCP error -32600: Acces
 for v in 2026-07-28 2025-11-25; do dotnet run probe.cs -- $MCP/mcp $T $v cluckwork_read_stock '{"limit":1}'; done
 ```
 
-Expect `negotiated=<v>` for each, the five tools, and one stock row. The TypeScript SDK
+Expect `negotiated=<v>` for each, the nine read tools, and one stock row. The TypeScript SDK
 stops at 2025-11-25, so this is the only 2026-07-28 check.
 
 **10. The farm switch.**
@@ -296,7 +297,7 @@ npx -y @modelcontextprotocol/inspector --cli $MCP/mcp --transport http \
   --header "Authorization: Bearer $(cat $T)" --method tools/list --strict
 ```
 
-Expect the five tools and `0 errors`.
+Expect the nine read tools and `0 errors`.
 
 ## What each check proves
 
@@ -306,7 +307,7 @@ Expect the five tools and `0 errors`.
 | Registration, PKCE, `resource`, consent, token exchange | 2 | the whole connect flow works in a real browser with a real SDK |
 | Consent text and role | 2 | the screen names the app, the scope and "acts as you" |
 | Session JWT and `invalid_target` refusals | 3 | the server mints and accepts tokens for `/mcp` only |
-| No code without a spent step-up grant | 4 | the password step-up is server-enforced, not only form validation |
+| No code without a spent step-up grant | 4 | the step-up is server-enforced, not only form validation |
 | Paging, filters, a real lot's movements | 5 | the read tools work through a real client |
 | Marked rows present, marker absent | 6 | farm-entered reasons and breed never reach a model |
 | Worker sees one flock, stock matches REST, foreign id reads as missing | 7 | flock scope reaches tools and does not leak existence |
@@ -321,7 +322,7 @@ Expect the five tools and `0 errors`.
 
 - **The SDK requests every scope the resource metadata lists** and ignores
   `clientMetadata.scope`. `client.ts` narrows the scope on the authorize URL; without that,
-  every token holds both scopes and step 8 proves nothing.
+  every token holds every scope and step 8 proves nothing.
 - **The throwaway certificate is trusted only for the local proxy.** `client.ts` ignores
   certificate errors only when `MCP_BASE` is localhost or 127.0.0.1, and then aborts every
   browser request to another origin. `probe.cs` trusts exactly the certificate in
