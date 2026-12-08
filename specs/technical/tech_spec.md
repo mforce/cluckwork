@@ -16,7 +16,7 @@ The offline queue in §6 describes planned work.
 | KD-2 | Database | PostgreSQL through EF Core | Keep provider-specific persistence behind ports so a future port has a clear boundary (see §5) |
 | KD-3 | Tenancy | **Multi-tenant on one shared database, row-level** | Several farm accounts can share one deployment and migration path (see §4) |
 | KD-4 | Offline | **Local-first for data capture only**; allocation/financial stay online | Daily entry must work in low-connectivity barns. Allocation needs server row locks and cannot be safely queued offline (see §6) |
-| KD-5 | Auth | **ASP.NET Core Identity + JWT (access + refresh)** behind an `IIdentityProvider` abstraction | Zero extra infra, free, self-hosted; abstraction preserves swap to Keycloak/Entra for SaaS (see §7) |
+| KD-5 | Auth | **ASP.NET Core Identity** with first-party JWT sessions and OAuth for connected apps | Self-hosted identity with a separate authorization path for connected apps (see §7) |
 | KD-6 | Frontend | **React + TypeScript PWA** with a typed JSON API client | Supports installable browser delivery for field workers (see §8) |
 | KD-7 | Mapping/validation | **Mapperly** (source-gen) + **FluentValidation** | Avoids MediatR/AutoMapper commercial licensing; compile-time-checked mapping |
 | KD-8 | Hosting reference | One app image behind a TLS reverse proxy | Same-origin delivery keeps the SPA and API on the same version (see §13) |
@@ -40,7 +40,7 @@ Api  ──►  Application  ──►  Domain
 ```
 
 - `Domain` depends on nothing. Entities, value objects, domain rules (e.g. withdrawal restriction logic, money value object).
-- `Application` depends only on `Domain`. Use-case handlers, port interfaces (per-feature repositories such as `IFlockRepository`, `IIdentityProvider`, `IClock`, `IUnitOfWork`), DTOs.
+- `Application` depends only on `Domain`. Use-case handlers, port interfaces (per-feature repositories such as `IFlockRepository`, `IClock`, `IUnitOfWork`), DTOs.
 - `Infrastructure` implements `Application` ports. EF Core, migrations, Identity, provider config, file/PDF/Excel, background jobs.
 - `Api` composes everything. Minimal API endpoints, middleware, DI wiring, OpenAPI.
 
@@ -62,7 +62,7 @@ src/
       EggLots/  Inventory/  Feed/  Health/  Reports/  Accounts/
   Cluckwork.Infrastructure/
     Persistence/       (AppDbContext, configurations, interceptors, migrations/)
-    Identity/          (IdentityProvider, JWT, token service)
+    Modules/Access/Identity/ (sign-in, JWT, refresh tokens)
     Providers/         (Postgres configuration and database options)
     Jobs/  Files/  Time/
   Cluckwork.Api/
@@ -94,9 +94,7 @@ Auth:          ASP.NET Core Identity + JWT bearer
 Logging:       Serilog (structured) → console/file; OTLP exporter optional
 Telemetry:     OpenTelemetry (traces + metrics), ASP.NET + EF Core instrumentation
 Health:        Microsoft.Extensions.Diagnostics.HealthChecks
-Jobs:          BackgroundService + PeriodicTimer + durable job table
-               (no scheduler library needed — see §9; Quartz.NET only if
-               complex cron or clustered scheduling later emerges)
+Jobs:          BackgroundService with a Postgres leader lease (see §9)
 PDF export:    QuestPDF — FREE under its Community license ONLY for orgs under
                ~$1M USD annual revenue; paid above that. Free-fallback if that
                threshold is ever crossed: PdfSharpCore (MIT), or HTML→PDF via a
@@ -296,7 +294,9 @@ Field workers get a clear per-record status: Pending / Synced / Needs review. No
 
 ## 6.5 Offline auth
 
-A previously-authenticated user keeps a cached, unexpired JWT and can work offline within its window; the refresh token renews on reconnect (§7). **First** login requires connectivity. Access-token lifetime is tuned long enough for a normal field shift; refresh handles the rest.
+First sign-in requires connectivity. Planned offline capture starts from an
+authenticated session with an in-memory token (§7.4). The client needs an
+online session for the same account before syncing queued writes.
 
 ## 6.6 Phasing note
 
@@ -308,40 +308,36 @@ Recommend Phase 1 ship **online-first** daily entry (queue present but thin: buf
 
 ## 7.1 Choice
 
-ASP.NET Core Identity (user store in the same Postgres) issuing **JWT access tokens (short-lived) + refresh tokens (rotating)**, all behind an `IIdentityProvider` port in `Application`. Identity provides password hashing, lockout, MFA, email confirmation out of the box.
+Postgres-backed Identity keeps sign-in self-hosted. Other modules use
+[Access contracts](../../docs/decisions/857-access-contract.md). The
+[auth rules](../../src/AGENTS.md#auth-and-credentials) cover two-factor
+authentication and passkeys where enabled.
 
-Why not Keycloak/Entra/Auth0 now: extra infra (Keycloak) or external dependency + per-MAU cost and a cloud tie for barn-side login (Entra/Auth0). For self-host-now at modest scale, Identity is the lowest-friction path.
+## 7.2 OAuth for connected apps
 
-## 7.2 SaaS-ready escape hatches
-
-```text
-- IIdentityProvider abstraction: swapping to an external OIDC IdP (Keycloak realms
-  per tenant, or Entra) later means a new implementation, not domain changes.
-- If the system must BECOME an OAuth/OIDC server (third-party access, SSO),
-  layer OpenIddict on top of Identity — still self-hosted, still free.
-```
+When enabled, OpenIddict issues reference tokens via authorization code with
+PKCE. Protected business endpoints require session JWTs. See
+[consent](../../docs/decisions/798-oauth-consent.md) and
+[token validation](../../docs/decisions/796-oauth-fail-closed.md).
 
 ## 7.3 Authorization model
 
-Maps to the functional permission matrix (§2.2–2.3):
-
-```text
-- Roles: Owner, Manager, Worker, ReadOnly (per functional spec), scoped per farm.
-- Claims: account_id (tenant), user_id, roles, farm scope.
-- Policy-based authorization in the API; handlers receive a scoped principal.
-- Tenant claim (account_id) feeds TenantContext (§4.2) — auth and tenancy are linked:
-  a token for account A can never resolve a TenantContext for account B.
-```
+[API policies](../../src/Cluckwork.Api/AuthPolicies.cs) apply
+[farm roles](../../src/Cluckwork.Domain/Modules/Farm/Contracts/Roles.cs).
+Owner is stored as `Admin`. No assigned role means Worker.
+Tenant scope comes from the authenticated `account_id` claim (§4.2). An
+authenticated request with a missing or malformed account claim gets 401.
 
 ## 7.4 Token handling
 
-```text
-- Access token: JWT, short TTL (tuned for a field shift), signed (asymmetric keys).
-- Refresh token: rotating, stored hashed server-side, revocable.
-- Frontend: access token in memory; refresh token in a secure, httpOnly cookie
-  (web) — avoids localStorage token theft. PWA caches the access token for the
-  offline window only.
-```
+The SPA keeps the short-lived, asymmetrically signed access JWT in memory.
+Refresh uses an account-scoped HttpOnly cookie with `Secure` outside Development.
+The server stores only the refresh token hash, rotates the token on use and
+revokes it on logout. Reload needs an online refresh to recover the session.
+See the [web auth flow](../../web/README.md#auth-flow) and
+[refresh tests](../../tests/Cluckwork.Api.IntegrationTests/RefreshTokenFlowTests.cs).
+The [credential epoch](../../docs/decisions/364-credential-epoch-revocation.md)
+lets a credential change invalidate the session before the JWT expires.
 
 ---
 
@@ -382,33 +378,46 @@ The PWA gives field workers an installable app without an app-store release.
 
 # 9. Background Jobs
 
-Functional rules that run on a schedule, not on request:
+The [worker](../../src/Cluckwork.Infrastructure/Jobs/DurableJobWorker.cs) runs the
+[registered sweeps](../../src/Cluckwork.Api/Hosting/CluckworkJobServiceCollectionExtensions.cs).
+The pending `durable_jobs` rows are a scaffold awaiting handlers.
 
-```text
-- Egg-lot withdrawal expiry: clear restricted_until when withdrawal period ends.
-- Alert rule evaluation: low stock, production drops, withdrawal nearing, etc.
-- Notification dispatch (if/when added).
-```
+The [leader lease](../../src/Cluckwork.Infrastructure/Jobs/PostgresLeaderLease.cs)
+requires a dedicated session-pinned connection for at most one active leader.
+Set `ConnectionStrings:LeaderLease` to a session-pinned endpoint when
+`ConnectionStrings:Default` uses transaction pooling. Lease loss can overlap work
+in flight. Sweeps and future handlers must be idempotent, safe to run concurrently
+and preserve tenant isolation. Follow the
+[serving-instance rule](../../docs/decisions/271-single-serving-instance.md) before scaling.
 
-Implementation: a `BackgroundService` driven by a `PeriodicTimer` that sweeps a durable `jobs` table (so work survives restarts and is observable). These are simple periodic sweeps (e.g. hourly/daily), not complex schedules, so **no scheduling library is needed** — plain .NET primitives cover it with zero dependencies. Jobs are tenant-aware (iterate accounts) and idempotent (safe to re-run).
+Tests cover [lease recovery](../../tests/Cluckwork.Api.IntegrationTests/PostgresLeaderLeaseTests.cs),
+[worker gating](../../tests/Cluckwork.Api.IntegrationTests/DurableJobWorkerLeaderGateTests.cs),
+[sweep registration](../../tests/Cluckwork.Api.IntegrationTests/DurableJobWorkerSweepTests.cs)
+and [failure recovery](../../tests/Cluckwork.Api.IntegrationTests/DurableJobWorkerResilienceTests.cs).
 
-When multiple API instances run (HA or SaaS later), a naive `BackgroundService` fires on every instance, so each sweep would run N times. Handle that with a claim-on-pull pattern — `SELECT … FOR UPDATE SKIP LOCKED` against the `jobs` table so exactly one instance processes each job — rather than reaching for a scheduler.
+Keep `RestrictedUntil` as recorded. The
+[stock queries](../../src/Cluckwork.Infrastructure/Modules/EggOperations/Repositories/EggLotRepository.cs)
+evaluate withdrawal eligibility against the farm-local date.
+Alert evaluation and notification dispatch remain future work.
 
-**Quartz.NET only earns a place** if one of these actually materializes: complex cron expressions, admin-managed/user-editable schedules, or clustered scheduling with misfire recovery. None apply to the Phase 1 workloads above, so it is deliberately *not* a Phase 1 dependency.
+Revisit a scheduler when complex cron expressions, user-editable schedules or
+clustered misfire recovery require one.
 
 ---
 
 # 10. Observability
 
-```text
-- Logging:   Serilog, structured, with account_id + correlation id on every scope.
-- Tracing:   OpenTelemetry (ASP.NET + EF Core + HttpClient instrumentation),
-             OTLP export (to a local collector in the homelab).
-- Metrics:   request rates/latency, job durations, sync queue depth (if surfaced).
-- Health:    /health/live and /health/ready (DB connectivity, migrations applied).
-- Audit:     functional audit log is domain data (not telemetry) — written in the
-             same transaction as the change it records.
-```
+[Telemetry registration](../../src/Cluckwork.Api/Hosting/CluckworkTelemetryServiceCollectionExtensions.cs)
+defines structured logging, tracing, metrics and config-gated OTLP export.
+Request logs carry `TraceId` and, once the tenant resolves, `AccountId`.
+
+`/health/live` checks that the process responds. In
+[readiness checks](../../src/Cluckwork.Api/Hosting/CluckworkHealthServiceCollectionExtensions.cs),
+an unreachable database or pending migrations fail `/health/ready`. A stale worker
+heartbeat reports `Degraded`, which keeps HTTP 200.
+
+Keep [domain audit events](../../src/Cluckwork.Infrastructure/Repositories/AuditWriter.cs)
+in the same transaction as their mutation.
 
 ---
 
@@ -496,11 +505,8 @@ SaaS readiness (when triggered, not Phase 1):
 # 15. Open Technical Decisions (revisit, don't block)
 
 ```text
-- Access-token TTL exact value: tune to observed field-shift length.
+- Whether offline capture continues after access-token expiry or an offline reload (§6.5).
 - Whether Zod schemas are generated from FluentValidation or hand-mirrored.
-- Quartz.NET: NOT needed for Phase 1 (BackgroundService + PeriodicTimer +
-  FOR UPDATE SKIP LOCKED covers it). Only revisit if complex cron, user-editable
-  schedules, or clustered misfire recovery actually emerge.
 - Second DB provider: only wire SqlServer/SQLite when an actual need appears —
   keep the seam (§5) clean meanwhile, don't pre-build the implementation.
 - Native mobile shell: only if push/hardware needs materialize.

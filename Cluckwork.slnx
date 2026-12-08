@@ -14,7 +14,6 @@
   </Folder>
   <Folder Name="/.github/workflows/">
     <File Path=".github/workflows/ci.yml" />
-    <File Path=".github/workflows/codeql.yml" />
     <File Path=".github/workflows/coverage.yml" />
     <File Path=".github/workflows/dependabot-lockfix.yml" />
     <File Path=".github/workflows/dependency-submission.yml" />

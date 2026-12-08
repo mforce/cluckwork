@@ -37,8 +37,11 @@ for why each gate exists and what it alone misses.
   [`.github/scripts/vuln-gate.mjs`](.github/scripts/vuln-gate.mjs), which **fails
   closed**: unreadable input, an unrecognised report shape or an unknown severity
   all block rather than pass.
-- `dependency-review` checks the PR **diff**; CodeQL scans first-party source
-  (advisory).
+- `dependency-review` checks the PR **diff**. There is **no first-party source
+  scan (SAST)**: CodeQL was retired on 2026-12-07 to trim CI spend, so a
+  vulnerability in this repo's own C# or TypeScript is not scanned for.
+  Restoring that coverage needs an account that licenses GitHub Code Security, or
+  another SAST tool wired into CI.
 - **Container images** are not scanned in CI and no scan gates a release. Trivy
   scans the *published* image weekly for a *fixable* HIGH/CRITICAL, reports to the
   Security tab and files one issue per vulnerability. The runtime stage runs
@@ -47,7 +50,8 @@ for why each gate exists and what it alone misses.
   review one thing and run another — the 2026-03 `aquasecurity/trivy-action` and
   2025-03 `tj-actions/changed-files` compromises both retargeted tags to
   secret-exfiltrating code.
-- **GitGuardian** scans PRs for committed credentials.
+- **GitGuardian** scans PRs for committed credentials. It is an external check,
+  and its coverage is unverified.
 
 ## Muting an advisory
 

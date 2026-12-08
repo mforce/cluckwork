@@ -84,7 +84,11 @@ The obvious move is to require every check CI reports. These must stay out:
   before it can be required.
 - **`Classify the changed paths`.** It is `continue-on-error`, so its reported
   result says nothing; requiring it guards nothing.
-- **CodeQL.** It is advisory here.
+- **A code-scanning check.** The repo runs no code-scanning workflow: CodeQL was
+  removed on 2026-12-07
+  ([#146 amendment](146-ci-security-gates.md#amendment-2026-12-07-codeql-removed)).
+  While it existed it was advisory, never a required check, and a check that
+  reports nothing on a repo without Code Security can only wait at "Expected".
 
 A non-matrix job skipped by `if:` does report its own name as skipped, and a
 skipped job satisfies a required check. That is why `Web typecheck, test, and

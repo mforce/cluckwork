@@ -2,6 +2,28 @@
 
 > **Rule** — CI enforces the audit gates, and `CONTRIBUTING.md` and `SECURITY.md` document them, so no `AGENTS.md` restates them. The remaining compact constraint, pinning third-party Actions to a full commit SHA, lives in [`.github/AGENTS.md`](../../.github/AGENTS.md). This file is the rationale (what shipped and what not to break).
 
+## Amendment, 2026-12-07: CodeQL removed
+
+CodeQL is advisory here: it gates no merge and no release. Its two languages,
+C# and TypeScript, cost about 3,000 Actions minutes a month, so it is retired as
+part of trimming CI spend. The maintainer approved the removal on 2026-12-07,
+and the `.github/workflows/codeql.yml` workflow is deleted rather than left
+running.
+
+- **What remains:** four controls, the weekly Trivy scan of the published image
+  (`image-scan.yml`), the NuGet `dotnet list package --vulnerable` audit, the
+  npm `npm audit` gates, and Dependabot alerts. `security-audit.yml` runs BOTH
+  audits weekly, NuGet and npm. `dependency-submission.yml` submits the resolved
+  NuGet graph, transitives included, which is what feeds Dependabot alerts
+  beyond the manifests. GitGuardian also scans PRs, but it is an external check
+  and its coverage is unverified.
+- **What is no longer covered:** first-party C# and TypeScript SAST. A
+  vulnerability written in this repo's own source is not scanned for. Nothing
+  replaces that today.
+- **To restore it:** an account that licenses GitHub Code Security, with
+  `.github/workflows/codeql.yml` restored from history.
+- **Rulesets:** no change. CodeQL was advisory and was never a required check
+  ([#1182](1182-required-checks.md)).
 
 CI fails a PR when a dependency carries a known **high+** advisory:
 
@@ -13,9 +35,7 @@ CI fails a PR when a dependency carries a known **high+** advisory:
   dep. Needs the repo's **Dependency graph** (Settings → Advanced Security); while
   it's off the step self-skips with a loud CI warning and activates automatically
   once enabled.
-- **CodeQL** (`.github/workflows/codeql.yml`) — SAST, **advisory** (reports to the
-  Security tab; not a required check). To gate on it, enable code-scanning merge
-  protection in a branch ruleset ("Require code scanning results").
+- **CodeQL** — removed on 2026-12-07; see the amendment at the top.
 - **Scheduled audit** (`.github/workflows/security-audit.yml`) — the same two
   audit gates on a weekly cron against `main`, plus `workflow_dispatch`. The CI
   gates only fire on a PR or a push, so without this an advisory published
