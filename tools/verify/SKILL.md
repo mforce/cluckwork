@@ -38,7 +38,8 @@ failed reset exits non-zero and never prints that line, so wait on the exit, not
 line, and read the output for the step that failed.
 
 **Two farms come up.** `default-farm` is the simulation fixture: about 100 catalog flocks
-that never file, so the Dashboard's Today list is capped at twelve unrecorded rows and the
+that never file, so the Dashboard's Today list is many pages of unrecorded rows
+(`features/dashboard.md` gives the page sizes) and the
 fortnight strip has no complete day. `readme-farm` ("Meadowlark") is the demo profile: two
 houses, one with today's draft and one unrecorded today, and seeded orders. **Capture
 screenshots on `readme-farm`**; drive write flows on `default-farm`, as the smoke specs do.
