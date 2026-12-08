@@ -23,7 +23,7 @@
 #
 # A version-update run cannot be dispatched or re-run from Actions. Merging a
 # change to this file, even a comment edit, should start a check before the
-# next weekly run.
+# next scheduled run.
 
 version: 2
 updates:
@@ -32,7 +32,7 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(actions)"
@@ -55,6 +55,13 @@ updates:
     commit-message:
       prefix: "deps(web)"
       prefix-development: "chore(web)"
+    # Major version updates are planned by hand (the ignore applies to version
+    # updates). For vite/vitest packages, check peer ranges and bump peer-locked
+    # ones together (e.g. `@vitest/coverage-v8` pins `vitest` exactly); a solo
+    # bump of a locked one fails `npm ci` with ERESOLVE (#187/#189/#190).
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       # Build/test tooling churns fastest and never reaches a user's browser —
       # keep it out of the way of runtime dependency review.
@@ -62,14 +69,6 @@ updates:
         patterns: ["*"]
         dependency-type: "development"
         update-types: ["minor", "patch"]
-      # The vite/vitest cluster is peer-locked to itself (@vitest/coverage-v8
-      # pins vitest exactly; @vitejs/plugin-react and vitest pin vite ranges),
-      # so a SOLO major bump of any one of them is unresolvable — ERESOLVE on
-      # npm ci, seen as #187/#189/#190. Majors for the cluster must land as
-      # one PR.
-      vite-vitest-majors:
-        patterns: ["vite", "vitest", "@vitest/*", "@vitejs/*", "vite-plugin-pwa"]
-        update-types: ["major"]
       production-minor-patch:
         patterns: ["*"]
         dependency-type: "production"
@@ -81,7 +80,7 @@ updates:
   - package-ecosystem: "npm"
     directory: "/web/lint"
     schedule:
-      interval: "weekly"
+      interval: "monthly"
     open-pull-requests-limit: 2
     commit-message:
       prefix: "chore(web)"
