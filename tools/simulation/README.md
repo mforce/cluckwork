@@ -126,8 +126,8 @@ Chrome's virtual authenticator.
 of `.github/workflows/e2e-smoke.yml` gives the cost. `e2e-smoke.yml` boots it
 nightly on `main` and on dispatch, and `k6-baseline.yml` boots it on dispatch
 only. The consequence is the thing to internalise: **when you break it, nothing
-tells you on the pull request.** The nightly run reports a broken boot up to a
-day later. A break in the k6 baseline or the canary is reported only when
+tells you on the pull request.** A broken boot can wait for the next nightly
+run. A break in the k6 baseline or the canary is reported only when
 someone runs them. Every other path in is human-started: `reset.sh` directly, or
 `run-baseline.sh`, which invokes `reset.sh` once per rep. Every path gets the
 `verify-harness.sh` self-check, because `reset.sh` runs it, so a baseline run
@@ -241,7 +241,7 @@ reading or changing it:
 The **serving** app container runs Production config (`ASPNETCORE_ENVIRONMENT`
 is not overridden to Development, and stays that way for the whole life of
 the stack) with these deliberate, documented deviations, all isolated to
-`.env.sim`. The ONE exception is the `seed --profile simulation` one-shot
+the simulation stack. The ONE exception is the `seed --profile simulation` one-shot
 `reset.sh` runs after the serving container is up: that specific,
 short-lived `docker compose run` overrides `ASPNETCORE_ENVIRONMENT=Development`
 for itself only, because `SimulationDataSeeder` is deliberately unavailable
