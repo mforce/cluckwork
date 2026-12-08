@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics;
 
@@ -250,12 +252,61 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
     {
         request.EnableBuffering();
         request.Body.Position = 0;
-        using var ms = new MemoryStream();
-        if (request.QueryString.HasValue)
-            ms.Write(Encoding.UTF8.GetBytes(request.QueryString.Value + "\n"));
-        await request.Body.CopyToAsync(ms, ct);
+        using var body = new MemoryStream();
+        await request.Body.CopyToAsync(body, ct);
         request.Body.Position = 0;
-        return Convert.ToHexString(SHA256.HashData(ms.ToArray())).ToLowerInvariant();
+        byte[] query = request.QueryString.HasValue
+            ? Encoding.UTF8.GetBytes(request.QueryString.Value + "\n")
+            : [];
+        return Convert.ToHexString(
+            SHA256.HashData([.. query, .. WithoutPasswords(body.ToArray())])).ToLowerInvariant();
+    }
+
+    // #1530 — creating a user and setting a user's password send the new password in
+    // the body. Hashed as-is, idempotency_records would keep a fast, unsalted SHA-256
+    // of it for 48 h, which anyone reading the table could guess against far faster
+    // than the real PBKDF2 hash. So a JSON body's password fields are dropped before
+    // hashing. Every other body (and every non-JSON body) hashes byte-for-byte as
+    // before, so no stored hash changes on deploy. The cost: one key reused with only
+    // a different password replays the first answer instead of conflicting.
+    private static readonly string[] PasswordFields = ["password", "newPassword"];
+
+    private static bool IsPasswordField(string name) =>
+        PasswordFields.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+    private static byte[] WithoutPasswords(byte[] body)
+    {
+        if (body.Length == 0)
+            return body;
+        var utf8 = body.AsSpan().StartsWith(Encoding.UTF8.Preamble)
+            ? body.AsMemory(Encoding.UTF8.Preamble.Length)
+            : body.AsMemory();
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(utf8);
+        }
+        catch (JsonException)
+        {
+            return body;
+        }
+        using var owned = doc;
+        if (owned.RootElement.ValueKind != JsonValueKind.Object
+            || !owned.RootElement.EnumerateObject().Any(p => IsPasswordField(p.Name)))
+            return body;
+
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            foreach (var prop in owned.RootElement.EnumerateObject())
+            {
+                if (!IsPasswordField(prop.Name))
+                    prop.WriteTo(writer);
+            }
+            writer.WriteEndObject();
+        }
+        return buffer.WrittenSpan.ToArray();
     }
 
     private static string Sha256(string value) => Convert.ToHexString(
