@@ -407,15 +407,17 @@ clustered misfire recovery require one.
 
 # 10. Observability
 
-```text
-- Logging:   Serilog, structured, with account_id + correlation id on every scope.
-- Tracing:   OpenTelemetry (ASP.NET + EF Core + HttpClient instrumentation),
-             OTLP export (to a local collector in the homelab).
-- Metrics:   request rates/latency, job durations, sync queue depth (if surfaced).
-- Health:    /health/live and /health/ready (DB connectivity, migrations applied).
-- Audit:     functional audit log is domain data (not telemetry) — written in the
-             same transaction as the change it records.
-```
+[Telemetry registration](../../src/Cluckwork.Api/Hosting/CluckworkTelemetryServiceCollectionExtensions.cs)
+defines structured logging, tracing, metrics and config-gated OTLP export.
+Request logs carry `TraceId` and, once the tenant resolves, `AccountId`.
+
+`/health/live` checks that the process responds. In
+[readiness checks](../../src/Cluckwork.Api/Hosting/CluckworkHealthServiceCollectionExtensions.cs),
+an unreachable database or pending migrations fail `/health/ready`. A stale worker
+heartbeat reports `Degraded`, which keeps HTTP 200.
+
+Keep [domain audit events](../../src/Cluckwork.Infrastructure/Repositories/AuditWriter.cs)
+in the same transaction as their mutation.
 
 ---
 
