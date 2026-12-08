@@ -1,135 +1,78 @@
-# Cluckwork Web
+# Cluckwork web
 
-React + Vite + TypeScript SPA for Cluckwork, consuming the JSON API
-(`Cluckwork.Api`). Phase 1.0 MVP client.
+The React, Vite and TypeScript single-page app for the Cluckwork JSON API (`Cluckwork.Api`).
+Rules for changing this code are in [`AGENTS.md`](AGENTS.md).
 
 ## Stack
 
-- React 19 + React Router 7
-- Vite 6 (dev server + build)
-- TypeScript (strict)
-- MUI (`@mui/material`) for components, themed from the CSS custom properties in `src/styles/tokens.css` via `src/theme/FarmThemeProvider.tsx` — the stylesheet stays the single source of truth for colour ([decision #674](../docs/decisions/674-ui-component-library.md))
+- [`package.json`](package.json) holds the dependency versions and the scripts.
+- TypeScript runs in strict mode.
+- Components come from MUI (`@mui/material`). `src/theme/FarmThemeProvider.tsx` builds the theme from the CSS custom properties in `src/styles/tokens.css`, so the stylesheet stays the one source of colour ([decision #674](../docs/decisions/674-ui-component-library.md)).
 
-## Running
+## Run the dev server
 
-Node 26+ (`.nvmrc` at the repo root; `engines` in `package.json` enforces it —
-`web/.npmrc` sets `engine-strict=true`, so `npm install` fails loudly on an
-older Node instead of silently rewriting `package-lock.json`).
+Use Node 26 or later. The root `.nvmrc` pins it, and `engines` in `package.json` enforces it. Keep `engine-strict=true` in `web/.npmrc`: with it, `npm install` fails on an older Node. Without it, npm can rewrite `package-lock.json` instead.
+
+Run these commands from `web/`:
 
 ```bash
-cp .env.example .env      # set VITE_API_TARGET if the API is not on :8080
 npm install
 npm run dev               # http://localhost:5173
 ```
 
-The dev server proxies `/api/*` to the backend (see `vite.config.ts`), so the
-SPA is same-origin with the API and needs no CORS config. Point
-`VITE_API_TARGET` at wherever the API runs (docker-compose: `:8080`;
-`dotnet run`: the `ASPNETCORE_URLS` port).
+The dev server proxies `/api` to the backend ([`vite.config.ts`](vite.config.ts)). The browser sees one origin, so the API needs no CORS configuration for local work.
 
-You need a user to log in with — the API seeds a default admin on startup once
-[#5](../specs/product/specs.md) lands. Until then, create one via the
-integration-test path or Swagger.
+The proxy target defaults to `http://localhost:8080`, the port that Docker Compose publishes. When the API runs elsewhere, set `VITE_API_TARGET` in the environment or in a gitignored `web/.env` file:
 
-## Scripts
+```bash
+VITE_API_TARGET=http://localhost:5000 npm run dev
+```
 
-- `npm run dev` — dev server
-- `npm run build` — typecheck + production build to `dist/`
-- `npm run typecheck` — types only
-- `npm run test` — run the unit suite once (Vitest)
-- `npm run test:coverage` — run the suite with the coverage gate (what CI runs)
-- `npm run test:watch` — Vitest watch mode
-- `npm run preview` — serve the built bundle
+For `dotnet run`, use the URL that the API prints at startup. The [Aspire stack](../docs/runbooks/aspire-local-development.md) sets the target itself.
+
+A new database has no user. Create one with the [first admin provisioning runbook](../docs/runbooks/first-admin-provisioning.md).
 
 ## Tests
 
-Unit tests run on [Vitest](https://vitest.dev) + Testing Library in a jsdom
-environment; setup lives in `src/test/setup.ts` (jest-dom matchers + per-test
-cleanup). Tests sit next to the code they cover as `*.test.ts(x)`, and CI runs
-`npm run test:coverage` on every PR (`.github/workflows/ci.yml`).
+Unit tests use Vitest and Testing Library in jsdom. A test file sits next to the code it covers as `*.test.ts` or `*.test.tsx`. Setup is in `src/test/setup.ts`, and shared helpers live in `src/test/`. CI runs `npm run test:coverage`.
 
-**New `web/` code ships with tests in the same PR** — components, hooks, utils,
-and API-layer logic all need Vitest coverage. A coverage gate (`vite.config.ts`
-→ `test.coverage.thresholds`) enforces it: a global regression floor that
-ratchets up as screens gain tests, plus per-directory high-water locks that hold
-the fully-covered foundation (`src/auth`, `src/lib`, and the #1215 split's
-HTTP-client modules `src/api/errors/trace/request/sessionState/authCookieLock/session/refresh`)
-at
-~100% so it can't backslide. Raise the global floor in the same PR that adds a
-screen's tests.
+- New `web/` code ships with tests in the same PR: components, hooks, utilities and API-layer logic.
+- Import `describe`, `it` and `expect` from `vitest` in each test file. Globals are off, so the app's strict TypeScript configuration carries no test-runner ambient types.
+- The coverage gate is `test.coverage.thresholds` in [`vite.config.ts`](vite.config.ts): a global floor, and higher floors that hold the fully covered foundation code. Raise the global floor in the same PR that adds a screen's tests.
 
-- Import `describe`/`it`/`expect` explicitly from `vitest` — globals are off so
-  the app's strict tsconfig stays free of test-runner ambient types.
-- Start with pure, high-value logic (auth/role decode, money formatting). The
-  current suite covers `auth/claims.ts` role precedence + malformed-token
-  decoding and `formatMoney` currency scaling. Shared test helpers live in
-  `src/test/` (e.g. `jwt.ts` for seeding a decoded session).
-- End-to-end coverage stays the manual Playwright drill for now; a CI E2E
-  harness is a separate later slice.
-
-## Structure
-
-```
-src/
-  api/       fetch client (auth header + transparent refresh) + types
-  auth/      token store, AuthContext, useAuth
-  routes/    Login, ProtectedRoute, AppLayout shell, screens
-```
+End-to-end tests are the Playwright suite in [`tools/simulation/ui/`](../tools/simulation/ui/README.md). CI runs it on pull requests that touch `web/`.
 
 ## Dialog writes: sessions and idempotency keys
 
-Every dialog write goes through `src/components/useDialogAction.ts` (#703): `run(scope, async (current) =>
-…)` owns the in-flight guard, the per-dialog message slot and the dialog session; `openDialog`/`dismissDialog`
-are the two session edges. Inside the action, what a **superseded** success must still do is decided per
-statement — the write, the idempotency-key rotation and the list refresh are facts about the world and run
-regardless; form resets, the dialog close and the success message belong to the session on screen and are
-gated on `current()`.
+Every dialog write goes through [`src/components/useDialogAction.ts`](src/components/useDialogAction.ts) (#703). `run(scope, async (current) => …)` owns the in-flight guard, the dialog's message slot and the dialog session. `openDialog` and `dismissDialog` are the two edges of a session.
 
-Two things reviewers keep proposing to "fix", both deliberate:
+A write can succeed after the user has left its dialog. That success is superseded, and `current()` returns `false` for it. Decide what a superseded success still does one statement at a time:
 
-- **The key policies differ by screen, on purpose** (#703 PR 3, owner decision 2026-09-07). Inventory,
-  Flocks, Grades and Products **keep** the key when the post-write refresh fails, so a retry replays the
-  idempotent write instead of duplicating it (`commit`: write → refresh → `clearKey`). Expenses, History and
-  Stock **spend** the key the moment the server answers — success or any `ApiError` — and keep it only on a
-  transport failure of the write itself (`settleKey`; Stock rotates before its refresh). Do not normalise one
-  into the other; a finding that proposes it has the owner decision as its answer.
-- **`usePagedList.runWrite` never rejects on a failed post-write refresh.** `refreshWindow` catches a failed
-  page fetch, sets the hook's own `error`/rows state and *returns* `{ status: "failed" }`; only
-  `runWriteWithCommittedRow` rethrows. So a screen whose key policy is "settle on the write's answer" is
-  already correct for a `runWrite`-wrapped write; a *bare* post-write read (Expenses' category reload) must
-  catch its own failure into the page, or that failure is settled as the write's (#706 review).
+- The write, the idempotency key rotation and the list refresh are facts about the server. They always run.
+- Form resets, the dialog close and the success message belong to the session on screen. They run only when `current()` is `true`.
+
+Two things look like defects and are deliberate.
+
+**The key policies differ by screen** (#703, maintainer decision 2026-09-07). Do not make them the same. Other screens have their own handling, so read a screen's code before you change its writes.
+
+| Screens | The key is cleared | The key is kept, so a retry replays the write |
+|---|---|---|
+| Inventory, Flocks, Grades, Products | After the write and the refresh after it both succeed. | The write fails, or the refresh after it fails. Products is the exception for an edit that gets a version conflict (409): it clears the key, because the next save is a new request with a new base version. |
+| Expenses, History | When the server answers, with success or with any `ApiError`. | The write gets no answer from the server. |
+| Stock | When the write succeeds, before its refresh. | The write fails. |
+
+**`usePagedList.runWrite` does not reject when the refresh after the write fails.** `refreshWindow` catches the failed page fetch, sets the hook's own `error` and rows state and returns `{ status: "failed" }`. Only `runWriteWithCommittedRow` rethrows it. So a screen that settles its key on the write's answer is already correct for a write wrapped in `runWrite`. A read that the screen makes itself after the write, such as the Expenses category reload, must catch its own failure and report it to the page. Otherwise that failure is settled as the write's (#706).
 
 ## Auth flow
 
-`login` → `POST /api/v1/auth/login` → the **access token lives in JS memory only**
-(never localStorage/sessionStorage) and the **refresh token is an HttpOnly cookie**
-the browser attaches automatically (#145). Authenticated requests attach the
-bearer access token; a 401 triggers one transparent `POST /api/v1/auth/refresh`
-(cookie-carried, `X-Cluckwork-Auth` header) + retry (single-flight). On page load
-the session is restored by a silent refresh against the cookie; if that fails the
-router bounces to `/login`. `logout` revokes server-side and expires the cookie.
+The code is in [`src/api/`](src/api/) and [`src/auth/`](src/auth/).
 
-For a user with two-factor authentication on, a correct password is a 401
-`Auth.SecondFactorRequired` carrying a short-lived `challenge` (#1274). `login()`
-returns `{ kind: "secondFactor", challenge }` and stores nothing; the Login page
-keeps the challenge in component state and shows the code step
-(`SecondFactorStep`). `completeSecondFactor()` posts the challenge and the code to
-`POST /api/v1/auth/login/second-factor` as the same sign-in flight login uses,
-and only that answer sets the token and the cookie. A 401 there sends the user
-back to the password step.
+`login` calls `POST /api/v1/auth/login`. The access token lives in JavaScript memory only, never in `localStorage` or `sessionStorage`. The refresh token is an HttpOnly cookie that the browser attaches itself (#145).
 
-Refresh is serialised **across tabs** via the Web Locks API (#169): the refresh
-token lives only in the shared cookie, so two tabs refreshing at once would each
-present the same value and the second would trip the server's rotation/reuse
-detection, revoking the family and logging both tabs out. The lock lets one tab
-refresh at a time; the next tab then presents the freshly-rotated cookie. A hung
-refresh can't park the lock forever — it's aborted after a bounded timeout so
-other tabs recover. Server reuse-detection stays strict; browsers without
-`navigator.locks` fall back to the per-tab single-flight only.
+An authenticated request carries the access token as a bearer. On a 401, the client makes one `POST /api/v1/auth/refresh` and retries the request once. The refresh carries the cookie and the `X-Cluckwork-Auth` header, and concurrent 401s in one tab share one refresh. On page load, the app restores the session with a silent refresh against the cookie. When that fails, the router sends the user to `/login`. `logout` revokes the session on the server and expires the cookie.
 
-One residual a page-owned lock can't close on its own: if a tab is closed in the
-sub-second between sending a refresh and receiving the rotated cookie, the lock
-releases while the cookie is still stale. The server covers this with a short
-**idempotency grace** (#176) — reuse-detection treats a just-rotated token whose
-replacement is still live as a benign retry (fresh token instead of family
-revocation), while any genuinely stale/replayed token still revokes the family.
+For a user with two-factor authentication on, a correct password returns a 401 `Auth.SecondFactorRequired` with a short-lived `challenge` ([decision #1274](../docs/decisions/1274-two-factor-authentication.md)). `login()` returns `{ kind: "secondFactor", challenge }` and stores nothing. The Login page keeps the challenge in component state and shows the code step (`SecondFactorStep`). `completeSecondFactor()` posts the challenge and the answer to `POST /api/v1/auth/login/second-factor` through the same sign-in path that `login` uses, and only that answer sets the token and the cookie. A 401 there sends the user back to the password step.
+
+Refresh is serialised across tabs with the Web Locks API (#169). Tabs on the same farm share one refresh cookie, so two tabs that refresh together present the same token. Outside the short grace described below, the server reads the second as a replay, revokes the token family and signs out both tabs. The lock lets one tab refresh at a time, and the next tab then presents the rotated cookie. A refresh that hangs is aborted after a bounded timeout, so it cannot hold the lock forever. The server's reuse detection stays strict. A browser without `navigator.locks` falls back to the per-tab shared refresh only.
+
+The lock cannot close one gap. A tab can close after it sends a refresh and before it receives the rotated cookie, and the lock is then released while the cookie is still stale. The server covers that gap with a short idempotency grace ([design for #176](../docs/superpowers/specs/2026-07-23-idempotent-refresh-design.md)). A token that was just rotated, and whose replacement is still live, gets a fresh token. Outside the grace, the server still applies its replay checks.
