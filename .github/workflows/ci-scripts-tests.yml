@@ -22,13 +22,14 @@ name: CI scripts and guards
 # the skip chain that design exists to avoid. A red run here is a red PR, which
 # is the whole job.
 #
-# `ci.yml`, `dependabot-lockfix.yml`, `e2e-smoke.yml`, and
-# `.hermes/plugins/git-guard/**` are in the filter because four of these tests
+# `ci.yml`, `dependabot-lockfix.yml`, `e2e-smoke.yml`, `release-please.yml`, and
+# `.hermes/plugins/git-guard/**` are in the filter because five of these tests
 # read them: `changed-paths.test.mjs` pins the one classifying `git diff` line
 # and its `--no-renames` flag, `aspire-bundle-fingerprint.test.mjs` pins the
 # `aspire-fingerprint` job and the lockfix's handoff, `e2e-nightly-issue.test.mjs`
-# pins `e2e-smoke.yml`'s `report` job permissions and gating, and
-# `git_guard_test.py` loads the Hermes plugin directly.
+# pins `e2e-smoke.yml`'s `report` job permissions and gating, `release-line.test.mjs`
+# pins `release-please.yml`'s `promote` artifact-origin wiring and `--source-digest`,
+# and `git_guard_test.py` loads the Hermes plugin directly.
 
 on:
   pull_request:
@@ -38,6 +39,7 @@ on:
       - ".github/workflows/ci.yml"
       - ".github/workflows/dependabot-lockfix.yml"
       - ".github/workflows/e2e-smoke.yml"
+      - ".github/workflows/release-please.yml"
       - ".github/workflows/ci-scripts-tests.yml"
       - ".githooks/**"
       - ".hermes/plugins/git-guard/**"
@@ -52,6 +54,7 @@ on:
       - ".github/workflows/ci.yml"
       - ".github/workflows/dependabot-lockfix.yml"
       - ".github/workflows/e2e-smoke.yml"
+      - ".github/workflows/release-please.yml"
       - ".github/workflows/ci-scripts-tests.yml"
       - ".githooks/**"
       - ".hermes/plugins/git-guard/**"

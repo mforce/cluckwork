@@ -22,6 +22,7 @@ import {
   plan,
   shouldReport,
 } from "./e2e-nightly-issue.mjs";
+import { extractSteps, splitWorkflowJobs } from "./workflow-yaml.mjs";
 
 const CLI = fileURLToPath(new URL("./e2e-nightly-issue.mjs", import.meta.url));
 const SHA = "b".repeat(40);
@@ -450,54 +451,6 @@ test("plan and argument validation reject invalid inputs and unexpected events",
   assert.throws(() => parseArgs(["--repo", REPO, "--sha", SHA, "--run-url", "http://insecure", "--event", "schedule", "--ref", DEFAULT_REF, "--result", "failure"]), /--run-url/);
 });
 
-// Strips YAML comments outside single/double quotes so inline comments such as
-// `issues: write # note` cannot hide a permission line and comments cannot fake
-// required clauses. Bounded to the workflow layout below, not a general parser.
-function stripYamlComment(line) {
-  let quote = null;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quote === "'") {
-      if (ch === "'" && line[i + 1] === "'") { i++; continue; }
-      if (ch === "'") quote = null;
-    } else if (quote === '"') {
-      if (ch === "\\") { i++; continue; }
-      if (ch === '"') quote = null;
-    } else {
-      if (ch === "'" || ch === '"') quote = ch;
-      else if (ch === "#" && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i).trimEnd();
-    }
-  }
-  return line.trimEnd();
-}
-
-function splitWorkflowJobs(rawText) {
-  assert.ok(!rawText.includes("\r"), "workflow must use LF line endings");
-  const lines = rawText.split("\n").map(stripYamlComment);
-  const jobsLine = lines.findIndex((line) => /^jobs:\s*$/.test(line));
-  assert.ok(jobsLine >= 0, "workflow missing top-level jobs: key");
-  const preamble = lines.slice(0, jobsLine);
-  const jobs = new Map();
-  let current = null;
-  for (let i = jobsLine + 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (/^\S/.test(line)) break;
-    const jobKey = /^  ([A-Za-z0-9_-]+):\s*$/.exec(line);
-    if (jobKey) {
-      assert.ok(!jobs.has(jobKey[1]), `duplicate job key ${jobKey[1]}`);
-      current = [];
-      jobs.set(jobKey[1], current);
-      continue;
-    }
-    if (current) current.push(line);
-  }
-  assert.ok(jobs.size >= 3, `expected at least 3 jobs in e2e-smoke.yml, found ${jobs.size}`);
-  for (const [name, jobLines] of jobs) {
-    assert.ok(jobLines.some((l) => l.trim() !== ""), `job ${name} block is empty`);
-  }
-  return { preamble, jobs, allLines: lines };
-}
-
 function extractJobScalar(jobLines, key) {
   const header = new RegExp(`^    ${key}:\\s*(.*)$`);
   const matches = jobLines.flatMap((line, idx) => (header.test(line) ? [idx] : []));
@@ -515,25 +468,6 @@ function extractJobScalar(jobLines, key) {
   return body.join(" ");
 }
 
-function extractSteps(jobLines) {
-  const stepsIdx = jobLines.findIndex((line) => /^    steps:\s*$/.test(line));
-  assert.ok(stepsIdx >= 0, "job missing steps: key");
-  const steps = [];
-  let current = null;
-  for (let i = stepsIdx + 1; i < jobLines.length; i++) {
-    const line = jobLines[i];
-    if (/^    \S/.test(line)) break;
-    if (/^      - /.test(line)) {
-      current = [line.slice(8)];
-      steps.push(current);
-      continue;
-    }
-    if (current && line.trim() !== "") current.push(line);
-  }
-  assert.ok(steps.length >= 1, "steps: block is empty");
-  return steps;
-}
-
 const EXPECTED_REPORT_IF =
   "${{ always() && !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && (needs.e2e.result == 'failure' || needs.e2e.result == 'success') }}";
 
@@ -543,7 +477,7 @@ const EXPECTED_REPORT_IF =
 // cannot swallow failures or skip silently.
 test("e2e-smoke.yml scopes issues: write to report, pins report.if, and keeps e2e smoke unconditional", () => {
   const raw = readFileSync(new URL("../workflows/e2e-smoke.yml", import.meta.url), "utf8");
-  const { preamble, jobs, allLines } = splitWorkflowJobs(raw);
+  const { preamble, jobs, allLines } = splitWorkflowJobs(raw, { minJobs: 3, label: "e2e-smoke.yml" });
   const fullText = allLines.join("\n");
 
   // Reject broad or unintended write permissions everywhere in the workflow.
@@ -581,7 +515,7 @@ test("e2e-smoke.yml scopes issues: write to report, pins report.if, and keeps e2
   const e2eHeader = e2eLines.slice(0, e2eStepsIdx).join("\n");
   assert.doesNotMatch(e2eHeader, /^    continue-on-error:/m, "e2e job must not set continue-on-error");
 
-  const e2eSteps = extractSteps(e2eLines);
+  const e2eSteps = extractSteps(e2eLines, { stripDash: true });
   assert.ok(e2eSteps.length >= 10, `expected at least 10 steps in e2e, found ${e2eSteps.length}`);
   const smokeSteps = e2eSteps.filter((step) => step.some((line) => /^\s*name:\s*Run the smoke suite$/.test(line)));
   assert.equal(smokeSteps.length, 1, `expected exactly one 'Run the smoke suite' step, found ${smokeSteps.length}`);

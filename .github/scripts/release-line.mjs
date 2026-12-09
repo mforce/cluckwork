@@ -1,4 +1,5 @@
-// Release-line decisions for release-please.yml (#351, hotfix lines 2026-10-07).
+// Release-line decisions for release-please.yml (#351, hotfix lines 2026-10-07,
+// artifact-origin filtering #1531).
 // The workflow gathers facts from the GitHub API; this file decides. Run as
 //
 //   node release-line.mjs branch <tag>
@@ -12,9 +13,17 @@
 //   node release-line.mjs proposal <branch> <proposed version>   (taken tags on stdin)
 //       exits non-zero when a hotfix line proposes a version outside its line,
 //       or when the version's tag or release already exists
+//   node release-line.mjs candidate-runs <sha> <source-ref> <repo> <repo-id>
+//       reads `gh api --paginate --slurp` artifact pages on stdin and prints
+//       unique candidate run IDs that pass artifact-level origin checks
+//   node release-line.mjs select-artifact <sha> <source-ref> <repo> <repo-id> <runs-json-file>
+//       reads paginated artifact pages on stdin and fetched run JSON array from
+//       <runs-json-file>; prints the first accepted run ID (exit 0), prints
+//       refusal details on stderr when none pass (exit 2), or fails closed on
+//       invalid inputs (exit 1)
 //
-// Every refusal exits 1 with a `::error::` line on stderr, so a step capturing
-// stdout under `set -e` fails closed and still shows why.
+// Every fatal refusal exits 1 with a `::error::` line on stderr, so a step
+// capturing stdout under `set -e` fails closed and still shows why.
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -22,6 +31,12 @@ import { pathToFileURL } from "node:url";
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 const VERSION_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 const LINE_BRANCH = /^release\/v(\d+)\.(\d+)\.x$/;
+const COMMIT_SHA = /^[0-9a-f]{40}$/;
+const REPO_NAME = /^[^/\s]+\/[^/\s]+$/;
+const POSITIVE_INT = /^[1-9]\d*$/;
+const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
+const ALLOWED_EVENTS = new Set(["push", "workflow_dispatch"]);
+const MAX_REPORTED_REJECTIONS = 5;
 
 // The rules that make a ref mean "reviewed and merged": no direct pushes, no
 // rewritten history, and no new branch of this name pushed with unreviewed
@@ -98,6 +113,166 @@ export function checkProposal({ branch, proposed, takenTags }) {
   };
 }
 
+// Validates the ref derived by `Derive the ref` (main or a release/vX.Y.x line)
+// and strips `refs/heads/` so callers compare against GitHub's `head_branch`.
+export function trustedSourceBranch(sourceRef) {
+  if (typeof sourceRef !== "string" || !sourceRef.startsWith("refs/heads/")) return null;
+  const branch = sourceRef.slice("refs/heads/".length);
+  return branch === "main" || LINE_BRANCH.test(branch) ? branch : null;
+}
+
+function validateArtifactContext({ releaseSha, sourceRef, repo, repoId }) {
+  if (typeof releaseSha !== "string" || !COMMIT_SHA.test(releaseSha)) {
+    return { ok: false, reason: `release sha '${releaseSha}' is not a 40-hex commit sha` };
+  }
+  const sourceBranch = trustedSourceBranch(sourceRef);
+  if (!sourceBranch) {
+    return { ok: false, reason: `source ref '${sourceRef}' is neither refs/heads/main nor a release/vX.Y.x ref` };
+  }
+  if (typeof repo !== "string" || !REPO_NAME.test(repo)) {
+    return { ok: false, reason: `repository '${repo}' is not an owner/repo name` };
+  }
+  if (!Number.isSafeInteger(repoId) || repoId <= 0) {
+    return { ok: false, reason: `repository id '${repoId}' is not a positive integer` };
+  }
+  return {
+    ok: true,
+    releaseSha,
+    sourceBranch,
+    artifactName: `published-digest-${releaseSha}`,
+    repo,
+    repoLower: repo.toLowerCase(),
+    repoId,
+  };
+}
+
+export function flattenArtifactPages(pages) {
+  if (!Array.isArray(pages)) throw new Error("artifact pages payload is not an array");
+  const out = [];
+  for (const page of pages) {
+    if (!page || typeof page !== "object" || !Array.isArray(page.artifacts)) {
+      throw new Error("artifact page is missing an artifacts array");
+    }
+    out.push(...page.artifacts);
+  }
+  return out;
+}
+
+function precheckValidated(artifact, v) {
+  if (!artifact || typeof artifact !== "object") return { ok: false, reason: "artifact entry is not an object" };
+  if (artifact.expired === true) return { ok: false, expired: true, reason: "artifact is expired" };
+  if (artifact.expired !== false) return { ok: false, reason: "artifact is missing expired=false" };
+  if (artifact.name !== v.artifactName) {
+    return { ok: false, reason: `artifact name '${artifact.name}' != '${v.artifactName}'` };
+  }
+  const wr = artifact.workflow_run;
+  if (!wr || typeof wr !== "object") return { ok: false, reason: "artifact is missing workflow_run metadata" };
+  if (!Number.isSafeInteger(wr.id) || wr.id <= 0) return { ok: false, reason: `invalid workflow_run.id '${wr.id}'` };
+  if (wr.repository_id !== v.repoId) {
+    return { ok: false, reason: `artifact repository_id ${wr.repository_id} != ${v.repoId}` };
+  }
+  if (wr.head_repository_id !== v.repoId) {
+    return { ok: false, reason: `artifact head_repository_id ${wr.head_repository_id} != ${v.repoId}` };
+  }
+  if (wr.head_branch !== v.sourceBranch) {
+    return { ok: false, reason: `artifact head_branch '${wr.head_branch}' != '${v.sourceBranch}'` };
+  }
+  if (wr.head_sha !== v.releaseSha) {
+    return { ok: false, reason: `artifact head_sha '${wr.head_sha}' != ${v.releaseSha}` };
+  }
+  return { ok: true, runId: wr.id };
+}
+
+function checkRunValidated(artifact, run, runId, v) {
+  if (!run || typeof run !== "object") return { ok: false, reason: `run ${runId} could not be loaded` };
+  if (run.id !== runId) return { ok: false, reason: `run id ${run.id} != artifact workflow_run.id ${runId}` };
+  if (run.repository?.id !== v.repoId) {
+    return { ok: false, reason: `run repository.id ${run.repository?.id} != ${v.repoId}` };
+  }
+  if (run.head_repository?.id !== v.repoId) {
+    return { ok: false, reason: `run head_repository.id ${run.head_repository?.id} != ${v.repoId}` };
+  }
+  if (typeof run.repository?.full_name !== "string" || run.repository.full_name.toLowerCase() !== v.repoLower) {
+    return { ok: false, reason: `run repository.full_name '${run.repository?.full_name}' != '${v.repo}'` };
+  }
+  if (typeof run.head_repository?.full_name !== "string" || run.head_repository.full_name.toLowerCase() !== v.repoLower) {
+    return { ok: false, reason: `run head_repository.full_name '${run.head_repository?.full_name}' != '${v.repo}'` };
+  }
+  if (!ALLOWED_EVENTS.has(run.event)) {
+    return { ok: false, reason: `run event '${run.event}' is not push or workflow_dispatch` };
+  }
+  if (run.path !== CI_WORKFLOW_PATH) {
+    return { ok: false, reason: `run path '${run.path}' != '${CI_WORKFLOW_PATH}'` };
+  }
+  if (run.head_branch !== v.sourceBranch) {
+    return { ok: false, reason: `run head_branch '${run.head_branch}' != '${v.sourceBranch}'` };
+  }
+  if (run.head_sha !== v.releaseSha) {
+    return { ok: false, reason: `run head_sha '${run.head_sha}' != ${v.releaseSha}` };
+  }
+  return { ok: true, artifactId: artifact.id, runId: run.id };
+}
+
+export function candidateRunIds({ pages, releaseSha, sourceRef, repo, repoId }) {
+  const v = validateArtifactContext({ releaseSha, sourceRef, repo, repoId });
+  if (!v.ok) throw new Error(v.reason);
+  const ids = new Set();
+  for (const artifact of flattenArtifactPages(pages)) {
+    const pre = precheckValidated(artifact, v);
+    if (pre.ok) ids.add(pre.runId);
+  }
+  return [...ids];
+}
+
+export function selectDigestArtifact({ pages, runsById, releaseSha, sourceRef, repo, repoId }) {
+  const v = validateArtifactContext({ releaseSha, sourceRef, repo, repoId });
+  if (!v.ok) throw new Error(v.reason);
+  if (!(runsById instanceof Map)) throw new Error("runsById must be a Map");
+  const rejected = [];
+  for (const artifact of flattenArtifactPages(pages)) {
+    if (artifact && artifact.expired === true) continue;
+    const artifactId = artifact?.id ?? null;
+    const pre = precheckValidated(artifact, v);
+    if (!pre.ok) {
+      rejected.push({ artifactId, runId: artifact?.workflow_run?.id ?? null, reason: pre.reason });
+      continue;
+    }
+    const check = checkRunValidated(artifact, runsById.get(pre.runId), pre.runId, v);
+    if (check.ok) {
+      return { ok: true, artifactId: check.artifactId, runId: check.runId, rejected };
+    }
+    rejected.push({ artifactId, runId: pre.runId, reason: check.reason });
+  }
+  return { ok: false, rejected };
+}
+
+function formatRejections(rejected) {
+  const shown = rejected
+    .slice(0, MAX_REPORTED_REJECTIONS)
+    .map((r) => `artifact ${r.artifactId ?? "?"} (run ${r.runId ?? "?"}): ${r.reason}`);
+  if (rejected.length > MAX_REPORTED_REJECTIONS) {
+    shown.push(`+${rejected.length - MAX_REPORTED_REJECTIONS} more`);
+  }
+  return shown.join("; ");
+}
+
+function parseRepoId(raw) {
+  if (typeof raw !== "string" || !POSITIVE_INT.test(raw)) {
+    refuse(`repository id '${raw}' is not a positive integer`);
+  }
+  const id = Number(raw);
+  if (!Number.isSafeInteger(id)) refuse(`repository id '${raw}' is out of range`);
+  return id;
+}
+
+function readJson(source, label) {
+  try {
+    return JSON.parse(readFileSync(source, "utf8"));
+  } catch (err) {
+    refuse(`could not parse ${label} JSON: ${err.message}`);
+  }
+}
+
 function refuse(message) {
   console.error(`::error::${message}`);
   process.exit(1);
@@ -119,6 +294,42 @@ function main([command, ...args]) {
     const result = checkProposal({ branch, proposed, takenTags });
     if (result) refuse(result.error);
     console.log(`${branch} may release v${proposed}`);
+  } else if (command === "candidate-runs") {
+    const [releaseSha, sourceRef, repo, rawRepoId] = args;
+    const repoId = parseRepoId(rawRepoId);
+    const pages = readJson(0, "artifact pages");
+    let ids;
+    try {
+      ids = candidateRunIds({ pages, releaseSha, sourceRef, repo, repoId });
+    } catch (err) {
+      refuse(err.message);
+    }
+    if (ids.length > 0) console.log(ids.join("\n"));
+  } else if (command === "select-artifact") {
+    const [releaseSha, sourceRef, repo, rawRepoId, runsFile] = args;
+    const repoId = parseRepoId(rawRepoId);
+    if (!runsFile) refuse("select-artifact requires a runs JSON file path");
+    const pages = readJson(0, "artifact pages");
+    const runs = readJson(runsFile, "candidate runs");
+    if (!Array.isArray(runs)) refuse("candidate runs payload is not an array");
+    const runsById = new Map(runs.filter((r) => r && Number.isSafeInteger(r.id)).map((r) => [r.id, r]));
+    let result;
+    try {
+      result = selectDigestArtifact({ pages, runsById, releaseSha, sourceRef, repo, repoId });
+    } catch (err) {
+      refuse(err.message);
+    }
+    if (result.ok) {
+      if (result.rejected.length > 0) {
+        console.error(`Skipped ${result.rejected.length} untrusted artifact(s): ${formatRejections(result.rejected)}`);
+      }
+      console.log(String(result.runId));
+      return;
+    }
+    if (result.rejected.length > 0) {
+      console.error(formatRejections(result.rejected));
+    }
+    process.exit(2);
   } else {
     refuse(`unknown command '${command}'`);
   }
