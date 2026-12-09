@@ -119,9 +119,9 @@ could ever be open. But defensive support is not a known flow. The hand-overs
 above are the nearest candidates, not a proven route to two open dialogs. If a
 nested flow is ever added, run this row against it too.
 
-To run scenario 3 by hand: below 900px, open an entry's details on History,
-press **Update** in DevTools as in "Update banner — works" above, then press
-**Void**. When the reason dialog has replaced the details dialog, close it
+To run scenario 3 by hand: sign in as an Owner or Manager. Below 900px, open
+the details of a History entry that shows **Void**, press **Update** in
+DevTools as in "Update banner — works" above, then press **Void**. When the reason dialog has replaced the details dialog, close it
 without confirming, so nothing is voided. Record the actual speech at each
 step.
 
