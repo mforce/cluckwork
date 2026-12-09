@@ -412,10 +412,10 @@ for the same reason a repair for a `main` commit must run from `main`.
 
 A release branch keeps its own frozen copies of `ci.yml` and
 `release-please.yml`. A later fix to `main`'s workflows, security fixes
-included, reaches a live hotfix line only when it is cherry-picked there. Any
-existing `release/vX.Y.x` branch that is still maintained needs the cosign
-signing commit cherry-picked onto it through a pull request before its builds
-sign images.
+included, reaches a live hotfix line only when it is cherry-picked there. A
+release line gets cosign signing only when its branch carries this workflow
+change, so a line that is cut or revived later needs the change on its branch
+before it ships.
 
 ## Notes
 

@@ -900,9 +900,11 @@ place.
   in slice 1; the maintainer generates the key pairs after merge, stores the
   private keys in the two environments, and commits `.github/keys/cosign-main.pub`
   and `.github/keys/cosign-release.pub` before slice 2 lands.
-- **Guard tests and existing release lines.** `.github/scripts/publish-sign.test.mjs`
+- **Guard tests and release lines.** `.github/scripts/publish-sign.test.mjs`
   (run by `.github/workflows/ci-scripts-tests.yml`) pins `publish`'s exact
   permissions, environment mapping, `deployment: false`, step order, env wiring,
   and executes the extracted sign step against stubbed `curl`, `sha256sum` and
-  `cosign`. Any existing `release/vX.Y.x` branch that is still maintained needs
-  this commit cherry-picked so its builds sign images.
+  `cosign`. No hotfix branch is active when this lands (maintainer, 2026-12-09),
+  so no cherry-pick is planned; a release line gets signing only when its branch
+  carries this workflow change, so any line cut or revived later needs the
+  change on its branch before it ships.
