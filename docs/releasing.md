@@ -312,8 +312,12 @@ an encrypted key without its passphrase:
 
 1. Generate a replacement key pair locally with `cosign generate-key-pair`.
 2. Replace `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` in the target environment
-   (`cosign-main` or `cosign-release`), back up the new encrypted key offline,
-   and delete the `.key` file from disk.
+   (`cosign-main` or `cosign-release`) while no CI run for that branch line is
+   in progress, back up the new encrypted key offline, and delete the `.key`
+   file from disk. Between the two secret writes the stored key and passphrase
+   do not match, whichever you write first, so any `publish` run that starts in
+   that window fails at the sign step and uploads no digest. If that happens,
+   recover the run with **Re-run all jobs** after both secrets are stored.
 3. Open a pull request that replaces `.github/keys/cosign-main.pub` (or
    `.github/keys/cosign-release.pub`) with the new `.pub` file, merge it, and
    run the `cosign verify` command above by hand against the next published
@@ -321,11 +325,13 @@ an encrypted key without its passphrase:
 4. Update the deploy repo's copy of the public key (keep the old `.pub` only as
    long as you still deploy earlier releases signed with it).
 
-**Compromise rotation:** replace the environment secrets immediately, commit
-the replacement `.pub` file in this repository and the deploy repo, and rebuild
-any unpromoted commit signed during the exposure window. Because CI does not
-upload signatures to a public transparency log, a leaked private key leaves no
-external log of what it signed.
+**Compromise rotation:** replace the environment secrets immediately without
+waiting for in-progress CI runs to drain, commit the replacement `.pub` file in
+this repository and the deploy repo, and rebuild any unpromoted commit signed
+during the exposure window (any `publish` run that fails between the two secret
+writes is recovered with **Re-run all jobs** once both secrets are stored).
+Because CI does not upload signatures to a public transparency log, a leaked
+private key leaves no external log of what it signed.
 
 ## Hotfix releases
 
