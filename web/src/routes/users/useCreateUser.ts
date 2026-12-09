@@ -55,18 +55,23 @@ export function useCreateUser({
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
+    const submittedEmail = email.trim();
+    const submittedPassword = password;
+    const submittedRole = role;
+    const submittedName = name.trim() || undefined;
+    const scope = `create:${submittedEmail.toLowerCase()}`;
     // The hook clears this dialog's slot, claims its session and reports a
     // failure into it (#703); `current()` says whether the session that
     // started this attempt is still the one on screen.
     await run("create", async (current) => {
       setMessage(null);
+      const key = keyFor(scope);
       const stepUpToken = await proof.prove();
       if (!stepUpToken || !current()) return;
 
-      const scope = `create:${email.trim().toLowerCase()}`;
       await createUser(
-        { email: email.trim(), password, role, name: name.trim() || undefined },
-        keyFor(scope), stepUpToken);
+        { email: submittedEmail, password: submittedPassword, role: submittedRole, name: submittedName },
+        key, stepUpToken);
       // Clear the key the instant the WRITE is confirmed — before the refresh —
       // so a later edit of the just-created user (a changed payload) can't replay
       // this cached response if the refresh below fails (#163 review).
@@ -75,7 +80,7 @@ export function useCreateUser({
       // Superseded: the user exists and the list shows them, but the message
       // and the close belong to the session on screen now (#703).
       if (!current()) return;
-      setMessage(i18n.t("users:createSuccessMessage", { role: roleLabel(role), email: email.trim() }));
+      setMessage(i18n.t("users:createSuccessMessage", { role: roleLabel(submittedRole), email: submittedEmail }));
       closeCreate();
     });
   }

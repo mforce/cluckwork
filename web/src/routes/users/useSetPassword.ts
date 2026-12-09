@@ -82,11 +82,13 @@ export function useSetPassword({
       return;
     }
     const keyScope = `password:${target.id}`;
+    const submittedPassword = pwValue;
     await run(`set-password:${target.id}`, async (current) => {
+      const key = keyFor(keyScope);
       const stepUpToken = await proof.prove();
       if (!stepUpToken || !current()) return;
 
-      await setUserPassword(target.id, { newPassword: pwValue }, keyFor(keyScope), stepUpToken);
+      await setUserPassword(target.id, { newPassword: submittedPassword }, key, stepUpToken);
       clearKey(keyScope); // write confirmed before any refresh (#163 review)
       if (!current()) return;
       setMessage(i18n.t("users:passwordSetMessage", { email: target.email }));

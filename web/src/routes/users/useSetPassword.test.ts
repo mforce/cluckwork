@@ -50,6 +50,7 @@ function createKeyStore() {
       return fresh;
     },
     clearKey: (scope: string) => { keys.delete(scope); },
+    hasKey: (scope: string) => keys.has(scope),
   };
 }
 
@@ -132,14 +133,60 @@ it("mints a fresh idempotency key when the dialog is dismissed and reopened afte
     result.current.proof.setPassword(crypto.randomUUID());
   });
   await act(async () => { await result.current.onSetPassword(submitEvent); });
+  expect(store.hasKey(`password:${TARGET.id}`)).toBe(true);
 
   act(() => result.current.closePassword());
+  expect(store.hasKey(`password:${TARGET.id}`)).toBe(false);
+
   act(() => result.current.openPassword(TARGET));
   act(() => {
     result.current.setPwValue(second);
     result.current.setPwConfirm(second);
     result.current.proof.setPassword(crypto.randomUUID());
   });
+  await act(async () => { await result.current.onSetPassword(submitEvent); });
+
+  expect(mockSetUserPassword).toHaveBeenCalledTimes(2);
+  expect(mockSetUserPassword.mock.calls[1][2]).not.toBe(mockSetUserPassword.mock.calls[0][2]);
+});
+
+it("mints a fresh idempotency key when the password is edited while step-up proof is pending", async () => {
+  const store = createKeyStore();
+  let resolveProof!: (value: { token: string; expiresAt: string }) => void;
+  mockStepUp
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveProof = resolve; }))
+    .mockResolvedValueOnce({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:05:00Z" });
+  mockSetUserPassword.mockRejectedValueOnce(new Error("network lost")).mockResolvedValueOnce(undefined);
+  const { result } = renderHook(() => useSetPassword({
+    dialog: useDialogAction(["set-password"]),
+    ...store,
+    setMessage: vi.fn(),
+    passkeysOff: true,
+    onPasskeysOff: vi.fn(),
+  }));
+
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  act(() => result.current.openPassword(TARGET));
+  act(() => {
+    result.current.setPwValue(first);
+    result.current.setPwConfirm(first);
+    result.current.proof.setPassword(crypto.randomUUID());
+  });
+
+  let firstSubmit!: Promise<void>;
+  act(() => { firstSubmit = result.current.onSetPassword(submitEvent); });
+  // Edit the password while the first step-up request is still in flight.
+  act(() => {
+    result.current.setPwValue(second);
+    result.current.setPwConfirm(second);
+  });
+  await act(async () => {
+    resolveProof({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:05:00Z" });
+    await firstSubmit;
+  });
+
+  act(() => { result.current.proof.setPassword(crypto.randomUUID()); });
   await act(async () => { await result.current.onSetPassword(submitEvent); });
 
   expect(mockSetUserPassword).toHaveBeenCalledTimes(2);

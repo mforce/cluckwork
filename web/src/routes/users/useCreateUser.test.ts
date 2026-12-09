@@ -2,6 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { FormEvent } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { useDialogAction } from "../../components/useDialogAction";
+import { freshCode } from "../../test/codes";
 import { stubPublicKeyCredential } from "../../test/passkeys";
 import { useCreateUser } from "./useCreateUser";
 
@@ -92,13 +93,13 @@ it("reuses the pending idempotency key for an unchanged retry after a lost respo
     result.current.setEmail("worker@farm.test");
     result.current.setPassword(crypto.randomUUID());
     result.current.proof.setPassword(crypto.randomUUID());
-    result.current.proof.setCode("123456");
+    result.current.proof.setCode(freshCode());
   });
   await act(async () => { await result.current.onCreate(submitEvent); });
 
   act(() => {
     result.current.proof.setPassword(crypto.randomUUID());
-    result.current.proof.setCode("123456");
+    result.current.proof.setCode(freshCode());
   });
   await act(async () => { await result.current.onCreate(submitEvent); });
 
@@ -123,14 +124,14 @@ it("mints a fresh idempotency key when the password is edited after a lost respo
     result.current.setEmail("worker@farm.test");
     result.current.setPassword(crypto.randomUUID());
     result.current.proof.setPassword(crypto.randomUUID());
-    result.current.proof.setCode("123456");
+    result.current.proof.setCode(freshCode());
   });
   await act(async () => { await result.current.onCreate(submitEvent); });
 
   act(() => {
     result.current.setPassword(crypto.randomUUID());
     result.current.proof.setPassword(crypto.randomUUID());
-    result.current.proof.setCode("123456");
+    result.current.proof.setCode(freshCode());
   });
   await act(async () => { await result.current.onCreate(submitEvent); });
 
@@ -155,7 +156,7 @@ it("mints a fresh idempotency key when the dialog is dismissed and reopened afte
     result.current.setEmail("worker@farm.test");
     result.current.setPassword(crypto.randomUUID());
     result.current.proof.setPassword(crypto.randomUUID());
-    result.current.proof.setCode("123456");
+    result.current.proof.setCode(freshCode());
   });
   await act(async () => { await result.current.onCreate(submitEvent); });
 
@@ -165,7 +166,50 @@ it("mints a fresh idempotency key when the dialog is dismissed and reopened afte
     result.current.setEmail("worker@farm.test");
     result.current.setPassword(crypto.randomUUID());
     result.current.proof.setPassword(crypto.randomUUID());
-    result.current.proof.setCode("123456");
+    result.current.proof.setCode(freshCode());
+  });
+  await act(async () => { await result.current.onCreate(submitEvent); });
+
+  expect(mockCreateUser).toHaveBeenCalledTimes(2);
+  expect(mockCreateUser.mock.calls[1][1]).not.toBe(mockCreateUser.mock.calls[0][1]);
+});
+
+it("mints a fresh idempotency key when the password is edited while step-up proof is pending", async () => {
+  const store = createKeyStore();
+  let resolveProof!: (value: { token: string; expiresAt: string }) => void;
+  mockStepUp
+    .mockImplementationOnce(() => new Promise((resolve) => { resolveProof = resolve; }))
+    .mockResolvedValueOnce({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:05:00Z" });
+  mockCreateUser.mockRejectedValueOnce(new Error("network lost")).mockResolvedValueOnce({ id: "u-1" });
+  const { result } = renderHook(() => useCreateUser({
+    dialog: useDialogAction(["create"]),
+    setUsers: vi.fn(),
+    ...store,
+    setMessage: vi.fn(),
+    passkeysOff: true,
+    onPasskeysOff: vi.fn(),
+  }));
+
+  act(() => result.current.openCreate());
+  act(() => {
+    result.current.setEmail("worker@farm.test");
+    result.current.setPassword(crypto.randomUUID());
+    result.current.proof.setPassword(crypto.randomUUID());
+    result.current.proof.setCode(freshCode());
+  });
+
+  let firstSubmit!: Promise<void>;
+  act(() => { firstSubmit = result.current.onCreate(submitEvent); });
+  // Edit the password while the first step-up request is still in flight.
+  act(() => { result.current.setPassword(crypto.randomUUID()); });
+  await act(async () => {
+    resolveProof({ token: crypto.randomUUID(), expiresAt: "2099-01-01T00:05:00Z" });
+    await firstSubmit;
+  });
+
+  act(() => {
+    result.current.proof.setPassword(crypto.randomUUID());
+    result.current.proof.setCode(freshCode());
   });
   await act(async () => { await result.current.onCreate(submitEvent); });
 
