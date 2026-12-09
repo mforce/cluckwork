@@ -54,12 +54,12 @@ digit, once, however many PRs it collects:
 `main`, and `"always-bump-patch"` in each hotfix line's own copy (see
 [Hotfix releases](#hotfix-releases)). **The first digit moves only by hand**,
 with `Release-As: 2.0.0` (see [Forcing a version](#forcing-a-version)). A `!` or a breaking change moves no
-digit. PR #1130, which introduced this scheme, merges with
-`--body "Release-As: 1.0.0"`, so `main`'s next release is `v1.0.0`.
+digit. PR #1130, which introduced this scheme, merged with
+`--body "Release-As: 1.0.0"`, so the next release of `main` was `v1.0.0`.
 
 Commit types still choose the **changelog section**. The **PR title** is always
 the squashed commit subject, so it is the changelog line. `feat!:` marks a
-breaking change in the changelog and changes no digit. `chore`/`ci`/`test`/
+breaking change in the changelog and changes no digit. `chore`/`ci`/`build`/`test`/
 `style` are hidden from the changelog *text*, and a changelog with no entries
 opens no release PR. So merges of only hidden types wait; the release PR
 appears with the first visible entry (`feat`, `fix`, `perf`, `refactor`,

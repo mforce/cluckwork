@@ -121,15 +121,15 @@ A clear message is written to **stderr**, e.g.:
   (#356), not merely locked out. A password reset would not restore their access: a disabled user is refused
   before the password is ever checked. Have another Owner re-enable them from **Users → Enable**, then re-run
   this command if the password is still unknown. This command refuses rather than resetting precisely so it
-  cannot hand you a credential that silently does not work; clearing the disabled flag from the CLI is not yet
-  supported (tracked with the `--user-id` lookup in #357).
+  cannot hand you a credential that silently does not work; clearing the disabled flag from the CLI is not
+  supported.
 
   **If EVERY Owner on the account is disabled, there is no CLI route back.** The application cannot produce that
   state — the last *active* Owner cannot be disabled, and that guard runs inside the account lock on both the
   disable and the demote path — but a hand-edited or restored database can arrive in it, and that is exactly the
   population this runbook serves. `bootstrap-admin` does **not** rescue it: it counts Owner role rows without
   excluding `DisabledAt`, so a disabled Owner still reads as "already provisioned" and it exits `0` having done
-  nothing. Until #357 ships, recovery from that state is direct DB surgery, run against the account's database
+  nothing. Recovery from that state is direct DB surgery, run against the account's database
   with an interactive `psql` session (or the deploy's own DB-access path — never paste connection strings into
   this document):
 
@@ -143,7 +143,7 @@ A clear message is written to **stderr**, e.g.:
 
   -- 2. Re-enable that row AND revoke everything a normal disable would have.
   --    This is a manual stand-in for BOTH DisableUserAsync's revocation and
-  --    EnableUserAsync's flag-clear (IdentityProvider.DisableEnable.cs) — never just the
+  --    EnableUserAsync's flag-clear (AccountUserActivation.cs) — never just the
   --    latter. You cannot assume DisabledAt on this row came from the app's
   --    own disable path: a hand-edited or restored database may have set it
   --    directly, without ever bumping CredentialEpoch, rotating the stamps,

@@ -35,7 +35,7 @@ return <button>{t("signIn")}</button>;
 />
 ```
 
-### Important: React-i18next 17 typing quirk
+### Important: typed `<Trans>` keys take the namespace in `ns`
 
 When using `<Trans>`, the key must be:
 - Prefixed with the namespace **in the `ns` prop**, not in the key
@@ -58,8 +58,8 @@ Namespaces are by area:
 - `auth` — login & authentication
 - `account` — user preferences
 - `sales` — the sales & orders module
-- `errors` — API validation messages keyed by [stable error codes](./src/i18n/en.ts#L27) (`Me.Language.Format`)
-- `enums` — display labels for the app's closed vocabularies (status, etc.), rendered only through the typed helpers in [`src/i18n/enums.ts`](./src/i18n/enums.ts). **English-only for now**: `enums` is deliberately not in `TRANSLATED_NAMESPACES`, so es/tl fall back to the English label until a dedicated native-speaker enum-translation pass.
+- `errors` — API validation messages keyed by [stable error codes](./src/i18n/en.ts) (`Me.Language.Format`)
+- `enums` — display labels for the app's closed vocabularies (status, etc.), rendered only through the typed helpers in [`src/i18n/enums.ts`](./src/i18n/enums.ts).
 
 Examples:
 - `auth:signIn` — a button label
@@ -104,7 +104,7 @@ Strings built in event handlers, module-level helpers, or any non-render code ca
 ```tsx
 import i18n from "../i18n";
 
-// ✓ Module-level helper — inside the hook's render context
+// ✓ Module-level helper — outside any component, so no hook
 function messageFor(err: unknown): string {
   if (err instanceof ApiError && err.status === 401) {
     return i18n.t("auth:invalidCredentials");
@@ -112,7 +112,7 @@ function messageFor(err: unknown): string {
   return i18n.t("auth:apiDown");
 }
 
-// ✓ Event handler — called during render phase
+// ✓ Event handler — runs after render, so no hook
 async function onSubmit(e: FormEvent) {
   try {
     await login(farmCode, email, password);
@@ -122,7 +122,7 @@ async function onSubmit(e: FormEvent) {
 }
 ```
 
-See [`Login.tsx`](./src/routes/Login.tsx) for a worked example.
+See [`secondFactorMessage.ts`](./src/lib/secondFactorMessage.ts) for a worked example.
 
 ## New screens must add keys
 
@@ -130,10 +130,11 @@ A hardcoded user-facing string is a review defect. Every new screen must:
 
 1. Create a namespace in [`src/i18n/en.ts`](./src/i18n/en.ts) if it doesn't exist
 2. Add keys for all UI text (labels, buttons, messages, placeholders)
-3. Use `t()` or `<Trans>` to render each key
-4. Include tests (see [the coverage gate in `web/README.md`](./README.md#tests))
+3. Add the same keys to `es.ts` and `tl.ts`, and list a new namespace in `TRANSLATED_NAMESPACES` ([`src/i18n/translations-status.ts`](./src/i18n/translations-status.ts))
+4. Use `t()` or `<Trans>` to render each key
+5. Include tests (see [the coverage gate in `web/README.md`](./README.md#tests))
 
-Screens that went through the pilot (Login, SalesPage) are worked examples of the full string sweep. The remaining screens are tracked in #182.
+Screens that went through the pilot (Login, SalesPage) are worked examples of the full string sweep.
 
 ## Hardcoded-string scan
 
@@ -184,11 +185,12 @@ To ship a new UI language:
 
 **Parity is enforced, not just conventional.** [`src/i18n/catalogParity.test.ts`](./src/i18n/catalogParity.test.ts) fails the build if a pack is missing any of `en`'s keys, carries extra ones, or has an empty value anywhere. This matters because a missing key doesn't error at runtime — with `fallbackLng: "en"` it silently renders the English string instead, which is easy to miss in review without the test catching it.
 
-The current `es` and `tl` packs are **machine-drafted, pending native-speaker review**, and only cover the screens already externalized to the catalog (login, sales, Account → Preferences, errors) — the rest of the app, including the rest of the Account screen, still renders in English until the full string sweep (#182) completes. A newly added pack inherits the same limitation until its screens are externalized too: the parity test only checks the packs against each other, not the app against a hardcoded-string scan, so shipping a pack does not by itself translate a screen that still has hardcoded English strings.
+The current `es` and `tl` packs are **machine-drafted, pending native-speaker review**. They cover every namespace listed in `TRANSLATED_NAMESPACES`. A pack translates only what the catalog holds. The parity test only checks the packs against each other, not the app against a hardcoded-string scan, so shipping a pack does not by itself translate a screen that still has hardcoded English strings.
 
 ## Worked examples
 
-- **Login screen** ([`src/routes/Login.tsx`](./src/routes/Login.tsx)): simple keys, module-level helper with imperative `i18n.t()`, no interpolation
+- **Login screen** ([`src/routes/Login.tsx`](./src/routes/Login.tsx)): simple keys, no interpolation
+- **Second-factor messages** ([`src/lib/secondFactorMessage.ts`](./src/lib/secondFactorMessage.ts)): module-level helper with imperative `i18n.t()`
 - **Sales page** ([`src/routes/sales/`](./src/routes/sales/)): namespaced keys, interpolation, `<Trans>` with JSX, farm-locale formatting
 
 See also [`src/i18n/en.ts`](./src/i18n/en.ts) — the full catalog and comment notes.

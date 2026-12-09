@@ -42,6 +42,8 @@ Starting a new record: copy [`TEMPLATE.md`](TEMPLATE.md).
 | [Compose every module through its contract, fixture port and registration file (#858)](858-platform-composition.md) | src/AGENTS · Application shape |
 | [Move the architecture and tenant-bypass rules to typed C# registries (#859)](859-typed-rule-registries.md) | AGENTS · Writing a guard; src/AGENTS · Application shape |
 | [Table-owner completeness from the EF model (#845)](845-table-owners.md) | src/AGENTS · Application shape |
+| [Register every read of a contracted module's tables from outside it (#850)](850-compatibility-exceptions.md) | src/AGENTS · Application shape |
+| [Put Commerce behind a contract and reach egg stock through a port (#854)](854-commerce-contract.md) | src/AGENTS · Application shape |
 | [Credential epoch revocation (#364)](364-credential-epoch-revocation.md) | src/AGENTS · Auth and credentials |
 | [Base reference data via guarded raw-SQL migrations (#283)](283-migrations-base-provisioning.md) | Persistence/AGENTS · Migrations and schema |
 | [`InitialCreate` frozen, one migration per change (#407)](407-migration-freeze.md) | Persistence/AGENTS · Migrations and schema |
@@ -52,7 +54,9 @@ Starting a new record: copy [`TEMPLATE.md`](TEMPLATE.md).
 | [Production Postgres TLS floor + libpq mapping (#261/#262)](261-postgres-tls-floor.md) | src/AGENTS · Enforced rules and their records |
 | [GSS/Kerberos negotiation off by default (#332)](332-gss-kerberos.md) | src/AGENTS · Enforced rules and their records |
 | [Container health probe: the `healthcheck` verb (#266)](266-container-health-probe.md) | src/AGENTS · Enforced rules and their records |
+| [#857 — Access contract](857-access-contract.md) | src/AGENTS · Enforced rules and their records |
 | [Transient-DB retry, and where it stops (#269)](269-transient-db-retry-boundary.md) | src/AGENTS · Data and correctness |
+| [Business dates, row timestamps, and list sequences are separate facts (#819)](819-business-record-chronology.md) | src/AGENTS · Data and correctness |
 | [A new boot guard must be taught to the sim harness (#370)](370-sim-harness-boot-guards.md) | src/AGENTS · Boot guards and process roles |
 | [SPA E2E lives in `tools/simulation/ui/` (#277/#385)](277-spa-e2e.md) | AGENTS · UI changes: screenshots and verification |
 | [A write-contract change must update its non-CI callers (#394)](394-write-contract-callers.md) | src/AGENTS · Operations and callers |
@@ -62,8 +66,10 @@ Starting a new record: copy [`TEMPLATE.md`](TEMPLATE.md).
 | [Suspension is immediate for use, not issuance (#579)](579-suspension-issuance-window.md) | src/AGENTS · Accepted risks |
 | [Writing a guard (a test that asserts an invariant)](407-writing-a-guard.md) | AGENTS · Writing a guard |
 | [Retire style guards with a named successor (#824)](824-style-guard-conversion.md) | web/AGENTS · Text and styling |
+| [Help prose naming a control: checked by review, not by a guard (#688)](688-i18n-help-label-pairing.md) | web/AGENTS · Text and styling |
 | [CI security gates, lock-file healing, Dependabot, action pinning (#146)](146-ci-security-gates.md) | .github/AGENTS · Workflow rules |
 | [Releases and image publishing — internals (#351)](351-releases.md) | .github/AGENTS · Releases and image publishing · and [`docs/releasing.md`](../releasing.md) |
+| [Publish amd64 and arm64 images (#995)](995-multi-arch-images.md) | .github/AGENTS · Releases and image publishing |
 | [Both JWT keys checked at boot, serving-only (#510)](510-jwt-key-boot-check.md) | src/AGENTS · Enforced rules and their records |
 | [Data Protection key ring in Postgres, encrypted in Production (#794)](794-data-protection-key-ring.md) | src/AGENTS · Accepted risks |
 | [OpenIddict outside Production only, on the shared Data Protection ring (#795)](795-openiddict-server.md) | src/AGENTS · Auth and credentials |
@@ -74,9 +80,12 @@ Starting a new record: copy [`TEMPLATE.md`](TEMPLATE.md).
 | [The farm's connected-apps switch refuses; it never revokes (#1146)](1146-connected-apps-switch.md) | src/AGENTS · Auth and credentials, Accepted risks |
 | [Client ID metadata documents beside registration (#1148)](1148-client-id-metadata-documents.md) | src/AGENTS · Auth and credentials |
 | [Two-factor authentication: TOTP at login and as a step-up factor (#1274)](1274-two-factor-authentication.md) | this record; each slice adds the rules it lands to src/AGENTS · Auth and credentials |
+| [Passkeys: a second factor at sign-in and step-up (#1282)](1282-passkeys.md) | src/AGENTS · Auth and credentials |
 | [MCP writes share #307's idempotency unit, not the REST route (#809)](809-mcp-write-idempotency.md) | src/AGENTS · Auth and credentials |
 | [MCP write tools: one scope per permission, no drafts, a correction hint (#1311, #1313)](1311-mcp-write-tools.md) | src/AGENTS · Auth and credentials |
+| [The MCP endpoint: OAuth only, bound to /mcp, stateless (#806)](806-mcp-endpoint.md) | src/AGENTS · Auth and credentials |
 | [Nothing writes an audit event without an actor (#500)](500-audit-actor.md) | src/AGENTS · Auth and credentials |
+| [Keep farm configuration and identity Owner-only (#729)](729-owner-only-farm-configuration.md) | src/AGENTS · Auth and credentials |
 | [Break-glass recovery: `recover-admin` (#265)](265-break-glass-recovery.md) | src/AGENTS · Enforced rules and their records · and the [runbook](../runbooks/break-glass-account-recovery.md) |
 | [Farm timezone, and the tzdata/ICU constraint (#264)](264-farm-timezone.md) | src/AGENTS · Boot guards and process roles |
 | [Proxy-trust boot guard (#260)](260-proxy-trust.md) | src/AGENTS · Enforced rules and their records |
@@ -89,7 +98,9 @@ Starting a new record: copy [`TEMPLATE.md`](TEMPLATE.md).
 | [Backend test coverage measurement, report only (#776)](776-backend-coverage.md) | src/AGENTS · Accepted risks |
 | [Skip the web and image jobs on documentation-only pull requests (#782)](782-ci-job-gating.md) | .github/AGENTS · Workflow rules |
 | [Require seven CI checks on `main`, tested against the latest `main` (#1182)](1182-required-checks.md) | .github/AGENTS · Workflow rules |
+| [The test projects are a fail-fast matrix, not one `dotnet test` (#775)](775-ci-test-matrix.md) | AGENTS · Build / test / run; .github/AGENTS · Workflow rules |
 | [Adopt a UI component library, and which one: MUI (#674)](674-ui-component-library.md) | `web/README.md` · Stack · and `specs/technical/tech_spec.md` §8.1 |
+| [Type dialog session helpers and retain the runtime default (#703)](703-dialog-session-scope-types.md) | `web/src/components/useDialogAction.ts` |
 | [Gate two C# style rules at build time (#985)](985-csharp-style-gate.md) | src/AGENTS · Application shape |
 | [Cross-module references are declared in the module ledger (#514, #842)](514-module-ledger.md) | src/AGENTS · Application shape |
 | [No persistence type crosses an Application seam (#514, #847)](847-seam-surface-guard.md) | src/AGENTS · Application shape |
@@ -109,7 +120,7 @@ record itself says which of the two linked kinds it is — an accepted-risk reco
 carries a `No incident` marker (e.g. #579), and an earned record's narrative
 names the shipped defect and the review round that found it.
 
-The last eight rows were added when `AGENTS.md` was compressed to one paragraph
+Eight rows were added when `AGENTS.md` was compressed to one paragraph
 per rule: #265, #264, #260, #318 and #267 had kept their rationale inline until
 then, and #510, #500 and #271/#338 had never had a record at all. #260's
 serving-only *scope* is still argued in the [#347 record](347-process-role.md),

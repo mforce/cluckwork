@@ -21,8 +21,9 @@ an accessibility fix on real assistive tech.
 ## What separates a runbook from a wiki page
 
 **The verification drill.** A procedure never executed against a real system is a
-hypothesis. Every runbook here ends with a drill — the steps to *prove* it works,
-safe on a scratch environment — and the date it was last run.
+hypothesis. Every runbook here has a drill or a verification section — the steps
+to *prove* it works, safe on a scratch environment — and a **Last drilled** line
+for the date it was last run.
 
 The failure this directory prevents is a confident procedure that references a
 flag renamed two releases ago, discovered at 03:00 by the one person who can fix

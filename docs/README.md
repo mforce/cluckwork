@@ -1,6 +1,6 @@
 # Documentation map
 
-Four kinds of document, four different questions.
+Six kinds of document, six different questions.
 
 | Directory | Answers | Audience |
 |---|---|---|

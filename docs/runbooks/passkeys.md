@@ -27,15 +27,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON "AspNetUserPasskeys", passkey_ceremonies
 
 ---
 
-## Release gate: keep passkeys off for now
-
-Keep `Passkeys:Origins` unset on every deployment until #1284, #1285 and #1443
-have all shipped (the maintainer's decision of 2026-11-18). Before that,
-passkeys only half-work: a user can register a passkey that does nothing at
-sign-in, or a passkey replaces the password at sign-in while step-up still
-accepts the password alone. No code enforces this gate; this runbook is where it
-is stated.
-
 ## How `Passkeys:Origins` works
 
 `Passkeys:Origins` lists the origins passkeys work at, for example
@@ -68,7 +59,7 @@ and passkeys are stored, every serving start logs one warning,
 start cannot read the count, for example because the database user may not read
 `AspNetUserPasskeys`, it logs an error instead and goes on starting; that start
 cannot tell you whether the warning applies. A pending migration, which leaves
-no table yet, logs nothing.
+no table yet, logs only a Debug line.
 
 ## Sign-in and its rate limit
 
@@ -120,8 +111,7 @@ passkey.
 ### 3. One user lost every passkey
 
 An Owner removes the user's passkeys with `DELETE /api/v1/users/{id}/passkeys`
-and a step-up grant; the Users page offers it as **Remove passkeys** once the
-screen ships. The user's
+and a step-up grant; the Users page offers it as **Remove passkeys**. The user's
 sessions and connected apps end, and their password works again. It works while
 passkeys are off. An Owner cannot remove their own passkeys this way: another
 Owner does it, or `recover-admin` does it for one Owner.

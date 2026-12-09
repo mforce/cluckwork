@@ -56,7 +56,7 @@ instead of the split development processes:
 
 ```bash
 cp deploy/.env.example deploy/.env
-# edit deploy/.env: set POSTGRES_PASSWORD and a JWT RSA keypair (Jwt__*KeyPem)
+# edit deploy/.env: set POSTGRES_PASSWORD, a JWT RSA keypair (Jwt__*KeyPem) and the Data Protection certificate pair (DataProtection__*Pem)
 
 docker compose -f deploy/docker-compose.yml up --build
 ```
@@ -121,7 +121,8 @@ and are refreshed with `npm run screenshots`.
 
 ## Architecture
 
-Multi-tenant from the root, so the system scales past a single farm:
+Multi-tenant from the root, so the system scales past a single farm. The spec's
+hierarchy ([§3.1](specs/product/specs.md#31-tenantaccount-hierarchy)):
 
 ```mermaid
 flowchart TD
@@ -131,9 +132,14 @@ flowchart TD
     H --> K["Flocks<br/><i>any species / production purpose</i>"]
 ```
 
-Flock classification is extensible: `species` (chicken, duck, quail…),
+In the spec, flock classification is extensible: `species` (chicken, duck, quail…),
 `production_purpose` (layer, broiler, pullet, breeder…), and `production_model`
 (egg, meat, raising, breeding, mixed).
+
+So far, each farm is built as one account, which holds its timezone, locale and
+currency, its users and its flocks. Farms and houses have no table of their own;
+a flock carries a farm id and a house id. The classification fields above are
+not built.
 
 Dependencies point inward: `Api` → `Application`/`Infrastructure` → `Domain`,
 and `Domain` depends on nothing. Tenant isolation is enforced in the data layer
@@ -150,8 +156,8 @@ technical specification. It covers the data model, business rules, transaction
 boundaries, KPI formulas, and the **phase plan (Phase 1.0 MVP through Phase 5)**.
 New to the domain? Start with the [glossary](specs/product/GLOSSARY.md).
 
-Phase 1.0 (MVP) and Phase 1.1 (operational fill) are shipped; **Phase 1.5** is
-current. Work is tracked as GitHub issues (epics + slices).
+Phase 1.0 (MVP) and Phase 1.1 (operational fill) are shipped. Work is tracked as
+GitHub issues (epics + slices).
 
 ## Contributing
 
