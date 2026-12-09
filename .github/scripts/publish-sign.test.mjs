@@ -1,0 +1,382 @@
+// Self-tests for ci.yml's `publish` cosign signing step (#1562).
+// Run with `node --test .github/scripts/publish-sign.test.mjs`.
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+import { extractStepRunScript, extractSteps, splitWorkflowJobs, stripYamlComment } from "./workflow-yaml.mjs";
+
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const VALID_IMAGE = "ghcr.io/mforce/cluckwork";
+const VALID_DIGEST = `sha256:${"a".repeat(64)}`;
+const VALID_SHA = "11b4f5f44e2f83b77d1757b82527640dc1666436";
+const PINNED_COSIGN_VERSION = "v3.1.6";
+const PINNED_COSIGN_SHA256 = "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6";
+
+function loadPublishJob() {
+  const raw = readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8");
+  const { jobs, rawJobs } = splitWorkflowJobs(raw, { minJobs: 6, label: "ci.yml" });
+  const publishLines = jobs.get("publish");
+  const publishRawLines = rawJobs.get("publish");
+  assert.ok(publishLines && publishRawLines, "publish job missing from ci.yml");
+  const steps = extractSteps(publishRawLines, { preserveBlank: true });
+  assert.ok(steps.length >= 8, `expected at least 8 steps in publish, found ${steps.length}`);
+  return { publishLines, steps };
+}
+
+function stepName(stepLines) {
+  const nameLine = stepLines.find((l) => /^\s*-\s+name:\s*/.test(stripYamlComment(l)));
+  return nameLine ? stripYamlComment(nameLine).replace(/^\s*-\s+name:\s*/, "").trim() : "";
+}
+
+function loadSignStep() {
+  const { steps } = loadPublishJob();
+  const signSteps = steps.filter((s) => stepName(s) === "Sign the published image with cosign");
+  assert.equal(signSteps.length, 1, "expected exactly one Sign the published image with cosign step");
+  return signSteps[0];
+}
+
+function runSignStep(t, scenario = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "publish-sign-step-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binDir = join(dir, "bin");
+  const runnerTemp = join(dir, "runner-temp");
+  const summaryPath = join(dir, "step-summary.md");
+  const logPath = join(dir, "log.ndjson");
+  const statePath = join(dir, "state.json");
+  const curlImpl = join(dir, "curl-stub.mjs");
+  const sha256Impl = join(dir, "sha256sum-stub.mjs");
+  const cosignImpl = join(dir, "cosign-stub.mjs");
+
+  mkdirSync(binDir);
+  mkdirSync(runnerTemp);
+  writeFileSync(summaryPath, "");
+  writeFileSync(logPath, "");
+  writeFileSync(
+    statePath,
+    JSON.stringify({
+      curlExitCode: scenario.curlExitCode ?? 0,
+      sha256ExitCode: scenario.sha256ExitCode ?? 0,
+      signingConfigExitCode: scenario.signingConfigExitCode ?? 0,
+      signExitCode: scenario.signExitCode ?? 0,
+      cosignImpl,
+    }),
+  );
+
+  // Stub cosign binary written by the curl stub to $RUNNER_TEMP/cosign.
+  writeFileSync(
+    cosignImpl,
+    `
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
+const log = (entry) => appendFileSync(process.env.STUB_LOG, JSON.stringify(entry) + "\\n");
+const args = process.argv.slice(2);
+
+if (args[0] === "signing-config" && args[1] === "create") {
+  const outIdx = args.indexOf("--out");
+  const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
+  log({ cmd: "cosign-signing-config", args, outPath });
+  if (state.signingConfigExitCode !== 0) process.exit(state.signingConfigExitCode);
+  writeFileSync(outPath, JSON.stringify({
+    mediaType: "application/vnd.dev.sigstore.signingconfig.v0.2+json",
+    rekorTlogConfig: {},
+    tsaConfig: {},
+  }) + "\\n");
+  process.exit(0);
+}
+
+if (args[0] === "sign") {
+  const cfgIdx = args.indexOf("--signing-config");
+  const cfgContent = cfgIdx >= 0 ? readFileSync(args[cfgIdx + 1], "utf8") : null;
+  log({
+    cmd: "cosign-sign",
+    args,
+    hasPrivateKeyEnv: Boolean(process.env.COSIGN_PRIVATE_KEY),
+    hasPasswordEnv: Object.prototype.hasOwnProperty.call(process.env, "COSIGN_PASSWORD"),
+    passwordValue: process.env.COSIGN_PASSWORD ?? null,
+    signingConfig: cfgContent ? JSON.parse(cfgContent) : null,
+  });
+  process.exit(state.signExitCode);
+}
+
+process.stderr.write("unexpected cosign invocation: " + args.join(" ") + "\\n");
+process.exit(1);
+`,
+  );
+
+  writeFileSync(
+    curlImpl,
+    `
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
+const args = process.argv.slice(2);
+const outIdx = args.indexOf("-o");
+const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
+const url = args.find((a) => a.startsWith("https://")) ?? "";
+appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "curl", url, outPath, args }) + "\\n");
+if (state.curlExitCode !== 0) process.exit(state.curlExitCode);
+writeFileSync(outPath, "#!/bin/sh\\nexec \\"" + process.execPath + "\\" \\"" + state.cosignImpl + "\\" \\"$@\\"\\n");
+process.exit(0);
+`,
+  );
+
+  writeFileSync(
+    sha256Impl,
+    `
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
+const stdin = readFileSync(0, "utf8");
+const args = process.argv.slice(2);
+const match = /^([0-9a-f]{64})  (.+)$/.exec(stdin.trim());
+const targetExists = match ? existsSync(match[2]) : false;
+appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "sha256sum", args, stdin: stdin.trim(), targetExists }) + "\\n");
+if (!match || !targetExists) process.exit(1);
+process.exit(state.sha256ExitCode);
+`,
+  );
+
+  for (const [name, target] of [
+    ["curl", curlImpl],
+    ["sha256sum", sha256Impl],
+  ]) {
+    const wrapper = join(binDir, name);
+    writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${target}" "$@"\n`);
+    chmodSync(wrapper, 0o755);
+  }
+
+  const script = extractStepRunScript(loadSignStep());
+  const stepEnv = {
+    ...process.env,
+    PATH: `${binDir}:${process.env.PATH}`,
+    COSIGN_PRIVATE_KEY: scenario.privateKey ?? "stub-ephemeral-value",
+    COSIGN_PASSWORD: scenario.password ?? "",
+    DIGEST: scenario.digest ?? VALID_DIGEST,
+    COMMIT_SHA: scenario.commitSha ?? VALID_SHA,
+    SOURCE_REF: scenario.sourceRef ?? "refs/heads/main",
+    RUNNER_TEMP: runnerTemp,
+    GITHUB_STEP_SUMMARY: summaryPath,
+    STUB_STATE: statePath,
+    STUB_LOG: logPath,
+  };
+  stepEnv.IMAGE = scenario.image ?? VALID_IMAGE;
+  const res = spawnSync("bash", ["-c", script], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    env: stepEnv,
+  });
+
+  const events = readFileSync(logPath, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+
+  return {
+    status: res.status,
+    stdout: res.stdout,
+    stderr: res.stderr,
+    events,
+    summary: readFileSync(summaryPath, "utf8"),
+    remainingTempFiles: readdirSync(runnerTemp),
+    cosignBinPath: join(runnerTemp, "cosign"),
+    signingConfigPath: join(runnerTemp, "cosign-signing-config.json"),
+  };
+}
+
+test("ci.yml publish job pins exact permissions, per-line environments, step order, and step wiring", () => {
+  const { publishLines, steps } = loadPublishJob();
+
+  // Exact permissions: signing with a key pair adds no token permission.
+  const permsIdx = publishLines.findIndex((line) => /^    permissions:\s*$/.test(line));
+  assert.ok(permsIdx >= 0, "publish job missing permissions block");
+  const permEntries = [];
+  for (let i = permsIdx + 1; i < publishLines.length; i++) {
+    const line = publishLines[i];
+    if (/^    \S/.test(line)) break;
+    const m = /^      ([a-z-]+):\s*(\S+)/.exec(line);
+    if (m) permEntries.push(`${m[1]}:${m[2]}`);
+  }
+  assert.deepEqual(permEntries.sort(), [
+    "attestations:write",
+    "contents:read",
+    "id-token:write",
+    "packages:write",
+  ]);
+
+  // Dynamic environment with deployment: false maps main -> cosign-main, release lines -> cosign-release.
+  const envIdx = publishLines.findIndex((line) => /^    environment:\s*$/.test(line));
+  assert.ok(envIdx >= 0, "publish job missing environment block");
+  const envEntries = {};
+  for (let i = envIdx + 1; i < publishLines.length; i++) {
+    const line = publishLines[i];
+    if (/^    \S/.test(line)) break;
+    const m = /^      ([a-z-]+):\s*(.+)$/.exec(line);
+    if (m) envEntries[m[1]] = m[2].trim();
+  }
+  assert.equal(
+    envEntries.name,
+    "${{ github.ref == 'refs/heads/main' && 'cosign-main' || 'cosign-release' }}",
+  );
+  assert.equal(envEntries.deployment, "false");
+
+  // publish.if must not admit pull_request and must exclude release-branch creation pushes.
+  const ifIdx = publishLines.findIndex((line) => /^    if:\s*/.test(line));
+  assert.ok(ifIdx >= 0, "publish job missing if condition");
+  const ifLines = [publishLines[ifIdx]];
+  for (let i = ifIdx + 1; i < publishLines.length; i++) {
+    if (/^    \S/.test(publishLines[i])) break;
+    ifLines.push(publishLines[i]);
+  }
+  const ifExpr = ifLines.join("\n");
+  assert.doesNotMatch(ifExpr, /pull_request/);
+  assert.match(ifExpr, /!github\.event\.created/);
+
+  // Step order: Attest < Sign < Record published digest < Log out of GHCR.
+  const names = steps.map(stepName);
+  const attestIdx = names.indexOf("Attest the published image's build provenance");
+  const signIdx = names.indexOf("Sign the published image with cosign");
+  const recordIdx = names.indexOf("Record the published digest");
+  const logoutIdx = names.indexOf("Log out of GHCR");
+  assert.ok(attestIdx >= 0, "missing attest step");
+  assert.ok(signIdx >= 0, "missing cosign sign step");
+  assert.ok(recordIdx >= 0, "missing record digest step");
+  assert.ok(logoutIdx >= 0, "missing GHCR logout step");
+  assert.ok(attestIdx < signIdx, "sign step must run after attest step");
+  assert.ok(signIdx < recordIdx, "sign step must run before digest artifact upload");
+  assert.ok(recordIdx < logoutIdx, "logout step must stay last");
+
+  // Sign step must not mask failures with continue-on-error and must wire github.sha/github.ref.
+  const signStepText = steps[signIdx].map(stripYamlComment).join("\n");
+  assert.doesNotMatch(signStepText, /continue-on-error:\s*true/);
+  assert.match(signStepText, /COSIGN_PRIVATE_KEY:\s*\$\{\{\s*secrets\.COSIGN_PRIVATE_KEY\s*\}\}/);
+  assert.match(signStepText, /COSIGN_PASSWORD:\s*\$\{\{\s*secrets\.COSIGN_PASSWORD\s*\}\}/);
+  assert.match(signStepText, /IMAGE:\s*\$\{\{\s*steps\.publish\.outputs\.image\s*\}\}/);
+  assert.match(signStepText, /DIGEST:\s*\$\{\{\s*steps\.publish\.outputs\.digest\s*\}\}/);
+  assert.match(signStepText, /COMMIT_SHA:\s*\$\{\{\s*github\.sha\s*\}\}/);
+  assert.match(signStepText, /SOURCE_REF:\s*\$\{\{\s*github\.ref\s*\}\}/);
+  assert.match(signStepText, new RegExp(`cosign_version="${PINNED_COSIGN_VERSION}"`));
+  assert.match(signStepText, new RegExp(`cosign_sha256="${PINNED_COSIGN_SHA256}"`));
+});
+
+test("ci-scripts-tests.yml triggers on ci.yml for pull_request and push and runs publish-sign.test.mjs", () => {
+  const raw = readFileSync(new URL("../workflows/ci-scripts-tests.yml", import.meta.url), "utf8");
+  const pathBlocks = [...raw.matchAll(/^    paths:\r?\n((?:      - .+\r?\n)+)/gm)];
+  assert.equal(pathBlocks.length, 2, `expected 2 paths blocks in ci-scripts-tests.yml, found ${pathBlocks.length}`);
+  for (const block of pathBlocks) {
+    assert.match(block[1], /^\s+-\s+"\.github\/workflows\/ci\.yml"$/m);
+    assert.match(block[1], /^\s+-\s+"\.github\/scripts\/\*\*"$/m);
+  }
+  assert.match(raw, /node --test \.github\/scripts\/publish-sign\.test\.mjs/);
+});
+
+test("sign step skips with a visible warning and runs neither curl nor cosign when COSIGN_PRIVATE_KEY is empty", (t) => {
+  for (const [sourceRef, expectedEnv] of [
+    ["refs/heads/main", "cosign-main"],
+    ["refs/heads/release/v1.0.x", "cosign-release"],
+  ]) {
+    const res = runSignStep(t, { privateKey: "", sourceRef });
+    assert.equal(res.status, 0, `${sourceRef}: ${res.stderr}`);
+    assert.equal(res.events.length, 0, `${sourceRef} should not invoke curl, sha256sum or cosign`);
+    assert.match(res.stdout, new RegExp(`::warning::.*${expectedEnv}`), sourceRef);
+    assert.match(res.summary, new RegExp(expectedEnv), sourceRef);
+  }
+});
+
+test("sign step downloads pinned cosign, checks SHA-256, creates an empty signing config, signs by digest with commit and ref, and cleans temp files", (t) => {
+  for (const [sourceRef, password] of [
+    ["refs/heads/main", "stub-passphrase"],
+    ["refs/heads/release/v1.0.x", ""],
+  ]) {
+    const res = runSignStep(t, { sourceRef, password });
+    assert.equal(res.status, 0, `${sourceRef}: ${res.stderr}`);
+
+    assert.deepEqual(
+      res.events.map((e) => e.cmd),
+      ["curl", "sha256sum", "cosign-signing-config", "cosign-sign"],
+      sourceRef,
+    );
+
+    const [curlEvt, shaEvt, cfgEvt, signEvt] = res.events;
+    assert.equal(
+      curlEvt.url,
+      `https://github.com/sigstore/cosign/releases/download/${PINNED_COSIGN_VERSION}/cosign-linux-amd64`,
+    );
+    assert.equal(curlEvt.outPath, res.cosignBinPath);
+    assert.equal(shaEvt.stdin, `${PINNED_COSIGN_SHA256}  ${res.cosignBinPath}`);
+    assert.equal(shaEvt.targetExists, true);
+    assert.deepEqual(shaEvt.args, ["-c", "-"]);
+
+    assert.equal(cfgEvt.outPath, res.signingConfigPath);
+    assert.deepEqual(signEvt.signingConfig, {
+      mediaType: "application/vnd.dev.sigstore.signingconfig.v0.2+json",
+      rekorTlogConfig: {},
+      tsaConfig: {},
+    });
+    assert.deepEqual(signEvt.args, [
+      "sign",
+      "--key",
+      "env://COSIGN_PRIVATE_KEY",
+      "--signing-config",
+      res.signingConfigPath,
+      "--yes",
+      "-a",
+      `commit=${VALID_SHA}`,
+      "-a",
+      `ref=${sourceRef}`,
+      `${VALID_IMAGE}@${VALID_DIGEST}`,
+    ]);
+    assert.equal(signEvt.hasPrivateKeyEnv, true);
+    assert.equal(signEvt.hasPasswordEnv, true);
+    assert.equal(signEvt.passwordValue, password);
+    assert.equal(existsSync(res.cosignBinPath), false, "cosign binary must be removed on exit");
+    assert.equal(existsSync(res.signingConfigPath), false, "signing config must be removed on exit");
+    assert.deepEqual(res.remainingTempFiles, []);
+  }
+});
+
+test("sign step fails closed before downloading or signing on malformed image, digest, commit sha, or untrusted ref", (t) => {
+  const cases = [
+    ["empty image", { image: "" }],
+    ["tagged image name", { image: `${VALID_IMAGE}:latest` }],
+    ["digest in image name", { image: `${VALID_IMAGE}@${VALID_DIGEST}` }],
+    ["empty digest", { digest: "" }],
+    ["tag instead of digest", { digest: "sha-123456" }],
+    ["short digest", { digest: "sha256:abcd" }],
+    ["short commit sha", { commitSha: "11b4f5f4" }],
+    ["feature branch ref", { sourceRef: "refs/heads/feat/x" }],
+    ["non-numeric release ref", { sourceRef: "refs/heads/release/vfoo.bar.x" }],
+    ["bare branch name without refs/heads/", { sourceRef: "main" }],
+  ];
+
+  for (const [label, scenario] of cases) {
+    const res = runSignStep(t, scenario);
+    assert.notEqual(res.status, 0, label);
+    assert.equal(res.events.length, 0, `${label} must fail before downloading cosign`);
+    assert.match(res.stdout, /^::error::/m, label);
+  }
+});
+
+test("sign step fails closed on curl failure, SHA-256 mismatch, signing-config error, and cosign sign error", (t) => {
+  const curlFail = runSignStep(t, { curlExitCode: 22 });
+  assert.notEqual(curlFail.status, 0);
+  assert.deepEqual(curlFail.events.map((e) => e.cmd), ["curl"]);
+
+  const shaFail = runSignStep(t, { sha256ExitCode: 1 });
+  assert.notEqual(shaFail.status, 0);
+  assert.deepEqual(shaFail.events.map((e) => e.cmd), ["curl", "sha256sum"]);
+  assert.deepEqual(shaFail.remainingTempFiles, []);
+
+  const cfgFail = runSignStep(t, { signingConfigExitCode: 1 });
+  assert.notEqual(cfgFail.status, 0);
+  assert.deepEqual(cfgFail.events.map((e) => e.cmd), ["curl", "sha256sum", "cosign-signing-config"]);
+  assert.deepEqual(cfgFail.remainingTempFiles, []);
+
+  const signFail = runSignStep(t, { signExitCode: 1 });
+  assert.notEqual(signFail.status, 0);
+  assert.deepEqual(signFail.events.map((e) => e.cmd), ["curl", "sha256sum", "cosign-signing-config", "cosign-sign"]);
+  assert.deepEqual(signFail.remainingTempFiles, []);
+});

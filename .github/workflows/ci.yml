@@ -980,6 +980,16 @@ jobs:
         || (startsWith(github.ref, 'refs/heads/release/v') && endsWith(github.ref, '.x')
           && !github.event.created)))
       || github.event_name == 'workflow_dispatch'
+    # Separate signing keys per branch line (#1562): `cosign-main` admits only
+    # `main` and `cosign-release` admits only `release/v*.*.x`. `deployment:
+    # false` enforces each environment's branch policy without creating a
+    # deployment record, the same pattern `app-token` uses (#1131). Setting an
+    # environment changes the OIDC `sub` claim, not `job_workflow_ref`, `ref`,
+    # `sha` or `repository`, so `actions/attest-build-provenance` and
+    # `gh attestation verify` are unaffected.
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'cosign-main' || 'cosign-release' }}
+      deployment: false
     permissions:
       # Job-level permissions REPLACE the workflow-level `contents: read`.
       contents: read
@@ -1233,6 +1243,84 @@ jobs:
           subject-name: ${{ steps.publish.outputs.image }}
           subject-digest: ${{ steps.publish.outputs.digest }}
           push-to-registry: true
+
+      # Sign the pushed index digest with the branch line's cosign key (#1562).
+      # Placed after the attestation and before the digest artifact upload so a
+      # signing failure leaves no `published-digest-<sha>` artifact for this run.
+      # `COMMIT_SHA` is `github.sha` (not `steps.target.outputs.sha`) so the
+      # signed `commit` annotation always names the same commit as the
+      # attestation on the same run (#1564).
+      #
+      # While slice 1 rolls out (before the signing secrets are populated), an
+      # absent `COSIGN_PRIVATE_KEY` skips signing with a visible warning so
+      # releases are not blocked and no unsigned image is made to look signed.
+      # Once a key is present, any validation, download, checksum or signing
+      # error fails closed.
+      - name: Sign the published image with cosign
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          IMAGE: ${{ steps.publish.outputs.image }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+          COMMIT_SHA: ${{ github.sha }}
+          SOURCE_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "$COSIGN_PRIVATE_KEY" ]; then
+            env_name="cosign-release"
+            if [ "$SOURCE_REF" = "refs/heads/main" ]; then
+              env_name="cosign-main"
+            fi
+            echo "::warning::COSIGN_PRIVATE_KEY is not configured in environment '$env_name' — skipping cosign signing for $IMAGE@$DIGEST"
+            echo "Cosign signing skipped (\`COSIGN_PRIVATE_KEY\` absent in \`$env_name\`)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if ! [[ $IMAGE =~ ^[a-z0-9.-]+(/[a-z0-9._-]+)+$ ]]; then
+            echo "::error::'${IMAGE:-(empty)}' is not a valid image name — refusing to sign"
+            exit 1
+          fi
+          if ! [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::'${DIGEST:-(empty)}' is not a sha256 image digest — refusing to sign"
+            exit 1
+          fi
+          if ! [[ $COMMIT_SHA =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::'${COMMIT_SHA:-(empty)}' is not a 40-hex commit sha — refusing to sign"
+            exit 1
+          fi
+          if ! [[ $SOURCE_REF =~ ^refs/heads/(main|release/v[0-9]+\.[0-9]+\.x)$ ]]; then
+            echo "::error::'${SOURCE_REF:-(empty)}' is not refs/heads/main or a release/vX.Y.x ref — refusing to sign"
+            exit 1
+          fi
+
+          # Pinned cosign binary (amd64 runner). To bump, update BOTH the tag and
+          # the SHA-256 from `cosign_checksums.txt` on the matching GitHub release:
+          #   https://github.com/sigstore/cosign/releases/tag/<version>
+          cosign_version="v3.1.6"
+          cosign_sha256="318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
+
+          cosign_bin="$RUNNER_TEMP/cosign"
+          signing_config="$RUNNER_TEMP/cosign-signing-config.json"
+          trap 'rm -f "$cosign_bin" "$signing_config"' EXIT
+
+          curl --retry 5 --retry-delay 5 --retry-all-errors --retry-max-time 60 -fsSL \
+            "https://github.com/sigstore/cosign/releases/download/${cosign_version}/cosign-linux-amd64" \
+            -o "$cosign_bin"
+          printf '%s  %s\n' "$cosign_sha256" "$cosign_bin" | sha256sum -c -
+          chmod +x "$cosign_bin"
+
+          # Empty signing config (no Rekor, no Fulcio, no TSA): signs in cosign
+          # v3's default Sigstore bundle format as an OCI 1.1 referrer without
+          # uploading to a public transparency log or contacting Sigstore TUF.
+          "$cosign_bin" signing-config create --out "$signing_config"
+
+          "$cosign_bin" sign \
+            --key env://COSIGN_PRIVATE_KEY \
+            --signing-config "$signing_config" \
+            --yes \
+            -a "commit=$COMMIT_SHA" \
+            -a "ref=$SOURCE_REF" \
+            "$IMAGE@$DIGEST"
 
       # The release workflow reads this to learn which digest CI actually
       # published for this commit, instead of trusting whatever the registry tag
