@@ -1165,30 +1165,22 @@ jobs:
       # `--signer-workflow` is part of the documented command and not optional.
       #
       # Repair caveat: on a `workflow_dispatch` this job builds `inputs.sha`,
-      # but GITHUB_SHA is the tip of the dispatched REF, and the provenance
-      # predicate is built from the OIDC token's ref/sha. So a repaired image's
-      # attestation names the branch tip as its source commit, not `inputs.sha`.
-      # Both promotion (`--source-digest` and artifact-origin checks, #1531) and
-      # deploy verify that the attested source commit equals the release commit,
-      # so a repair dispatch is promotable and deployable only while the
-      # dispatched branch's tip is still `inputs.sha`. Once a later commit lands
-      # on that branch, cut a new release instead. `image.json.commit` is
-      # the commit PROMOTION SELECTED. Usually that is the release's own
-      # `target_commitish`; when that records a branch name instead of a sha,
-      # promotion falls back to a supplied one — release-please's own output on
-      # a normal push, an operator's input only on a manual release repair, and
-      # release-please.yml says outright it cannot be cross-checked either way.
-      # Do not read it as "the commit the release was cut from" without that
-      # distinction.
+      # while GITHUB_SHA is the tip of the dispatched REF and the OIDC
+      # provenance predicate records that ref and sha. See `.github/AGENTS.md`
+      # ("Releases and image publishing") and `docs/releasing.md` ("When a
+      # release goes wrong") for the resulting repair-dispatch limit and known
+      # gaps. `image.json.commit` is the commit PROMOTION SELECTED. Usually
+      # that is the release's own `target_commitish`; when that records a branch
+      # name instead of a sha, promotion falls back to a supplied one —
+      # release-please's own output on a normal push, an operator's input only
+      # on a manual release repair, and release-please.yml says outright it
+      # cannot be cross-checked either way. Do not read it as "the commit the
+      # release was cut from" without that distinction.
       #
-      # This is also why the verify command pins `--source-ref`: to
-      # `refs/heads/main`, or for a hotfix to the ruleset-guarded
-      # `release/vX.Y.x` branch release-please.yml derives from the tag.
-      # `--signer-workflow` pins only the workflow's PATH, so without the ref a
-      # ci.yml edited on a branch and dispatched from there would still produce
-      # a promotable attestation. A repair dispatch must therefore run FROM the
-      # branch the commit was merged into while that branch's tip is still the
-      # release commit.
+      # `--source-ref` pins the workflow ref alongside `--signer-workflow`
+      # (path-only) and `--source-digest` (source commit). See
+      # `.github/AGENTS.md` for the canonical boundary and `docs/releasing.md`
+      # for the deploy verification command.
       #
       # All four flags are load-bearing and none is the default:
       #   --bundle-from-oci   without it `gh` fetches the bundle from the GITHUB
@@ -1211,15 +1203,12 @@ jobs:
       # this repo, not that it needs no credentials.
       #
       # Placed BEFORE the digest artifact deliberately, so a failed attestation
-      # in THIS run leaves no artifact behind. Be precise about how far that
-      # goes: it is a within-a-run property only. Promotion walks every page of
-      # artifacts of that NAME and accepts the first unexpired match from this
-      # repo's `.github/workflows/ci.yml` on the derived ref at `RELEASE_SHA`
-      # (`push` or `workflow_dispatch`, #1531), so an artifact from an earlier
-      # trusted CI run of the same commit could still satisfy it. Release-level
-      # fail-closed comes from `release-please.yml` VERIFYING the attestation
-      # before it retags — not from this ordering. Both are wanted; do not let
-      # the ordering stand in for the check.
+      # in THIS run leaves no artifact behind. That ordering is a within-a-run
+      # property only: an earlier trusted CI run of the same commit could still
+      # satisfy promotion's lookup (see `.github/AGENTS.md`), so release-level
+      # fail-closed still comes from `release-please.yml` verifying the
+      # attestation before it retags. Keep both; do not let ordering stand in
+      # for verification.
       #
       # And be clear what that is fail-closed AGAINST. Short version: a
       # credential that can push to GHCR cannot mint a valid attestation, so
@@ -1248,13 +1237,10 @@ jobs:
       # The release workflow reads this to learn which digest CI actually
       # published for this commit, instead of trusting whatever the registry tag
       # resolves to at promotion time.
-      # Named by COMMIT, not just "published-digest", so the release workflow
-      # can query the artifacts API by name (`?name=…`) and then filter the
-      # producing run to this repo's `.github/workflows/ci.yml` on the derived
-      # source ref at `head_sha == RELEASE_SHA` (#1531). That matches a repair
-      # dispatch only while the dispatched branch's tip is still the release
-      # commit; once a later commit lands, a repair dispatch attests that newer
-      # tip and both promotion and deploy refuse it (see the repair caveat above).
+      # Named by COMMIT, not just "published-digest", so `release-please.yml`
+      # can query the artifacts API by name (`?name=…`) and filter the
+      # producing run through `release-line.mjs` (#1531). Canonical origin rules
+      # and repair limits live in `.github/AGENTS.md` and `docs/releasing.md`.
       - name: Record the published digest
         uses: actions/upload-artifact@v7
         with:

@@ -388,15 +388,11 @@ jobs:
           # run's artifact closes the window entirely: it is bound to the run
           # that built and boot-tested those bytes.
           #
-          # Found by ARTIFACT NAME with pagination across every page, then
-          # filtered through `release-line.mjs` so only an unexpired artifact
-          # produced by THIS repository's `.github/workflows/ci.yml` on
-          # `$SOURCE_REF` via `push` or `workflow_dispatch` at `head_sha ==
-          # $RELEASE_SHA` is accepted (#1531). Untrusted artifacts (e.g. from a
-          # fork PR or another workflow) are skipped rather than blocking a
-          # real release, and a repair dispatch whose branch tip moved past
-          # `$RELEASE_SHA` is refused because its attestation names that tip
-          # and the deploy side refuses it.
+          # Found by artifact name across all pages, then filtered by
+          # `release-line.mjs` so untrusted artifacts are skipped rather than
+          # blocking promotion (#1531). Canonical origin rules and repair limits:
+          # `.github/AGENTS.md` ("Releases and image publishing") and
+          # `docs/releasing.md` ("When a release goes wrong").
           #
           # The artifact only exists if the publish job ran, and publish requires
           # tests, build-and-test, web and image to have succeeded — so its existence is
@@ -466,7 +462,7 @@ jobs:
           if [ -z "$run_id" ]; then
             [ -n "$last_refusal" ] && echo "::error::refused artifacts for $artifact: $last_refusal"
             echo "::error::no CI-recorded digest for $RELEASE_SHA — refusing to promote a version with nothing verified behind it."
-            echo "::error::If that commit's CI run was skipped (a '[skip ci]' anywhere in its message does this), dispatch the CI workflow from ${SOURCE_REF#refs/heads/} for the exact sha while that branch tip is still $RELEASE_SHA; once another commit has merged onto the branch, cut a new release instead."
+            echo "::error::If that commit's CI run was skipped (a '[skip ci]' anywhere in its message does this), dispatch CI from ${SOURCE_REF#refs/heads/} for $RELEASE_SHA before another commit lands on that branch (or re-run failed jobs of its existing CI run). See docs/releasing.md#when-a-release-goes-wrong."
             exit 1
           fi
           echo "CI run $run_id recorded a digest for $RELEASE_SHA"
@@ -511,15 +507,9 @@ jobs:
           # a path-only check. Pinning the derived ref (main, or the ruled
           # release/ branch above) means only the definition actually on that
           # branch can produce a promotable attestation.
-          # `--source-digest` pins the attestation's source commit to
-          # `$RELEASE_SHA`, matching the deploy side and blocking older attested
-          # digests from substituting for this release (#1531).
-          #
-          # Consequence for the repair path: a CI repair dispatch must run from
-          # that same branch while its tip is still `$RELEASE_SHA`. Once a later
-          # commit merges onto the branch, a repair dispatch attests that newer
-          # tip and both promotion and deploy refuse it — cut a new release
-          # instead.
+          # `--source-digest` pins the attested source commit to `$RELEASE_SHA`
+          # (#1531). Repair-dispatch limits and known gaps: `docs/releasing.md`
+          # ("When a release goes wrong").
           if ! gh attestation verify "oci://$image@$digest" \
             --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
@@ -527,7 +517,7 @@ jobs:
             --source-digest "$RELEASE_SHA" \
             --bundle-from-oci; then
             echo "::error::no valid CI provenance from $SOURCE_REF at $RELEASE_SHA for $image@$digest — refusing to promote bytes whose origin cannot be established"
-            echo "::error::(if this was a CI repair dispatch, it must run from ${SOURCE_REF#refs/heads/} while that branch tip is still $RELEASE_SHA)"
+            echo "::error::(if this was a CI repair dispatch, it must run from ${SOURCE_REF#refs/heads/} before another commit lands on that branch — see docs/releasing.md#when-a-release-goes-wrong)"
             exit 1
           fi
 

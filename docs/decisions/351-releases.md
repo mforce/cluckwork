@@ -101,10 +101,10 @@ Two stages, deliberately separate: **CI publishes, the release PR versions.**
      and the only clue is the error at promote time. That strictness is the
      point (see the provenance bullet below); just don't trip over it mid-incident.
      *(Amended 2026-12-09: promotion and deploy verification also require the
-     attested source commit to equal the release commit, so a repair dispatch is
-     promotable only while the dispatched branch's tip is still that commit;
-     after later merges, cut a new release — see the
-     [2026-12-09 amendment](#amendment-2026-12-09-artifact-origin-filtering-and---source-digest-1531).)*
+     attested source commit to equal the release commit, so a repair dispatch
+     works only before the next merge lands on that branch — see the
+     [2026-12-09 amendment](#amendment-2026-12-09-artifact-origin-filtering-and---source-digest-1531)
+     and [`docs/releasing.md`](../releasing.md#when-a-release-goes-wrong).)*
   2. Then dispatch **Release** with the tag (and the exact sha if the release's
      `target_commitish` is a branch name rather than a commit) to promote and
      publish the draft. It refuses a tag whose release is **already published** —
@@ -655,8 +655,9 @@ release-please-action v5.0.0's `package-lock.json` pins release-please
 - Pinning `--source-digest` to the release commit: a repair dispatch attests
   the branch tip rather than the commit it built, so the pin would reject
   legitimate repairs. *(Reversed in the [2026-12-09 amendment](#amendment-2026-12-09-artifact-origin-filtering-and---source-digest-1531):
-  the deploy side already requires `sourceRepositoryDigest` to equal the release
-  commit, so a behind-tip repair never deployed.)*
+  the verification that the separate deployment repo runs before deploying an
+  image already requires `sourceRepositoryDigest` to equal the release commit,
+  so a behind-tip repair never deployed.)*
 - One ruleset with an admin bypass: it would let admins push to a release
   branch directly.
 - Keeping the damped commit-type mapping, which made `main` and a hotfix line
@@ -798,9 +799,17 @@ verify that older attestation and move `:vX.Y.Z` onto the older image.
   the branch already failed that deploy check. Requiring
   `head_sha === RELEASE_SHA` for both `push` and `workflow_dispatch` and
   pinning `--source-digest "$RELEASE_SHA"` keeps promotion and deploy
-  consistent: a repair dispatch works while the branch tip is still the release
-  commit, and once another commit lands on the branch the answer is a new
-  release.
+  consistent: a repair dispatch works only before the next merge lands on that
+  branch. Within GitHub's 30-day re-run window, re-running the failed jobs of
+  the release commit's own CI run still works after later merges, because a
+  re-run keeps the original `GITHUB_SHA` and `GITHUB_REF`.
+- **Known limit — abandoned draft after a later merge.** Once another commit
+  has landed on that branch and no CI run for the release commit can be re-run
+  (such as a `[skip ci]` commit that never created a run), there is no
+  supported recovery yet: promotion refuses a late repair dispatch, and the
+  unpublished draft remains in place and causes `groom`'s boundary guard to
+  block the next release PR. Leaving the draft guard intact and documenting
+  the limit plainly is deliberate; recovery is deferred to a follow-up issue.
 - **Guard wiring.** `.github/scripts/release-line.test.mjs` covers the pure
   selection logic, CLI exit contracts, pagination across 100 planted artifacts,
   execution tests of the extracted `promote` step shell against stubbed `gh`,

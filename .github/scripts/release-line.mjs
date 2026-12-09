@@ -213,25 +213,6 @@ function checkRunValidated(artifact, run, runId, v) {
   return { ok: true, artifactId: artifact.id, runId: run.id };
 }
 
-// Artifact-list precheck, run before fetching `/actions/runs/{id}` so planted
-// fork or wrong-branch artifacts never trigger per-run API calls.
-export function precheckDigestArtifact(artifact, ctx) {
-  const v = validateArtifactContext(ctx ?? {});
-  return v.ok ? precheckValidated(artifact, v) : v;
-}
-
-// Full origin check over both the artifact record and its fetched workflow run.
-// `head_sha === releaseSha` holds for both `push` and `workflow_dispatch`: a
-// repair dispatch whose branch tip moved past `releaseSha` attests that tip
-// rather than `releaseSha`, which the deploy side refuses.
-export function checkDigestArtifact({ artifact, run, releaseSha, sourceRef, repo, repoId }) {
-  const v = validateArtifactContext({ releaseSha, sourceRef, repo, repoId });
-  if (!v.ok) return v;
-  const pre = precheckValidated(artifact, v);
-  if (!pre.ok) return { ok: false, reason: pre.reason };
-  return checkRunValidated(artifact, run, pre.runId, v);
-}
-
 export function candidateRunIds({ pages, releaseSha, sourceRef, repo, repoId }) {
   const v = validateArtifactContext({ releaseSha, sourceRef, repo, repoId });
   if (!v.ok) throw new Error(v.reason);
@@ -246,27 +227,23 @@ export function candidateRunIds({ pages, releaseSha, sourceRef, repo, repoId }) 
 export function selectDigestArtifact({ pages, runsById, releaseSha, sourceRef, repo, repoId }) {
   const v = validateArtifactContext({ releaseSha, sourceRef, repo, repoId });
   if (!v.ok) throw new Error(v.reason);
+  if (!(runsById instanceof Map)) throw new Error("runsById must be a Map");
   const rejected = [];
-  let expiredCount = 0;
   for (const artifact of flattenArtifactPages(pages)) {
-    if (artifact && artifact.expired === true) {
-      expiredCount++;
-      continue;
-    }
+    if (artifact && artifact.expired === true) continue;
     const artifactId = artifact?.id ?? null;
     const pre = precheckValidated(artifact, v);
     if (!pre.ok) {
       rejected.push({ artifactId, runId: artifact?.workflow_run?.id ?? null, reason: pre.reason });
       continue;
     }
-    const run = runsById instanceof Map ? runsById.get(pre.runId) : runsById?.[pre.runId];
-    const check = checkRunValidated(artifact, run, pre.runId, v);
+    const check = checkRunValidated(artifact, runsById.get(pre.runId), pre.runId, v);
     if (check.ok) {
-      return { ok: true, artifactId: check.artifactId, runId: check.runId, rejected, expiredCount };
+      return { ok: true, artifactId: check.artifactId, runId: check.runId, rejected };
     }
     rejected.push({ artifactId, runId: pre.runId, reason: check.reason });
   }
-  return { ok: false, rejected, expiredCount };
+  return { ok: false, rejected };
 }
 
 function formatRejections(rejected) {

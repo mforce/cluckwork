@@ -357,13 +357,20 @@ included, reaches a live hotfix line only when it is cherry-picked there.
   arrive via a changelog entry) — no run is created, so there is nothing to re-run.
   The dispatch only accepts commits already on the branch it runs from, and
   **must itself be run from `main`** (the default branch in the *Run workflow*
-  dropdown), or from the release branch for a hotfix commit, **while that
-  branch's tip is still the release commit**. The sha you type names the commit
-  to build, but a `workflow_dispatch` attestation records the dispatched
-  branch's ref and tip as its source commit. An image dispatched from any other
-  branch, or after a later commit has landed on the branch, fails promotion's
-  artifact-origin and `--source-digest` checks as well as deploy verification —
-  once another commit has merged onto the branch, cut a new release instead.
+  dropdown), or from the release branch for a hotfix commit, **before the next
+  merge lands on that branch** (while the branch tip is still the release commit).
+  The sha you type names the commit to build, but a `workflow_dispatch` attestation
+  records the dispatched branch's ref and tip as its source commit, so an image
+  dispatched from any other branch or after a later commit has landed fails both
+  promotion and deploy verification.
+- **If the release commit's own CI run failed**, re-running its failed jobs still
+  works even after later commits land on the branch (within GitHub's 30-day re-run
+  window), because a re-run keeps the original `GITHUB_SHA` and `GITHUB_REF`.
+- **Known limit — late repair with no re-runnable CI run:** once another commit has
+  landed on that branch and no CI run for the release commit can be re-run (for
+  example a `[skip ci]` commit that never created a run), there is **no supported
+  recovery yet**. Promotion refuses a late repair dispatch, and the unpublished
+  draft remains in place and blocks the next release PR.
 - **If the `migrate` job fails with SQL state `23514`**, existing rows break a
   constraint the release adds. The migration repaired and recorded nothing, so
   stop the deploy and follow that constraint's remediation rather than editing
