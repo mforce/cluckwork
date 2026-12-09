@@ -17,8 +17,10 @@ import {
   splitWorkflowJobs,
   stripYamlComment,
 } from "./workflow-yaml.mjs";
+import { scanDirsForSentinels } from "./publish-sign-scan.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const SCAN_MODULE_URL = new URL("./publish-sign-scan.mjs", import.meta.url).href;
 const VALID_IMAGE = "ghcr.io/mforce/cluckwork";
 const VALID_DIGEST = `sha256:${"a".repeat(64)}`;
 const VALID_SHA = "11b4f5f44e2f83b77d1757b82527640dc1666436";
@@ -58,52 +60,36 @@ function stepScalarKey(stepLines, key) {
   return null;
 }
 
-function stepWithValue(stepLines, key) {
-  const withIdx = stepLines.findIndex((l) => /^      (?:- |  )with:\s*$/.test(stripYamlComment(l)));
-  if (withIdx < 0) return null;
-  const re = new RegExp(`^          ${key}:[ \\t]+(.+)$`);
-  let found = null;
-  for (let i = withIdx + 1; i < stepLines.length; i++) {
+function stepMapping(stepLines, blockKey) {
+  const idx = stepLines.findIndex((l) => new RegExp(`^      (?:- |  )${blockKey}:\\s*$`).test(stripYamlComment(l)));
+  assert.ok(idx >= 0, `step missing ${blockKey}: block`);
+  const entries = {};
+  for (let i = idx + 1; i < stepLines.length; i++) {
     const stripped = stripYamlComment(stepLines[i]);
     if (stripped.trim() === "") continue;
     const lead = /^ */.exec(stripped)[0].length;
     if (lead <= 8) break;
-    const m = re.exec(stripped);
-    if (m) {
-      assert.equal(found, null, `duplicate with.${key} key in step`);
-      found = unquoteYamlScalar(m[1]);
-    }
+    const m = /^          ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(stripped);
+    assert.ok(m, `unreadable ${blockKey}: entry: ${stepLines[i]}`);
+    assert.ok(!Object.prototype.hasOwnProperty.call(entries, m[1]), `duplicate ${blockKey}.${m[1]} key in step`);
+    entries[m[1]] = unquoteYamlScalar(m[2]);
   }
-  return found;
+  assert.ok(Object.keys(entries).length > 0, `step ${blockKey}: block is empty`);
+  return entries;
 }
 
+const EXPECTED_PUBLISH_IF = [
+  "    if: |",
+  "      (github.event_name == 'push' && (github.ref == 'refs/heads/main'",
+  "        || (startsWith(github.ref, 'refs/heads/release/v') && endsWith(github.ref, '.x')",
+  "          && !github.event.created)))",
+  "      || github.event_name == 'workflow_dispatch'",
+].join("\n");
 const EXPECTED_SIGN_TO_RECORD_STEP_KEYS = new Map([
   ["Sign the published image with cosign", ["env", "name", "run"]],
   ["Record the published digest", ["name", "uses", "with"]],
 ]);
 const EXPECTED_PUBLISH_UPLOAD_ARTIFACT_COUNT = 1;
-
-function scanDirsForSentinels(dirs, sentinels) {
-  const active = sentinels.filter((s) => typeof s === "string" && s.length > 0);
-  if (active.length === 0) return [];
-  const hits = [];
-  function walk(dir) {
-    if (!existsSync(dir)) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.isFile()) {
-        const text = readFileSync(full, "utf8");
-        for (const s of active) {
-          if (text.includes(s)) hits.push(full);
-        }
-      }
-    }
-  }
-  for (const d of dirs) walk(d);
-  return hits;
-}
 
 function loadSignStep() {
   const { steps } = loadPublishJob();
@@ -139,7 +125,6 @@ function runSignStep(t, scenario = {}) {
   const summaryPath = join(actionsDir, "step-summary.md");
   const logPath = join(dir, "log.ndjson");
   const statePath = join(dir, "state.json");
-  const scanHelper = join(dir, "scan.mjs");
   const curlImpl = join(dir, "curl-stub.mjs");
   const sha256Impl = join(dir, "sha256sum-stub.mjs");
   const cosignImpl = join(dir, "cosign-stub.mjs");
@@ -175,42 +160,16 @@ function runSignStep(t, scenario = {}) {
     }),
   );
 
-  writeFileSync(
-    scanHelper,
-    `
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-export function findLeaks(dirs, sentinels) {
-  const hits = [];
-  function walk(d) {
-    if (!existsSync(d)) return;
-    for (const entry of readdirSync(d, { withFileTypes: true })) {
-      const full = join(d, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else if (entry.isFile()) {
-        const text = readFileSync(full, "utf8");
-        for (const s of sentinels) {
-          if (s && text.includes(s)) hits.push(full);
-        }
-      }
-    }
-  }
-  for (const d of dirs) walk(d);
-  return hits;
-}
-`,
-  );
-
   // Stub cosign binary written by the curl stub to $RUNNER_TEMP/cosign.
   writeFileSync(
     cosignImpl,
     `
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { findLeaks } from ${JSON.stringify(scanHelper)};
+import { scanDirsForSentinels } from ${JSON.stringify(SCAN_MODULE_URL)};
 const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
 const log = (entry) => appendFileSync(process.env.STUB_LOG, JSON.stringify(entry) + "\\n");
 const args = process.argv.slice(2);
-const leakedToDisk = findLeaks(state.scanDirs, state.sentinels);
+const leakedToDisk = scanDirsForSentinels(state.scanDirs, state.sentinels);
 
 if (args[0] === "signing-config" && args[1] === "create") {
   const outIdx = args.indexOf("--out");
@@ -249,13 +208,13 @@ process.exit(1);
     curlImpl,
     `
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { findLeaks } from ${JSON.stringify(scanHelper)};
+import { scanDirsForSentinels } from ${JSON.stringify(SCAN_MODULE_URL)};
 const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
 const args = process.argv.slice(2);
 const outIdx = args.indexOf("-o");
 const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
 const url = args.find((a) => a.startsWith("https://")) ?? "";
-const leakedToDisk = findLeaks(state.scanDirs, state.sentinels);
+const leakedToDisk = scanDirsForSentinels(state.scanDirs, state.sentinels);
 appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "curl", url, outPath, args, leakedToDisk }) + "\\n");
 if (state.curlExitCode !== 0) process.exit(state.curlExitCode);
 writeFileSync(outPath, "#!/bin/sh\\nexec \\"" + process.execPath + "\\" \\"" + state.cosignImpl + "\\" \\"$@\\"\\n");
@@ -267,13 +226,13 @@ process.exit(0);
     sha256Impl,
     `
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { findLeaks } from ${JSON.stringify(scanHelper)};
+import { scanDirsForSentinels } from ${JSON.stringify(SCAN_MODULE_URL)};
 const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
 const stdin = readFileSync(0, "utf8");
 const args = process.argv.slice(2);
 const match = /^([0-9a-f]{64})  (.+)$/.exec(stdin.trim());
 const targetExists = match ? existsSync(match[2]) : false;
-const leakedToDisk = findLeaks(state.scanDirs, state.sentinels);
+const leakedToDisk = scanDirsForSentinels(state.scanDirs, state.sentinels);
 appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "sha256sum", args, stdin: stdin.trim(), targetExists, leakedToDisk }) + "\\n");
 if (!match || !targetExists) process.exit(1);
 process.exit(state.sha256ExitCode);
@@ -387,17 +346,20 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   );
   assert.equal(envEntries.deployment, "false");
 
-  // publish.if must not admit pull_request and must exclude release-branch creation pushes.
+  // Pin publish.if to its exact expression so pull_request runs and release
+  // branch creation pushes remain excluded.
   const ifIdx = publishLines.findIndex((line) => /^    if:\s*/.test(line));
   assert.ok(ifIdx >= 0, "publish job missing if condition");
   const ifLines = [publishLines[ifIdx]];
   for (let i = ifIdx + 1; i < publishLines.length; i++) {
     if (/^    \S/.test(publishLines[i])) break;
-    ifLines.push(publishLines[i]);
+    if (publishLines[i].trim() !== "") ifLines.push(publishLines[i]);
   }
-  const ifExpr = ifLines.join("\n");
-  assert.doesNotMatch(ifExpr, /pull_request/);
-  assert.match(ifExpr, /!github\.event\.created/);
+  assert.equal(
+    ifLines.join("\n"),
+    EXPECTED_PUBLISH_IF,
+    "publish.if changed; re-check which events and refs can reach the cosign signing keys before updating EXPECTED_PUBLISH_IF in publish-sign.test.mjs",
+  );
 
   // Walk every step in publish with the strict key reader so any unreadable
   // YAML variant (space before `:`, wider `-   name:` indent, quoted keys,
@@ -416,7 +378,7 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   assert.ok(logoutIdx >= 0, "missing GHCR logout step");
   assert.ok(attestIdx < signIdx, "sign step must run after attest step");
   assert.ok(signIdx < recordIdx, "sign step must run before digest artifact upload");
-  assert.ok(recordIdx < logoutIdx, "logout step must stay last");
+  assert.ok(recordIdx < logoutIdx, "logout step must run after digest artifact upload");
 
   // Every step from Sign through Record the published digest inclusive must be
   // in the expected table with its exact top-level key set (no `if:`, no
@@ -455,17 +417,22 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
     "'Record the published digest' must use upload-artifact",
   );
   assert.equal(
-    stepWithValue(steps[recordIdx], "name"),
+    stepMapping(steps[recordIdx], "with").name,
     "published-digest-${{ steps.target.outputs.sha }}",
   );
 
+  assert.deepEqual(
+    stepMapping(steps[signIdx], "env"),
+    Object.fromEntries([
+      ["COSIGN_PRIVATE_KEY", "${{ secrets.COSIGN_PRIVATE_KEY }}"],
+      ["COSIGN_PASSWORD", "${{ secrets.COSIGN_PASSWORD }}"],
+      ["IMAGE", "${{ steps.publish.outputs.image }}"],
+      ["DIGEST", "${{ steps.publish.outputs.digest }}"],
+      ["COMMIT_SHA", "${{ github.sha }}"],
+      ["SOURCE_REF", "${{ github.ref }}"],
+    ]),
+  );
   const signStepText = steps[signIdx].map(stripYamlComment).join("\n");
-  assert.match(signStepText, /COSIGN_PRIVATE_KEY:\s*\$\{\{\s*secrets\.COSIGN_PRIVATE_KEY\s*\}\}/);
-  assert.match(signStepText, /COSIGN_PASSWORD:\s*\$\{\{\s*secrets\.COSIGN_PASSWORD\s*\}\}/);
-  assert.match(signStepText, /IMAGE:\s*\$\{\{\s*steps\.publish\.outputs\.image\s*\}\}/);
-  assert.match(signStepText, /DIGEST:\s*\$\{\{\s*steps\.publish\.outputs\.digest\s*\}\}/);
-  assert.match(signStepText, /COMMIT_SHA:\s*\$\{\{\s*github\.sha\s*\}\}/);
-  assert.match(signStepText, /SOURCE_REF:\s*\$\{\{\s*github\.ref\s*\}\}/);
   assert.match(signStepText, new RegExp(`cosign_version="${PINNED_COSIGN_VERSION}"`));
   assert.match(signStepText, new RegExp(`cosign_sha256="${PINNED_COSIGN_SHA256}"`));
 });
@@ -520,7 +487,7 @@ test("sign step downloads pinned cosign, checks SHA-256, creates an empty signin
     assert.equal(shaEvt.targetExists, true);
     assert.deepEqual(shaEvt.args, ["-c", "-"]);
 
-    assert.equal(cfgEvt.outPath, res.signingConfigPath);
+    assert.deepEqual(cfgEvt.args, ["signing-config", "create", "--out", res.signingConfigPath]);
     assert.deepEqual(signEvt.signingConfig, {
       mediaType: "application/vnd.dev.sigstore.signingconfig.v0.2+json",
       rekorTlogConfig: {},
@@ -576,36 +543,21 @@ test("sign step fails closed before downloading or signing on malformed image, d
 });
 
 test("sign step fails closed on curl failure, SHA-256 mismatch, signing-config error, and cosign sign error", (t) => {
-  const curlFail = runSignStep(t, { curlExitCode: 22 });
-  assert.notEqual(curlFail.status, 0);
-  assert.deepEqual(curlFail.events.map((e) => e.cmd), ["curl"]);
-  assert.deepEqual(curlFail.leakedDuringStubs, []);
-  assert.deepEqual(curlFail.leakedToDiskOnExit, []);
-  assert.deepEqual(curlFail.leakedInOutput, []);
-
-  const shaFail = runSignStep(t, { sha256ExitCode: 1 });
-  assert.notEqual(shaFail.status, 0);
-  assert.deepEqual(shaFail.events.map((e) => e.cmd), ["curl", "sha256sum"]);
-  assert.deepEqual(shaFail.remainingTempFiles, []);
-  assert.deepEqual(shaFail.leakedDuringStubs, []);
-  assert.deepEqual(shaFail.leakedToDiskOnExit, []);
-  assert.deepEqual(shaFail.leakedInOutput, []);
-
-  const cfgFail = runSignStep(t, { signingConfigExitCode: 1 });
-  assert.notEqual(cfgFail.status, 0);
-  assert.deepEqual(cfgFail.events.map((e) => e.cmd), ["curl", "sha256sum", "cosign-signing-config"]);
-  assert.deepEqual(cfgFail.remainingTempFiles, []);
-  assert.deepEqual(cfgFail.leakedDuringStubs, []);
-  assert.deepEqual(cfgFail.leakedToDiskOnExit, []);
-  assert.deepEqual(cfgFail.leakedInOutput, []);
-
-  const signFail = runSignStep(t, { signExitCode: 1 });
-  assert.notEqual(signFail.status, 0);
-  assert.deepEqual(signFail.events.map((e) => e.cmd), ["curl", "sha256sum", "cosign-signing-config", "cosign-sign"]);
-  assert.deepEqual(signFail.remainingTempFiles, []);
-  assert.deepEqual(signFail.leakedDuringStubs, []);
-  assert.deepEqual(signFail.leakedToDiskOnExit, []);
-  assert.deepEqual(signFail.leakedInOutput, []);
+  const cases = [
+    ["curl failure", { curlExitCode: 22 }, ["curl"]],
+    ["SHA-256 mismatch", { sha256ExitCode: 1 }, ["curl", "sha256sum"]],
+    ["signing-config error", { signingConfigExitCode: 1 }, ["curl", "sha256sum", "cosign-signing-config"]],
+    ["cosign sign error", { signExitCode: 1 }, ["curl", "sha256sum", "cosign-signing-config", "cosign-sign"]],
+  ];
+  for (const [label, scenario, expectedCmds] of cases) {
+    const res = runSignStep(t, scenario);
+    assert.notEqual(res.status, 0, label);
+    assert.deepEqual(res.events.map((e) => e.cmd), expectedCmds, label);
+    assert.deepEqual(res.remainingTempFiles, [], label);
+    assert.deepEqual(res.leakedDuringStubs, [], label);
+    assert.deepEqual(res.leakedToDiskOnExit, [], label);
+    assert.deepEqual(res.leakedInOutput, [], label);
+  }
 });
 
 test("extractStepTopLevelKeys reads valid steps strictly and rejects YAML spelling variants", () => {
