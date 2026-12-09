@@ -110,20 +110,23 @@ export function extractStepRunScript(stepLines) {
 }
 
 // Strict top-level key reader for a single step returned by `extractSteps`
-// (indent 6 dash + single space, indent 8 keys). Rejects wider dash spacing,
-// spaces before `:`, quoted keys, tabs, duplicate keys, and any unreadable
-// key-level line instead of skipping them.
+// (indent 6 dash + single space, indent 8 keys). Returns a Map of key ->
+// raw trimmed rest-of-line value. Rejects wider dash spacing, spaces before
+// `:`, quoted keys, tabs, duplicate keys, multiline continuations under
+// `uses:`, and any unreadable key-level line instead of skipping them.
 export function extractStepTopLevelKeys(stepLines) {
   assert.ok(Array.isArray(stepLines) && stepLines.length >= 1, "step is empty");
-  const keys = new Set();
+  const keys = new Map();
   const blockScalarOpener = /^[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
   const nestedBlockOpener = /:[ \t]*[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
 
   const first = stripYamlComment(stepLines[0]);
   const firstMatch = /^      - ([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(first);
   assert.ok(firstMatch, `unreadable step first line: ${stepLines[0]}`);
-  keys.add(firstMatch[1]);
-  let inBlockScalar = blockScalarOpener.test((firstMatch[2] ?? "").trim());
+  const firstVal = (firstMatch[2] ?? "").trim();
+  keys.set(firstMatch[1], firstVal);
+  let currentKey = firstMatch[1];
+  let inBlockScalar = blockScalarOpener.test(firstVal);
   let blockIndent = 8;
 
   for (let i = 1; i < stepLines.length; i++) {
@@ -143,6 +146,7 @@ export function extractStepTopLevelKeys(stepLines) {
     assert.ok(sLead >= 8, `unexpected indentation < 8 inside step: ${rawLine}`);
 
     if (sLead > 8) {
+      assert.notEqual(currentKey, "uses", `unexpected continuation line under uses: ${rawLine}`);
       if (nestedBlockOpener.test(stripped)) {
         inBlockScalar = true;
         blockIndent = sLead;
@@ -153,8 +157,10 @@ export function extractStepTopLevelKeys(stepLines) {
     const keyMatch = /^        ([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(stripped);
     assert.ok(keyMatch, `unreadable step key line: ${rawLine}`);
     assert.ok(!keys.has(keyMatch[1]), `duplicate step key '${keyMatch[1]}'`);
-    keys.add(keyMatch[1]);
-    if (blockScalarOpener.test((keyMatch[2] ?? "").trim())) {
+    const val = (keyMatch[2] ?? "").trim();
+    keys.set(keyMatch[1], val);
+    currentKey = keyMatch[1];
+    if (blockScalarOpener.test(val)) {
       inBlockScalar = true;
       blockIndent = 8;
     }

@@ -35,12 +35,7 @@ function loadPublishJob() {
   assert.ok(publishLines && publishRawLines, "publish job missing from ci.yml");
   const steps = extractSteps(publishRawLines, { preserveBlank: true });
   assert.ok(steps.length >= 8, `expected at least 8 steps in publish, found ${steps.length}`);
-  return { publishLines, publishRawLines, steps };
-}
-
-function stepName(stepLines) {
-  const nameLine = stepLines.find((l) => /^      (?:- |  )name:[ \t]+/.test(stripYamlComment(l)));
-  return nameLine ? stripYamlComment(nameLine).replace(/^      (?:- |  )name:[ \t]+/, "").trim() : "";
+  return { publishLines, steps };
 }
 
 function unquoteYamlScalar(value) {
@@ -49,15 +44,6 @@ function unquoteYamlScalar(value) {
     return trimmed.slice(1, -1);
   }
   return trimmed;
-}
-
-function stepScalarKey(stepLines, key) {
-  const re = new RegExp(`^      (?:- |  )${key}:[ \\t]+(.+)$`);
-  for (const rawLine of stepLines) {
-    const m = re.exec(stripYamlComment(rawLine));
-    if (m) return unquoteYamlScalar(m[1]);
-  }
-  return null;
 }
 
 function stepMapping(stepLines, blockKey) {
@@ -89,11 +75,11 @@ const EXPECTED_SIGN_TO_RECORD_STEP_KEYS = new Map([
   ["Sign the published image with cosign", ["env", "name", "run"]],
   ["Record the published digest", ["name", "uses", "with"]],
 ]);
-const EXPECTED_PUBLISH_UPLOAD_ARTIFACT_COUNT = 1;
+const PLAIN_ACTION_REF = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*@[A-Za-z0-9_./-]+$/;
 
 function loadSignStep() {
   const { steps } = loadPublishJob();
-  const signSteps = steps.filter((s) => stepName(s) === "Sign the published image with cosign");
+  const signSteps = steps.filter((s) => extractStepTopLevelKeys(s).get("name") === "Sign the published image with cosign");
   assert.equal(signSteps.length, 1, "expected exactly one Sign the published image with cosign step");
   return signSteps[0];
 }
@@ -301,7 +287,7 @@ process.exit(state.sha256ExitCode);
 }
 
 test("ci.yml publish job pins exact permissions, per-line environments, step order, and step wiring", () => {
-  const { publishLines, publishRawLines, steps } = loadPublishJob();
+  const { publishLines, steps } = loadPublishJob();
 
   // Exact permissions: signing with a key pair adds no token permission.
   const permsIdx = publishLines.findIndex((line) => /^    permissions:\s*$/.test(line));
@@ -352,10 +338,11 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
 
   // Walk every step in publish with the strict key reader so any unreadable
   // YAML variant (space before `:`, wider `-   name:` indent, quoted keys,
-  // tabs, duplicate keys) fails closed anywhere in the job.
-  const stepKeysList = steps.map(extractStepTopLevelKeys);
+  // tabs, duplicate keys, aliased steps, merge keys) fails closed anywhere in
+  // the job.
+  const stepMaps = steps.map(extractStepTopLevelKeys);
 
-  const names = steps.map(stepName);
+  const names = stepMaps.map((m) => m.get("name") ?? "");
   const attestIdx = names.indexOf("Attest the published image's build provenance");
   const signIdx = names.indexOf("Sign the published image with cosign");
   const recordIdx = names.indexOf("Record the published digest");
@@ -376,34 +363,39 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
     const name = names[i];
     const expectedKeys = EXPECTED_SIGN_TO_RECORD_STEP_KEYS.get(name);
     assert.ok(expectedKeys, `unexpected step '${name}' between cosign signing and digest upload`);
-    assert.deepEqual([...stepKeysList[i]].sort(), expectedKeys, `step '${name}' top-level keys drifted`);
+    assert.deepEqual([...stepMaps[i].keys()].sort(), expectedKeys, `step '${name}' top-level keys drifted`);
     seenSignToRecord.add(name);
   }
   assert.equal(seenSignToRecord.size, EXPECTED_SIGN_TO_RECORD_STEP_KEYS.size);
 
-  // Count raw `upload-artifact` occurrences across the entire publish job so
-  // no extra uploader can hide behind folded/literal block scalars or
-  // expressions (`format(...)`), and verify `Record the published digest` holds
-  // the digest upload.
-  // Boundary: this count reads raw text, so a `uses` value written through a
-  // YAML anchor, an alias, or a quoted escape is not seen; review of a
-  // workflow change holds that case.
-  const publishRawText = publishRawLines.join("\n");
-  const uploadArtifactMatches = [...publishRawText.matchAll(/upload-artifact/gi)];
+  // Every `uses:` in publish must be a plain `owner/repo[/path]@ref` action
+  // reference (no quotes, anchors, aliases, escapes, or block scalars), and
+  // exactly one step may use `actions/upload-artifact@` (`Record the published
+  // digest`), regardless of how `with.name` is spelled.
+  // Boundary: this checks `actions/upload-artifact@` references and does not
+  // inspect a third-party action under another name or a `run:` script calling
+  // the artifacts API directly; review of a workflow change holds those cases.
+  const uploadIndices = [];
+  for (let i = 0; i < stepMaps.length; i++) {
+    if (!stepMaps[i].has("uses")) continue;
+    const uses = stepMaps[i].get("uses");
+    assert.match(
+      uses,
+      PLAIN_ACTION_REF,
+      `step '${names[i]}' uses value '${uses}' must be written plainly as owner/repo[/path]@ref (no quotes, anchors, aliases, escapes, or block scalars)`,
+    );
+    if (uses.toLowerCase().startsWith("actions/upload-artifact@")) uploadIndices.push(i);
+  }
   assert.ok(
-    uploadArtifactMatches.length >= 1,
-    "expected at least 1 upload-artifact occurrence in publish job, found 0",
+    uploadIndices.length >= 1,
+    "expected at least 1 actions/upload-artifact@ step in publish job, found 0",
   );
   assert.equal(
-    uploadArtifactMatches.length,
-    EXPECTED_PUBLISH_UPLOAD_ARTIFACT_COUNT,
-    `expected ${EXPECTED_PUBLISH_UPLOAD_ARTIFACT_COUNT} upload-artifact occurrence(s) in publish job, found ${uploadArtifactMatches.length}; update EXPECTED_PUBLISH_UPLOAD_ARTIFACT_COUNT in publish-sign.test.mjs only after verifying the new upload step cannot publish a published-digest-* artifact on signing failure`,
+    uploadIndices.length,
+    1,
+    `expected 1 actions/upload-artifact@ step in publish job, found ${uploadIndices.length}`,
   );
-  assert.match(
-    stepScalarKey(steps[recordIdx], "uses") ?? "",
-    /upload-artifact/i,
-    "'Record the published digest' must use upload-artifact",
-  );
+  assert.equal(uploadIndices[0], recordIdx, "only 'Record the published digest' may use actions/upload-artifact@");
   assert.equal(
     stepMapping(steps[recordIdx], "with").get("name"),
     "published-digest-${{ steps.target.outputs.sha }}",
@@ -557,7 +549,7 @@ test("extractStepTopLevelKeys reads valid steps strictly and rejects YAML spelli
     "          # comment with if: false inside shell body",
     "          echo ok",
   ];
-  assert.deepEqual([...extractStepTopLevelKeys(validSign)].sort(), ["env", "name", "run"]);
+  assert.deepEqual([...extractStepTopLevelKeys(validSign).keys()].sort(), ["env", "name", "run"]);
 
   const validWithBlock = [
     "      - name: Upload",
@@ -568,7 +560,7 @@ test("extractStepTopLevelKeys reads valid steps strictly and rejects YAML spelli
     "            a.txt",
     "            b.txt",
   ];
-  assert.deepEqual([...extractStepTopLevelKeys(validWithBlock)].sort(), ["name", "uses", "with"]);
+  assert.deepEqual([...extractStepTopLevelKeys(validWithBlock).keys()].sort(), ["name", "uses", "with"]);
 
   const badSteps = [
     ["space before colon in if", ["      - name: Sign", "        if : false", "        run: echo ok"]],
@@ -580,6 +572,9 @@ test("extractStepTopLevelKeys reads valid steps strictly and rejects YAML spelli
     ["duplicate step key", ["      - name: Sign", "        run: echo 1", "        run: echo 2"]],
     ["tab indentation", ["      - name: Sign", "\trun: echo ok"]],
     ["flow mapping step", ["      - { name: Sign, if: false }"]],
+    ["aliased whole step", ["      - *record_step"]],
+    ["merge key inside step", ["      - name: Sign", "        <<: *defaults", "        run: echo ok"]],
+    ["multiline continuation under uses", ["      - name: Upload", '        uses: "actions/upload\\', '          -artifact@v7"']],
   ];
 
   for (const [label, lines] of badSteps) {
@@ -627,8 +622,9 @@ test("scanDirsForSentinels enforces its floor on roots, sentinels, and inspected
   writeFileSync(cleanFile, "harmless content\n");
 
   assert.throws(() => scanDirsForSentinels([], ["sentinel"]), /at least one root directory/);
-  assert.throws(() => scanDirsForSentinels([populatedDir], []), /at least one non-empty sentinel/);
-  assert.throws(() => scanDirsForSentinels([populatedDir], [""]), /at least one non-empty sentinel/);
+  assert.throws(() => scanDirsForSentinels([populatedDir], []), /at least one non-whitespace sentinel/);
+  assert.throws(() => scanDirsForSentinels([populatedDir], [""]), /at least one non-whitespace sentinel/);
+  assert.throws(() => scanDirsForSentinels([populatedDir], [" \t\n"]), /at least one non-whitespace sentinel/);
   assert.throws(() => scanDirsForSentinels([missingDir], ["sentinel"]), /root does not exist/);
   assert.throws(() => scanDirsForSentinels([emptyDir], ["sentinel"]), /read 0 files/);
 

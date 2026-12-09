@@ -9,7 +9,7 @@ export function scanDirsForSentinels(dirs, sentinels) {
   const active = Array.isArray(sentinels)
     ? sentinels.filter((s) => typeof s === "string" && s.length > 0)
     : [];
-  assert.ok(active.length > 0, "sentinel scan requires at least one non-empty sentinel");
+  assert.ok(active.some((s) => /\S/.test(s)), "sentinel scan requires at least one non-whitespace sentinel");
 
   const hits = [];
   let filesRead = 0;
