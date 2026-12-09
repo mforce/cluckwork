@@ -135,6 +135,7 @@ function runSignStep(t, scenario = {}) {
       sentinels,
       expectedPrivateKey: privateKey,
       expectedPassword: password,
+      signingConfigPayload: `stub-signing-config-${randomBytes(8).toString("hex")}\n`,
     }),
   );
 
@@ -154,13 +155,17 @@ if (args[0] === "signing-config" && args[1] === "create") {
   const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
   log({ cmd: "cosign-signing-config", args, leakedToDisk });
   if (state.signingConfigExitCode !== 0) process.exit(state.signingConfigExitCode);
-  writeFileSync(outPath, "{}\\n");
+  writeFileSync(outPath, state.signingConfigPayload);
   process.exit(0);
 }
 
 if (args[0] === "sign") {
   const cfgIdx = args.indexOf("--signing-config");
-  const signingConfigExists = cfgIdx >= 0 && existsSync(args[cfgIdx + 1]);
+  const cfgPath = cfgIdx >= 0 ? args[cfgIdx + 1] : "";
+  const signingConfigMatches =
+    Boolean(cfgPath) &&
+    existsSync(cfgPath) &&
+    readFileSync(cfgPath).equals(Buffer.from(state.signingConfigPayload));
   log({
     cmd: "cosign-sign",
     args,
@@ -168,7 +173,7 @@ if (args[0] === "sign") {
     passwordMatches:
       Object.prototype.hasOwnProperty.call(process.env, "COSIGN_PASSWORD") &&
       process.env.COSIGN_PASSWORD === state.expectedPassword,
-    signingConfigExists,
+    signingConfigMatches,
     leakedToDisk,
   });
   process.exit(state.signExitCode);
@@ -478,7 +483,7 @@ test("sign step downloads pinned cosign, checks SHA-256, creates an empty signin
     assert.deepEqual(shaEvt.args, ["-c", "-"]);
 
     assert.deepEqual(cfgEvt.args, ["signing-config", "create", "--out", res.signingConfigPath]);
-    assert.equal(signEvt.signingConfigExists, true);
+    assert.equal(signEvt.signingConfigMatches, true);
     assert.deepEqual(signEvt.args, [
       "sign",
       "--key",
