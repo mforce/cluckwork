@@ -305,33 +305,45 @@ an encrypted key without its passphrase:
    `cosign-release.pub` to `.github/keys/cosign-release.pub`. The later
    promotion-gate change cannot land until both public keys are committed.
 5. Watch the next push to `main` in CI confirm `Sign the published image with
-   cosign` succeeds, then verify the published digest with the `cosign verify`
-   command above.
+   cosign` succeeds, then verify **that run's** image (never an earlier image,
+   so an older build is not mistaken for proof) with the `cosign verify`
+   command above: set `COMMIT` to that push run's head SHA, keep
+   `ref=refs/heads/main`, and build `REF` (`ghcr.io/mforce/cluckwork@<digest>`)
+   from the digest inside that run's `published-digest-<sha>` artifact
+   (`published-digest.txt`).
 
 **Planned rotation (one line at a time, e.g. `main` or `release`):**
 
 1. Generate a replacement key pair locally with `cosign generate-key-pair`.
 2. Replace `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` in the target environment
    (`cosign-main` or `cosign-release`) while no CI run for that branch line is
-   in progress, back up the new encrypted key offline, and delete the `.key`
-   file from disk. Between the two secret writes the stored key and passphrase
-   do not match, whichever you write first, so any `publish` run that starts in
+   in progress. Back up the replacement encrypted `.key` file and its
+   passphrase in your offline secret store, then delete the `.key` file from
+   local disk. Between the two secret writes the stored key and passphrase do
+   not match, whichever you write first, so any `publish` run that starts in
    that window fails at the sign step and uploads no digest. If that happens,
    recover the run with **Re-run all jobs** after both secrets are stored.
 3. Open a pull request that replaces `.github/keys/cosign-main.pub` (or
    `.github/keys/cosign-release.pub`) with the new `.pub` file, merge it, and
-   run the `cosign verify` command above by hand against the next published
-   image using the new public key.
+   run the `cosign verify` command above by hand using the new public key
+   against the next push run's own image on that branch (`COMMIT` = that run's
+   head SHA, `ref` = `refs/heads/main` or `refs/heads/release/vX.Y.x`, and
+   `REF` = `ghcr.io/mforce/cluckwork@<digest>` from that run's
+   `published-digest-<sha>` artifact) so an earlier image is not mistaken for
+   proof.
 4. Update the deploy repo's copy of the public key (keep the old `.pub` only as
    long as you still deploy earlier releases signed with it).
 
-**Compromise rotation:** replace the environment secrets immediately without
-waiting for in-progress CI runs to drain, commit the replacement `.pub` file in
-this repository and the deploy repo, and rebuild any unpromoted commit signed
-during the exposure window (any `publish` run that fails between the two secret
-writes is recovered with **Re-run all jobs** once both secrets are stored).
-Because CI does not upload signatures to a public transparency log, a leaked
-private key leaves no external log of what it signed.
+**Compromise rotation:** generate a replacement key pair locally, replace the
+environment secrets immediately without waiting for in-progress CI runs to
+drain, back up the replacement encrypted `.key` file and its passphrase in your
+offline secret store before deleting the `.key` file from local disk, commit
+the replacement `.pub` file in this repository and the deploy repo, and rebuild
+any unpromoted commit signed during the exposure window (any `publish` run that
+fails between the two secret writes is recovered with **Re-run all jobs** once
+both secrets are stored). Because CI does not upload signatures to a public
+transparency log, a leaked private key leaves no external log of what it
+signed.
 
 ## Hotfix releases
 
