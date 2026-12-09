@@ -238,8 +238,10 @@ against the registry:
 
 ```bash
 # Requires a prior `docker login ghcr.io` and cosign v3.
-# For a hotfix version vX.Y.Z (Z > 0), use .github/keys/cosign-release.pub and
-# -a "ref=refs/heads/release/vX.Y.x".
+# Choose the key and ref by the release's source branch: use
+# .github/keys/cosign-main.pub and refs/heads/main for releases built from
+# main, or .github/keys/cosign-release.pub and refs/heads/release/vX.Y.x for
+# releases built from a hotfix release branch (see "Hotfix releases").
 cosign verify \
   --key .github/keys/cosign-main.pub \
   --insecure-ignore-tlog \
@@ -264,9 +266,10 @@ environment, never as a repository secret:
 - `cosign-release`: *Deployment branches and tags* set to *Selected branches
   and tags* with one rule, `release/v*.*.x`.
 
-**Create both environments with their branch rules before `ci.yml` runs on a
-branch that names them.** GitHub creates an unknown environment on first job
-reference with no branch restriction.
+**Create both environments with their branch rules before this workflow change
+reaches the repository.** GitHub's documentation states that running a workflow
+that references a nonexistent environment creates that environment with no
+protection rules (without exempting skipped jobs).
 
 **Initial key creation (run locally outside the repository, with `umask 077`):**
 
@@ -299,7 +302,8 @@ cosign generate-key-pair --output-key-prefix cosign-release
    and delete the `.key` file from disk.
 3. Open a pull request that replaces `.github/keys/cosign-main.pub` (or
    `.github/keys/cosign-release.pub`) with the new `.pub` file, merge it, and
-   confirm the next CI build verifies against the new public key.
+   run the `cosign verify` command above by hand against the next published
+   image using the new public key.
 4. Update the deploy repo's copy of the public key (keep the old `.pub` only as
    long as you still deploy earlier releases signed with it).
 

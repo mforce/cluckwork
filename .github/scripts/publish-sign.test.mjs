@@ -3,6 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,6 +35,43 @@ function stepName(stepLines) {
   return nameLine ? stripYamlComment(nameLine).replace(/^\s*-\s+name:\s*/, "").trim() : "";
 }
 
+function stepTopLevelKeys(stepLines) {
+  const keys = new Set();
+  for (let i = 0; i < stepLines.length; i++) {
+    const line = stripYamlComment(stepLines[i]);
+    if (i === 0) {
+      const m = /^      - ["']?([A-Za-z0-9_-]+)["']?:/.exec(line);
+      if (m) keys.add(m[1]);
+      continue;
+    }
+    const m = /^        ["']?([A-Za-z0-9_-]+)["']?:/.exec(line);
+    if (m) keys.add(m[1]);
+  }
+  return keys;
+}
+
+function scanDirsForSentinels(dirs, sentinels) {
+  const active = sentinels.filter((s) => typeof s === "string" && s.length > 0);
+  if (active.length === 0) return [];
+  const hits = [];
+  function walk(dir) {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile()) {
+        const text = readFileSync(full, "utf8");
+        for (const s of active) {
+          if (text.includes(s)) hits.push(full);
+        }
+      }
+    }
+  }
+  for (const d of dirs) walk(d);
+  return hits;
+}
+
 function loadSignStep() {
   const { steps } = loadPublishJob();
   const signSteps = steps.filter((s) => stepName(s) === "Sign the published image with cosign");
@@ -41,19 +79,43 @@ function loadSignStep() {
   return signSteps[0];
 }
 
+// Runs the extracted `Sign the published image with cosign` shell script with
+// runtime sentinel values for COSIGN_PRIVATE_KEY and COSIGN_PASSWORD inside
+// private HOME, TMPDIR and RUNNER_TEMP directories. Each stub checks those
+// directories for sentinels mid-run, and the harness checks them again after
+// exit alongside stdout, stderr and GITHUB_STEP_SUMMARY.
+// Boundary: this does not catch a write directly to a hardcoded path outside
+// HOME, TMPDIR and RUNNER_TEMP (for example `/tmp/...` ignoring TMPDIR) or a
+// file created and deleted strictly between two stub invocations.
 function runSignStep(t, scenario = {}) {
   const dir = mkdtempSync(join(tmpdir(), "publish-sign-step-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const binDir = join(dir, "bin");
+  const homeDir = join(dir, "home");
+  const privateTmp = join(dir, "tmp");
   const runnerTemp = join(dir, "runner-temp");
+  const scanDirs = [homeDir, privateTmp, runnerTemp];
   const summaryPath = join(dir, "step-summary.md");
   const logPath = join(dir, "log.ndjson");
   const statePath = join(dir, "state.json");
+  const scanHelper = join(dir, "scan.mjs");
   const curlImpl = join(dir, "curl-stub.mjs");
   const sha256Impl = join(dir, "sha256sum-stub.mjs");
   const cosignImpl = join(dir, "cosign-stub.mjs");
 
+  const privateKey =
+    scenario.privateKey !== undefined
+      ? scenario.privateKey
+      : `sentinel-cosign-key-${randomBytes(8).toString("hex")}`;
+  const password =
+    scenario.password !== undefined
+      ? scenario.password
+      : `sentinel-cosign-pass-${randomBytes(8).toString("hex")}`;
+  const sentinels = [privateKey, password].filter((s) => s.length > 0);
+
   mkdirSync(binDir);
+  mkdirSync(homeDir);
+  mkdirSync(privateTmp);
   mkdirSync(runnerTemp);
   writeFileSync(summaryPath, "");
   writeFileSync(logPath, "");
@@ -65,7 +127,35 @@ function runSignStep(t, scenario = {}) {
       signingConfigExitCode: scenario.signingConfigExitCode ?? 0,
       signExitCode: scenario.signExitCode ?? 0,
       cosignImpl,
+      scanDirs,
+      sentinels,
     }),
+  );
+
+  writeFileSync(
+    scanHelper,
+    `
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+export function findLeaks(dirs, sentinels) {
+  const hits = [];
+  function walk(d) {
+    if (!existsSync(d)) return;
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      const full = join(d, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) {
+        const text = readFileSync(full, "utf8");
+        for (const s of sentinels) {
+          if (s && text.includes(s)) hits.push(full);
+        }
+      }
+    }
+  }
+  for (const d of dirs) walk(d);
+  return hits;
+}
+`,
   );
 
   // Stub cosign binary written by the curl stub to $RUNNER_TEMP/cosign.
@@ -73,14 +163,16 @@ function runSignStep(t, scenario = {}) {
     cosignImpl,
     `
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { findLeaks } from ${JSON.stringify(scanHelper)};
 const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
 const log = (entry) => appendFileSync(process.env.STUB_LOG, JSON.stringify(entry) + "\\n");
 const args = process.argv.slice(2);
+const leakedToDisk = findLeaks(state.scanDirs, state.sentinels);
 
 if (args[0] === "signing-config" && args[1] === "create") {
   const outIdx = args.indexOf("--out");
   const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
-  log({ cmd: "cosign-signing-config", args, outPath });
+  log({ cmd: "cosign-signing-config", args, outPath, leakedToDisk });
   if (state.signingConfigExitCode !== 0) process.exit(state.signingConfigExitCode);
   writeFileSync(outPath, JSON.stringify({
     mediaType: "application/vnd.dev.sigstore.signingconfig.v0.2+json",
@@ -100,6 +192,7 @@ if (args[0] === "sign") {
     hasPasswordEnv: Object.prototype.hasOwnProperty.call(process.env, "COSIGN_PASSWORD"),
     passwordValue: process.env.COSIGN_PASSWORD ?? null,
     signingConfig: cfgContent ? JSON.parse(cfgContent) : null,
+    leakedToDisk,
   });
   process.exit(state.signExitCode);
 }
@@ -113,12 +206,14 @@ process.exit(1);
     curlImpl,
     `
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { findLeaks } from ${JSON.stringify(scanHelper)};
 const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
 const args = process.argv.slice(2);
 const outIdx = args.indexOf("-o");
 const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
 const url = args.find((a) => a.startsWith("https://")) ?? "";
-appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "curl", url, outPath, args }) + "\\n");
+const leakedToDisk = findLeaks(state.scanDirs, state.sentinels);
+appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "curl", url, outPath, args, leakedToDisk }) + "\\n");
 if (state.curlExitCode !== 0) process.exit(state.curlExitCode);
 writeFileSync(outPath, "#!/bin/sh\\nexec \\"" + process.execPath + "\\" \\"" + state.cosignImpl + "\\" \\"$@\\"\\n");
 process.exit(0);
@@ -129,12 +224,14 @@ process.exit(0);
     sha256Impl,
     `
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { findLeaks } from ${JSON.stringify(scanHelper)};
 const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
 const stdin = readFileSync(0, "utf8");
 const args = process.argv.slice(2);
 const match = /^([0-9a-f]{64})  (.+)$/.exec(stdin.trim());
 const targetExists = match ? existsSync(match[2]) : false;
-appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "sha256sum", args, stdin: stdin.trim(), targetExists }) + "\\n");
+const leakedToDisk = findLeaks(state.scanDirs, state.sentinels);
+appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "sha256sum", args, stdin: stdin.trim(), targetExists, leakedToDisk }) + "\\n");
 if (!match || !targetExists) process.exit(1);
 process.exit(state.sha256ExitCode);
 `,
@@ -153,8 +250,10 @@ process.exit(state.sha256ExitCode);
   const stepEnv = {
     ...process.env,
     PATH: `${binDir}:${process.env.PATH}`,
-    COSIGN_PRIVATE_KEY: scenario.privateKey ?? "stub-ephemeral-value",
-    COSIGN_PASSWORD: scenario.password ?? "",
+    HOME: homeDir,
+    TMPDIR: privateTmp,
+    COSIGN_PRIVATE_KEY: privateKey,
+    COSIGN_PASSWORD: password,
     DIGEST: scenario.digest ?? VALID_DIGEST,
     COMMIT_SHA: scenario.commitSha ?? VALID_SHA,
     SOURCE_REF: scenario.sourceRef ?? "refs/heads/main",
@@ -174,16 +273,33 @@ process.exit(state.sha256ExitCode);
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
+  const summary = readFileSync(summaryPath, "utf8");
+  const leakedDuringStubs = events.flatMap((e) => e.leakedToDisk ?? []);
+  const leakedToDiskOnExit = scanDirsForSentinels(scanDirs, sentinels);
+  const leakedInOutput = [];
+  for (const [surface, text] of [
+    ["stdout", res.stdout],
+    ["stderr", res.stderr],
+    ["summary", summary],
+  ]) {
+    for (const s of sentinels) {
+      if (text.includes(s)) leakedInOutput.push(surface);
+    }
+  }
 
   return {
     status: res.status,
     stdout: res.stdout,
     stderr: res.stderr,
     events,
-    summary: readFileSync(summaryPath, "utf8"),
+    summary,
+    password,
     remainingTempFiles: readdirSync(runnerTemp),
     cosignBinPath: join(runnerTemp, "cosign"),
     signingConfigPath: join(runnerTemp, "cosign-signing-config.json"),
+    leakedDuringStubs,
+    leakedToDiskOnExit,
+    leakedInOutput,
   };
 }
 
@@ -249,9 +365,18 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   assert.ok(signIdx < recordIdx, "sign step must run before digest artifact upload");
   assert.ok(recordIdx < logoutIdx, "logout step must stay last");
 
-  // Sign step must not mask failures with continue-on-error and must wire github.sha/github.ref.
+  // Sign step must not carry `if:` or `continue-on-error:` of any form, and no
+  // step from Sign through Record the published digest inclusive may carry `if:`
+  // (which could upload the digest artifact after a failed signature).
+  const signKeys = stepTopLevelKeys(steps[signIdx]);
+  assert.equal(signKeys.has("if"), false, "sign step must not have an if: condition");
+  assert.equal(signKeys.has("continue-on-error"), false, "sign step must not set continue-on-error");
+  for (let i = signIdx; i <= recordIdx; i++) {
+    const keys = stepTopLevelKeys(steps[i]);
+    assert.equal(keys.has("if"), false, `step '${names[i]}' must not have an if: condition`);
+  }
+
   const signStepText = steps[signIdx].map(stripYamlComment).join("\n");
-  assert.doesNotMatch(signStepText, /continue-on-error:\s*true/);
   assert.match(signStepText, /COSIGN_PRIVATE_KEY:\s*\$\{\{\s*secrets\.COSIGN_PRIVATE_KEY\s*\}\}/);
   assert.match(signStepText, /COSIGN_PASSWORD:\s*\$\{\{\s*secrets\.COSIGN_PASSWORD\s*\}\}/);
   assert.match(signStepText, /IMAGE:\s*\$\{\{\s*steps\.publish\.outputs\.image\s*\}\}/);
@@ -283,15 +408,17 @@ test("sign step skips with a visible warning and runs neither curl nor cosign wh
     assert.equal(res.events.length, 0, `${sourceRef} should not invoke curl, sha256sum or cosign`);
     assert.match(res.stdout, new RegExp(`::warning::.*${expectedEnv}`), sourceRef);
     assert.match(res.summary, new RegExp(expectedEnv), sourceRef);
+    assert.deepEqual(res.leakedInOutput, [], `${sourceRef} skip leaked secret to output`);
+    assert.deepEqual(res.leakedToDiskOnExit, [], `${sourceRef} skip leaked secret to disk`);
   }
 });
 
-test("sign step downloads pinned cosign, checks SHA-256, creates an empty signing config, signs by digest with commit and ref, and cleans temp files", (t) => {
-  for (const [sourceRef, password] of [
-    ["refs/heads/main", "stub-passphrase"],
+test("sign step downloads pinned cosign, checks SHA-256, creates an empty signing config, signs by digest with commit and ref, and keeps key material off disk and logs", (t) => {
+  for (const [sourceRef, passwordOpt] of [
+    ["refs/heads/main", undefined],
     ["refs/heads/release/v1.0.x", ""],
   ]) {
-    const res = runSignStep(t, { sourceRef, password });
+    const res = runSignStep(t, { sourceRef, password: passwordOpt });
     assert.equal(res.status, 0, `${sourceRef}: ${res.stderr}`);
 
     assert.deepEqual(
@@ -331,7 +458,10 @@ test("sign step downloads pinned cosign, checks SHA-256, creates an empty signin
     ]);
     assert.equal(signEvt.hasPrivateKeyEnv, true);
     assert.equal(signEvt.hasPasswordEnv, true);
-    assert.equal(signEvt.passwordValue, password);
+    assert.equal(signEvt.passwordValue, res.password);
+    assert.deepEqual(res.leakedDuringStubs, [], `${sourceRef} leaked key material to disk mid-run`);
+    assert.deepEqual(res.leakedToDiskOnExit, [], `${sourceRef} leaked key material to disk on exit`);
+    assert.deepEqual(res.leakedInOutput, [], `${sourceRef} leaked key material to output`);
     assert.equal(existsSync(res.cosignBinPath), false, "cosign binary must be removed on exit");
     assert.equal(existsSync(res.signingConfigPath), false, "signing config must be removed on exit");
     assert.deepEqual(res.remainingTempFiles, []);
@@ -357,6 +487,8 @@ test("sign step fails closed before downloading or signing on malformed image, d
     assert.notEqual(res.status, 0, label);
     assert.equal(res.events.length, 0, `${label} must fail before downloading cosign`);
     assert.match(res.stdout, /^::error::/m, label);
+    assert.deepEqual(res.leakedInOutput, [], `${label} leaked key material to output`);
+    assert.deepEqual(res.leakedToDiskOnExit, [], `${label} leaked key material to disk`);
   }
 });
 
@@ -364,19 +496,31 @@ test("sign step fails closed on curl failure, SHA-256 mismatch, signing-config e
   const curlFail = runSignStep(t, { curlExitCode: 22 });
   assert.notEqual(curlFail.status, 0);
   assert.deepEqual(curlFail.events.map((e) => e.cmd), ["curl"]);
+  assert.deepEqual(curlFail.leakedDuringStubs, []);
+  assert.deepEqual(curlFail.leakedToDiskOnExit, []);
+  assert.deepEqual(curlFail.leakedInOutput, []);
 
   const shaFail = runSignStep(t, { sha256ExitCode: 1 });
   assert.notEqual(shaFail.status, 0);
   assert.deepEqual(shaFail.events.map((e) => e.cmd), ["curl", "sha256sum"]);
   assert.deepEqual(shaFail.remainingTempFiles, []);
+  assert.deepEqual(shaFail.leakedDuringStubs, []);
+  assert.deepEqual(shaFail.leakedToDiskOnExit, []);
+  assert.deepEqual(shaFail.leakedInOutput, []);
 
   const cfgFail = runSignStep(t, { signingConfigExitCode: 1 });
   assert.notEqual(cfgFail.status, 0);
   assert.deepEqual(cfgFail.events.map((e) => e.cmd), ["curl", "sha256sum", "cosign-signing-config"]);
   assert.deepEqual(cfgFail.remainingTempFiles, []);
+  assert.deepEqual(cfgFail.leakedDuringStubs, []);
+  assert.deepEqual(cfgFail.leakedToDiskOnExit, []);
+  assert.deepEqual(cfgFail.leakedInOutput, []);
 
   const signFail = runSignStep(t, { signExitCode: 1 });
   assert.notEqual(signFail.status, 0);
   assert.deepEqual(signFail.events.map((e) => e.cmd), ["curl", "sha256sum", "cosign-signing-config", "cosign-sign"]);
   assert.deepEqual(signFail.remainingTempFiles, []);
+  assert.deepEqual(signFail.leakedDuringStubs, []);
+  assert.deepEqual(signFail.leakedToDiskOnExit, []);
+  assert.deepEqual(signFail.leakedInOutput, []);
 });

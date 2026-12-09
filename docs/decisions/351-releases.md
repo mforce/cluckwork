@@ -844,22 +844,24 @@ place.
   (`publish.if` excludes `pull_request`), and any `workflow_dispatch` from an
   untrusted branch is rejected by GitHub's environment branch policy before the
   job starts. Both environments MUST be created with their branch policies
-  before a workflow referencing them runs, because GitHub auto-creates an
-  unknown environment with no protection rules on first use.
+  before this workflow change reaches the repository: GitHub's environment
+  documentation (`manage-environments.md`) states that running a workflow that
+  references a nonexistent environment creates it with no protection rules, and
+  does not state that a skipped job avoids creation.
 - **No change to job permissions or OIDC attestation checks.** Key-pair signing
   needs no new token permission beyond the job's existing `packages: write`
   (used through `Log in to GHCR`). Adding `environment:` changes the OIDC
-  token's `sub` claim (to `repo:<owner>/<repo>:environment:<env>`) and populates
-  the `environment` claim, but leaves `job_workflow_ref`, `repository`,
-  `repository_owner`, `ref`, `sha` and `iss` unchanged. Sigstore Fulcio builds
-  the certificate SAN from `job_workflow_ref` and the checked extensions from
-  those separate claims (`config/identity/config.yaml` and
+  token's `sub` and `environment` claims, but leaves `job_workflow_ref`,
+  `repository`, `repository_owner`, `ref`, `sha` and `iss` unchanged. Sigstore
+  Fulcio builds the certificate SAN from `job_workflow_ref` and the checked
+  extensions from those separate claims (`config/identity/config.yaml` and
   `pkg/identity/ciprovider/principal.go`), and `gh attestation verify` checks
   only the SAN, `SourceRepositoryURI`, `SourceRepositoryOwnerURI`,
   `SourceRepositoryRef`, `SourceRepositoryDigest` and `Issuer`
   (`cli/cli` `pkg/cmd/attestation/verify/policy.go` and
-  `pkg/cmd/attestation/verification/extensions.go`), never `sub` or
-  `DeploymentEnvironment`. Today's attestation gate is therefore unaffected.
+  `pkg/cmd/attestation/verification/extensions.go`). Today's attestation checks
+  read neither `sub` nor `DeploymentEnvironment`, so the attestation gate is
+  unaffected.
 - **Pinned cosign v3.1.6 binary, no third-party Action.** The `Sign the
   published image with cosign` step runs after `Attest the published image's
   build provenance` and before `Record the published digest`. It downloads
