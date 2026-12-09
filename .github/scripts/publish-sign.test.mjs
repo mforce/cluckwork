@@ -33,7 +33,7 @@ function loadPublishJob() {
   assert.ok(publishLines && publishRawLines, "publish job missing from ci.yml");
   const steps = extractSteps(publishRawLines, { preserveBlank: true });
   assert.ok(steps.length >= 8, `expected at least 8 steps in publish, found ${steps.length}`);
-  return { publishLines, steps };
+  return { publishLines, publishRawLines, steps };
 }
 
 function stepName(stepLines) {
@@ -81,6 +81,7 @@ const EXPECTED_SIGN_TO_RECORD_STEP_KEYS = new Map([
   ["Sign the published image with cosign", ["env", "name", "run"]],
   ["Record the published digest", ["name", "uses", "with"]],
 ]);
+const EXPECTED_PUBLISH_UPLOAD_ARTIFACT_COUNT = 1;
 
 function scanDirsForSentinels(dirs, sentinels) {
   const active = sentinels.filter((s) => typeof s === "string" && s.length > 0);
@@ -351,7 +352,7 @@ process.exit(state.sha256ExitCode);
 }
 
 test("ci.yml publish job pins exact permissions, per-line environments, step order, and step wiring", () => {
-  const { publishLines, steps } = loadPublishJob();
+  const { publishLines, publishRawLines, steps } = loadPublishJob();
 
   // Exact permissions: signing with a key pair adds no token permission.
   const permsIdx = publishLines.findIndex((line) => /^    permissions:\s*$/.test(line));
@@ -430,27 +431,26 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   }
   assert.equal(seenSignToRecord.size, EXPECTED_SIGN_TO_RECORD_STEP_KEYS.size);
 
-  // Walk every step in publish: exactly one step may upload a `published-digest-*`
-  // artifact, and it must be `Record the published digest`.
-  const digestUploadIndices = [];
-  for (let i = 0; i < steps.length; i++) {
-    const uses = stepScalarKey(steps[i], "uses") ?? "";
-    const withName = stepWithValue(steps[i], "name");
-    if (/upload-artifact/i.test(uses)) {
-      assert.ok(withName !== null, `upload-artifact step '${names[i]}' is missing a readable with.name`);
-      if (withName.startsWith("published-digest-")) {
-        digestUploadIndices.push(i);
-      }
-    } else if (withName !== null && withName.startsWith("published-digest-")) {
-      digestUploadIndices.push(i);
-    }
-  }
-  assert.equal(
-    digestUploadIndices.length,
-    1,
-    `expected exactly 1 published-digest-* upload step in publish, found ${digestUploadIndices.length}`,
+  // Count raw `upload-artifact` occurrences across the entire publish job so
+  // no extra uploader can hide behind folded/literal block scalars or
+  // expressions (`format(...)`), and verify `Record the published digest` holds
+  // the digest upload.
+  const publishRawText = publishRawLines.join("\n");
+  const uploadArtifactMatches = [...publishRawText.matchAll(/upload-artifact/gi)];
+  assert.ok(
+    uploadArtifactMatches.length >= 1,
+    "expected at least 1 upload-artifact occurrence in publish job, found 0",
   );
-  assert.equal(digestUploadIndices[0], recordIdx, "only 'Record the published digest' may upload published-digest-*");
+  assert.equal(
+    uploadArtifactMatches.length,
+    EXPECTED_PUBLISH_UPLOAD_ARTIFACT_COUNT,
+    `expected ${EXPECTED_PUBLISH_UPLOAD_ARTIFACT_COUNT} upload-artifact occurrence(s) in publish job, found ${uploadArtifactMatches.length}; update EXPECTED_PUBLISH_UPLOAD_ARTIFACT_COUNT in publish-sign.test.mjs only after verifying the new upload step cannot publish a published-digest-* artifact on signing failure`,
+  );
+  assert.match(
+    stepScalarKey(steps[recordIdx], "uses") ?? "",
+    /upload-artifact/i,
+    "'Record the published digest' must use upload-artifact",
+  );
   assert.equal(
     stepWithValue(steps[recordIdx], "name"),
     "published-digest-${{ steps.target.outputs.sha }}",
@@ -641,5 +641,33 @@ test("extractStepTopLevelKeys reads valid steps strictly and rejects YAML spelli
 
   for (const [label, lines] of badSteps) {
     assert.throws(() => extractStepTopLevelKeys(lines), label);
+  }
+});
+
+test("splitWorkflowJobs rejects CR and Unicode line-break characters (NEL, LS, PS)", () => {
+  const badBreaks = [
+    ["CR (U+000D)", "\r"],
+    ["NEL (U+0085)", "\u0085"],
+    ["LS (U+2028)", "\u2028"],
+    ["PS (U+2029)", "\u2029"],
+  ];
+
+  for (const [label, ch] of badBreaks) {
+    const workflow = [
+      "name: CI",
+      "jobs:",
+      "  publish:",
+      "    steps:",
+      `      - name: Record the published digest`,
+      `        uses: actions/upload-artifact@v7${ch}        if: always()`,
+      "        with:",
+      "          name: published-digest-abc",
+      "",
+    ].join("\n");
+    assert.throws(
+      () => splitWorkflowJobs(workflow, { minJobs: 1, label: "sample.yml" }),
+      /must use LF line endings/,
+      label,
+    );
   }
 });

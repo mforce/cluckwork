@@ -29,7 +29,10 @@ export function stripYamlComment(line) {
 }
 
 export function splitWorkflowJobs(rawText, { minJobs = 1, label = "workflow" } = {}) {
-  assert.ok(!rawText.includes("\r"), `${label} must use LF line endings`);
+  assert.ok(
+    !/[\r\u0085\u2028\u2029]/.test(rawText),
+    `${label} must use LF line endings only (no CR, NEL, LS, or PS)`,
+  );
   const rawLines = rawText.split("\n");
   const lines = rawLines.map(stripYamlComment);
   const jobsLine = lines.findIndex((line) => /^jobs:\s*$/.test(line));
