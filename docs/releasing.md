@@ -256,22 +256,32 @@ the signature against the committed public key and the registry only.
 
 ### Cosign signing keys: setup and rotation
 
-CI uses two separate cosign key pairs — one for `main` and one for
-`release/vX.Y.x` — so the key that verifies an image identifies which branch
-line built it. Each private key lives only in its own GitHub Actions
-environment, never as a repository secret:
+CI uses two separate cosign key pairs: `cosign-main` signs builds from `main`,
+and `cosign-release` is shared by all `release/v*.*.x` branches. The key
+separates `main` from the release branches, and the signed `ref` annotation
+names the particular branch (`refs/heads/main` or `refs/heads/release/vX.Y.x`).
+The signed `commit` annotation records `github.sha`, which equals the built
+commit on `push` and same-tip `workflow_dispatch`, and names the branch tip on
+a behind-tip dispatch (matching the build-provenance attestation). Each private
+key lives only in its own GitHub Actions environment, never as a repository
+secret:
 
 - `cosign-main`: *Deployment branches and tags* set to *Selected branches and
   tags* with one rule, `main`.
 - `cosign-release`: *Deployment branches and tags* set to *Selected branches
   and tags* with one rule, `release/v*.*.x`.
 
-**Create both environments with their branch rules before this workflow change
-reaches the repository.** GitHub's documentation states that running a workflow
-that references a nonexistent environment creates that environment with no
-protection rules (without exempting skipped jobs).
+Initial setup happens in two stages:
 
-**Initial key creation (run locally outside the repository, with `umask 077`):**
+**Stage 1 — Before the first push of the workflow change:** create both
+environments (`cosign-main` and `cosign-release`), empty, with their branch
+rules above. GitHub's documentation states that running a workflow that
+references a nonexistent environment creates that environment with no
+protection rules (without exempting skipped jobs). Do not populate the secrets
+yet; while `COSIGN_PRIVATE_KEY` is absent, CI skips signing with a warning.
+
+**Stage 2 — After the merge (run key generation locally outside the repository,
+with `umask 077`):**
 
 ```bash
 # Generate each key pair with cosign v3 (use a strong passphrase for each key;
@@ -280,10 +290,14 @@ cosign generate-key-pair --output-key-prefix cosign-main
 cosign generate-key-pair --output-key-prefix cosign-release
 ```
 
-1. Store `cosign-main.key` as `COSIGN_PRIVATE_KEY` and its passphrase as
-   `COSIGN_PASSWORD` in the `cosign-main` environment.
-2. Store `cosign-release.key` as `COSIGN_PRIVATE_KEY` and its passphrase as
-   `COSIGN_PASSWORD` in the `cosign-release` environment.
+In each environment, store `COSIGN_PASSWORD` **first** and `COSIGN_PRIVATE_KEY`
+**second**, so a publish run that starts between the two writes does not find
+an encrypted key without its passphrase:
+
+1. In `cosign-main`, store the passphrase as `COSIGN_PASSWORD`, then store
+   `cosign-main.key` as `COSIGN_PRIVATE_KEY`.
+2. In `cosign-release`, store the passphrase as `COSIGN_PASSWORD`, then store
+   `cosign-release.key` as `COSIGN_PRIVATE_KEY`.
 3. Back up the encrypted `.key` files and passphrases in your offline secret
    store, then delete both `.key` files from local disk. Never commit a `.key`
    file.
