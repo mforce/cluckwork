@@ -363,9 +363,11 @@ included, reaches a live hotfix line only when it is cherry-picked there.
   records the dispatched branch's ref and tip as its source commit, so an image
   dispatched from any other branch or after a later commit has landed fails both
   promotion and deploy verification.
-- **If the release commit's own CI run failed**, re-running its failed jobs still
-  works even after later commits land on the branch (within GitHub's 30-day re-run
-  window), because a re-run keeps the original `GITHUB_SHA` and `GITHUB_REF`.
+- **If the release commit's own CI run failed**, use **Re-run all jobs** on that
+  run — it keeps the original `GITHUB_SHA` and `GITHUB_REF` even after later
+  commits land on the branch (available for 30 days) and rebuilds the image at
+  the release commit. **Re-run failed jobs** works for a failed `publish` job
+  only within one day, while the `image` job's hand-off artifacts still exist.
 - **Known limit — late repair with no re-runnable CI run:** once another commit has
   landed on that branch and no CI run for the release commit can be re-run (for
   example a `[skip ci]` commit that never created a run), there is **no supported

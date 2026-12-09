@@ -800,9 +800,10 @@ verify that older attestation and move `:vX.Y.Z` onto the older image.
   `head_sha === RELEASE_SHA` for both `push` and `workflow_dispatch` and
   pinning `--source-digest "$RELEASE_SHA"` keeps promotion and deploy
   consistent: a repair dispatch works only before the next merge lands on that
-  branch. Within GitHub's 30-day re-run window, re-running the failed jobs of
-  the release commit's own CI run still works after later merges, because a
-  re-run keeps the original `GITHUB_SHA` and `GITHUB_REF`.
+  branch. Re-running all jobs of the release commit's own CI run still works
+  after later merges, because a re-run keeps the original `GITHUB_SHA` and
+  `GITHUB_REF` (see [the release runbook](../releasing.md#when-a-release-goes-wrong)
+  for retention windows).
 - **Known limit — abandoned draft after a later merge.** Once another commit
   has landed on that branch and no CI run for the release commit can be re-run
   (such as a `[skip ci]` commit that never created a run), there is no
