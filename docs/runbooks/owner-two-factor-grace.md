@@ -18,7 +18,7 @@
 
 ## How the grace period works
 
-While the requirement is on ([step 4](#4-switch-the-requirement-off)), each Owner's grace starts at their first signed-in request after #1281, or, for a user who was never an Owner, at their first request after a promotion to Owner. It is stored in `AspNetUsers`. A former Owner who is promoted again keeps the old start. It lasts `TwoFactor:OwnerGraceDays` days, 14 when the setting is unset. Until then the app refuses nothing. After it, an Owner without two-factor reaches only the password change, the two-factor setup and sign-out, and every other request, connected apps included, answers 403 `Auth.TwoFactorEnrolmentRequired`. A registered passkey meets the requirement as two-factor does (#1282).
+While the requirement is on ([step 4](#4-switch-the-requirement-off)), each Owner's grace starts at their first signed-in request after #1281, or, for a user who was never an Owner, at their first request after a promotion to Owner. It is stored in `AspNetUsers`. A former Owner who is promoted again keeps the old start. It lasts `TwoFactor:OwnerGraceDays` days, 14 when the setting is unset. Until then the app refuses nothing. After it, an Owner without two-factor reaches only the routes needed to comply, which include the password change, the authenticator-app setup, the passkey setup and sign-out, and every other request, connected apps included, answers 403 `Auth.TwoFactorEnrolmentRequired`. A registered passkey meets the requirement as two-factor does (#1282).
 
 Each Owner has their own deadline. An Owner who is added, or a user promoted to Owner for the first time, gets a full grace from their first request, even when an Owner without two-factor added them.
 

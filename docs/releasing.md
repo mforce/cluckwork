@@ -227,8 +227,8 @@ A hotfix ships a fix on top of an earlier release without releasing everything
 merged to `main` since. It goes through a **maintenance branch**,
 `release/vX.Y.x`, one per minor line: `release/v1.2.x` carries `v1.2.1`,
 `v1.2.2` and so on after `main` released `v1.2.0`. Releases from it take the
-same draft, promote and publish path as `main`. The steps below use the one
-pre-1.0 line, `release/v0.1.x` from `v0.1.5`.
+same draft, promote and publish path as `main`. The steps below use
+`release/v0.1.x` from `v0.1.5` as their worked example.
 
 1. **Create the two release rulesets before the first `release/` branch
    exists.** Both are branch rulesets with enforcement *Active*, targeting

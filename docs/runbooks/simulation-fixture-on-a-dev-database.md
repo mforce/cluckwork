@@ -456,7 +456,9 @@ CAPACITY_DURATION=2m k6 run tools/simulation/k6/baseline.js
 `auth-smoke.js` is not in this list. It also signs in a two-factor Owner that
 only the sim stack's `reset.sh` creates
 ([`config.js`](../../tools/simulation/k6/config.js), `loadTwoFactorOwner`), so
-it stops at load against this database. `persona-smoke.js` proves the ten cast
+it cannot validate this procedure. With no such entry in `.sim-cast.json` it
+stops at load. With an entry kept from an earlier `reset.sh` it can fail at
+that Owner's sign-in instead. `persona-smoke.js` proves the ten cast
 logins and the persona flows; it proves nothing about two-factor sign-in, which
 needs the sim stack.
 
@@ -553,11 +555,15 @@ needs the Owner at a *specific* address, so it cannot share step 2's admin:
    proves cast logins only, because the two-factor Owner that `auth-smoke.js`
    signs in exists only on the sim stack.
 6. Run the k4 `remove` commands and restart the API again. Expected: the
-   same `BASE_URL=… k6 run … persona-smoke.js` now **fails** on 429s — `setup()` calls
+   same `BASE_URL=… k6 run … persona-smoke.js` now prints
+   `login failed for <email>: status=429` — `setup()` calls
    `preflightCredentials` for all ten, then each of the 5 VUs logs in again, so one
    run is 15 logins from one IP against a restored `Login` budget of 10
-   per 900s. A pass here means the overrides are still live and you have
-   just proved the cleanup does not work.
+   per 900s. That line is the signal, not a red run: without a `wwwroot` the
+   run is red either way, and a static-assets failure says nothing about the
+   limits. If every login succeeds and no 429 appears, check the cleanup,
+   because the overrides may still be live. A run that fails earlier for
+   another reason is inconclusive.
 7. Update **Last drilled** above.
 
 Under Aspire, only two lines of that change: steps 2 and 3 are one-shot

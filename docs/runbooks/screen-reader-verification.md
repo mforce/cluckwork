@@ -100,23 +100,30 @@ path. What scenario 4 would add is only the `assertive` politeness in place of
 `polite` — worth knowing, not worth inventing a debug affordance for. It is
 marked NOT RUNNABLE below rather than left as steps that quietly do nothing.
 
-**Two stacked dialogs (scenario 3) — NOT VERIFIED.** Most `confirm`/`askReason`
-calls start only from a PAGE-level control, e.g. the Flocks row actions and the
-Sales settlement rail. With a dialog open the page behind it is inert, so none
-of those controls can be activated. Two also start from a details dialog below
-900px: HistoryPage's void (`HistoryDetailsDialog.tsx`) and the Sales payment
-void (`usePayments.tsx`). Each details dialog closes itself in the same click
-that opens the reason dialog, so the source shows a hand-over, not a stack.
-Nobody has observed that hand-over with assistive technology, so whether it
-ever exposes two dialogs at once is unknown. The one documented case of two
-dialogs being open at once is the pre-#483 virtual-cursor bug that #483 exists
-to fix.
+**Two stacked dialogs (scenario 3) — NOT VERIFIED.** Most
+`confirm`/`askReason`/`askChoice` calls start only from a PAGE-level control,
+e.g. the Flocks row actions and the Sales settlement rail. With a dialog open
+the page behind it is inert, so none of those controls can be activated. Below
+900px, some details dialogs also open a second dialog. The known hand-overs
+include History details to the adjust dialog and to the void reason dialog
+(`HistoryDetailsDialog.tsx`), and Sales payment details to the void reason
+dialog (`usePayments.tsx`). Each of these closes itself in the same click
+that opens the next dialog, so the source shows a hand-over, not a stack.
+Nobody has observed a hand-over with assistive technology, so whether one ever
+exposes two dialogs at once is unknown. The one documented case of two dialogs
+being open at once is the pre-#483 virtual-cursor bug that #483 exists to fix.
 
 `Dialog.tsx` still keeps a STACK, and that is not a contradiction: it is
 defensive, and #482's own history is a bug caused by assuming only one dialog
-could ever be open. But defensive support is not a known flow. No path found in
-the source holds two dialogs open. The hand-over above is the nearest one. If a
+could ever be open. But defensive support is not a known flow. The hand-overs
+above are the nearest candidates, not a proven route to two open dialogs. If a
 nested flow is ever added, run this row against it too.
+
+To run scenario 3 by hand: below 900px, open an entry's details on History,
+press **Update** in DevTools as in "Update banner — works" above, then press
+**Void**. When the reason dialog has replaced the details dialog, close it
+without confirming, so nothing is voided. Record the actual speech at each
+step.
 
 **Same-commit (scenario 6) — NOT REACHABLE either.** Opening a dialog and
 triggering a message are two sequential human actions, so a manual tester
@@ -135,15 +142,15 @@ For each: **PASS** = the expected utterance, once. Record the actual speech.
 |---|---|---|---|
 | 1 | Update banner appears, **no dialog open** | "A new version is ready" spoken once | Silence, or the sentence twice (the offscreen region duplicating the banner) |
 | 2 | Update banner appears **while a dialog is open** | Silence while the dialog is up; spoken **once** just after it closes | Silence after closing too — this is #485 unfixed |
-| 3 | As 2, but with **two dialogs** stacked | As 2, across both dialogs. **NOT VERIFIED.** The only known route is the details-to-reason hand-over (see above), not yet observed with assistive technology | As 2 |
+| 3 | As 2, but with **two dialogs** stacked | As 2, across both dialogs. **NOT VERIFIED.** The nearest candidates are the details-dialog hand-overs (steps above), not yet observed with assistive technology | As 2 |
 | 4 | ~~Farm warning fails **while a dialog is open**~~ | **NOT RUNNABLE** — no product path makes this read happen mid-dialog (see above). Covered in mechanism by 2; differs only in politeness | — |
 | 5 | A **standing** banner, dialogs opened and closed repeatedly | Nothing re-spoken on any close | The warning read out on every close — the nagging #499's retain rule prevents |
 | 6 | ~~Message raised in the **same commit** that opens a dialog~~ | **NOT RUNNABLE** by hand — two human actions cannot share one React commit | — |
 
 **Scenarios 4 and 6 are marked NOT RUNNABLE rather than dropped, and 3 is kept
 as NOT VERIFIED**, because the questions behind them are real and someone will
-otherwise re-derive them. 3 needs a second dialog, and the only known route to
-one is the unobserved hand-over; 4 needs a farm re-read
+otherwise re-derive them. 3 needs a second dialog, and the nearest thing to
+one is an unobserved hand-over; 4 needs a farm re-read
 while a dialog is open, which no product path offers; 6 needs two things in one
 React commit, which no human can time. #499's
 same-commit predicate therefore stays unverified by observation and errs toward
@@ -185,7 +192,7 @@ actually be run:
 
 Nothing here decides the **farm warning** path (scenario 4) or the
 **same-commit** predicate (scenario 6), and stacking (scenario 3) is not
-verified, because nobody has observed the hand-over that could show it. The farm
+verified, because nobody has observed a hand-over that could show it. The farm
 warning shares `useMissedAnnouncement` with the update banner, so scenario 2 is mechanism-level evidence for it and nothing
 more: the two differ in politeness (`assertive` vs `polite`), and no AT has
 been observed making that distinction here. The same-commit predicate stays
