@@ -188,7 +188,7 @@ public sealed class AddOrderItemHandler(
         //
         // Every validation above this point runs OUTSIDE the transaction on
         // purpose. The only failure left inside is AddItem's own, and all
-        // of its failure paths return before _items.Add (SalesOrder.cs:48-58),
+        // of its failure paths return before _items.Add (SalesOrder.AddItem),
         // so the `return false` below leaves nothing tracked — which matters
         // because a joined scope's RollbackAsync is a no-op
         // (AmbientTransaction.cs:95).
