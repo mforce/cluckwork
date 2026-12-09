@@ -10,7 +10,13 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { extractStepRunScript, extractSteps, splitWorkflowJobs, stripYamlComment } from "./workflow-yaml.mjs";
+import {
+  extractStepRunScript,
+  extractSteps,
+  extractStepTopLevelKeys,
+  splitWorkflowJobs,
+  stripYamlComment,
+} from "./workflow-yaml.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const VALID_IMAGE = "ghcr.io/mforce/cluckwork";
@@ -31,24 +37,50 @@ function loadPublishJob() {
 }
 
 function stepName(stepLines) {
-  const nameLine = stepLines.find((l) => /^\s*-\s+name:\s*/.test(stripYamlComment(l)));
-  return nameLine ? stripYamlComment(nameLine).replace(/^\s*-\s+name:\s*/, "").trim() : "";
+  const nameLine = stepLines.find((l) => /^      (?:- |  )name:[ \t]+/.test(stripYamlComment(l)));
+  return nameLine ? stripYamlComment(nameLine).replace(/^      (?:- |  )name:[ \t]+/, "").trim() : "";
 }
 
-function stepTopLevelKeys(stepLines) {
-  const keys = new Set();
-  for (let i = 0; i < stepLines.length; i++) {
-    const line = stripYamlComment(stepLines[i]);
-    if (i === 0) {
-      const m = /^      - ["']?([A-Za-z0-9_-]+)["']?:/.exec(line);
-      if (m) keys.add(m[1]);
-      continue;
-    }
-    const m = /^        ["']?([A-Za-z0-9_-]+)["']?:/.exec(line);
-    if (m) keys.add(m[1]);
+function unquoteYamlScalar(value) {
+  const trimmed = value.trim();
+  if (trimmed.length >= 2 && ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
+    return trimmed.slice(1, -1);
   }
-  return keys;
+  return trimmed;
 }
+
+function stepScalarKey(stepLines, key) {
+  const re = new RegExp(`^      (?:- |  )${key}:[ \\t]+(.+)$`);
+  for (const rawLine of stepLines) {
+    const m = re.exec(stripYamlComment(rawLine));
+    if (m) return unquoteYamlScalar(m[1]);
+  }
+  return null;
+}
+
+function stepWithValue(stepLines, key) {
+  const withIdx = stepLines.findIndex((l) => /^      (?:- |  )with:\s*$/.test(stripYamlComment(l)));
+  if (withIdx < 0) return null;
+  const re = new RegExp(`^          ${key}:[ \\t]+(.+)$`);
+  let found = null;
+  for (let i = withIdx + 1; i < stepLines.length; i++) {
+    const stripped = stripYamlComment(stepLines[i]);
+    if (stripped.trim() === "") continue;
+    const lead = /^ */.exec(stripped)[0].length;
+    if (lead <= 8) break;
+    const m = re.exec(stripped);
+    if (m) {
+      assert.equal(found, null, `duplicate with.${key} key in step`);
+      found = unquoteYamlScalar(m[1]);
+    }
+  }
+  return found;
+}
+
+const EXPECTED_SIGN_TO_RECORD_STEP_KEYS = new Map([
+  ["Sign the published image with cosign", ["env", "name", "run"]],
+  ["Record the published digest", ["name", "uses", "with"]],
+]);
 
 function scanDirsForSentinels(dirs, sentinels) {
   const active = sentinels.filter((s) => typeof s === "string" && s.length > 0);
@@ -80,13 +112,16 @@ function loadSignStep() {
 }
 
 // Runs the extracted `Sign the published image with cosign` shell script with
-// runtime sentinel values for COSIGN_PRIVATE_KEY and COSIGN_PASSWORD inside
-// private HOME, TMPDIR and RUNNER_TEMP directories. Each stub checks those
-// directories for sentinels mid-run, and the harness checks them again after
-// exit alongside stdout, stderr and GITHUB_STEP_SUMMARY.
+// runtime sentinel values for COSIGN_PRIVATE_KEY and COSIGN_PASSWORD inside a
+// clean, constructed environment (no caller GITHUB_* or RUNNER_* variables
+// inherited) with private HOME, TMPDIR, RUNNER_TEMP, and GitHub Actions file
+// command targets (GITHUB_ENV, GITHUB_OUTPUT, GITHUB_PATH, GITHUB_STATE,
+// GITHUB_STEP_SUMMARY). Each stub scans those directories for sentinels
+// mid-run, and the harness scans them again after exit alongside stdout and
+// stderr.
 // Boundary: this does not catch a write directly to a hardcoded path outside
-// HOME, TMPDIR and RUNNER_TEMP (for example `/tmp/...` ignoring TMPDIR) or a
-// file created and deleted strictly between two stub invocations.
+// the scanned directories (for example `/tmp/...` ignoring TMPDIR) or a file
+// created and deleted strictly between two stub invocations.
 function runSignStep(t, scenario = {}) {
   const dir = mkdtempSync(join(tmpdir(), "publish-sign-step-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -94,8 +129,13 @@ function runSignStep(t, scenario = {}) {
   const homeDir = join(dir, "home");
   const privateTmp = join(dir, "tmp");
   const runnerTemp = join(dir, "runner-temp");
-  const scanDirs = [homeDir, privateTmp, runnerTemp];
-  const summaryPath = join(dir, "step-summary.md");
+  const actionsDir = join(dir, "actions-files");
+  const scanDirs = [homeDir, privateTmp, runnerTemp, actionsDir];
+  const githubEnvPath = join(actionsDir, "env");
+  const githubOutputPath = join(actionsDir, "output");
+  const githubPathFile = join(actionsDir, "path");
+  const githubStatePath = join(actionsDir, "state");
+  const summaryPath = join(actionsDir, "step-summary.md");
   const logPath = join(dir, "log.ndjson");
   const statePath = join(dir, "state.json");
   const scanHelper = join(dir, "scan.mjs");
@@ -117,8 +157,10 @@ function runSignStep(t, scenario = {}) {
   mkdirSync(homeDir);
   mkdirSync(privateTmp);
   mkdirSync(runnerTemp);
-  writeFileSync(summaryPath, "");
-  writeFileSync(logPath, "");
+  mkdirSync(actionsDir);
+  for (const f of [githubEnvPath, githubOutputPath, githubPathFile, githubStatePath, summaryPath, logPath]) {
+    writeFileSync(f, "");
+  }
   writeFileSync(
     statePath,
     JSON.stringify({
@@ -248,8 +290,7 @@ process.exit(state.sha256ExitCode);
 
   const script = extractStepRunScript(loadSignStep());
   const stepEnv = {
-    ...process.env,
-    PATH: `${binDir}:${process.env.PATH}`,
+    PATH: `${binDir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
     HOME: homeDir,
     TMPDIR: privateTmp,
     COSIGN_PRIVATE_KEY: privateKey,
@@ -258,10 +299,16 @@ process.exit(state.sha256ExitCode);
     COMMIT_SHA: scenario.commitSha ?? VALID_SHA,
     SOURCE_REF: scenario.sourceRef ?? "refs/heads/main",
     RUNNER_TEMP: runnerTemp,
+    GITHUB_ENV: githubEnvPath,
+    GITHUB_OUTPUT: githubOutputPath,
+    GITHUB_PATH: githubPathFile,
+    GITHUB_STATE: githubStatePath,
     GITHUB_STEP_SUMMARY: summaryPath,
     STUB_STATE: statePath,
     STUB_LOG: logPath,
   };
+  if (process.env.LANG) stepEnv.LANG = process.env.LANG;
+  if (process.env.LC_ALL) stepEnv.LC_ALL = process.env.LC_ALL;
   stepEnv.IMAGE = scenario.image ?? VALID_IMAGE;
   const res = spawnSync("bash", ["-c", script], {
     cwd: REPO_ROOT,
@@ -351,6 +398,11 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   assert.doesNotMatch(ifExpr, /pull_request/);
   assert.match(ifExpr, /!github\.event\.created/);
 
+  // Walk every step in publish with the strict key reader so any unreadable
+  // YAML variant (space before `:`, wider `-   name:` indent, quoted keys,
+  // tabs, duplicate keys) fails closed anywhere in the job.
+  const stepKeysList = steps.map(extractStepTopLevelKeys);
+
   // Step order: Attest < Sign < Record published digest < Log out of GHCR.
   const names = steps.map(stepName);
   const attestIdx = names.indexOf("Attest the published image's build provenance");
@@ -365,16 +417,44 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   assert.ok(signIdx < recordIdx, "sign step must run before digest artifact upload");
   assert.ok(recordIdx < logoutIdx, "logout step must stay last");
 
-  // Sign step must not carry `if:` or `continue-on-error:` of any form, and no
-  // step from Sign through Record the published digest inclusive may carry `if:`
-  // (which could upload the digest artifact after a failed signature).
-  const signKeys = stepTopLevelKeys(steps[signIdx]);
-  assert.equal(signKeys.has("if"), false, "sign step must not have an if: condition");
-  assert.equal(signKeys.has("continue-on-error"), false, "sign step must not set continue-on-error");
+  // Every step from Sign through Record the published digest inclusive must be
+  // in the expected table with its exact top-level key set (no `if:`, no
+  // `continue-on-error:`, no unlisted intermediate step).
+  const seenSignToRecord = new Set();
   for (let i = signIdx; i <= recordIdx; i++) {
-    const keys = stepTopLevelKeys(steps[i]);
-    assert.equal(keys.has("if"), false, `step '${names[i]}' must not have an if: condition`);
+    const name = names[i];
+    const expectedKeys = EXPECTED_SIGN_TO_RECORD_STEP_KEYS.get(name);
+    assert.ok(expectedKeys, `unexpected step '${name}' between cosign signing and digest upload`);
+    assert.deepEqual([...stepKeysList[i]].sort(), expectedKeys, `step '${name}' top-level keys drifted`);
+    seenSignToRecord.add(name);
   }
+  assert.equal(seenSignToRecord.size, EXPECTED_SIGN_TO_RECORD_STEP_KEYS.size);
+
+  // Walk every step in publish: exactly one step may upload a `published-digest-*`
+  // artifact, and it must be `Record the published digest`.
+  const digestUploadIndices = [];
+  for (let i = 0; i < steps.length; i++) {
+    const uses = stepScalarKey(steps[i], "uses") ?? "";
+    const withName = stepWithValue(steps[i], "name");
+    if (/upload-artifact/i.test(uses)) {
+      assert.ok(withName !== null, `upload-artifact step '${names[i]}' is missing a readable with.name`);
+      if (withName.startsWith("published-digest-")) {
+        digestUploadIndices.push(i);
+      }
+    } else if (withName !== null && withName.startsWith("published-digest-")) {
+      digestUploadIndices.push(i);
+    }
+  }
+  assert.equal(
+    digestUploadIndices.length,
+    1,
+    `expected exactly 1 published-digest-* upload step in publish, found ${digestUploadIndices.length}`,
+  );
+  assert.equal(digestUploadIndices[0], recordIdx, "only 'Record the published digest' may upload published-digest-*");
+  assert.equal(
+    stepWithValue(steps[recordIdx], "name"),
+    "published-digest-${{ steps.target.outputs.sha }}",
+  );
 
   const signStepText = steps[signIdx].map(stripYamlComment).join("\n");
   assert.match(signStepText, /COSIGN_PRIVATE_KEY:\s*\$\{\{\s*secrets\.COSIGN_PRIVATE_KEY\s*\}\}/);
@@ -523,4 +603,43 @@ test("sign step fails closed on curl failure, SHA-256 mismatch, signing-config e
   assert.deepEqual(signFail.leakedDuringStubs, []);
   assert.deepEqual(signFail.leakedToDiskOnExit, []);
   assert.deepEqual(signFail.leakedInOutput, []);
+});
+
+test("extractStepTopLevelKeys reads valid steps strictly and rejects YAML spelling variants", () => {
+  const validSign = [
+    "      - name: Sign",
+    "        env:",
+    "          FOO: bar",
+    "        run: |",
+    "          # comment with if: false inside shell body",
+    "          echo ok",
+  ];
+  assert.deepEqual([...extractStepTopLevelKeys(validSign)].sort(), ["env", "name", "run"]);
+
+  const validWithBlock = [
+    "      - name: Upload",
+    "        uses: actions/upload-artifact@v7",
+    "        with:",
+    "          name: published-digest-123",
+    "          path: |",
+    "            a.txt",
+    "            b.txt",
+  ];
+  assert.deepEqual([...extractStepTopLevelKeys(validWithBlock)].sort(), ["name", "uses", "with"]);
+
+  const badSteps = [
+    ["space before colon in if", ["      - name: Sign", "        if : false", "        run: echo ok"]],
+    ["space before colon in if always()", ["      - name: Record", "        if : always()", "        uses: actions/upload-artifact@v7"]],
+    ["space before colon in continue-on-error", ["      - name: Sign", "        continue-on-error : true", "        run: echo ok"]],
+    ["wider dash indentation", ["      -   name: Sign", "          if: false", "          run: echo ok"]],
+    ["quoted step key", ["      - name: Sign", '        "if": false', "        run: echo ok"]],
+    ["single-quoted step key", ["      - name: Sign", "        'if': false", "        run: echo ok"]],
+    ["duplicate step key", ["      - name: Sign", "        run: echo 1", "        run: echo 2"]],
+    ["tab indentation", ["      - name: Sign", "\trun: echo ok"]],
+    ["flow mapping step", ["      - { name: Sign, if: false }"]],
+  ];
+
+  for (const [label, lines] of badSteps) {
+    assert.throws(() => extractStepTopLevelKeys(lines), label);
+  }
 });

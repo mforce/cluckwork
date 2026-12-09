@@ -105,3 +105,58 @@ export function extractStepRunScript(stepLines) {
   assert.ok(script.trim().length > 0, "extracted run: | script is empty");
   return script;
 }
+
+// Strict top-level key reader for a single step returned by `extractSteps`
+// (indent 6 dash + single space, indent 8 keys). Rejects wider dash spacing,
+// spaces before `:`, quoted keys, tabs, duplicate keys, and any unreadable
+// key-level line instead of skipping them.
+export function extractStepTopLevelKeys(stepLines) {
+  assert.ok(Array.isArray(stepLines) && stepLines.length >= 1, "step is empty");
+  const keys = new Set();
+  const blockScalarOpener = /^[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+  const nestedBlockOpener = /:[ \t]*[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+
+  const first = stripYamlComment(stepLines[0]);
+  const firstMatch = /^      - ([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(first);
+  assert.ok(firstMatch, `unreadable step first line: ${stepLines[0]}`);
+  keys.add(firstMatch[1]);
+  let inBlockScalar = blockScalarOpener.test((firstMatch[2] ?? "").trim());
+  let blockIndent = 8;
+
+  for (let i = 1; i < stepLines.length; i++) {
+    const rawLine = stepLines[i];
+    if (rawLine.trim() === "") continue;
+    const lead = /^ */.exec(rawLine)[0].length;
+    assert.notEqual(rawLine[lead], "\t", `tab indentation inside step: ${rawLine}`);
+
+    if (inBlockScalar) {
+      if (lead > blockIndent) continue;
+      inBlockScalar = false;
+    }
+
+    const stripped = stripYamlComment(rawLine);
+    if (stripped.trim() === "") continue;
+    const sLead = /^ */.exec(stripped)[0].length;
+    assert.ok(sLead >= 8, `unexpected indentation < 8 inside step: ${rawLine}`);
+
+    if (sLead > 8) {
+      if (nestedBlockOpener.test(stripped)) {
+        inBlockScalar = true;
+        blockIndent = sLead;
+      }
+      continue;
+    }
+
+    const keyMatch = /^        ([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(stripped);
+    assert.ok(keyMatch, `unreadable step key line: ${rawLine}`);
+    assert.ok(!keys.has(keyMatch[1]), `duplicate step key '${keyMatch[1]}'`);
+    keys.add(keyMatch[1]);
+    if (blockScalarOpener.test((keyMatch[2] ?? "").trim())) {
+      inBlockScalar = true;
+      blockIndent = 8;
+    }
+  }
+
+  assert.ok(keys.size >= 1, "step has no top-level keys");
+  return keys;
+}
