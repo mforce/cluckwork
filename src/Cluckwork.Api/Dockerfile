@@ -7,7 +7,7 @@
 # Each tag is the exact version the digest resolves to, so a bump PR that moves
 # the version names both versions (10.0.13 -> 10.0.14). A rebuild under the same
 # tag still shows only the two hashes.
-FROM node:26.14.0-alpine@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS web-build
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS web-build
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
