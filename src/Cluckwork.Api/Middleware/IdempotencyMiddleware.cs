@@ -1,7 +1,12 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Unicode;
+using Cluckwork.Api.Validation;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.Net.Http.Headers;
 
 namespace Cluckwork.Api.Middleware;
 
@@ -110,7 +115,9 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
         // included, and no MCP client sends an Idempotency-Key. A write tool keys its own
         // claim on the tool and its arguments (#809). Matched on endpoint metadata, never
         // a path, so the bearer set is what the endpoint table says it is.
-        if (context.GetEndpoint()?.Metadata.GetMetadata<HandlesOwnIdempotencyAttribute>() is not null)
+        var endpoint = context.GetEndpoint();
+        if (endpoint?.Metadata.GetMetadata<HandlesOwnIdempotencyAttribute>() is not null
+            || endpoint?.Metadata.GetMetadata<SkipIdempotencyAttribute>() is not null)
         {
             await next(context);
             return;
@@ -152,7 +159,16 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
         var userScoped = user.IsResolved
             && context.Request.Path.StartsWithSegments("/api/v1/me", StringComparison.OrdinalIgnoreCase);
         var keyHash = userScoped ? Sha256($"{user.UserId}:{rawKey}") : Sha256(rawKey.ToString());
-        var requestHash = await ComputeRequestHashAsync(context.Request, context.RequestAborted);
+        var excludedFields = endpoint?.Metadata
+            .GetMetadata<IdempotencyHashExcludeFieldsAttribute>()?.Fields;
+        var requestHash = excludedFields is { Length: > 0 }
+            ? await TryComputeRedactedRequestHashAsync(context.Request, excludedFields, context.RequestAborted)
+            : await ComputeRequestHashAsync(context.Request, context.RequestAborted);
+        if (requestHash is null)
+        {
+            await ValidationResponse.BindingFailureProblem(hasBody: true).ExecuteAsync(context);
+            return;
+        }
 
         var scope = new IdempotencyScope(accountId, endpointHash, keyHash, requestHash);
 
@@ -246,16 +262,98 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
     // #1148 — a write naming its target in the query (Disconnect's ?clientId=)
     // hashes the query too: one key reused for another app is a conflict, not a
     // replay of the first app's 204. Without a query the hash is unchanged.
-    private static async Task<string> ComputeRequestHashAsync(HttpRequest request, CancellationToken ct)
+    private static async Task<MemoryStream> ReadBufferedBodyAsync(HttpRequest request, CancellationToken ct)
     {
         request.EnableBuffering();
         request.Body.Position = 0;
-        using var ms = new MemoryStream();
-        if (request.QueryString.HasValue)
-            ms.Write(Encoding.UTF8.GetBytes(request.QueryString.Value + "\n"));
-        await request.Body.CopyToAsync(ms, ct);
+        var body = new MemoryStream();
+        await request.Body.CopyToAsync(body, ct);
         request.Body.Position = 0;
-        return Convert.ToHexString(SHA256.HashData(ms.ToArray())).ToLowerInvariant();
+        return body;
+    }
+
+    private static string HashRequest(QueryString queryString, ReadOnlySpan<byte> body)
+    {
+        if (!queryString.HasValue)
+            return Convert.ToHexString(SHA256.HashData(body)).ToLowerInvariant();
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(Encoding.UTF8.GetBytes(queryString.Value + "\n"));
+        hash.AppendData(body);
+        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+        hash.GetHashAndReset(digest);
+        return Convert.ToHexString(digest).ToLowerInvariant();
+    }
+
+    private static async Task<string> ComputeRequestHashAsync(HttpRequest request, CancellationToken ct)
+    {
+        using var body = await ReadBufferedBodyAsync(request, ct);
+        return HashRequest(request.QueryString, body.GetBuffer().AsSpan(0, (int)body.Length));
+    }
+
+    // #1530 — credential endpoints (CreateUser, SetUserPassword) opt in via
+    // IdempotencyHashExcludeFieldsAttribute so idempotency_records never stores
+    // an unsalted SHA-256 over a password. Only valid UTF-8 JSON objects are
+    // accepted here; any other charset, invalid UTF-8 byte, malformed JSON,
+    // decoding failure or non-object root returns null so InvokeAsync answers
+    // 400 before inserting a claim row. All other endpoints stay on
+    // ComputeRequestHashAsync above with no JSON work.
+    private static async Task<string?> TryComputeRedactedRequestHashAsync(
+        HttpRequest request, string[] excludedFields, CancellationToken ct)
+    {
+        if (!HasSupportedUtf8Charset(request.ContentType))
+            return null;
+        using var body = await ReadBufferedBodyAsync(request, ct);
+        var buffer = new ArrayBufferWriter<byte>();
+        if (!TryWriteRedactedBody(body.GetBuffer().AsMemory(0, (int)body.Length), excludedFields, buffer))
+            return null;
+        return HashRequest(request.QueryString, buffer.WrittenSpan);
+    }
+
+    private static bool HasSupportedUtf8Charset(string? contentType)
+    {
+        if (string.IsNullOrWhiteSpace(contentType))
+            return true;
+        if (!MediaTypeHeaderValue.TryParse(contentType, out var mediaType))
+            return false;
+        foreach (var param in mediaType.Parameters)
+        {
+            if (!param.Name.Equals("charset", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!param.Value.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool TryWriteRedactedBody(
+        ReadOnlyMemory<byte> body, string[] excludedFields, ArrayBufferWriter<byte> output)
+    {
+        if (body.Length == 0 || !Utf8.IsValid(body.Span))
+            return false;
+        var utf8 = body.Span.StartsWith(Encoding.UTF8.Preamble)
+            ? body[Encoding.UTF8.Preamble.Length..]
+            : body;
+        try
+        {
+            using var doc = JsonDocument.Parse(utf8);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                return false;
+
+            using var writer = new Utf8JsonWriter(output);
+            writer.WriteStartObject();
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (!excludedFields.Contains(prop.Name, StringComparer.OrdinalIgnoreCase))
+                    prop.WriteTo(writer);
+            }
+            writer.WriteEndObject();
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private static string Sha256(string value) => Convert.ToHexString(
@@ -266,3 +364,16 @@ public sealed class IdempotencyMiddleware(RequestDelegate next)
 // writes. Only /mcp carries it; McpEndpointTests pins that set.
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
 public sealed class HandlesOwnIdempotencyAttribute : Attribute;
+
+// #1530 — marks an error-only endpoint (the /api/{**rest} 404 catch-all) that never
+// mutates state, so IdempotencyMiddleware skips it without hashing or claiming the body.
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
+public sealed class SkipIdempotencyAttribute : Attribute;
+
+// #1530 — marks a tracked JSON write whose named top-level fields must be dropped
+// before computing IdempotencyRecord.RequestHash (CreateUser, SetUserPassword).
+[AttributeUsage(AttributeTargets.Method | AttributeTargets.Class)]
+public sealed class IdempotencyHashExcludeFieldsAttribute(string firstField, params string[] additionalFields) : Attribute
+{
+    public string[] Fields { get; } = [firstField, .. additionalFields];
+}

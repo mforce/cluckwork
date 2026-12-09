@@ -1,4 +1,5 @@
 using Cluckwork.Api.Hosting;
+using Cluckwork.Api.Middleware;
 using Cluckwork.Api.Validation;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
@@ -22,6 +23,7 @@ public static partial class UserEndpoints
             // margin, fragile to any future field addition). 8 KB caps the body
             // ahead of binding and the new-password PBKDF2 hash with real margin.
             .WithMaxRequestBodyBytes(8192)
+            .WithMetadata(new IdempotencyHashExcludeFieldsAttribute(nameof(CreateUserRequest.Password)))
             .WithName("CreateUser")
             .WithSummary("Create a user for this account (Admin or Worker).");
 
@@ -41,6 +43,7 @@ public static partial class UserEndpoints
             // #309 — a single ≤256-char password; 2 KB caps the body ahead of
             // binding and the new-password PBKDF2 hash.
             .WithMaxRequestBodyBytes(2048)
+            .WithMetadata(new IdempotencyHashExcludeFieldsAttribute(nameof(SetUserPasswordRequest.NewPassword)))
             .WithName("SetUserPassword")
             .WithSummary("Set a user's password and revoke their sessions.");
 

@@ -33,25 +33,45 @@ export function useCreateUser({
   const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("create") });
 
   const [creating, setCreating] = useState(false); // F131: create moved into a dialog
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [email, setEmailState] = useState("");
+  const [password, setPasswordState] = useState("");
   const [role, setRole] = useState("Worker");
   const [name, setName] = useState(""); // #163 optional display name at creation
 
+  function clearPendingKey() {
+    const trimmed = email.trim().toLowerCase();
+    if (trimmed) clearKey(`create:${trimmed}`);
+  }
+
+  function setEmail(value: string) {
+    if (value !== email) clearPendingKey();
+    setEmailState(value);
+  }
+
+  function setPassword(value: string) {
+    if (value !== password) clearPendingKey();
+    setPasswordState(value);
+  }
+
   async function onCreate(e: FormEvent) {
     e.preventDefault();
+    const submittedEmail = email.trim();
+    const submittedPassword = password;
+    const submittedRole = role;
+    const submittedName = name.trim() || undefined;
+    const scope = `create:${submittedEmail.toLowerCase()}`;
     // The hook clears this dialog's slot, claims its session and reports a
     // failure into it (#703); `current()` says whether the session that
     // started this attempt is still the one on screen.
     await run("create", async (current) => {
       setMessage(null);
+      const key = keyFor(scope);
       const stepUpToken = await proof.prove();
       if (!stepUpToken || !current()) return;
 
-      const scope = `create:${email.trim().toLowerCase()}`;
       await createUser(
-        { email: email.trim(), password, role, name: name.trim() || undefined },
-        keyFor(scope), stepUpToken);
+        { email: submittedEmail, password: submittedPassword, role: submittedRole, name: submittedName },
+        key, stepUpToken);
       // Clear the key the instant the WRITE is confirmed — before the refresh —
       // so a later edit of the just-created user (a changed payload) can't replay
       // this cached response if the refresh below fails (#163 review).
@@ -60,7 +80,7 @@ export function useCreateUser({
       // Superseded: the user exists and the list shows them, but the message
       // and the close belong to the session on screen now (#703).
       if (!current()) return;
-      setMessage(i18n.t("users:createSuccessMessage", { role: roleLabel(role), email: email.trim() }));
+      setMessage(i18n.t("users:createSuccessMessage", { role: roleLabel(submittedRole), email: submittedEmail }));
       closeCreate();
     });
   }
@@ -79,9 +99,10 @@ export function useCreateUser({
   // selected on reopen, so an operator who thinks they're starting fresh can
   // grant admin by accident. Matches the full reset onCreate does on success.
   function closeCreate() {
+    clearPendingKey();
     setCreating(false);
-    setEmail("");
-    setPassword("");
+    setEmailState("");
+    setPasswordState("");
     setRole("Worker");
     setName("");
     proof.reset(); // #308 — never leave a typed proof behind

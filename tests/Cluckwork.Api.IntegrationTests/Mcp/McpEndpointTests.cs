@@ -5,6 +5,7 @@ using Cluckwork.Api.Hosting;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Middleware;
 using Cluckwork.Api.Modules.Access.OAuth;
+using Cluckwork.Api.Modules.Access.Users;
 using Cluckwork.Api.RateLimiting;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
@@ -42,6 +43,8 @@ public sealed class McpEndpointTests(CluckworkWebApplicationFactory factory)
     }
 
     // Row 17: the exemption is endpoint metadata, and exactly one endpoint carries it.
+    // #1530: SkipIdempotencyAttribute sits on /api/{**rest} alone, and
+    // IdempotencyHashExcludeFieldsAttribute sits on CreateUser and SetUserPassword alone.
     [Fact]
     public void IdempotencyExemption_IsCarriedByTheMcpPostAlone()
     {
@@ -50,6 +53,30 @@ public sealed class McpEndpointTests(CluckworkWebApplicationFactory factory)
         Assert.True(endpoints.Count > 100, $"walked only {endpoints.Count} endpoints");
         var exempt = Assert.Single(endpoints, e => e.Metadata.GetMetadata<HandlesOwnIdempotencyAttribute>() is not null);
         Assert.Same(McpPost(factory), exempt);
+        var skipped = Assert.Single(endpoints, e => e.Metadata.GetMetadata<SkipIdempotencyAttribute>() is not null);
+        Assert.Equal("/api/{**rest}", skipped.RoutePattern.RawText);
+
+        var redacted = endpoints
+            .Where(e => e.Metadata.GetMetadata<IdempotencyHashExcludeFieldsAttribute>() is not null)
+            .Select(e => (
+                Method: Assert.Single(e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods),
+                Route: e.RoutePattern.RawText?.TrimEnd('/'),
+                Fields: e.Metadata.GetMetadata<IdempotencyHashExcludeFieldsAttribute>()!.Fields))
+            .OrderBy(e => e.Route, StringComparer.Ordinal)
+            .ToList();
+        Assert.Collection(redacted,
+            e =>
+            {
+                Assert.Equal(HttpMethods.Post, e.Method);
+                Assert.Equal("/api/v1/users", e.Route);
+                Assert.Equal([nameof(CreateUserRequest.Password)], e.Fields);
+            },
+            e =>
+            {
+                Assert.Equal(HttpMethods.Put, e.Method);
+                Assert.Equal("/api/v1/users/{id:guid}/password", e.Route);
+                Assert.Equal([nameof(SetUserPasswordRequest.NewPassword)], e.Fields);
+            });
     }
 
     // #1230: exactly the [McpServerTool] methods are served, and an optional parameter is
