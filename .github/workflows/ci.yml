@@ -1248,11 +1248,13 @@ jobs:
       # The release workflow reads this to learn which digest CI actually
       # published for this commit, instead of trusting whatever the registry tag
       # resolves to at promotion time.
-      # Named by COMMIT, not just "published-digest". The release workflow finds
-      # this through the repo-wide artifacts API (`?name=…`), which needs no
-      # knowledge of the run — and a run dispatched to repair a commit reports
-      # `head_sha` as the branch tip, not the commit it built, so a lookup keyed
-      # on the run would miss exactly the case the repair path exists for.
+      # Named by COMMIT, not just "published-digest", so the release workflow
+      # can query the artifacts API by name (`?name=…`) and then filter the
+      # producing run to this repo's `.github/workflows/ci.yml` on the derived
+      # source ref at `head_sha == RELEASE_SHA` (#1531). That matches a repair
+      # dispatch only while the dispatched branch's tip is still the release
+      # commit; once a later commit lands, a repair dispatch attests that newer
+      # tip and both promotion and deploy refuse it (see the repair caveat above).
       - name: Record the published digest
         uses: actions/upload-artifact@v7
         with:

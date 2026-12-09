@@ -466,7 +466,7 @@ jobs:
           if [ -z "$run_id" ]; then
             [ -n "$last_refusal" ] && echo "::error::refused artifacts for $artifact: $last_refusal"
             echo "::error::no CI-recorded digest for $RELEASE_SHA — refusing to promote a version with nothing verified behind it."
-            echo "::error::If that commit's CI run was skipped (a '[skip ci]' anywhere in its message does this), dispatch the CI workflow for the exact sha first."
+            echo "::error::If that commit's CI run was skipped (a '[skip ci]' anywhere in its message does this), dispatch the CI workflow from ${SOURCE_REF#refs/heads/} for the exact sha while that branch tip is still $RELEASE_SHA; once another commit has merged onto the branch, cut a new release instead."
             exit 1
           fi
           echo "CI run $run_id recorded a digest for $RELEASE_SHA"

@@ -100,6 +100,11 @@ Two stages, deliberately separate: **CI publishes, the release PR versions.**
      from a branch, the rebuild succeeds and publishes, then refuses to promote,
      and the only clue is the error at promote time. That strictness is the
      point (see the provenance bullet below); just don't trip over it mid-incident.
+     *(Amended 2026-12-09: promotion and deploy verification also require the
+     attested source commit to equal the release commit, so a repair dispatch is
+     promotable only while the dispatched branch's tip is still that commit;
+     after later merges, cut a new release — see the
+     [2026-12-09 amendment](#amendment-2026-12-09-artifact-origin-filtering-and---source-digest-1531).)*
   2. Then dispatch **Release** with the tag (and the exact sha if the release's
      `target_commitish` is a branch name rather than a commit) to promote and
      publish the draft. It refuses a tag whose release is **already published** —
@@ -263,6 +268,13 @@ Two stages, deliberately separate: **CI publishes, the release PR versions.**
       it, anyone able to push a branch could edit `ci.yml` there, dispatch it,
       publish and attest arbitrary bytes, and still match a path-only check.
 
+    *(Amended 2026-12-09: `--source-digest <release commit>` is now a fourth
+    load-bearing flag on both promotion and deploy verification, and a CI
+    repair dispatch is promotable only while the dispatched branch's tip is
+    still that commit; see the
+    [2026-12-09 amendment](#amendment-2026-12-09-artifact-origin-filtering-and---source-digest-1531)
+    and [`docs/releasing.md`](../releasing.md#deploying).)*
+
     Consequence worth knowing: **a CI repair dispatch must run from `main`.**
     Dispatched from a branch it produces an image that will not promote, on
     purpose. Note also the consumer still authenticates to the **registry** for
@@ -312,6 +324,13 @@ Two stages, deliberately separate: **CI publishes, the release PR versions.**
     attested** digest. The deploy side reads `.reference` from that file,
     verifies it, and it passes — a **downgrade**, using bytes that really were
     CI's. Nothing in an attestation binds a digest to a release.
+    *(Amended 2026-12-09: with `--source-digest` pinned to the release tag's
+    commit — see the [2026-12-09 amendment](#amendment-2026-12-09-artifact-origin-filtering-and---source-digest-1531) —
+    an older commit's attested digest no longer passes verification; what
+    remains true is that two builds attested for the same release commit are
+    still indistinguishable without the tag/digest check below, and an actor
+    who can move the git tag, rewrite `image.json`, and retag the registry
+    image is still bounded by repository controls.)*
 
     A tag/digest comparison narrows that and is worth doing: check that
     `:vX.Y.Z` in the registry resolves to the digest **you verified**, and refuse
@@ -771,11 +790,12 @@ verify that older attestation and move `:vX.Y.Z` onto the older image.
   fails closed with `::error::` naming what was refused and why, alongside the
   `[skip ci]` hint.
 - **`--source-digest "$RELEASE_SHA"` added to `gh attestation verify`.** This
-  reverses the 2026-10-07 "Considered and rejected" entry above. The deploy
-  side already requires the attestation certificate's `sourceRepositoryDigest`
-  to equal the release tag's commit and `image.json.commit`, so a
+  reverses the 2026-10-07 "Considered and rejected" entry above. The
+  verification that the separate deployment repo runs before deploying an image
+  already requires the attestation certificate's `sourceRepositoryDigest` to
+  equal the release tag's commit and `image.json.commit`, so a
   `workflow_dispatch` repair run dispatched after another commit merged onto
-  the branch already failed deploy verification. Requiring
+  the branch already failed that deploy check. Requiring
   `head_sha === RELEASE_SHA` for both `push` and `workflow_dispatch` and
   pinning `--source-digest "$RELEASE_SHA"` keeps promotion and deploy
   consistent: a repair dispatch works while the branch tip is still the release
@@ -783,9 +803,10 @@ verify that older attestation and move `:vX.Y.Z` onto the older image.
   release.
 - **Guard wiring.** `.github/scripts/release-line.test.mjs` covers the pure
   selection logic, CLI exit contracts, pagination across 100 planted artifacts,
-  and a structural guard over `release-please.yml` and `ci-scripts-tests.yml`.
-  `.github/workflows/ci-scripts-tests.yml` now triggers on
-  `.github/workflows/release-please.yml`.
+  execution tests of the extracted `promote` step shell against stubbed `gh`,
+  `docker`, and `sleep`, and structural checks over `release-please.yml` and
+  `ci-scripts-tests.yml`. `.github/workflows/ci-scripts-tests.yml` now triggers
+  on `.github/workflows/release-please.yml`.
 - **Release lines.** Active maintenance branches (such as `release/v1.0.x`) run
   their own frozen `release-please.yml` and need this fix cherry-picked from
   `main`.
