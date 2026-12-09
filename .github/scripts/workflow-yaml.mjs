@@ -29,7 +29,10 @@ export function stripYamlComment(line) {
 }
 
 export function splitWorkflowJobs(rawText, { minJobs = 1, label = "workflow" } = {}) {
-  assert.ok(!rawText.includes("\r"), `${label} must use LF line endings`);
+  assert.ok(
+    !/[\r\u0085\u2028\u2029]/.test(rawText),
+    `${label} must use LF line endings only (no CR, NEL, LS, or PS)`,
+  );
   const rawLines = rawText.split("\n");
   const lines = rawLines.map(stripYamlComment);
   const jobsLine = lines.findIndex((line) => /^jobs:\s*$/.test(line));
@@ -104,4 +107,65 @@ export function extractStepRunScript(stepLines) {
   const script = body.join("\n");
   assert.ok(script.trim().length > 0, "extracted run: | script is empty");
   return script;
+}
+
+// Strict top-level key reader for a single step returned by `extractSteps`
+// (indent 6 dash + single space, indent 8 keys). Returns a Map of key ->
+// raw trimmed rest-of-line value. Rejects wider dash spacing, spaces before
+// `:`, quoted keys, tabs, duplicate keys, multiline continuations under
+// `uses:`, and any unreadable key-level line instead of skipping them.
+export function extractStepTopLevelKeys(stepLines) {
+  assert.ok(Array.isArray(stepLines) && stepLines.length >= 1, "step is empty");
+  const keys = new Map();
+  const blockScalarOpener = /^[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+  const nestedBlockOpener = /:[ \t]*[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+
+  const first = stripYamlComment(stepLines[0]);
+  const firstMatch = /^      - ([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(first);
+  assert.ok(firstMatch, `unreadable step first line: ${stepLines[0]}`);
+  const firstVal = (firstMatch[2] ?? "").trim();
+  keys.set(firstMatch[1], firstVal);
+  let currentKey = firstMatch[1];
+  let inBlockScalar = blockScalarOpener.test(firstVal);
+  let blockIndent = 8;
+
+  for (let i = 1; i < stepLines.length; i++) {
+    const rawLine = stepLines[i];
+    if (rawLine.trim() === "") continue;
+    const lead = /^ */.exec(rawLine)[0].length;
+    assert.notEqual(rawLine[lead], "\t", `tab indentation inside step: ${rawLine}`);
+
+    if (inBlockScalar) {
+      if (lead > blockIndent) continue;
+      inBlockScalar = false;
+    }
+
+    const stripped = stripYamlComment(rawLine);
+    if (stripped.trim() === "") continue;
+    const sLead = /^ */.exec(stripped)[0].length;
+    assert.ok(sLead >= 8, `unexpected indentation < 8 inside step: ${rawLine}`);
+
+    if (sLead > 8) {
+      assert.notEqual(currentKey, "uses", `unexpected continuation line under uses: ${rawLine}`);
+      if (nestedBlockOpener.test(stripped)) {
+        inBlockScalar = true;
+        blockIndent = sLead;
+      }
+      continue;
+    }
+
+    const keyMatch = /^        ([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(stripped);
+    assert.ok(keyMatch, `unreadable step key line: ${rawLine}`);
+    assert.ok(!keys.has(keyMatch[1]), `duplicate step key '${keyMatch[1]}'`);
+    const val = (keyMatch[2] ?? "").trim();
+    keys.set(keyMatch[1], val);
+    currentKey = keyMatch[1];
+    if (blockScalarOpener.test(val)) {
+      inBlockScalar = true;
+      blockIndent = 8;
+    }
+  }
+
+  assert.ok(keys.size >= 1, "step has no top-level keys");
+  return keys;
 }

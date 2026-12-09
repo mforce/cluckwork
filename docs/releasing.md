@@ -221,6 +221,130 @@ verify — the digest in the release notes is all there is, and it carries no
 proof of origin. This applies to `v0.0.1` only; every release from the next one
 on has both.
 
+### Verifying the cosign signature
+
+To avoid depending on one attestation feature whose availability can change,
+`ci.yml`'s `publish` job also signs the index digest with cosign v3 once the
+signing keys are configured, storing a Sigstore bundle as an OCI referrer beside
+the image with signed `commit` and `ref` annotations and no public transparency
+log upload. Promotion still checks only the GitHub build-provenance attestation
+today; replacing that promotion gate with cosign verification arrives in a later
+change once the signing keys and committed public keys are in place.
+
+Once the maintainer commits the public keys at `.github/keys/cosign-main.pub`
+and `.github/keys/cosign-release.pub` and populates the signing secrets, you can
+verify a signed image with **cosign v3** (`v3.1.6` or compatible v3 release)
+against the registry:
+
+```bash
+# Requires a prior `docker login ghcr.io` and cosign v3.
+# Choose the key and ref by the release's source branch: use
+# .github/keys/cosign-main.pub and refs/heads/main for releases built from
+# main, or .github/keys/cosign-release.pub and refs/heads/release/vX.Y.x for
+# releases built from a hotfix release branch (see "Hotfix releases").
+cosign verify \
+  --key .github/keys/cosign-main.pub \
+  --insecure-ignore-tlog \
+  -a "commit=$COMMIT" \
+  -a "ref=refs/heads/main" \
+  "$REF"
+```
+
+`--insecure-ignore-tlog` is required because CI signs with an empty signing
+config and uploads nothing to the public transparency log; verification checks
+the signature against the committed public key and the registry only.
+
+### Cosign signing keys: setup and rotation
+
+CI uses two separate cosign key pairs: `cosign-main` signs builds from `main`,
+and `cosign-release` is shared by all `release/v*.*.x` branches. The key
+separates `main` from the release branches, and the signed `ref` annotation
+names the particular branch (`refs/heads/main` or `refs/heads/release/vX.Y.x`).
+The signed `commit` annotation records `github.sha`, which equals the built
+commit on `push` and same-tip `workflow_dispatch`, and names the branch tip on
+a behind-tip dispatch (matching the build-provenance attestation). Each private
+key lives only in its own GitHub Actions environment, never as a repository
+secret:
+
+- `cosign-main`: *Deployment branches and tags* set to *Selected branches and
+  tags* with one rule, `main`.
+- `cosign-release`: *Deployment branches and tags* set to *Selected branches
+  and tags* with one rule, `release/v*.*.x`.
+
+Initial setup happens in two stages:
+
+**Stage 1 — Before the first push of the workflow change:** create both
+environments (`cosign-main` and `cosign-release`), empty, with their branch
+rules above. GitHub's documentation states that running a workflow that
+references a nonexistent environment creates that environment with no
+protection rules (without exempting skipped jobs). Do not populate the secrets
+yet; while `COSIGN_PRIVATE_KEY` is absent, CI skips signing with a warning.
+
+**Stage 2 — After the merge (run key generation locally outside the repository,
+with `umask 077`):**
+
+```bash
+# Generate each key pair with cosign v3 (use a strong passphrase for each key;
+# the workflow also accepts an empty passphrase if COSIGN_PASSWORD is unset).
+cosign generate-key-pair --output-key-prefix cosign-main
+cosign generate-key-pair --output-key-prefix cosign-release
+```
+
+In each environment, store `COSIGN_PASSWORD` **first** and `COSIGN_PRIVATE_KEY`
+**second**, so a publish run that starts between the two writes does not find
+an encrypted key without its passphrase:
+
+1. In `cosign-main`, store the passphrase as `COSIGN_PASSWORD`, then store
+   `cosign-main.key` as `COSIGN_PRIVATE_KEY`.
+2. In `cosign-release`, store the passphrase as `COSIGN_PASSWORD`, then store
+   `cosign-release.key` as `COSIGN_PRIVATE_KEY`.
+3. Back up the encrypted `.key` files and passphrases in your offline secret
+   store, then delete both `.key` files from local disk. Never commit a `.key`
+   file.
+4. Commit `cosign-main.pub` to `.github/keys/cosign-main.pub` and
+   `cosign-release.pub` to `.github/keys/cosign-release.pub`. The later
+   promotion-gate change cannot land until both public keys are committed.
+5. Watch the next push to `main` in CI confirm `Sign the published image with
+   cosign` succeeds, then verify **that run's** image (never an earlier image,
+   so an older build is not mistaken for proof) with the `cosign verify`
+   command above: set `COMMIT` to that push run's head SHA, keep
+   `ref=refs/heads/main`, and build `REF` (`ghcr.io/mforce/cluckwork@<digest>`)
+   from the digest inside that run's `published-digest-<sha>` artifact
+   (`published-digest.txt`).
+
+**Planned rotation (one line at a time, e.g. `main` or `release`):**
+
+1. Generate a replacement key pair locally with `cosign generate-key-pair`.
+2. Replace `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` in the target environment
+   (`cosign-main` or `cosign-release`) while no CI run for that branch line is
+   in progress. Back up the replacement encrypted `.key` file and its
+   passphrase in your offline secret store, then delete the `.key` file from
+   local disk. Between the two secret writes the stored key and passphrase do
+   not match, whichever you write first, so any `publish` run that starts in
+   that window fails at the sign step and uploads no digest. If that happens,
+   recover the run with **Re-run all jobs** after both secrets are stored.
+3. Open a pull request that replaces `.github/keys/cosign-main.pub` (or
+   `.github/keys/cosign-release.pub`) with the new `.pub` file, merge it, and
+   run the `cosign verify` command above by hand using the new public key
+   against the next push run's own image on that branch (`COMMIT` = that run's
+   head SHA, `ref` = `refs/heads/main` or `refs/heads/release/vX.Y.x`, and
+   `REF` = `ghcr.io/mforce/cluckwork@<digest>` from that run's
+   `published-digest-<sha>` artifact) so an earlier image is not mistaken for
+   proof.
+4. Update the deploy repo's copy of the public key (keep the old `.pub` only as
+   long as you still deploy earlier releases signed with it).
+
+**Compromise rotation:** generate a replacement key pair locally, replace the
+environment secrets immediately without waiting for in-progress CI runs to
+drain, back up the replacement encrypted `.key` file and its passphrase in your
+offline secret store before deleting the `.key` file from local disk, commit
+the replacement `.pub` file in this repository and the deploy repo, and rebuild
+any unpromoted commit signed during the exposure window (any `publish` run that
+fails between the two secret writes is recovered with **Re-run all jobs** once
+both secrets are stored). Because CI does not upload signatures to a public
+transparency log, a leaked private key leaves no external log of what it
+signed.
+
 ## Hotfix releases
 
 A hotfix ships a fix on top of an earlier release without releasing everything
@@ -324,7 +448,10 @@ for the same reason a repair for a `main` commit must run from `main`.
 
 A release branch keeps its own frozen copies of `ci.yml` and
 `release-please.yml`. A later fix to `main`'s workflows, security fixes
-included, reaches a live hotfix line only when it is cherry-picked there.
+included, reaches a live hotfix line only when it is cherry-picked there. A
+release line gets cosign signing only when its branch carries this workflow
+change, so a line that is cut or revived later needs the change on its branch
+before it ships.
 
 ## Notes
 

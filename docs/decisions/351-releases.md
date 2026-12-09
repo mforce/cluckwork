@@ -820,3 +820,93 @@ verify that older attestation and move `:vX.Y.Z` onto the older image.
 - **Release lines.** Active maintenance branches (such as `release/v1.0.x`) run
   their own frozen `release-please.yml` and need this fix cherry-picked from
   `main`.
+
+## Amendment, 2026-12-09: cosign image signing in CI (#1562, slice 1)
+
+The release gate previously relied on one proof of origin: GitHub's artifact
+attestation written by `actions/attest-build-provenance` in `ci.yml`'s `publish`
+job. Because the gate should not depend on one feature whose availability can
+change, `publish` now also signs the published index digest with cosign and a
+key pair. Per the maintainer's 2026-12-09 decision on #1562, there is no
+multi-release overlap period: this slice adds signing only (the existing
+attestation gate in `release-please.yml` stays unchanged), and a later change
+(slice 2) will replace the attestation check in promotion with cosign
+verification in one step once the signing keys and committed public keys are in
+place.
+
+### What changed
+
+- **Two branch-scoped environments on `publish`.** `publish` now declares
+  `environment: { name: ${{ github.ref == 'refs/heads/main' && 'cosign-main' || 'cosign-release' }}, deployment: false }`.
+  `cosign-main` admits only `main`, and `cosign-release` admits only
+  `release/v*.*.x`, following the same `deployment: false` and selected-branch
+  policy pattern as `app-token` (#1131). Pull request runs never reach `publish`
+  (`publish.if` excludes `pull_request`), and any `workflow_dispatch` from an
+  untrusted branch is rejected by GitHub's environment branch policy before the
+  job starts. Both environments MUST be created with their branch policies
+  before this workflow change reaches the repository: GitHub's environment
+  documentation (`manage-environments.md`) states that running a workflow that
+  references a nonexistent environment creates it with no protection rules, and
+  does not state that a skipped job avoids creation.
+- **No change to job permissions or OIDC attestation checks.** Key-pair signing
+  needs no new token permission beyond the job's existing `packages: write`
+  (used through `Log in to GHCR`). Adding `environment:` changes the OIDC
+  token's `sub` and `environment` claims, but leaves `job_workflow_ref`,
+  `repository`, `repository_owner`, `ref`, `sha` and `iss` unchanged. Sigstore
+  Fulcio builds the certificate SAN from `job_workflow_ref` and the checked
+  extensions from those separate claims (`config/identity/config.yaml` and
+  `pkg/identity/ciprovider/principal.go`), and `gh attestation verify` checks
+  only the SAN, `SourceRepositoryURI`, `SourceRepositoryOwnerURI`,
+  `SourceRepositoryRef`, `SourceRepositoryDigest` and `Issuer`
+  (`cli/cli` `pkg/cmd/attestation/verify/policy.go` and
+  `pkg/cmd/attestation/verification/extensions.go`). Today's attestation checks
+  read neither `sub` nor `DeploymentEnvironment`, so the attestation gate is
+  unaffected.
+- **Pinned cosign v3.1.6 binary, no third-party Action.** The `Sign the
+  published image with cosign` step runs after `Attest the published image's
+  build provenance` and before `Record the published digest`. It downloads
+  `cosign-linux-amd64` `v3.1.6` directly to `$RUNNER_TEMP/cosign`, checks its
+  SHA-256 (`318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6`)
+  with `sha256sum -c -`, and removes the temporary binary and signing config on
+  exit. Keeping the download inside the step avoids running a third-party Action
+  in a job that holds signing private keys.
+- **Cosign v3 bundle format without a public transparency log.** In cosign
+  `v3.1.6`, `--new-bundle-format` and `--use-signing-config` default to `true`,
+  and `--tlog-upload=false` is deprecated and rejected when
+  `--use-signing-config` is active (`cmd/cosign/cli/signcommon/common.go`). The
+  step therefore generates an empty signing config with
+  `cosign signing-config create --out "$signing_config"`
+  (`{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json","rekorTlogConfig":{},"tsaConfig":{}}`)
+  and runs `cosign sign --key env://COSIGN_PRIVATE_KEY --signing-config "$signing_config" --yes -a "commit=$COMMIT_SHA" -a "ref=$SOURCE_REF" "$IMAGE@$DIGEST"`.
+  That stores a Sigstore v0.3 bundle (DSSE envelope over an in-toto v1
+  statement with predicate type `https://sigstore.dev/cosign/sign/v1`) as an OCI
+  1.1 referrer beside the image, with zero Rekor uploads and zero TUF fetches.
+  Verification requires **cosign v3** (`cosign verify --key <pub> --insecure-ignore-tlog -a "commit=$COMMIT" -a "ref=$SOURCE_REF" "$IMAGE@$DIGEST"`).
+- **Private key input and passphrase.** The key stays in `env://COSIGN_PRIVATE_KEY`
+  and never touches disk. `COSIGN_PASSWORD` is passed from the environment's
+  secret (passphrase recommended; empty/unset also works without blocking on
+  stdin).
+- **`commit` and `ref` annotations agree with the attestation.** `COMMIT_SHA`
+  comes from `github.sha` (not `steps.target.outputs.sha`) and `SOURCE_REF` from
+  `github.ref` (`refs/heads/main` or `refs/heads/release/vX.Y.x`). On `push` and
+  same-tip `workflow_dispatch`, `github.sha` equals the built commit; on a
+  behind-tip `workflow_dispatch`, both the attestation and the cosign `commit`
+  annotation name the branch tip (`github.sha`), so both proofs always agree
+  (#1564).
+- **Non-blocking rollout before secrets exist.** While slice 1 rolls out, an
+  absent `COSIGN_PRIVATE_KEY` prints a `::warning::` naming the environment,
+  writes nothing to the registry, and exits 0 so `Record the published digest`
+  still runs and releases are never blocked. Once `COSIGN_PRIVATE_KEY` is
+  populated, every validation, download, checksum or signing failure exits
+  non-zero before `Record the published digest`. Public keys are not committed
+  in slice 1; the maintainer generates the key pairs after merge, stores the
+  private keys in the two environments, and commits `.github/keys/cosign-main.pub`
+  and `.github/keys/cosign-release.pub` before slice 2 lands.
+- **Guard tests and release lines.** `.github/scripts/publish-sign.test.mjs`
+  (run by `.github/workflows/ci-scripts-tests.yml`) pins `publish`'s exact
+  permissions, environment mapping, `deployment: false`, step order, env wiring,
+  and executes the extracted sign step against stubbed `curl`, `sha256sum` and
+  `cosign`. No hotfix branch is active when this lands (maintainer, 2026-12-09),
+  so no cherry-pick is planned; a release line gets signing only when its branch
+  carries this workflow change, so any line cut or revived later needs the
+  change on its branch before it ships.

@@ -23,13 +23,14 @@ name: CI scripts and guards
 # is the whole job.
 #
 # `ci.yml`, `dependabot-lockfix.yml`, `e2e-smoke.yml`, `release-please.yml`, and
-# `.hermes/plugins/git-guard/**` are in the filter because five of these tests
+# `.hermes/plugins/git-guard/**` are in the filter because six of these tests
 # read them: `changed-paths.test.mjs` pins the one classifying `git diff` line
 # and its `--no-renames` flag, `aspire-bundle-fingerprint.test.mjs` pins the
 # `aspire-fingerprint` job and the lockfix's handoff, `e2e-nightly-issue.test.mjs`
 # pins `e2e-smoke.yml`'s `report` job permissions and gating, `release-line.test.mjs`
 # pins `release-please.yml`'s `promote` artifact-origin wiring and `--source-digest`,
-# and `git_guard_test.py` loads the Hermes plugin directly.
+# `publish-sign.test.mjs` pins `ci.yml`'s `publish` cosign signing step, environment
+# and permissions, and `git_guard_test.py` loads the Hermes plugin directly.
 
 on:
   pull_request:
@@ -82,6 +83,8 @@ jobs:
         run: node --test .github/scripts/e2e-nightly-issue.test.mjs
       - name: Run the release-line decision self-tests
         run: node --test .github/scripts/release-line.test.mjs
+      - name: Run the publish cosign signing self-tests
+        run: node --test .github/scripts/publish-sign.test.mjs
       - name: Run the Aspire bundle fingerprint self-tests
         run: node --test .github/scripts/aspire-bundle-fingerprint.test.mjs
       - name: Run the agent git-guard table test
