@@ -5,7 +5,7 @@ the login page says so, or `seed --profile demo` exits `1` naming this command.
 
 **Not this runbook:** an Owner exists but has lost their password. That is
 [break-glass account recovery](break-glass-account-recovery.md) — `bootstrap-admin`
-is a **silent no-op** once an Owner exists and will not reprint a password.
+is a **no-op** once an Owner exists. It prints one `Admin already provisioned` line and no password.
 
 **Blast radius:** creates one user in the default account. Migrates the schema
 first, so it holds DDL on the target database.

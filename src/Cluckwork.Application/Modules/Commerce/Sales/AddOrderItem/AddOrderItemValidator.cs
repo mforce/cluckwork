@@ -36,8 +36,8 @@ public sealed class AddOrderItemValidator : AbstractValidator<AddOrderItemComman
             .WithName("ExpectedListPriceIsUnset")
             .WithMessage("Cannot expect an unset list price and a value at the same time.")
             .WithErrorCode("OrderItem.ExpectedListPrice.Contradictory");
-        // quantity * price must not overflow long (Money.Multiply is unchecked) —
-        // wrap-around would store a negative line/order total.
+        // quantity * price must fit a long. The aggregate refuses it too (#1529);
+        // this rule names the field.
         RuleFor(x => x)
             .Must(x => x.UnitPriceMinorUnits is not { } p || x.Quantity <= 0
                        || p <= long.MaxValue / x.Quantity)

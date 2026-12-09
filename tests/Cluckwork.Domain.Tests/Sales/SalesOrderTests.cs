@@ -38,17 +38,18 @@ public sealed class SalesOrderTests
     [Fact]
     public void RemoveItem_RecalculatesTotal_AndBumpsVersion()
     {
+        // Lines carry no id until EF saves them, so RemoveItem and UpdateItem
+        // act on the first line. The second line must be the one that stays.
         var order = MakeDraft();
-        var keep = order.AddItem(Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, 10, new Money(100, "USD", 2), null, ListPriceBasis.ProductUnpriced).Value;
-        var drop = order.AddItem(Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, 5, new Money(200, "USD", 2), null, ListPriceBasis.ProductUnpriced).Value;
+        var drop = order.AddItem(Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, 10, new Money(100, "USD", 2), null, ListPriceBasis.ProductUnpriced).Value;
+        var keep = order.AddItem(Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, 5, new Money(300, "USD", 2), null, ListPriceBasis.ProductUnpriced).Value;
         var before = order.Version;
 
         var result = order.RemoveItem(drop.Id);
 
         Assert.True(result.IsSuccess);
-        Assert.Single(order.Items);
-        Assert.Equal(keep.Id, order.Items[0].Id);
-        Assert.Equal(1000, order.TotalAmount.MinorUnits);
+        Assert.Same(keep, Assert.Single(order.Items));
+        Assert.Equal(1500, order.TotalAmount.MinorUnits);
         Assert.Equal(before + 1, order.Version);
     }
 
@@ -63,6 +64,141 @@ public sealed class SalesOrderTests
         Assert.True(result.IsSuccess);
         Assert.Equal(1000, order.TotalAmount.MinorUnits);
         Assert.Equal(4, order.Items[0].Quantity);
+    }
+
+    private static Result<SalesOrderItem> AddLine(SalesOrder order, long unitPrice, int quantity = 1) =>
+        order.AddItem(
+            Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, quantity,
+            new Money(unitPrice, "USD", 2), null, ListPriceBasis.ProductUnpriced);
+
+    // #1529 — each price below passes the per-line bound the validators hold;
+    // only the order total does not fit the stored long. A refusal leaves the
+    // lines, the total and Version as they were.
+    [Fact]
+    public void AddItem_TotalPastTheStorableRange_IsRefused()
+    {
+        var order = MakeDraft();
+        AddLine(order, long.MaxValue - 1);
+        Assert.True(AddLine(order, 1).IsSuccess);
+        Assert.Equal(long.MaxValue, order.TotalAmount.MinorUnits);
+        var before = order.Version;
+
+        var result = AddLine(order, 1);
+
+        Assert.Equal("SalesOrder.TotalTooLarge", result.Error.Code);
+        Assert.Equal(2, order.Items.Count);
+        Assert.Equal(long.MaxValue, order.TotalAmount.MinorUnits);
+        Assert.Equal(before, order.Version);
+    }
+
+    // A caller that never meets a validator (#394) can send a line whose own
+    // total does not fit.
+    [Fact]
+    public void AddItem_LineTotalPastTheStorableRange_IsRefused()
+    {
+        var order = MakeDraft();
+
+        var result = AddLine(order, long.MaxValue, quantity: 2);
+
+        Assert.Equal("SalesOrder.TotalTooLarge", result.Error.Code);
+        Assert.Empty(order.Items);
+        Assert.Equal(0, order.TotalAmount.MinorUnits);
+    }
+
+    // The edit changes quantity and price, and its own line total fits. A
+    // refusal must leave both as they were, with the egg count that follows
+    // from the quantity.
+    [Fact]
+    public void UpdateItem_TotalPastTheStorableRange_IsRefused()
+    {
+        var order = MakeDraft();
+        var first = order.AddItem(
+            Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Dozen, 12, 1,
+            new Money(1, "USD", 2), null, ListPriceBasis.ProductUnpriced).Value;
+        AddLine(order, long.MaxValue - 1);
+        var before = order.Version;
+
+        var result = order.UpdateItem(first.Id, 2, new Money(3, "USD", 2));
+
+        Assert.Equal("SalesOrder.TotalTooLarge", result.Error.Code);
+        Assert.Equal(1, first.Quantity);
+        Assert.Equal(12, first.QuantityBase);
+        Assert.Equal(1, first.UnitPrice.MinorUnits);
+        Assert.Equal(long.MaxValue, order.TotalAmount.MinorUnits);
+        Assert.Equal(before, order.Version);
+    }
+
+    [Fact]
+    public void AddItem_TotalBelowTheStorableRange_IsRefused()
+    {
+        var order = MakeDraft();
+        AddLine(order, long.MinValue);
+
+        var result = AddLine(order, -1);
+
+        Assert.Equal("SalesOrder.TotalTooLarge", result.Error.Code);
+        Assert.Single(order.Items);
+    }
+
+    // Each line total must fit on its own, even when another line would bring
+    // the order total back into range.
+    [Fact]
+    public void AddItem_LineTotalPastTheStorableRange_IsRefused_EvenWhenTheOrderTotalFits()
+    {
+        var order = MakeDraft();
+        AddLine(order, long.MinValue);
+
+        var result = AddLine(order, long.MaxValue, quantity: 2);
+
+        Assert.Equal("SalesOrder.TotalTooLarge", result.Error.Code);
+        Assert.Single(order.Items);
+    }
+
+    [Fact]
+    public void AddItem_PriceInAnotherCurrency_Throws_AndAddsNoLine()
+    {
+        var order = MakeDraft();
+
+        Assert.Throws<InvalidOperationException>(() => order.AddItem(
+            Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, 1,
+            new Money(100, "EUR", 2), null, ListPriceBasis.ProductUnpriced));
+
+        Assert.Empty(order.Items);
+    }
+
+    // The lines are summed exactly: a running sum that passes the range and
+    // comes back must not refuse a total that fits.
+    [Fact]
+    public void UpdateItem_TotalThatFits_IsAccepted_WhateverTheLineOrder()
+    {
+        var order = MakeDraft();
+        var first = AddLine(order, 0).Value;
+        AddLine(order, long.MaxValue);
+        AddLine(order, -1);
+
+        var result = order.UpdateItem(first.Id, 1, new Money(1, "USD", 2));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(long.MaxValue, order.TotalAmount.MinorUnits);
+    }
+
+    // Reachable with a negative line, which the validators refuse, or on a
+    // draft stored before #1529.
+    [Fact]
+    public void RemoveItem_TotalPastTheStorableRange_IsRefused()
+    {
+        var order = MakeDraft();
+        var negative = AddLine(order, -5).Value;
+        AddLine(order, long.MaxValue);
+        AddLine(order, 5);
+        var before = order.Version;
+
+        var result = order.RemoveItem(negative.Id);
+
+        Assert.Equal("SalesOrder.TotalTooLarge", result.Error.Code);
+        Assert.Equal(3, order.Items.Count);
+        Assert.Equal(long.MaxValue, order.TotalAmount.MinorUnits);
+        Assert.Equal(before, order.Version);
     }
 
     [Fact]

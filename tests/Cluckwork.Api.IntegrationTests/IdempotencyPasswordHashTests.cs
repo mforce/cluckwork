@@ -224,7 +224,8 @@ public sealed class IdempotencyPasswordHashTests(CluckworkWebApplicationFactory 
 
     private static ByteArrayContent InvalidUtf8PasswordContent()
     {
-        byte[] bytes = [.. Encoding.UTF8.GetBytes("{\"newPassword\":\"Aa1!"), 0xFF, .. Encoding.UTF8.GetBytes("123456789\"}")];
+        var password = Encoding.UTF8.GetBytes(FreshPassword());
+        byte[] bytes = [.. "{\"newPassword\":\""u8, .. password[..4], 0xFF, .. password[4..], .. "\"}"u8];
         var content = new ByteArrayContent(bytes);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         return content;

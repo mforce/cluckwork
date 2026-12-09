@@ -45,11 +45,15 @@ public sealed class SalesOrderItem : Entity<Guid>, IMutableRecord
     /// itself (INV-1).
     /// </summary>
     public ListPriceBasis ListPriceBasis { get; private set; }
-    public Money LineTotal => UnitPrice.Multiply(Quantity);
+    public Money LineTotal => LineTotalOf(UnitPrice, Quantity);
     public DateTimeOffset CreatedAtUtc { get; private set; }
     public DateTimeOffset UpdatedAtUtc { get; private set; }
 
     private SalesOrderItem() { }
+
+    // The one definition of a line total: for a stored line, above, and for
+    // a line the order is about to take (SalesOrder.TotalOf).
+    internal static Money LineTotalOf(Money unitPrice, int quantity) => unitPrice.Multiply(quantity);
 
     // #727 — the basis routing lives with the entity that owns the basis.
     internal LineCeilingStatus AgainstCeiling(DiscountCeiling ceiling) => ListPriceBasis switch
