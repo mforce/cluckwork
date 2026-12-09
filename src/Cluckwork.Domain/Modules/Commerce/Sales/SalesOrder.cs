@@ -149,20 +149,21 @@ public sealed class SalesOrder : AggregateRoot<Guid>, IMutableRecord
     // the range and come back.
     private Money? TotalOf(IEnumerable<(Money UnitPrice, int Quantity)> lines)
     {
-        var zero = Money.Zero(TotalAmount.CurrencyCode, TotalAmount.CurrencyMinorUnit);
         Int128 sum = 0;
         try
         {
-            // Adding to zero keeps Money's currency check on every line.
             foreach (var (unitPrice, quantity) in lines)
-                sum += zero.Add(unitPrice.Multiply(quantity)).MinorUnits;
+            {
+                TotalAmount.AssertSameCurrency(unitPrice);
+                sum += SalesOrderItem.LineTotalOf(unitPrice, quantity).MinorUnits;
+            }
         }
         catch (OverflowException)
         {
             return null;
         }
 
-        return sum < long.MinValue || sum > long.MaxValue ? null : zero with { MinorUnits = (long)sum };
+        return sum < long.MinValue || sum > long.MaxValue ? null : TotalAmount with { MinorUnits = (long)sum };
     }
 
     public Result Cancel()

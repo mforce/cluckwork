@@ -32,7 +32,7 @@ public sealed record Money(long MinorUnits, string CurrencyCode, int CurrencyMin
     public override string ToString() =>
         $"{ToDecimal().ToString($"F{CurrencyMinorUnit}")} {CurrencyCode}";
 
-    private void AssertSameCurrency(Money other)
+    internal void AssertSameCurrency(Money other)
     {
         if (CurrencyCode != other.CurrencyCode)
             throw new InvalidOperationException(

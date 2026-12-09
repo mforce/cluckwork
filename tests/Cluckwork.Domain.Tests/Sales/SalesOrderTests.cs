@@ -38,17 +38,18 @@ public sealed class SalesOrderTests
     [Fact]
     public void RemoveItem_RecalculatesTotal_AndBumpsVersion()
     {
+        // Lines carry no id until EF saves them, so RemoveItem and UpdateItem
+        // act on the first line. The second line must be the one that stays.
         var order = MakeDraft();
-        var keep = order.AddItem(Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, 10, new Money(100, "USD", 2), null, ListPriceBasis.ProductUnpriced).Value;
-        var drop = order.AddItem(Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, 5, new Money(200, "USD", 2), null, ListPriceBasis.ProductUnpriced).Value;
+        var drop = order.AddItem(Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, 10, new Money(100, "USD", 2), null, ListPriceBasis.ProductUnpriced).Value;
+        var keep = order.AddItem(Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Egg, 1, 5, new Money(300, "USD", 2), null, ListPriceBasis.ProductUnpriced).Value;
         var before = order.Version;
 
         var result = order.RemoveItem(drop.Id);
 
         Assert.True(result.IsSuccess);
-        Assert.Single(order.Items);
-        Assert.Equal(keep.Id, order.Items[0].Id);
-        Assert.Equal(1000, order.TotalAmount.MinorUnits);
+        Assert.Same(keep, Assert.Single(order.Items));
+        Assert.Equal(1500, order.TotalAmount.MinorUnits);
         Assert.Equal(before + 1, order.Version);
     }
 
@@ -104,19 +105,24 @@ public sealed class SalesOrderTests
         Assert.Equal(0, order.TotalAmount.MinorUnits);
     }
 
-    // Lines here carry no id until EF saves them, so UpdateItem and RemoveItem
-    // act on the first line.
+    // The edit changes quantity and price, and its own line total fits. A
+    // refusal must leave both as they were, with the egg count that follows
+    // from the quantity.
     [Fact]
     public void UpdateItem_TotalPastTheStorableRange_IsRefused()
     {
         var order = MakeDraft();
-        var first = AddLine(order, 1).Value;
+        var first = order.AddItem(
+            Guid.NewGuid(), ProductType.Egg, Guid.NewGuid(), ProductUnit.Dozen, 12, 1,
+            new Money(1, "USD", 2), null, ListPriceBasis.ProductUnpriced).Value;
         AddLine(order, long.MaxValue - 1);
         var before = order.Version;
 
-        var result = order.UpdateItem(first.Id, 1, new Money(2, "USD", 2));
+        var result = order.UpdateItem(first.Id, 2, new Money(3, "USD", 2));
 
         Assert.Equal("SalesOrder.TotalTooLarge", result.Error.Code);
+        Assert.Equal(1, first.Quantity);
+        Assert.Equal(12, first.QuantityBase);
         Assert.Equal(1, first.UnitPrice.MinorUnits);
         Assert.Equal(long.MaxValue, order.TotalAmount.MinorUnits);
         Assert.Equal(before, order.Version);
