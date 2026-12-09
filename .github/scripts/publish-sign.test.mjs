@@ -63,7 +63,7 @@ function stepScalarKey(stepLines, key) {
 function stepMapping(stepLines, blockKey) {
   const idx = stepLines.findIndex((l) => new RegExp(`^      (?:- |  )${blockKey}:\\s*$`).test(stripYamlComment(l)));
   assert.ok(idx >= 0, `step missing ${blockKey}: block`);
-  const entries = {};
+  const entries = new Map();
   for (let i = idx + 1; i < stepLines.length; i++) {
     const stripped = stripYamlComment(stepLines[i]);
     if (stripped.trim() === "") continue;
@@ -71,10 +71,10 @@ function stepMapping(stepLines, blockKey) {
     if (lead <= 8) break;
     const m = /^          ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(stripped);
     assert.ok(m, `unreadable ${blockKey}: entry: ${stepLines[i]}`);
-    assert.ok(!Object.prototype.hasOwnProperty.call(entries, m[1]), `duplicate ${blockKey}.${m[1]} key in step`);
-    entries[m[1]] = unquoteYamlScalar(m[2]);
+    assert.ok(!entries.has(m[1]), `duplicate ${blockKey}.${m[1]} key in step`);
+    entries.set(m[1], unquoteYamlScalar(m[2]));
   }
-  assert.ok(Object.keys(entries).length > 0, `step ${blockKey}: block is empty`);
+  assert.ok(entries.size > 0, `step ${blockKey}: block is empty`);
   return entries;
 }
 
@@ -417,13 +417,13 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
     "'Record the published digest' must use upload-artifact",
   );
   assert.equal(
-    stepMapping(steps[recordIdx], "with").name,
+    stepMapping(steps[recordIdx], "with").get("name"),
     "published-digest-${{ steps.target.outputs.sha }}",
   );
 
   assert.deepEqual(
     stepMapping(steps[signIdx], "env"),
-    Object.fromEntries([
+    new Map([
       ["COSIGN_PRIVATE_KEY", "${{ secrets.COSIGN_PRIVATE_KEY }}"],
       ["COSIGN_PASSWORD", "${{ secrets.COSIGN_PASSWORD }}"],
       ["IMAGE", "${{ steps.publish.outputs.image }}"],
@@ -625,4 +625,27 @@ test("splitWorkflowJobs rejects CR and Unicode line-break characters (NEL, LS, P
       label,
     );
   }
+});
+
+test("scanDirsForSentinels enforces its floor on roots, sentinels, and inspected files", (t) => {
+  const base = mkdtempSync(join(tmpdir(), "publish-sign-scan-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const emptyDir = join(base, "empty");
+  const populatedDir = join(base, "populated");
+  const missingDir = join(base, "missing");
+  mkdirSync(emptyDir);
+  mkdirSync(populatedDir);
+  const cleanFile = join(populatedDir, "clean.txt");
+  writeFileSync(cleanFile, "harmless content\n");
+
+  assert.throws(() => scanDirsForSentinels([], ["sentinel"]), /at least one root directory/);
+  assert.throws(() => scanDirsForSentinels([populatedDir], []), /at least one non-empty sentinel/);
+  assert.throws(() => scanDirsForSentinels([populatedDir], [""]), /at least one non-empty sentinel/);
+  assert.throws(() => scanDirsForSentinels([missingDir], ["sentinel"]), /root does not exist/);
+  assert.throws(() => scanDirsForSentinels([emptyDir], ["sentinel"]), /read 0 files/);
+
+  assert.deepEqual(scanDirsForSentinels([emptyDir, populatedDir], ["sentinel"]), []);
+  const leakedFile = join(emptyDir, "leak.txt");
+  writeFileSync(leakedFile, "contains sentinel here\n");
+  assert.deepEqual(scanDirsForSentinels([emptyDir, populatedDir], ["sentinel"]), [leakedFile]);
 });
