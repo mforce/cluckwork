@@ -129,21 +129,11 @@ function runSignStep(t, scenario = {}) {
   const sha256Impl = join(dir, "sha256sum-stub.mjs");
   const cosignImpl = join(dir, "cosign-stub.mjs");
 
-  const privateKey =
-    scenario.privateKey !== undefined
-      ? scenario.privateKey
-      : `sentinel-cosign-key-${randomBytes(8).toString("hex")}`;
-  const password =
-    scenario.password !== undefined
-      ? scenario.password
-      : `sentinel-cosign-pass-${randomBytes(8).toString("hex")}`;
+  const privateKey = scenario.privateKey ?? `sentinel-cosign-key-${randomBytes(8).toString("hex")}`;
+  const password = scenario.password ?? `sentinel-cosign-pass-${randomBytes(8).toString("hex")}`;
   const sentinels = [privateKey, password].filter((s) => s.length > 0);
 
-  mkdirSync(binDir);
-  mkdirSync(homeDir);
-  mkdirSync(privateTmp);
-  mkdirSync(runnerTemp);
-  mkdirSync(actionsDir);
+  for (const d of [binDir, ...scanDirs]) mkdirSync(d);
   for (const f of [githubEnvPath, githubOutputPath, githubPathFile, githubStatePath, summaryPath, logPath]) {
     writeFileSync(f, "");
   }
@@ -174,7 +164,7 @@ const leakedToDisk = scanDirsForSentinels(state.scanDirs, state.sentinels);
 if (args[0] === "signing-config" && args[1] === "create") {
   const outIdx = args.indexOf("--out");
   const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
-  log({ cmd: "cosign-signing-config", args, outPath, leakedToDisk });
+  log({ cmd: "cosign-signing-config", args, leakedToDisk });
   if (state.signingConfigExitCode !== 0) process.exit(state.signingConfigExitCode);
   writeFileSync(outPath, JSON.stringify({
     mediaType: "application/vnd.dev.sigstore.signingconfig.v0.2+json",
@@ -215,7 +205,7 @@ const outIdx = args.indexOf("-o");
 const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
 const url = args.find((a) => a.startsWith("https://")) ?? "";
 const leakedToDisk = scanDirsForSentinels(state.scanDirs, state.sentinels);
-appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "curl", url, outPath, args, leakedToDisk }) + "\\n");
+appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "curl", url, outPath, leakedToDisk }) + "\\n");
 if (state.curlExitCode !== 0) process.exit(state.curlExitCode);
 writeFileSync(outPath, "#!/bin/sh\\nexec \\"" + process.execPath + "\\" \\"" + state.cosignImpl + "\\" \\"$@\\"\\n");
 process.exit(0);
@@ -281,7 +271,7 @@ process.exit(state.sha256ExitCode);
     .filter(Boolean)
     .map((line) => JSON.parse(line));
   const summary = readFileSync(summaryPath, "utf8");
-  const leakedDuringStubs = events.flatMap((e) => e.leakedToDisk ?? []);
+  const leakedDuringStubs = events.flatMap((e) => e.leakedToDisk);
   const leakedToDiskOnExit = scanDirsForSentinels(scanDirs, sentinels);
   const leakedInOutput = [];
   for (const [surface, text] of [
@@ -330,7 +320,6 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
     "packages:write",
   ]);
 
-  // Dynamic environment with deployment: false maps main -> cosign-main, release lines -> cosign-release.
   const envIdx = publishLines.findIndex((line) => /^    environment:\s*$/.test(line));
   assert.ok(envIdx >= 0, "publish job missing environment block");
   const envEntries = {};
@@ -366,7 +355,6 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   // tabs, duplicate keys) fails closed anywhere in the job.
   const stepKeysList = steps.map(extractStepTopLevelKeys);
 
-  // Step order: Attest < Sign < Record published digest < Log out of GHCR.
   const names = steps.map(stepName);
   const attestIdx = names.indexOf("Attest the published image's build provenance");
   const signIdx = names.indexOf("Sign the published image with cosign");
