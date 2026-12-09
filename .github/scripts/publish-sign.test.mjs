@@ -435,6 +435,9 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   // no extra uploader can hide behind folded/literal block scalars or
   // expressions (`format(...)`), and verify `Record the published digest` holds
   // the digest upload.
+  // Boundary: this count reads raw text, so a `uses` value written through a
+  // YAML anchor, an alias, or a quoted escape is not seen; review of a
+  // workflow change holds that case.
   const publishRawText = publishRawLines.join("\n");
   const uploadArtifactMatches = [...publishRawText.matchAll(/upload-artifact/gi)];
   assert.ok(
