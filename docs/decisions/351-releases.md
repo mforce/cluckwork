@@ -279,9 +279,11 @@ Two stages, deliberately separate: **CI publishes, the release PR versions.**
   **Where the fail-closed actually comes from.** `ci.yml` attests *before*
   uploading the digest artifact, so a failed attestation leaves no artifact —
   but that is a **within-a-run** property only, and it is easy to overclaim.
-  Promotion finds the artifact by **name**, repo-wide, taking the first
-  unexpired match, so an artifact from an earlier run of the same commit would
-  still satisfy it. What makes it fail closed at *release* level is that
+  Promotion finds the artifact by **name**, walking every page and accepting
+  only an unexpired match from this repo's CI on the derived source ref at the
+  release commit (see the [2026-12-09 amendment](#amendment-2026-12-09-artifact-origin-filtering-and---source-digest-1531)),
+  so an artifact from an earlier trusted CI run of the same commit would still
+  satisfy it. What makes it fail closed at *release* level is that
   `release-please.yml` **verifies the attestation before it retags**. Keep both;
   never let the ordering stand in for the check. And do not make either
   `continue-on-error` — an attestation nobody can rely on is worse than none,
@@ -633,7 +635,9 @@ release-please-action v5.0.0's `package-lock.json` pins release-please
   earlier attestations valid.
 - Pinning `--source-digest` to the release commit: a repair dispatch attests
   the branch tip rather than the commit it built, so the pin would reject
-  legitimate repairs.
+  legitimate repairs. *(Reversed in the [2026-12-09 amendment](#amendment-2026-12-09-artifact-origin-filtering-and---source-digest-1531):
+  the deploy side already requires `sourceRepositoryDigest` to equal the release
+  commit, so a behind-tip repair never deployed.)*
 - One ruleset with an admin bypass: it would let admins push to a release
   branch directly.
 - Keeping the damped commit-type mapping, which made `main` and a hotfix line
@@ -731,3 +735,57 @@ cutover, repair a release with a fresh *Run workflow* dispatch, not a re-run of
 an old run: a re-run keeps the original run's commit and ref, and so its
 workflow definition
 ([re-run semantics](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)).
+
+## Amendment, 2026-12-09: artifact-origin filtering and `--source-digest` (#1531)
+
+`promote` previously queried `actions/artifacts?name=published-digest-<RELEASE_SHA>&per_page=100`
+with no pagination, took the `first` unexpired match, checked only that the
+producing run's display `name` was `CI`, and ran `gh attestation verify`
+without `--source-digest`. A fork `pull_request` run (or another workflow in
+this repository carrying `name: CI`) could upload an artifact of that name
+pointing to an older digest that `main`'s CI really attested; promotion would
+verify that older attestation and move `:vX.Y.Z` onto the older image.
+
+### What changed
+
+- **Paginated, origin-filtered selection in `release-line.mjs`.** `promote`
+  now fetches every page with `gh api --paginate --slurp` and calls
+  `release-line.mjs` (`candidate-runs` and `select-artifact`) to walk every
+  unexpired artifact across all pages. It accepts an artifact only when:
+  - `artifact.expired === false` and `artifact.name === "published-digest-" + RELEASE_SHA`;
+  - both `artifact.workflow_run` and the fetched run belong to this repository
+    by numeric ID (`repository.id` and `head_repository.id` equal
+    `github.repository_id`) and case-insensitive `full_name`;
+  - `run.event` is `push` or `workflow_dispatch`;
+  - `run.path` is `.github/workflows/ci.yml`;
+  - `run.head_branch` and `artifact.workflow_run.head_branch` match the branch
+    stripped from `SOURCE_REF` (already derived from the commit and tag in
+    `Derive the ref`);
+  - `run.head_sha` and `artifact.workflow_run.head_sha` both equal
+    `RELEASE_SHA`.
+- **Select past untrusted artifacts, never fail-open.** Planted artifacts are
+  pre-filtered on `artifact.workflow_run` repo IDs, `head_branch`, and
+  `head_sha` before any `/actions/runs/{id}` fetch, so flooding page 1 neither
+  exhausts API calls nor blocks a valid artifact on page 2+. If no artifact
+  passes, polling continues within the existing 80-attempt budget and then
+  fails closed with `::error::` naming what was refused and why, alongside the
+  `[skip ci]` hint.
+- **`--source-digest "$RELEASE_SHA"` added to `gh attestation verify`.** This
+  reverses the 2026-10-07 "Considered and rejected" entry above. The deploy
+  side already requires the attestation certificate's `sourceRepositoryDigest`
+  to equal the release tag's commit and `image.json.commit`, so a
+  `workflow_dispatch` repair run dispatched after another commit merged onto
+  the branch already failed deploy verification. Requiring
+  `head_sha === RELEASE_SHA` for both `push` and `workflow_dispatch` and
+  pinning `--source-digest "$RELEASE_SHA"` keeps promotion and deploy
+  consistent: a repair dispatch works while the branch tip is still the release
+  commit, and once another commit lands on the branch the answer is a new
+  release.
+- **Guard wiring.** `.github/scripts/release-line.test.mjs` covers the pure
+  selection logic, CLI exit contracts, pagination across 100 planted artifacts,
+  and a structural guard over `release-please.yml` and `ci-scripts-tests.yml`.
+  `.github/workflows/ci-scripts-tests.yml` now triggers on
+  `.github/workflows/release-please.yml`.
+- **Release lines.** Active maintenance branches (such as `release/v1.0.x`) run
+  their own frozen `release-please.yml` and need this fix cherry-picked from
+  `main`.

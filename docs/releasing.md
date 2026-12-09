@@ -155,38 +155,43 @@ really ours:
 #    the token and ignores the username, so any username value works.
 echo "$GITHUB_TOKEN" | docker login ghcr.io -u x-access-token --password-stdin
 
-# 1. Obtain the index digest (machine-readable; no prose to parse)
+# 1. Obtain the index digest (machine-readable; no prose to parse) and resolve
+#    the release tag's commit from git rather than trusting image.json alone
 gh release download vX.Y.Z -p image.json -R mforce/cluckwork
 REF=$(jq -r .reference image.json)
+COMMIT=$(gh api repos/mforce/cluckwork/commits/vX.Y.Z --jq .sha)
+[ "$COMMIT" = "$(jq -r .commit image.json)" ] || exit 1
 
-# 2. Verify those bytes came from this repo's CI
+# 2. Verify those bytes came from this repo's CI at the release commit
 gh attestation verify "oci://$REF" \
   --repo mforce/cluckwork \
   --signer-workflow mforce/cluckwork/.github/workflows/ci.yml \
   --source-ref refs/heads/main \
+  --source-digest "$COMMIT" \
   --bundle-from-oci
 ```
 
-All three flags matter, none is the default, and they do **different** jobs:
+All four flags matter, none is the default, and they do **different** jobs:
 `--bundle-from-oci` reads the attestation from the registry copy rather than the
 GitHub API; `--signer-workflow` binds the claim to this workflow, not merely to
-this repo; `--source-ref` binds it to `main`. Only the last two narrow *whose*
-claim is accepted. Copy the command as-is, except for a hotfix version, where
-the source ref is its release branch (see [Hotfix releases](#hotfix-releases)).
+this repo; `--source-ref` binds it to `main`; `--source-digest` binds it to the
+release tag's commit. Only the last three narrow *whose* claim is accepted. Copy
+the command as-is, except for a hotfix version, where the source ref is its
+release branch (see [Hotfix releases](#hotfix-releases)).
 
 Step 2 is the one that matters, and step 1 cannot substitute for it. Knowing a
 digest tells you *what* you are deploying but nothing about *where it came from*
 — if someone pushed those bytes by hand, the digest is still a perfectly valid,
 perfectly immutable digest. The attestation is a signed claim by this repo's CI
 workflow, so bytes **CI never built** carry no such claim and fail the check.
-Bytes CI *did* build still verify whoever pushed them, so this does not stop an
-*older* attested image being substituted — which is what step 3 is for.
+`--source-digest` also stops an *older commit's* attested image being
+substituted; step 3 confirms the release tag resolves to the same verified
+digest.
 
-That covers a credential that can push to the registry, and stops a branch
-writer getting *their own* bytes deployed. It proves **origin, not currency**,
-though — "did CI on `main` (or the hotfix branch) build these bytes", not "are
-these the bytes this release promoted" — so also confirm the tag still agrees
-with what you verified:
+That covers a credential that can push to the registry, stops a fork or non-CI
+artifact from substituting an older attested digest at promotion time, and stops
+a branch writer getting *their own* bytes deployed. Also confirm the tag still
+agrees with what you verified:
 
 ```bash
 # 3. Confirm the release's tag still resolves to the digest you just verified.
@@ -352,11 +357,13 @@ included, reaches a live hotfix line only when it is cherry-picked there.
   arrive via a changelog entry) — no run is created, so there is nothing to re-run.
   The dispatch only accepts commits already on the branch it runs from, and
   **must itself be run from `main`** (the default branch in the *Run workflow*
-  dropdown), or from the release branch for a hotfix commit. The sha you
-  type names the commit to build; the branch you dispatch from decides which
-  workflow definition runs, and an image built from a branch dispatch carries
-  provenance naming that branch — which the release workflow, and any deploy
-  that verifies, both reject.
+  dropdown), or from the release branch for a hotfix commit, **while that
+  branch's tip is still the release commit**. The sha you type names the commit
+  to build, but a `workflow_dispatch` attestation records the dispatched
+  branch's ref and tip as its source commit. An image dispatched from any other
+  branch, or after a later commit has landed on the branch, fails promotion's
+  artifact-origin and `--source-digest` checks as well as deploy verification —
+  once another commit has merged onto the branch, cut a new release instead.
 - **If the `migrate` job fails with SQL state `23514`**, existing rows break a
   constraint the release adds. The migration repaired and recorded nothing, so
   stop the deploy and follow that constraint's remediation rather than editing

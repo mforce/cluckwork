@@ -371,6 +371,7 @@ jobs:
           TAG: ${{ steps.target.outputs.tag }}
           RELEASE_SHA: ${{ steps.target.outputs.sha }}
           SOURCE_REF: ${{ steps.source.outputs.ref }}
+          REPO_ID: ${{ github.repository_id }}
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
@@ -387,9 +388,15 @@ jobs:
           # run's artifact closes the window entirely: it is bound to the run
           # that built and boot-tested those bytes.
           #
-          # Found by ARTIFACT NAME rather than by run, so a run dispatched to
-          # repair this commit is found too — a dispatched run reports the branch
-          # tip as its `head_sha`, not the commit it built.
+          # Found by ARTIFACT NAME with pagination across every page, then
+          # filtered through `release-line.mjs` so only an unexpired artifact
+          # produced by THIS repository's `.github/workflows/ci.yml` on
+          # `$SOURCE_REF` via `push` or `workflow_dispatch` at `head_sha ==
+          # $RELEASE_SHA` is accepted (#1531). Untrusted artifacts (e.g. from a
+          # fork PR or another workflow) are skipped rather than blocking a
+          # real release, and a repair dispatch whose branch tip moved past
+          # `$RELEASE_SHA` is refused because its attestation names that tip
+          # and the deploy side refuses it.
           #
           # The artifact only exists if the publish job ran, and publish requires
           # tests, build-and-test, web and image to have succeeded — so its existence is
@@ -411,25 +418,55 @@ jobs:
           # about to succeed and send someone to the repair path for nothing.
           artifact="published-digest-$RELEASE_SHA"
           run_id=""
+          last_refusal=""
+          pages_file="$RUNNER_TEMP/artifacts-pages.json"
+          runs_raw="$RUNNER_TEMP/candidate-runs.raw"
+          runs_file="$RUNNER_TEMP/candidate-runs.json"
+          refusal_file="$RUNNER_TEMP/artifact-refusal.txt"
           for attempt in $(seq 1 80); do
-            run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact&per_page=100" \
-              --jq '[.artifacts[] | select(.expired == false)] | first | .workflow_run.id // empty')"
-            [ -n "$run_id" ] && break
+            gh api --paginate --slurp \
+              "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$artifact&per_page=100" \
+              > "$pages_file"
+
+            candidate_ids="$(node .github/scripts/release-line.mjs candidate-runs \
+              "$RELEASE_SHA" "$SOURCE_REF" "$GITHUB_REPOSITORY" "$REPO_ID" < "$pages_file")"
+
+            : > "$runs_raw"
+            for cid in $candidate_ids; do
+              err="$(mktemp)"
+              if run_json="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$cid" 2>"$err")"; then
+                printf '%s\n' "$run_json" >> "$runs_raw"
+              elif ! grep -q 'HTTP 404' "$err"; then
+                cat "$err" >&2
+                rm -f "$err"
+                exit 1
+              fi
+              rm -f "$err"
+            done
+            jq -s '.' "$runs_raw" > "$runs_file"
+
+            status=0
+            run_id="$(node .github/scripts/release-line.mjs select-artifact \
+              "$RELEASE_SHA" "$SOURCE_REF" "$GITHUB_REPOSITORY" "$REPO_ID" "$runs_file" \
+              < "$pages_file" 2>"$refusal_file")" || status=$?
+            if [ "$status" -eq 0 ] && [ -n "$run_id" ]; then
+              [ -s "$refusal_file" ] && cat "$refusal_file" >&2
+              break
+            elif [ "$status" -ne 2 ]; then
+              cat "$refusal_file" >&2
+              exit 1
+            fi
+
+            last_refusal="$(cat "$refusal_file")"
+            [ -n "$last_refusal" ] && echo "$last_refusal"
             echo "Waiting for CI to record a digest for $RELEASE_SHA (attempt $attempt/80)…"
             sleep 30
           done
 
           if [ -z "$run_id" ]; then
+            [ -n "$last_refusal" ] && echo "::error::refused artifacts for $artifact: $last_refusal"
             echo "::error::no CI-recorded digest for $RELEASE_SHA — refusing to promote a version with nothing verified behind it."
             echo "::error::If that commit's CI run was skipped (a '[skip ci]' anywhere in its message does this), dispatch the CI workflow for the exact sha first."
-            exit 1
-          fi
-
-          # Confirm the artifact came from THIS repo's CI workflow, not from some
-          # other workflow that happened to upload the same name.
-          run_workflow="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" --jq '.name')"
-          if [ "$run_workflow" != "CI" ]; then
-            echo "::error::$artifact came from workflow '$run_workflow', not CI — refusing it"
             exit 1
           fi
           echo "CI run $run_id recorded a digest for $RELEASE_SHA"
@@ -451,15 +488,14 @@ jobs:
           #
           # VERIFY PROVENANCE BEFORE RETAGGING. The artifact above proves CI's
           # gates passed for these bytes, but only for the run that uploaded it —
-          # and this lookup takes the first unexpired artifact of that NAME,
-          # repo-wide. So an artifact from an earlier run of the same commit
-          # satisfies it, including one written before attestation existed at
-          # all. "The attest step runs before the upload" is therefore fail-closed
+          # and an earlier trusted CI run of the same commit can still satisfy
+          # the lookup, including one written before attestation existed.
+          # "The attest step runs before the upload" is therefore fail-closed
           # only within a single run; it is not a property of promotion.
           #
           # Checking the attestation here closes that: promotion refuses unless
           # the bytes it is about to name carry provenance from THIS repo's CI
-          # workflow, whatever produced the artifact.
+          # workflow on `$SOURCE_REF` at `$RELEASE_SHA`.
           #
           # `--bundle-from-oci` deliberately: it reads the registry copy rather
           # than the GitHub API, so this also proves the referrer the deploy side
@@ -467,7 +503,7 @@ jobs:
           # discovered missing by whoever deploys. The GHCR login above is what
           # satisfies the registry auth an `oci://` subject requires.
           # `--source-ref` is not optional either, and it is the least obvious
-          # of the three. `--signer-workflow` pins the workflow's PATH, not the
+          # of the flags. `--signer-workflow` pins the workflow's PATH, not the
           # ref it ran from — and `workflow_dispatch` runs the workflow
           # DEFINITION from whichever ref is chosen. So without this, someone
           # who can push a branch could edit ci.yml there, dispatch it, publish
@@ -475,17 +511,23 @@ jobs:
           # a path-only check. Pinning the derived ref (main, or the ruled
           # release/ branch above) means only the definition actually on that
           # branch can produce a promotable attestation.
+          # `--source-digest` pins the attestation's source commit to
+          # `$RELEASE_SHA`, matching the deploy side and blocking older attested
+          # digests from substituting for this release (#1531).
           #
-          # Consequence for the repair path: a CI repair dispatch must be run
-          # from that same branch. Dispatching it from any other branch produces
-          # an image that will not promote — deliberately.
+          # Consequence for the repair path: a CI repair dispatch must run from
+          # that same branch while its tip is still `$RELEASE_SHA`. Once a later
+          # commit merges onto the branch, a repair dispatch attests that newer
+          # tip and both promotion and deploy refuse it — cut a new release
+          # instead.
           if ! gh attestation verify "oci://$image@$digest" \
             --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
             --source-ref "$SOURCE_REF" \
+            --source-digest "$RELEASE_SHA" \
             --bundle-from-oci; then
-            echo "::error::no valid CI provenance from $SOURCE_REF for $image@$digest — refusing to promote bytes whose origin cannot be established"
-            echo "::error::(if this was a CI repair dispatch, it must be run from ${SOURCE_REF#refs/heads/} — any other branch's definition is not promotable)"
+            echo "::error::no valid CI provenance from $SOURCE_REF at $RELEASE_SHA for $image@$digest — refusing to promote bytes whose origin cannot be established"
+            echo "::error::(if this was a CI repair dispatch, it must run from ${SOURCE_REF#refs/heads/} while that branch tip is still $RELEASE_SHA)"
             exit 1
           fi
 
@@ -568,6 +610,7 @@ jobs:
             echo "  --repo $GITHUB_REPOSITORY \\"
             echo "  --signer-workflow $GITHUB_REPOSITORY/.github/workflows/ci.yml \\"
             echo "  --source-ref $SOURCE_REF \\"
+            echo "  --source-digest $RELEASE_SHA \\"
             echo '  --bundle-from-oci'
             echo '```'
           } >> "$trimmed"
