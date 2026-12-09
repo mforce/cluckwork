@@ -34,9 +34,9 @@ export function CreateUserDialog({
   isPending: (scope: string) => boolean;
   errors: DialogErrors;
   email: string;
-  setEmail: Dispatch<SetStateAction<string>>;
+  setEmail: (value: string) => void;
   password: string;
-  setPassword: Dispatch<SetStateAction<string>>;
+  setPassword: (value: string) => void;
   name: string;
   setName: Dispatch<SetStateAction<string>>;
   role: string;

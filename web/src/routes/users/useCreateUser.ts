@@ -33,10 +33,25 @@ export function useCreateUser({
   const proof = useStepUpProof({ passkeysOff, onPasskeysOff, onSwitch: () => errors.clearDialog("create") });
 
   const [creating, setCreating] = useState(false); // F131: create moved into a dialog
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [email, setEmailState] = useState("");
+  const [password, setPasswordState] = useState("");
   const [role, setRole] = useState("Worker");
   const [name, setName] = useState(""); // #163 optional display name at creation
+
+  function clearPendingKey() {
+    const trimmed = email.trim().toLowerCase();
+    if (trimmed) clearKey(`create:${trimmed}`);
+  }
+
+  function setEmail(value: string) {
+    if (value !== email) clearPendingKey();
+    setEmailState(value);
+  }
+
+  function setPassword(value: string) {
+    if (value !== password) clearPendingKey();
+    setPasswordState(value);
+  }
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
@@ -79,9 +94,10 @@ export function useCreateUser({
   // selected on reopen, so an operator who thinks they're starting fresh can
   // grant admin by accident. Matches the full reset onCreate does on success.
   function closeCreate() {
+    clearPendingKey();
     setCreating(false);
-    setEmail("");
-    setPassword("");
+    setEmailState("");
+    setPasswordState("");
     setRole("Worker");
     setName("");
     proof.reset(); // #308 — never leave a typed proof behind

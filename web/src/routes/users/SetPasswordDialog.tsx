@@ -30,7 +30,7 @@ export function SetPasswordDialog({
   isPending: (scope: string) => boolean;
   errors: DialogErrors;
   pwValue: string;
-  setPwValue: Dispatch<SetStateAction<string>>;
+  setPwValue: (value: string) => void;
   pwConfirm: string;
   setPwConfirm: Dispatch<SetStateAction<string>>;
   proof: StepUpProofView;

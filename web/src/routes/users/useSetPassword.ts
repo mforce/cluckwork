@@ -32,23 +32,31 @@ export function useSetPassword({
   // edit — setting someone's password is a different, higher-consequence action
   // and shouldn't be one stray keystroke away from a typo fix.
   const [pwUser, setPwUser] = useState<User | null>(null);
-  const [pwValue, setPwValue] = useState("");
+  const [pwValue, setPwValueState] = useState("");
   const [pwConfirm, setPwConfirm] = useState("");
+
+  function setPwValue(value: string) {
+    if (pwUser !== null && value !== pwValue) clearKey(`password:${pwUser.id}`);
+    setPwValueState(value);
+  }
 
   // #165 — open/close the password dialog for a user.
   function openPassword(u: User) {
+    if (pwUser !== null) clearKey(`password:${pwUser.id}`);
+    clearKey(`password:${u.id}`);
     openDialog("set-password");
     setMessage(null);
-    setPwValue("");
+    setPwValueState("");
     setPwConfirm("");
     proof.reset();
     setPwUser(u);
   }
 
   function closePassword() {
+    if (pwUser !== null) clearKey(`password:${pwUser.id}`);
     // Don't leave the typed plaintext sitting in component state after the
     // dialog is gone (#165 review; #308 for the step-up field).
-    setPwValue("");
+    setPwValueState("");
     setPwConfirm("");
     proof.reset();
     setPwUser(null);
