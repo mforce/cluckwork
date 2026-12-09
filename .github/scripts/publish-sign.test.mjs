@@ -133,6 +133,8 @@ function runSignStep(t, scenario = {}) {
       cosignImpl,
       scanDirs,
       sentinels,
+      expectedPrivateKey: privateKey,
+      expectedPassword: password,
     }),
   );
 
@@ -140,7 +142,7 @@ function runSignStep(t, scenario = {}) {
   writeFileSync(
     cosignImpl,
     `
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { scanDirsForSentinels } from ${JSON.stringify(SCAN_MODULE_URL)};
 const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
 const log = (entry) => appendFileSync(process.env.STUB_LOG, JSON.stringify(entry) + "\\n");
@@ -152,24 +154,21 @@ if (args[0] === "signing-config" && args[1] === "create") {
   const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
   log({ cmd: "cosign-signing-config", args, leakedToDisk });
   if (state.signingConfigExitCode !== 0) process.exit(state.signingConfigExitCode);
-  writeFileSync(outPath, JSON.stringify({
-    mediaType: "application/vnd.dev.sigstore.signingconfig.v0.2+json",
-    rekorTlogConfig: {},
-    tsaConfig: {},
-  }) + "\\n");
+  writeFileSync(outPath, "{}\\n");
   process.exit(0);
 }
 
 if (args[0] === "sign") {
   const cfgIdx = args.indexOf("--signing-config");
-  const cfgContent = cfgIdx >= 0 ? readFileSync(args[cfgIdx + 1], "utf8") : null;
+  const signingConfigExists = cfgIdx >= 0 && existsSync(args[cfgIdx + 1]);
   log({
     cmd: "cosign-sign",
     args,
-    hasPrivateKeyEnv: Boolean(process.env.COSIGN_PRIVATE_KEY),
-    hasPasswordEnv: Object.prototype.hasOwnProperty.call(process.env, "COSIGN_PASSWORD"),
-    passwordValue: process.env.COSIGN_PASSWORD ?? null,
-    signingConfig: cfgContent ? JSON.parse(cfgContent) : null,
+    privateKeyMatches: process.env.COSIGN_PRIVATE_KEY === state.expectedPrivateKey,
+    passwordMatches:
+      Object.prototype.hasOwnProperty.call(process.env, "COSIGN_PASSWORD") &&
+      process.env.COSIGN_PASSWORD === state.expectedPassword,
+    signingConfigExists,
     leakedToDisk,
   });
   process.exit(state.signExitCode);
@@ -276,7 +275,6 @@ process.exit(state.sha256ExitCode);
     stderr: res.stderr,
     events,
     summary,
-    password,
     remainingTempFiles: readdirSync(runnerTemp),
     cosignBinPath: join(runnerTemp, "cosign"),
     signingConfigPath: join(runnerTemp, "cosign-signing-config.json"),
@@ -370,12 +368,14 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
 
   // Every `uses:` in publish must be a plain `owner/repo[/path]@ref` action
   // reference (no quotes, anchors, aliases, escapes, or block scalars), and
-  // exactly one step may use `actions/upload-artifact@` (`Record the published
-  // digest`), regardless of how `with.name` is spelled.
-  // Boundary: this checks `actions/upload-artifact@` references and does not
-  // inspect a third-party action under another name or a `run:` script calling
-  // the artifacts API directly; review of a workflow change holds those cases.
-  const uploadIndices = [];
+  // exactly one step may reference the `actions/upload-artifact` repository
+  // (`Record the published digest`, root action with no subpath), regardless
+  // of how `with.name` is spelled.
+  // Boundary: this checks references to `actions/upload-artifact` and does not
+  // inspect a third-party action under another repository or a `run:` script
+  // calling the artifacts API directly; review of a workflow change holds
+  // those cases.
+  const uploadSteps = [];
   for (let i = 0; i < stepMaps.length; i++) {
     if (!stepMaps[i].has("uses")) continue;
     const uses = stepMaps[i].get("uses");
@@ -384,22 +384,30 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
       PLAIN_ACTION_REF,
       `step '${names[i]}' uses value '${uses}' must be written plainly as owner/repo[/path]@ref (no quotes, anchors, aliases, escapes, or block scalars)`,
     );
-    if (uses.toLowerCase().startsWith("actions/upload-artifact@")) uploadIndices.push(i);
+    const [repoAndPath] = uses.split("@");
+    const [owner, repo, ...subpath] = repoAndPath.split("/");
+    if (`${owner}/${repo}`.toLowerCase() === "actions/upload-artifact") {
+      uploadSteps.push({ index: i, hasSubpath: subpath.length > 0 });
+    }
   }
   assert.ok(
-    uploadIndices.length >= 1,
-    "expected at least 1 actions/upload-artifact@ step in publish job, found 0",
+    uploadSteps.length >= 1,
+    "expected at least 1 actions/upload-artifact step in publish job, found 0",
   );
   assert.equal(
-    uploadIndices.length,
+    uploadSteps.length,
     1,
-    `expected 1 actions/upload-artifact@ step in publish job, found ${uploadIndices.length}`,
+    `expected 1 actions/upload-artifact step in publish job, found ${uploadSteps.length}`,
   );
-  assert.equal(uploadIndices[0], recordIdx, "only 'Record the published digest' may use actions/upload-artifact@");
+  assert.equal(uploadSteps[0].index, recordIdx, "only 'Record the published digest' may use actions/upload-artifact");
   assert.equal(
-    stepMapping(steps[recordIdx], "with").get("name"),
-    "published-digest-${{ steps.target.outputs.sha }}",
+    uploadSteps[0].hasSubpath,
+    false,
+    "'Record the published digest' must use root actions/upload-artifact with no subpath",
   );
+  const recordWith = stepMapping(steps[recordIdx], "with");
+  assert.equal(recordWith.get("name"), "published-digest-${{ steps.target.outputs.sha }}");
+  assert.equal(recordWith.get("path"), "published-digest.txt");
 
   assert.deepEqual(
     stepMapping(steps[signIdx], "env"),
@@ -412,9 +420,6 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
       ["SOURCE_REF", "${{ github.ref }}"],
     ]),
   );
-  const signStepText = steps[signIdx].map(stripYamlComment).join("\n");
-  assert.match(signStepText, new RegExp(`cosign_version="${PINNED_COSIGN_VERSION}"`));
-  assert.match(signStepText, new RegExp(`cosign_sha256="${PINNED_COSIGN_SHA256}"`));
 });
 
 test("ci-scripts-tests.yml triggers on ci.yml for pull_request and push and runs publish-sign.test.mjs", () => {
@@ -425,7 +430,12 @@ test("ci-scripts-tests.yml triggers on ci.yml for pull_request and push and runs
     assert.match(block[1], /^\s+-\s+"\.github\/workflows\/ci\.yml"$/m);
     assert.match(block[1], /^\s+-\s+"\.github\/scripts\/\*\*"$/m);
   }
-  assert.match(raw, /node --test \.github\/scripts\/publish-sign\.test\.mjs/);
+  const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 1, label: "ci-scripts-tests.yml" });
+  const scriptSteps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true }).map(extractStepTopLevelKeys);
+  const signTestSteps = scriptSteps.filter((m) => m.get("name") === "Run the publish cosign signing self-tests");
+  assert.equal(signTestSteps.length, 1, "expected exactly one Run the publish cosign signing self-tests step");
+  assert.deepEqual([...signTestSteps[0].keys()].sort(), ["name", "run"]);
+  assert.equal(signTestSteps[0].get("run"), "node --test .github/scripts/publish-sign.test.mjs");
 });
 
 test("sign step skips with a visible warning and runs neither curl nor cosign when COSIGN_PRIVATE_KEY is empty", (t) => {
@@ -468,11 +478,7 @@ test("sign step downloads pinned cosign, checks SHA-256, creates an empty signin
     assert.deepEqual(shaEvt.args, ["-c", "-"]);
 
     assert.deepEqual(cfgEvt.args, ["signing-config", "create", "--out", res.signingConfigPath]);
-    assert.deepEqual(signEvt.signingConfig, {
-      mediaType: "application/vnd.dev.sigstore.signingconfig.v0.2+json",
-      rekorTlogConfig: {},
-      tsaConfig: {},
-    });
+    assert.equal(signEvt.signingConfigExists, true);
     assert.deepEqual(signEvt.args, [
       "sign",
       "--key",
@@ -486,9 +492,8 @@ test("sign step downloads pinned cosign, checks SHA-256, creates an empty signin
       `ref=${sourceRef}`,
       `${VALID_IMAGE}@${VALID_DIGEST}`,
     ]);
-    assert.equal(signEvt.hasPrivateKeyEnv, true);
-    assert.equal(signEvt.hasPasswordEnv, true);
-    assert.equal(signEvt.passwordValue, res.password);
+    assert.equal(signEvt.privateKeyMatches, true);
+    assert.equal(signEvt.passwordMatches, true);
     assert.deepEqual(res.leakedDuringStubs, [], `${sourceRef} leaked key material to disk mid-run`);
     assert.deepEqual(res.leakedToDiskOnExit, [], `${sourceRef} leaked key material to disk on exit`);
     assert.deepEqual(res.leakedInOutput, [], `${sourceRef} leaked key material to output`);
