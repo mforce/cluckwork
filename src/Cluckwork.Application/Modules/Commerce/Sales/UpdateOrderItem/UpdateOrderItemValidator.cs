@@ -11,7 +11,7 @@ public sealed class UpdateOrderItemValidator : AbstractValidator<UpdateOrderItem
         RuleFor(x => x.Quantity).GreaterThan(0).WithErrorCode("OrderItem.Quantity.Positive");
         RuleFor(x => x.UnitPriceMinorUnits).GreaterThanOrEqualTo(0)
             .WithErrorCode("OrderItem.UnitPrice.NonNegative");
-        // Same overflow bound as AddOrderItem — Money.Multiply is unchecked.
+        // Same overflow bound as AddOrderItem.
         RuleFor(x => x)
             .Must(x => x.Quantity <= 0 || x.UnitPriceMinorUnits <= long.MaxValue / x.Quantity)
             .WithName("UnitPriceMinorUnits")
