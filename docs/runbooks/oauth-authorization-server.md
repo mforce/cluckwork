@@ -131,8 +131,17 @@ gets 400 `invalid_grant`. Either way the app must reauthorize. Tokens protected 
 the encrypted keys B keeps still work.
 
 The approvals and the app registrations live in the database, not in the ring, so they
-survive. A person whose approval still covers what the app asks for sees the consent
-screen ask only for their password. Tell the farms before a planned replacement.
+survive. Reconnecting still needs the person to confirm on the consent screen, even when
+their approval covers what the app asks for. A person with a passkey confirms with it. A
+person with an authenticator app gives their password and a code. The password alone is
+enough only for a person who has neither.
+
+Losing the ring also makes every stored authenticator unreadable, so its codes stop
+working. The **Blast radius** section of
+[`data-protection-key-ring.md`](data-protection-key-ring.md) says how such a person
+recovers. Tell the farms before a planned replacement that drops the old certificate or
+deletes the ring. Procedure D of that runbook keeps the old certificate listed and
+disconnects no app.
 
 ## E. The MCP endpoint
 

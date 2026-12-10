@@ -28,13 +28,13 @@ fleet window. Treat rollback as one forced re-login, not as a plain image
 downgrade.
 
 - `docker-compose.yml` — the production stack (app + Postgres + Redis), fronted
-  by Traefik for TLS. Redis backs the #543 shared-state ports; a real
-  multi-instance deploy points `SharedState__Redis__ConnectionString` at a
-  managed/shared Redis instead of the co-located sidecar. See the root
+  by Traefik for TLS. Redis backs the #543 shared-state ports. The app supports
+  one serving instance; a deployment that runs Redis elsewhere points
+  `SharedState__Redis__ConnectionString` at it instead of the co-located sidecar. See the root
   [README](../README.md) to run it, and
   [backup & restore](../docs/runbooks/backup-and-restore.md) for the dump/restore
   procedure.
-- `docker-compose.dev.yml` — just Postgres, for running the API from the IDE.
+- `docker-compose.dev.yml` — Postgres and Redis, for running the API from the IDE.
 - `traefik/` — reverse-proxy dynamic config (TLS, middleware).
 
 Demo sample data (#280/#284) is **command-only** — there is no `Seed__Demo` boot

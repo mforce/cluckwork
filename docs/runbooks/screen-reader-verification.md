@@ -100,18 +100,30 @@ path. What scenario 4 would add is only the `assertive` politeness in place of
 `polite` — worth knowing, not worth inventing a debug affordance for. It is
 marked NOT RUNNABLE below rather than left as steps that quietly do nothing.
 
-**Two stacked dialogs (scenario 3) — NOT REACHABLE, and #483 is the reason.**
-Every `confirm`/`askReason` in the app is triggered by a PAGE-level control —
-all ten call sites checked, e.g. HistoryPage's void button lives in a table row,
-not inside the adjust dialog. With a dialog open the page behind it is inert, so
-none of those controls can be activated. The one documented case of two dialogs
+**Two stacked dialogs (scenario 3) — NOT VERIFIED.** Most
+`confirm`/`askReason`/`askChoice` calls start only from a PAGE-level control,
+e.g. the Flocks row actions and the Sales settlement rail. With a dialog open
+the page behind it is inert, so none of those controls can be activated. Below
+900px, some details dialogs also open a second dialog. The known hand-overs
+include History details to the adjust dialog and to the void reason dialog
+(`HistoryDetailsDialog.tsx`), and Sales payment details to the void reason
+dialog (`usePayments.tsx`). Each of these closes itself in the same click
+that opens the next dialog, so the source shows a hand-over, not a stack.
+Nobody has observed a hand-over with assistive technology, so whether one ever
+exposes two dialogs at once is unknown. The one documented case of two dialogs
 being open at once is the pre-#483 virtual-cursor bug that #483 exists to fix.
 
 `Dialog.tsx` still keeps a STACK, and that is not a contradiction: it is
 defensive, and #482's own history is a bug caused by assuming only one dialog
-could ever be open. But defensive support is not a reachable flow, and a manual
-tester cannot produce one. If a nested flow is ever added, this row becomes
-runnable and should be un-struck.
+could ever be open. But defensive support is not a known flow. The hand-overs
+above are the nearest candidates, not a proven route to two open dialogs. If a
+nested flow is ever added, run this row against it too.
+
+To run scenario 3 by hand: sign in as an Owner or Manager. Below 900px, open
+the details of a History entry that shows **Void**, press **Update** in
+DevTools as in "Update banner — works" above, then press **Void**. When the reason dialog has replaced the details dialog, close it
+without confirming, so nothing is voided. Record the actual speech at each
+step.
 
 **Same-commit (scenario 6) — NOT REACHABLE either.** Opening a dialog and
 triggering a message are two sequential human actions, so a manual tester
@@ -130,14 +142,15 @@ For each: **PASS** = the expected utterance, once. Record the actual speech.
 |---|---|---|---|
 | 1 | Update banner appears, **no dialog open** | "A new version is ready" spoken once | Silence, or the sentence twice (the offscreen region duplicating the banner) |
 | 2 | Update banner appears **while a dialog is open** | Silence while the dialog is up; spoken **once** just after it closes | Silence after closing too — this is #485 unfixed |
-| 3 | ~~As 2, but with **two dialogs** stacked~~ | **NOT RUNNABLE** — no product path opens a second dialog (see above) | — |
+| 3 | As 2, but with **two dialogs** stacked | As 2, across both dialogs. **NOT VERIFIED.** The nearest candidates are the details-dialog hand-overs (steps above), not yet observed with assistive technology | As 2 |
 | 4 | ~~Farm warning fails **while a dialog is open**~~ | **NOT RUNNABLE** — no product path makes this read happen mid-dialog (see above). Covered in mechanism by 2; differs only in politeness | — |
 | 5 | A **standing** banner, dialogs opened and closed repeatedly | Nothing re-spoken on any close | The warning read out on every close — the nagging #499's retain rule prevents |
 | 6 | ~~Message raised in the **same commit** that opens a dialog~~ | **NOT RUNNABLE** by hand — two human actions cannot share one React commit | — |
 
-**Scenarios 3, 4 and 6 are marked NOT RUNNABLE rather than dropped**, because
-the questions behind them are real and someone will otherwise re-derive them. 3
-needs a second dialog, which #483 makes unreachable; 4 needs a farm re-read
+**Scenarios 4 and 6 are marked NOT RUNNABLE rather than dropped, and 3 is kept
+as NOT VERIFIED**, because the questions behind them are real and someone will
+otherwise re-derive them. 3 needs a second dialog, and the nearest thing to
+one is an unobserved hand-over; 4 needs a farm re-read
 while a dialog is open, which no product path offers; 6 needs two things in one
 React commit, which no human can time. #499's
 same-commit predicate therefore stays unverified by observation and errs toward
@@ -179,15 +192,15 @@ actually be run:
 
 Nothing here decides the **farm warning** path (scenario 4) or the
 **same-commit** predicate (scenario 6), and stacking (scenario 3) is not
-reachable at all. The farm warning shares `useMissedAnnouncement` with the
-update banner, so scenario 2 is mechanism-level evidence for it and nothing
+verified, because nobody has observed a hand-over that could show it. The farm
+warning shares `useMissedAnnouncement` with the update banner, so scenario 2 is mechanism-level evidence for it and nothing
 more: the two differ in politeness (`assertive` vs `polite`), and no AT has
 been observed making that distinction here. The same-commit predicate stays
 unverified by observation.
 
 Two earlier versions of this section were wrong in different ways, both worth
-recording. It first said a scenario 2/3/4 failure means #485 is unfixed — two of
-those three cannot be performed. It then collapsed scenario 1 into "the design
+recording. It first said a scenario 2/3/4 failure means #485 is unfixed — 4 cannot
+be performed, and 3 has no verified route. It then collapsed scenario 1 into "the design
 speaks twice", when scenario 1 has two failure modes pointing in opposite
 directions: silence means the visible banner never announced, which is not a
 duplication problem and would send a reader to the wrong code.
@@ -196,8 +209,8 @@ duplication problem and would send a reader to the wrong code.
 
 ## 5. Constraints — do not "fix" a finding by breaking these
 
-- **The visible banners must keep `role="alert"` / `role="status"`.** About 20
-  error banners across the app use `role="alert"`, and the E2E suite reads its
+- **The visible banners must keep `role="alert"` / `role="status"`.** Error
+  banners across the app use `role="alert"`, and the E2E suite reads its
   absence as "nothing has gone wrong". A permanently-mounted element wearing
   one answers every such query: shipping one turned 10 Playwright assertions
   into tautologies (caught by CI during #499). The offscreen announcers

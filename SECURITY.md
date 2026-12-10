@@ -22,8 +22,9 @@ or an explicit decision before any public disclosure.
 
 ## Supported versions
 
-Pre-1.0: **the latest release only**. There are no backport branches, and a fix
-ships in the next version rather than as a patch to an older one.
+**The latest release only.** A hotfix branch
+([Hotfix releases](docs/releasing.md#hotfix-releases)) does not imply ongoing
+support for its release line.
 
 ## What is enforced automatically
 

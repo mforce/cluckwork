@@ -54,12 +54,12 @@ digit, once, however many PRs it collects:
 `main`, and `"always-bump-patch"` in each hotfix line's own copy (see
 [Hotfix releases](#hotfix-releases)). **The first digit moves only by hand**,
 with `Release-As: 2.0.0` (see [Forcing a version](#forcing-a-version)). A `!` or a breaking change moves no
-digit. PR #1130, which introduced this scheme, merges with
-`--body "Release-As: 1.0.0"`, so `main`'s next release is `v1.0.0`.
+digit. PR #1130, which introduced this scheme, merged with
+`--body "Release-As: 1.0.0"`, so the next release of `main` was `v1.0.0`.
 
 Commit types still choose the **changelog section**. The **PR title** is always
 the squashed commit subject, so it is the changelog line. `feat!:` marks a
-breaking change in the changelog and changes no digit. `chore`/`ci`/`test`/
+breaking change in the changelog and changes no digit. `chore`/`ci`/`build`/`test`/
 `style` are hidden from the changelog *text*, and a changelog with no entries
 opens no release PR. So merges of only hidden types wait; the release PR
 appears with the first visible entry (`feat`, `fix`, `perf`, `refactor`,
@@ -351,8 +351,8 @@ A hotfix ships a fix on top of an earlier release without releasing everything
 merged to `main` since. It goes through a **maintenance branch**,
 `release/vX.Y.x`, one per minor line: `release/v1.2.x` carries `v1.2.1`,
 `v1.2.2` and so on after `main` released `v1.2.0`. Releases from it take the
-same draft, promote and publish path as `main`. The steps below use the one
-pre-1.0 line, `release/v0.1.x` from `v0.1.5`.
+same draft, promote and publish path as `main`. The steps below use
+`release/v0.1.x` from `v0.1.5` as their worked example.
 
 1. **Create the two release rulesets before the first `release/` branch
    exists.** Both are branch rulesets with enforcement *Active*, targeting
