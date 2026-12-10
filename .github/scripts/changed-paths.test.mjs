@@ -139,7 +139,6 @@ const NON_IMAGE_PATHS = [
   ".pi/extensions/git-guard.ts",
   ".hermes/plugins/git-guard/plugin.py",
   ".agents/roles/reviewer.md",
-  ".specify/templates/spec.md",
   ".github/ISSUE_TEMPLATE/bug.yml",
   ".github/PULL_REQUEST_TEMPLATE.md",
   "AGENTS.md",
