@@ -195,8 +195,12 @@ perfectly immutable digest. A key signature proves that someone holding the line
 private key signed the digest; the GitHub Actions environment rule (`cosign-main`
 or `cosign-release`) limits that key to CI on a trusted branch, and the `commit`
 and `ref` annotations are claims by the key holder. Bytes **CI never signed** fail
-the check. `-a "commit=$COMMIT"` also stops an *older commit's* signed image being
-substituted; step 3 confirms the release tag resolves to the same verified digest.
+the check. On `push` and same-tip `workflow_dispatch`, `-a "commit=$COMMIT"`
+stops an *older commit's* signed image being substituted; on a behind-tip
+`workflow_dispatch` (which requires write access to dispatch), CI sets
+`COMMIT_SHA` to `github.sha` (the branch tip), so it signs the older commit's
+bytes under the tip commit (see [Cosign signing keys](#cosign-signing-keys-setup-and-rotation)).
+Step 3 confirms the release tag resolves to the same verified digest.
 
 That covers a credential that can push to the registry, stops a fork or non-CI
 artifact from substituting an older signed digest at promotion time, and stops
@@ -292,36 +296,54 @@ an encrypted key without its passphrase:
 
 **Planned rotation (one line at a time, e.g. `main` or `release`):**
 
-1. Generate a replacement key pair locally with `cosign generate-key-pair`.
-2. Replace `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` in the target environment
-   (`cosign-main` or `cosign-release`) while no CI run for that branch line is
-   in progress. Back up the replacement encrypted `.key` file and its
-   passphrase in your offline secret store, then delete the `.key` file from
-   local disk. Between the two secret writes the stored key and passphrase do
-   not match, whichever you write first, so any `publish` run that starts in
-   that window fails at the sign step and uploads no digest. If that happens,
-   recover the run with **Re-run all jobs** after both secrets are stored.
-3. Open a pull request that replaces `.github/keys/cosign-main.pub` (or
-   `.github/keys/cosign-release.pub`) with the new `.pub` file, merge it, and
-   run the `cosign verify` command above by hand using the new public key
-   against the next push run's own image on that branch (`COMMIT` = that run's
-   head SHA, `ref` = `refs/heads/main` or `refs/heads/release/vX.Y.x`, and
+1. Finish promoting any open draft release on the target line and wait for
+   in-progress CI runs on that line to finish. Pause merges to the target line
+   during the swap.
+2. Generate a replacement key pair locally with `cosign generate-key-pair`
+   (with `umask 077`).
+3. Replace `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` in the target environment
+   (`cosign-main` or `cosign-release`). Back up the replacement encrypted `.key`
+   file and its passphrase in your offline secret store, then delete the `.key`
+   file from local disk. Between the two secret writes the stored key and
+   passphrase do not match, whichever you write first, so any `publish` run that
+   starts in that window fails at the sign step and uploads no digest. If that
+   happens, recover the run with **Re-run all jobs** after both secrets are
+   stored.
+4. Immediately open and merge a pull request that replaces
+   `.github/keys/cosign-main.pub` on `main` (or replaces
+   `.github/keys/cosign-release.pub` on `main` and on **every active
+   `release/vX.Y.x` branch**, because each release line promotes from its own
+   branch checkout).
+   - **Refusal window:** between step 3 and merging the new `.pub` on the branch
+     that promotes a release, CI signs new images with the new key while
+     promotion still checks the old `.pub`, so promotion refuses those images
+     until the new `.pub` lands on that branch.
+   - **Unpromoted images signed with the old key:** after the new `.pub` merges,
+     promotion refuses any unpromoted image (including an open draft or repair)
+     signed with the old key. Re-publish that commit (re-run `publish` within
+     the 1-day `runtime-image-*` window, or rebuild with **Re-run all jobs**) so
+     it receives a signature from the new key before promoting.
+5. Run the `cosign verify` command above by hand using the new public key
+   against the next push run's own image on each rotated branch (`COMMIT` = that
+   run's head SHA, `ref` = `refs/heads/main` or `refs/heads/release/vX.Y.x`, and
    `REF` = `ghcr.io/mforce/cluckwork@<digest>` from that run's
    `published-digest-<sha>` artifact) so an earlier image is not mistaken for
    proof.
-4. Update the deploy repo's copy of the public key (keep the old `.pub` only as
+6. Update the deploy repo's copy of the public key (keep the old `.pub` only as
    long as you still deploy earlier releases signed with it).
 
 **Compromise rotation:** generate a replacement key pair locally, replace the
 environment secrets immediately without waiting for in-progress CI runs to
 drain, back up the replacement encrypted `.key` file and its passphrase in your
 offline secret store before deleting the `.key` file from local disk, commit
-the replacement `.pub` file in this repository and the deploy repo, and rebuild
-any unpromoted commit signed during the exposure window (any `publish` run that
-fails between the two secret writes is recovered with **Re-run all jobs** once
-both secrets are stored). Because CI does not upload signatures to a public
-transparency log, a leaked private key leaves no external log of what it
-signed.
+the replacement `.pub` file on `main` and (for `cosign-release`) on **every
+active `release/vX.Y.x` branch** as well as in the deploy repo, and rebuild any
+unpromoted commit signed during the exposure window. Once the new `.pub` lands,
+promotion refuses any unpromoted image signed with the old key until it is
+re-published with the new key (any `publish` run that fails between the two
+secret writes is recovered with **Re-run all jobs** once both secrets are
+stored). Because CI does not upload signatures to a public transparency log, a
+leaked private key leaves no external log of what it signed.
 
 ## Hotfix releases
 
@@ -456,7 +478,10 @@ before it ships.
 
 - **A release that can't find its image never goes public.** It stays a draft, and
   GitHub doesn't create the tag for a draft — so you get no version pointing at a
-  missing image. To finish it: Actions → **Release** → *Run workflow*, with the tag.
+  missing image. To finish it: Actions → **Release** → *Run workflow*, selecting
+  `main` (for a normal release) or the release's own `release/vX.Y.x` branch
+  (for a hotfix release) in *Use workflow from*, with the tag. Promotion refuses
+  any dispatch started from another branch or from a tag ref.
 - **If a commit was never built at all**, run Actions → **CI** → *Run workflow* with
   that commit's sha first, then the Release step above. This happens when a commit
   message contains `[skip ci]` (GitHub matches it anywhere in the message, so it can
@@ -470,10 +495,26 @@ before it ships.
   and ref) in its `commit` and `ref` annotations, so an image dispatched from
   any other branch or after a later commit has landed fails both promotion and
   deploy verification.
-- **If `publish` ran while `COSIGN_PRIVATE_KEY` was absent**, CI recorded the
-  digest with a warning and no signature. Promotion refuses that unsigned image
-  until the key is stored and `publish` is re-run (use **Re-run all jobs**, or
-  **Re-run failed jobs** within the 1-day artifact window if `publish` failed).
+- **If `publish` ran while `COSIGN_PRIVATE_KEY` was absent**, `publish` exited 0
+  and recorded `published-digest-<sha>` with a warning and no signature (so
+  **Re-run failed jobs** does not apply). Promotion refuses that unsigned image
+  until the key is stored and the image is signed:
+  - Within the 1-day `runtime-image-*` artifact window, re-run only the
+    `publish` job (`gh run rerun --job <publish-job-id>` or the re-run icon next
+    to `publish` in the Actions UI). It loads the same boot-tested images,
+    computes the same index digest and signs it before the upload step.
+  - **Unverified on GitHub Actions re-runs:** `actions/upload-artifact@v7`
+    leaves `overwrite` at its default (`false`, failing if an artifact with the
+    same name already exists on the run), and GitHub's re-run documentation does
+    not specify whether a new attempt of the same run replaces, duplicates or
+    conflicts on `published-digest-<sha>`. On a `publish`-only re-run within the
+    1-day window, the signature is already attached to the digest recorded by
+    attempt 1 even if the re-upload conflicts. On **Re-run all jobs** (which
+    rebuilds the images and can produce a new digest), if attempt 1's unsigned
+    `published-digest-<sha>` artifact causes an upload conflict or stays ahead
+    of the new artifact in `gh run download` (which takes the first matching
+    non-expired artifact), delete that unsigned artifact from the run first or
+    dispatch a fresh CI run before another commit lands on the branch.
 - **If the release commit's own CI run failed**, use **Re-run all jobs** on that
   run — it keeps the original `GITHUB_SHA` and `GITHUB_REF` even after later
   commits land on the branch (available for 30 days) and rebuilds the image at

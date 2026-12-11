@@ -926,8 +926,14 @@ happens in one step with no multi-release overlap period. Per the maintainer's
   pinned `cosign` `v3.1.6` (downloaded to `$RUNNER_TEMP/cosign`, checked against
   its SHA-256 via `sha256sum -c -` before execution, and removed on exit along
   with its JSON output file). `promote` widens its existing sparse checkout
-  (which checks out the workflow's own ref, never `$RELEASE_SHA`) to include
-  `.github/keys/cosign-main.pub` and `.github/keys/cosign-release.pub`.
+  (which checks out the workflow's own ref: on a push, the release commit itself
+  on the protected branch; on a repair dispatch, the dispatched branch tip, not
+  the release commit named by `inputs.sha` or `targetCommitish`) to include
+  `.github/keys/cosign-main.pub` and `.github/keys/cosign-release.pub`. Per the
+  maintainer's 2026-12-11 decision ("Refuse and document"), `promote` runs
+  `release-line.mjs workflow-ref "$GITHUB_REF"` immediately after checkout and
+  refuses any dispatch started from a ref other than `refs/heads/main` or
+  `refs/heads/release/vX.Y.x` before using the checked-out files.
   `promote`'s job permissions stay unchanged (`actions: read`, `contents: write`,
   `packages: write`; it never held `attestations: read`).
 - **Per-line key selection and independent claim checks in `release-line.mjs`.**
