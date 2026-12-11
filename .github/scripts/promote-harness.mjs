@@ -1,5 +1,5 @@
-// Shared test harness for release-please.yml's `Promote the commit image to the
-// version tag` step, used by release-line.test.mjs and promote-verify.test.mjs.
+// Shared test harness for release-please.yml's `promote` job steps, used by
+// release-line.test.mjs and promote-verify.test.mjs.
 
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +8,13 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { extractStepRunScript, extractSteps, splitWorkflowJobs } from "./workflow-yaml.mjs";
+import { extractStepRunScript, extractSteps, extractStepTopLevelKeys, splitWorkflowJobs } from "./workflow-yaml.mjs";
+import {
+  installStubWrappers,
+  PINNED_COSIGN_SHA256,
+  PINNED_COSIGN_VERSION,
+  writeCosignDownloadStubs,
+} from "./cosign-test-stubs.mjs";
 
 export const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const RELEASE_SHA = "11b4f5f44e2f83b77d1757b82527640dc1666436";
@@ -17,8 +23,6 @@ export const REPO = "mforce/cluckwork";
 export const REPO_ID = 1301193065;
 export const FORK_REPO_ID = 9999999999;
 export const VALID_DIGEST = `sha256:${"a".repeat(64)}`;
-export const PINNED_COSIGN_VERSION = "v3.1.6";
-export const PINNED_COSIGN_SHA256 = "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6";
 
 export const baseArtifact = (over = {}, wrOver = {}) => ({
   id: 16236788723,
@@ -56,25 +60,108 @@ export function validCosignPayload({
   commit = RELEASE_SHA,
   ref = "refs/heads/main",
 } = {}) {
+  const critical = {
+    identity: { "docker-reference": `${image}@${digest}` },
+    type: "https://sigstore.dev/cosign/sign/v1",
+  };
+  critical.image = { "docker-manifest-digest": digest };
   return {
-    critical: {
-      identity: { "docker-reference": `${image}@${digest}` },
-      image: { "docker-manifest-digest": digest },
-      type: "https://sigstore.dev/cosign/sign/v1",
-    },
+    critical,
     optional: { commit, ref },
   };
 }
 
-export function loadPromoteStepScript() {
+export function loadPromoteJobStepScript(stepName) {
   const raw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
   const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 3, label: "release-please.yml" });
   const promoteLines = rawJobs.get("promote");
   assert.ok(promoteLines, "promote job missing");
   const steps = extractSteps(promoteLines, { preserveBlank: true });
-  const promoteSteps = steps.filter((s) => s.some((l) => /^\s*-\s+name:\s*Promote the commit image to the version tag$/.test(l)));
-  assert.equal(promoteSteps.length, 1, "expected exactly one Promote the commit image step");
-  return extractStepRunScript(promoteSteps[0]);
+  const matching = steps.filter((s) => extractStepTopLevelKeys(s).get("name") === stepName);
+  assert.equal(matching.length, 1, `expected exactly one '${stepName}' step in promote`);
+  return extractStepRunScript(matching[0]);
+}
+
+export function runWorkflowRefStep(workflowRef) {
+  const script = loadPromoteJobStepScript("Refuse a dispatch from an unsupported ref");
+  const res = spawnSync("bash", ["-c", script], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH ?? "/usr/bin:/bin",
+      WORKFLOW_REF: workflowRef,
+    },
+  });
+  return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+}
+
+export function runRecordStep(t, { sourceRef, tag = "v1.2.0", releaseSha = RELEASE_SHA, digest = VALID_DIGEST } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "record-step-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binDir = join(dir, "bin");
+  const runnerTemp = join(dir, "runner-temp");
+  const summaryPath = join(dir, "step-summary.md");
+  const capturedNotes = join(dir, "captured-notes.md");
+  const capturedAsset = join(dir, "captured-image.json");
+  const ghImpl = join(dir, "gh-stub.mjs");
+  mkdirSync(binDir);
+  mkdirSync(runnerTemp);
+  writeFileSync(summaryPath, "");
+
+  writeFileSync(
+    ghImpl,
+    `
+import { copyFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+if (args[0] === "release" && args[1] === "view") {
+  process.stdout.write("## Changelog\\n\\n- feat: sample change\\n");
+  process.exit(0);
+}
+if (args[0] === "release" && args[1] === "upload") {
+  copyFileSync(args[3], process.env.CAPTURED_ASSET);
+  process.exit(0);
+}
+if (args[0] === "release" && args[1] === "edit") {
+  const notesIdx = args.indexOf("--notes-file");
+  if (notesIdx < 0 || !args[notesIdx + 1]) process.exit(1);
+  copyFileSync(args[notesIdx + 1], process.env.CAPTURED_NOTES);
+  process.exit(0);
+}
+process.stderr.write("unexpected gh call: " + args.join(" ") + "\\n");
+process.exit(1);
+`,
+  );
+  installStubWrappers(binDir, [["gh", ghImpl]]);
+
+  const script = loadPromoteJobStepScript("Record the digest and publish the release");
+  const recordEnv = {
+    ...process.env,
+    PATH: `${binDir}:${process.env.PATH}`,
+    GITHUB_REPOSITORY: REPO,
+    TAG: tag,
+    RELEASE_SHA: releaseSha,
+    DIGEST: digest,
+    SOURCE_REF: sourceRef,
+    RUNNER_TEMP: runnerTemp,
+    GITHUB_STEP_SUMMARY: summaryPath,
+    CAPTURED_NOTES: capturedNotes,
+    CAPTURED_ASSET: capturedAsset,
+  };
+  recordEnv.IMAGE = `ghcr.io/${REPO}`;
+  const res = spawnSync("bash", ["-c", script], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    env: recordEnv,
+  });
+
+  return {
+    status: res.status,
+    stdout: res.stdout,
+    stderr: res.stderr,
+    notes: existsSync(capturedNotes) ? readFileSync(capturedNotes, "utf8") : "",
+    imageJson: existsSync(capturedAsset) ? JSON.parse(readFileSync(capturedAsset, "utf8")) : null,
+    summary: readFileSync(summaryPath, "utf8"),
+  };
 }
 
 export function runPromoteStep(t, scenario = {}) {
@@ -87,8 +174,6 @@ export function runPromoteStep(t, scenario = {}) {
   const logPath = join(dir, "log.ndjson");
   const ghImpl = join(dir, "gh-stub.mjs");
   const dockerImpl = join(dir, "docker-stub.mjs");
-  const curlImpl = join(dir, "curl-stub.mjs");
-  const sha256Impl = join(dir, "sha256sum-stub.mjs");
   const cosignImpl = join(dir, "cosign-stub.mjs");
   mkdirSync(binDir);
   mkdirSync(runnerTemp);
@@ -201,37 +286,6 @@ process.exit(1);
   );
 
   writeFileSync(
-    curlImpl,
-    `
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
-const args = process.argv.slice(2);
-const outIdx = args.indexOf("-o");
-const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
-const url = args.find((a) => a.startsWith("https://")) ?? "";
-appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "curl", url, outPath }) + "\\n");
-if (state.curlExitCode !== 0) process.exit(state.curlExitCode);
-writeFileSync(outPath, "#!/bin/sh\\nexec \\"" + process.execPath + "\\" \\"" + state.cosignImpl + "\\" \\"$@\\"\\n");
-process.exit(0);
-`,
-  );
-
-  writeFileSync(
-    sha256Impl,
-    `
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
-const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
-const stdin = readFileSync(0, "utf8");
-const args = process.argv.slice(2);
-const match = /^([0-9a-f]{64})  (.+)$/.exec(stdin.trim());
-const targetExists = match ? existsSync(match[2]) : false;
-appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "sha256sum", args, stdin: stdin.trim(), targetExists }) + "\\n");
-if (!match || !targetExists) process.exit(1);
-process.exit(state.sha256ExitCode);
-`,
-  );
-
-  writeFileSync(
     dockerImpl,
     `
 import { appendFileSync, readFileSync } from "node:fs";
@@ -244,16 +298,11 @@ process.exit(0);
 `,
   );
 
-  for (const [name, target] of [
+  writeCosignDownloadStubs({ dir, binDir });
+  installStubWrappers(binDir, [
     ["gh", ghImpl],
     ["docker", dockerImpl],
-    ["curl", curlImpl],
-    ["sha256sum", sha256Impl],
-  ]) {
-    const wrapper = join(binDir, name);
-    writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${target}" "$@"\n`);
-    chmodSync(wrapper, 0o755);
-  }
+  ]);
   const sleepWrapper = join(binDir, "sleep");
   writeFileSync(sleepWrapper, '#!/bin/sh\nprintf \'{"cmd":"sleep"}\\n\' >> "$STUB_LOG"\n');
   chmodSync(sleepWrapper, 0o755);
@@ -264,7 +313,7 @@ process.exit(0);
     chmodSync(jqWrapper, 0o755);
   }
 
-  const script = loadPromoteStepScript();
+  const script = loadPromoteJobStepScript("Promote the commit image to the version tag");
   const res = spawnSync("bash", ["-c", script], {
     cwd,
     encoding: "utf8",

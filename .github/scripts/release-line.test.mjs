@@ -18,7 +18,14 @@ import {
   selectDigestArtifact,
   trustedSourceBranch,
 } from "./release-line.mjs";
-import { extractStepRunScript, extractSteps, splitWorkflowJobs } from "./workflow-yaml.mjs";
+import {
+  extractJobPermissions,
+  extractStepRunScript,
+  extractSteps,
+  extractTriggerPathBlocks,
+  splitWorkflowJobs,
+  stripShellComments,
+} from "./workflow-yaml.mjs";
 import {
   assertVerifyAndRetag,
   baseArtifact,
@@ -636,55 +643,34 @@ test("release-please.yml keeps minimal promote permissions, --paginate --slurp, 
   assert.ok(promoteLines, "promote job missing");
 
   // Permissions block on promote stays exact: contents: write, packages: write, actions: read.
-  const permsIdx = promoteLines.findIndex((line) => /^    permissions:\s*$/.test(line));
-  assert.ok(permsIdx >= 0, "promote job missing permissions block");
-  const permEntries = [];
-  for (let i = permsIdx + 1; i < promoteLines.length; i++) {
-    const line = promoteLines[i];
-    if (/^    \S/.test(line)) break;
-    const m = /^      ([a-z-]+):\s*(\S+)/.exec(line);
-    if (m) permEntries.push(`${m[1]}:${m[2]}`);
-  }
-  assert.deepEqual(permEntries.sort(), ["actions:read", "contents:write", "packages:write"]);
+  assert.deepEqual(extractJobPermissions(promoteLines), ["actions:read", "contents:write", "packages:write"]);
 
   const steps = extractSteps(rawJobs.get("promote"), { preserveBlank: true });
-  assert.ok(steps.length >= 6, `expected at least 6 steps in promote, found ${steps.length}`);
+  assert.ok(steps.length >= 8, `expected at least 8 steps in promote, found ${steps.length}`);
 
   const promoteSteps = steps.filter((s) => s.some((l) => /^\s*-\s+name:\s*Promote the commit image to the version tag$/.test(l)));
   assert.equal(promoteSteps.length, 1, "expected exactly one Promote the commit image step");
-  const promoteStep = promoteSteps[0].join("\n").replace(/[ \t]*\\\r?\n[ \t]*/g, " ");
+  const promoteStepHeader = promoteSteps[0].join("\n");
+  const promoteScript = stripShellComments(extractStepRunScript(promoteSteps[0])).replace(/[ \t]*\\\r?\n[ \t]*/g, " ");
 
-  assert.match(promoteStep, /REPO_ID:\s*\$\{\{\s*github\.repository_id\s*\}\}/);
-  assert.match(promoteStep, /set -euo pipefail/);
-  assert.match(promoteStep, /gh api --paginate --slurp\s+"repos\/\$GITHUB_REPOSITORY\/actions\/artifacts\?name=\$artifact&per_page=100"/);
-  assert.match(promoteStep, /node \.github\/scripts\/release-line\.mjs cosign-key "\$SOURCE_REF"/);
-  assert.match(promoteStep, /sha256sum -c -/);
-  assert.match(promoteStep, /--insecure-ignore-tlog/);
-  assert.match(promoteStep, /-a "commit=\$RELEASE_SHA"/);
-  assert.match(promoteStep, /-a "ref=\$SOURCE_REF"/);
-  assert.match(promoteStep, /node \.github\/scripts\/release-line\.mjs verify-cosign-claims "\$digest" "\$RELEASE_SHA" "\$SOURCE_REF"/);
-  assert.doesNotMatch(promoteStep, /gh attestation verify/);
-  assert.match(promoteStep, /\[skip ci\]/);
-
-  const publishSteps = steps.filter((s) => s.some((l) => /^\s*-\s+name:\s*Record the digest and publish the release$/.test(l)));
-  assert.equal(publishSteps.length, 1, "expected exactly one Record the digest and publish step");
-  const publishStep = publishSteps[0].join("\n");
-  assert.match(publishStep, /node \.github\/scripts\/release-line\.mjs cosign-key "\$SOURCE_REF"/);
-  assert.match(publishStep, /cosign verify/);
-  assert.match(publishStep, /--key \$pub_key/);
-  assert.match(publishStep, /--insecure-ignore-tlog/);
-  assert.match(publishStep, /-a \\"commit=\$RELEASE_SHA\\"/);
-  assert.match(publishStep, /-a \\"ref=\$SOURCE_REF\\"/);
-  assert.match(publishStep, /docs\/releasing\.md/);
-  assert.doesNotMatch(publishStep, /gh attestation verify/);
+  assert.match(promoteStepHeader, /REPO_ID:\s*\$\{\{\s*github\.repository_id\s*\}\}/);
+  assert.match(promoteScript, /set -euo pipefail/);
+  assert.match(promoteScript, /gh api --paginate --slurp\s+"repos\/\$GITHUB_REPOSITORY\/actions\/artifacts\?name=\$artifact&per_page=100"/);
+  assert.match(promoteScript, /node \.github\/scripts\/release-line\.mjs cosign-key "\$SOURCE_REF"/);
+  assert.match(promoteScript, /sha256sum -c -/);
+  assert.match(promoteScript, /--insecure-ignore-tlog/);
+  assert.match(promoteScript, /-a "commit=\$RELEASE_SHA"/);
+  assert.match(promoteScript, /-a "ref=\$SOURCE_REF"/);
+  assert.match(promoteScript, /node \.github\/scripts\/release-line\.mjs verify-cosign-claims "\$digest" "\$RELEASE_SHA" "\$SOURCE_REF"/);
+  assert.doesNotMatch(promoteScript, /gh attestation verify/);
+  assert.match(promoteScript, /\[skip ci\]/);
 });
 
 test("ci-scripts-tests.yml triggers on release-please.yml for both pull_request and push and runs release-line.test.mjs", () => {
   const raw = readFileSync(new URL("../workflows/ci-scripts-tests.yml", import.meta.url), "utf8");
-  const pathBlocks = [...raw.matchAll(/^    paths:\r?\n((?:      - .+\r?\n)+)/gm)];
-  assert.equal(pathBlocks.length, 2, `expected 2 paths blocks in ci-scripts-tests.yml, found ${pathBlocks.length}`);
-  for (const block of pathBlocks) {
-    assert.match(block[1], /^\s+-\s+"\.github\/workflows\/release-please\.yml"$/m);
+  const pathBlocks = extractTriggerPathBlocks(raw, { expectedBlocks: 2, label: "ci-scripts-tests.yml" });
+  for (const entries of pathBlocks) {
+    assert.ok(entries.includes(".github/workflows/release-please.yml"), "paths block missing release-please.yml");
   }
   assert.match(raw, /node --test \.github\/scripts\/release-line\.test\.mjs/);
 });

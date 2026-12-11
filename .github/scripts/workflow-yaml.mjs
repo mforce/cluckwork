@@ -169,3 +169,175 @@ export function extractStepTopLevelKeys(stepLines) {
   assert.ok(keys.size >= 1, "step has no top-level keys");
   return keys;
 }
+
+export function unquoteYamlScalar(value) {
+  const trimmed = value.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+// Strict parser for a step's nested mapping (`with:` or `env:`) at indent 10.
+// Supports single-line scalars and block scalars (`|` / `>`), and rejects
+// quoted keys, spaces before `:`, tabs, duplicate keys, merge keys (`<<`),
+// flow mappings, and unreadable entries.
+export function extractStepMapping(stepLines, blockKey) {
+  assert.ok(Array.isArray(stepLines) && stepLines.length >= 1, "step is empty");
+  const idx = stepLines.findIndex((l) => new RegExp(`^      (?:- |  )${blockKey}:\\s*$`).test(stripYamlComment(l)));
+  assert.ok(idx >= 0, `step missing ${blockKey}: block`);
+
+  const entries = new Map();
+  const blockScalarOpener = /^[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+  let i = idx + 1;
+  while (i < stepLines.length) {
+    const rawLine = stepLines[i];
+    if (rawLine.trim() === "") {
+      i++;
+      continue;
+    }
+    const rawLead = /^ */.exec(rawLine)[0].length;
+    assert.notEqual(rawLine[rawLead], "\t", `tab indentation inside ${blockKey}: ${rawLine}`);
+    const stripped = stripYamlComment(rawLine);
+    if (stripped.trim() === "") {
+      i++;
+      continue;
+    }
+    const lead = /^ */.exec(stripped)[0].length;
+    if (lead <= 8) break;
+    assert.equal(lead, 10, `unexpected indentation (${lead}) inside ${blockKey}: ${rawLine}`);
+
+    const m = /^          ([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(stripped);
+    assert.ok(m, `unreadable ${blockKey}: entry: ${rawLine}`);
+    const key = m[1];
+    assert.ok(!entries.has(key), `duplicate ${blockKey}.${key} key in step`);
+    const rawVal = (m[2] ?? "").trim();
+
+    if (blockScalarOpener.test(rawVal)) {
+      const body = [];
+      let blockIndent = null;
+      i++;
+      while (i < stepLines.length) {
+        const bLine = stepLines[i];
+        if (bLine.trim() === "") {
+          body.push("");
+          i++;
+          continue;
+        }
+        const bLead = /^ */.exec(bLine)[0].length;
+        assert.notEqual(bLine[bLead], "\t", `tab indentation inside ${blockKey}.${key}: ${bLine}`);
+        if (bLead <= 10) break;
+        if (blockIndent === null) blockIndent = bLead;
+        assert.ok(bLead >= blockIndent, `unexpected dedent inside ${blockKey}.${key}: ${bLine}`);
+        body.push(bLine.slice(blockIndent));
+        i++;
+      }
+      const joined = body.join("\n").replace(/\n+$/, "");
+      assert.ok(joined.length > 0, `empty block scalar for ${blockKey}.${key}`);
+      entries.set(key, joined);
+      continue;
+    }
+
+    assert.ok(rawVal.length > 0, `missing value for ${blockKey}.${key}: ${rawLine}`);
+    assert.ok(!rawVal.startsWith("*") && !rawVal.startsWith("{") && !rawVal.startsWith("["), `unsupported YAML form in ${blockKey}.${key}: ${rawLine}`);
+    entries.set(key, unquoteYamlScalar(rawVal));
+    i++;
+  }
+
+  assert.ok(entries.size > 0, `step ${blockKey}: block is empty`);
+  return entries;
+}
+
+// Strict parser for a job's `permissions:` mapping (indent 4 key, indent 6 entries).
+// Returns sorted `"scope:level"` strings.
+export function extractJobPermissions(jobLines) {
+  const permsIdx = jobLines.findIndex((line) => /^    permissions:\s*$/.test(stripYamlComment(line)));
+  assert.ok(permsIdx >= 0, "job missing permissions block");
+  const seen = new Set();
+  const permEntries = [];
+  for (let i = permsIdx + 1; i < jobLines.length; i++) {
+    const stripped = stripYamlComment(jobLines[i]);
+    if (stripped.trim() === "") continue;
+    if (/^    \S/.test(stripped)) break;
+    const m = /^      ([a-z-]+):[ \t]+([a-z]+)$/.exec(stripped);
+    assert.ok(m, `unreadable permission entry: ${jobLines[i]}`);
+    assert.ok(!seen.has(m[1]), `duplicate permission scope '${m[1]}'`);
+    seen.add(m[1]);
+    permEntries.push(`${m[1]}:${m[2]}`);
+  }
+  assert.ok(permEntries.length > 0, "job permissions block is empty");
+  return permEntries.sort();
+}
+
+// Strict parser for `paths:` trigger blocks under `on:` (indent 4 `paths:`,
+// indent 6 `- <pattern>` entries).
+export function extractTriggerPathBlocks(rawText, { expectedBlocks = 2, label = "workflow" } = {}) {
+  assert.ok(
+    !/[\r\u0085\u2028\u2029]/.test(rawText),
+    `${label} must use LF line endings only (no CR, NEL, LS, or PS)`,
+  );
+  const lines = rawText.split("\n");
+  const blocks = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^    paths:\s*$/.test(stripYamlComment(lines[i]))) continue;
+    const entries = [];
+    let j = i + 1;
+    for (; j < lines.length; j++) {
+      const stripped = stripYamlComment(lines[j]);
+      if (stripped.trim() === "") continue;
+      const lead = /^ */.exec(stripped)[0].length;
+      if (lead < 6) break;
+      const m = /^      - (.+)$/.exec(stripped);
+      assert.ok(m, `unreadable paths entry in ${label}: ${lines[j]}`);
+      entries.push(unquoteYamlScalar(m[1]));
+    }
+    assert.ok(entries.length > 0, `empty paths: block in ${label}`);
+    blocks.push(entries);
+    i = j - 1;
+  }
+  assert.equal(blocks.length, expectedBlocks, `expected ${expectedBlocks} paths blocks in ${label}, found ${blocks.length}`);
+  return blocks;
+}
+
+// Strips shell `#` comments from a `run: |` script while preserving `#` inside
+// single quotes, double quotes, and `${...}` parameter expansions.
+export function stripShellComments(script) {
+  return script
+    .split("\n")
+    .map((line) => {
+      let quote = null;
+      let paramDepth = 0;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (quote === "'") {
+          if (ch === "'") quote = null;
+        } else if (quote === '"') {
+          if (ch === "\\") {
+            i++;
+            continue;
+          }
+          if (ch === '"') quote = null;
+        } else {
+          if (ch === "\\") {
+            i++;
+            continue;
+          }
+          if (ch === "'" || ch === '"') {
+            quote = ch;
+          } else if (ch === "$" && line[i + 1] === "{") {
+            paramDepth++;
+            i++;
+          } else if (ch === "}" && paramDepth > 0) {
+            paramDepth--;
+          } else if (ch === "#" && paramDepth === 0 && (i === 0 || /\s/.test(line[i - 1]))) {
+            return line.slice(0, i).trimEnd();
+          }
+        }
+      }
+      return line;
+    })
+    .join("\n");
+}

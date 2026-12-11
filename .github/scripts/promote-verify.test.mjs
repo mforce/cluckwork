@@ -1,40 +1,90 @@
 // Self-tests for release-please.yml's `promote` cosign verification gate,
-// public key checkout, release-notes recipe, and cross-workflow cosign pin (#1562).
+// workflow-ref refusal, strict public-key checkout, release-notes recipe,
+// and cross-workflow cosign pin (#1562).
 // Run with `node --test .github/scripts/promote-verify.test.mjs`.
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createPublicKey } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { cosignPublicKeyPath, verifyCosignPayloads } from "./release-line.mjs";
+import { checkWorkflowRef, cosignPublicKeyPath, verifyCosignPayloads } from "./release-line.mjs";
 import {
+  extractStepMapping,
   extractStepRunScript,
   extractSteps,
   extractStepTopLevelKeys,
+  extractTriggerPathBlocks,
   splitWorkflowJobs,
-  stripYamlComment,
+  stripShellComments,
 } from "./workflow-yaml.mjs";
+import { PINNED_COSIGN_SHA256, PINNED_COSIGN_VERSION } from "./cosign-test-stubs.mjs";
 import {
   assertVerifyAndRetag,
   baseArtifact,
   baseRun,
   OTHER_SHA,
-  PINNED_COSIGN_SHA256,
-  PINNED_COSIGN_VERSION,
   RELEASE_SHA,
+  REPO,
   runPromoteStep,
+  runRecordStep,
+  runWorkflowRefStep,
   VALID_DIGEST,
   validCosignPayload,
 } from "./promote-harness.mjs";
 
 const CLI = fileURLToPath(new URL("./release-line.mjs", import.meta.url));
 const OTHER_DIGEST = `sha256:${"b".repeat(64)}`;
+const ALT_DIGEST = `sha256:${"c".repeat(64)}`;
 
 function runCli(args, stdin = "") {
   return spawnSync(process.execPath, [CLI, ...args], { input: stdin, encoding: "utf8" });
 }
+
+test("checkWorkflowRef and the extracted workflow-ref step admit main and release/vX.Y.x only", () => {
+  for (const good of ["refs/heads/main", "refs/heads/release/v1.2.x"]) {
+    assert.equal(checkWorkflowRef(good), null, good);
+    const res = runWorkflowRefStep(good);
+    assert.equal(res.status, 0, `${good}: ${res.stderr}`);
+  }
+
+  for (const bad of ["refs/heads/feat/x", "refs/tags/v1.2.0", "main", ""]) {
+    const err = checkWorkflowRef(bad);
+    assert.ok(err && typeof err.error === "string", bad);
+    assert.match(err.error, /refs\/heads\/main/);
+    assert.match(err.error, /release\/vX\.Y\.x/);
+    assert.match(err.error, /docs\/releasing\.md#when-a-release-goes-wrong/);
+
+    const res = runWorkflowRefStep(bad);
+    assert.notEqual(res.status, 0, bad);
+    assert.equal(res.stdout, "", bad);
+    assert.match(res.stderr, /^::error::/, bad);
+  }
+});
+
+test("release-please.yml wires the workflow-ref check immediately after checkout with github.ref", () => {
+  const rpRaw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
+  const { rawJobs } = splitWorkflowJobs(rpRaw, { minJobs: 3, label: "release-please.yml" });
+  const steps = extractSteps(rawJobs.get("promote"), { preserveBlank: true });
+  const maps = steps.map(extractStepTopLevelKeys);
+  const names = maps.map((m) => m.get("name") ?? "");
+
+  const checkoutIdx = names.indexOf("Check out the release-line decisions and cosign public keys");
+  const refGuardIdx = names.indexOf("Refuse a dispatch from an unsupported ref");
+  const deriveIdx = names.indexOf("Derive the ref the image must have been built on");
+  const promoteIdx = names.indexOf("Promote the commit image to the version tag");
+  const recordIdx = names.indexOf("Record the digest and publish the release");
+  assert.ok(checkoutIdx >= 0 && refGuardIdx >= 0 && deriveIdx >= 0 && promoteIdx >= 0 && recordIdx >= 0);
+  assert.ok(checkoutIdx < refGuardIdx && refGuardIdx < deriveIdx && deriveIdx < promoteIdx && promoteIdx < recordIdx);
+
+  assert.deepEqual([...maps[refGuardIdx].keys()].sort(), ["env", "name", "run"]);
+  assert.deepEqual(
+    extractStepMapping(steps[refGuardIdx], "env"),
+    new Map([["WORKFLOW_REF", "${{ github.ref }}"]]),
+  );
+});
 
 test("cosignPublicKeyPath maps main and release/vX.Y.x refs to their committed keys and rejects everything else", () => {
   assert.equal(cosignPublicKeyPath("refs/heads/main"), ".github/keys/cosign-main.pub");
@@ -95,7 +145,7 @@ test("verifyCosignPayloads accepts one or more payloads when every payload match
   );
 });
 
-test("verifyCosignPayloads refuses empty, malformed, mismatched, mixed, or invalid-context inputs", () => {
+test("verifyCosignPayloads refuses empty, malformed, mismatched, case-variant, mixed, or invalid-context inputs", () => {
   const good = validCosignPayload();
   const cases = [
     ["not an array (object)", { payloads: good }],
@@ -111,6 +161,14 @@ test("verifyCosignPayloads refuses empty, malformed, mismatched, mixed, or inval
     ["wrong commit", { payloads: [validCosignPayload({ commit: OTHER_SHA })] }],
     ["missing commit", { payloads: [{ critical: good.critical, optional: { ref: "refs/heads/main" } }] }],
     ["wrong ref", { payloads: [validCosignPayload({ ref: "refs/heads/release/v1.0.x" })] }],
+    ["case-variant main ref", { payloads: [validCosignPayload({ ref: "refs/heads/Main" })] }],
+    [
+      "case-variant release ref",
+      {
+        sourceRef: "refs/heads/release/v1.0.x",
+        payloads: [validCosignPayload({ ref: "refs/heads/Release/v1.0.x" })],
+      },
+    ],
     ["missing ref", { payloads: [{ critical: good.critical, optional: { commit: RELEASE_SHA } }] }],
     ["mixed valid + wrong commit", { payloads: [good, validCosignPayload({ commit: OTHER_SHA })] }],
     ["mixed valid + wrong ref", { payloads: [good, validCosignPayload({ ref: "refs/heads/release/v1.0.x" })] }],
@@ -152,9 +210,11 @@ test("CLI cosign-key and verify-cosign-claims enforce exit codes and ::error:: s
 
   for (const [label, stdin] of [
     ["malformed JSON", "not json"],
+    ["empty stdout", ""],
     ["empty array", "[]"],
     ["wrong commit", JSON.stringify([validCosignPayload({ commit: OTHER_SHA })])],
     ["wrong ref", JSON.stringify([validCosignPayload({ ref: "refs/heads/release/v1.0.x" })])],
+    ["case-variant ref", JSON.stringify([validCosignPayload({ ref: "refs/heads/Main" })])],
     ["wrong digest", JSON.stringify([validCosignPayload({ digest: OTHER_DIGEST })])],
   ]) {
     const badClaims = runCli(["verify-cosign-claims", VALID_DIGEST, RELEASE_SHA, "refs/heads/main"], stdin);
@@ -192,8 +252,10 @@ test("release-please.yml stops before retagging when cosign exits 0 but JSON cla
   const realArt = baseArtifact({ id: 1 }, { id: 48202066476 });
   const good = validCosignPayload();
   const cases = [
+    ["empty stdout", ""],
     ["wrong commit", JSON.stringify([validCosignPayload({ commit: OTHER_SHA })])],
     ["wrong ref", JSON.stringify([validCosignPayload({ ref: "refs/heads/release/v1.0.x" })])],
+    ["case-variant ref", JSON.stringify([validCosignPayload({ ref: "refs/heads/Main" })])],
     ["wrong digest", JSON.stringify([validCosignPayload({ digest: OTHER_DIGEST })])],
     ["empty array", "[]"],
     ["non-array object", JSON.stringify(good)],
@@ -217,10 +279,11 @@ test("release-please.yml stops before retagging when cosign exits 0 but JSON cla
   }
 });
 
-test("release-please.yml accepts multiple identical matching payloads from cosign verify (Policy A)", (t) => {
+test("release-please.yml verifies and promotes a non-default digest and accepts multiple identical matching payloads (Policy A)", (t) => {
   const realArt = baseArtifact({ id: 1 }, { id: 48202066476 });
-  const p = validCosignPayload();
+  const p = validCosignPayload({ digest: ALT_DIGEST });
   const res = runPromoteStep(t, {
+    digest: ALT_DIGEST,
     pages: [{ total_count: 1, artifacts: [realArt] }],
     runs: { 48202066476: baseRun({ id: 48202066476 }) },
     cosignExitCode: 0,
@@ -228,7 +291,8 @@ test("release-please.yml accepts multiple identical matching payloads from cosig
   });
 
   assert.equal(res.status, 0, res.stderr);
-  assertVerifyAndRetag(res, { sourceRef: "refs/heads/main", tag: "v1.0.1" });
+  assertVerifyAndRetag(res, { sourceRef: "refs/heads/main", tag: "v1.0.1", digest: ALT_DIGEST });
+  assert.match(res.outputs, new RegExp(`^digest=${ALT_DIGEST}$`, "m"));
 });
 
 test("release-please.yml refuses unknown SOURCE_REF and missing public key before downloading cosign", (t) => {
@@ -280,9 +344,39 @@ test("release-please.yml fails closed on cosign download error or SHA-256 mismat
   }
 });
 
+test("Record the digest and publish the release renders valid cosign verify recipes for main and release lines", (t) => {
+  for (const [sourceRef, tag, expectedKey] of [
+    ["refs/heads/main", "v1.2.0", ".github/keys/cosign-main.pub"],
+    ["refs/heads/release/v1.2.x", "v1.2.1", ".github/keys/cosign-release.pub"],
+  ]) {
+    const res = runRecordStep(t, { sourceRef, tag, releaseSha: RELEASE_SHA, digest: ALT_DIGEST });
+    assert.equal(res.status, 0, `${sourceRef}: ${res.stderr}`);
+    assert.doesNotMatch(res.notes, /gh attestation verify/, sourceRef);
+
+    const blocks = [...res.notes.matchAll(/```\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+    assert.equal(blocks.length, 2, `${sourceRef}: expected image reference and verify command blocks`);
+    assert.equal(blocks[0], `ghcr.io/${REPO}@${ALT_DIGEST}`);
+
+    const verifyBlock = blocks[1];
+    const syntax = spawnSync("bash", ["-n"], { input: `${verifyBlock}\n`, encoding: "utf8" });
+    assert.equal(syntax.status, 0, `${sourceRef} rendered verify block has bash syntax error: ${syntax.stderr}`);
+
+    const verifyLines = verifyBlock.split("\n");
+    assert.equal(verifyLines[0], '# Full recipe: docs/releasing.md, "Deploying".');
+    const joinedCmd = verifyLines.slice(1).join("\n").replace(/[ \t]*\\\n[ \t]*/g, " ");
+    assert.equal(
+      joinedCmd,
+      `cosign verify --key ${expectedKey} --insecure-ignore-tlog -a "commit=${RELEASE_SHA}" -a "ref=${sourceRef}" "ghcr.io/${REPO}@${ALT_DIGEST}"`,
+    );
+    assert.equal(res.imageJson?.reference, `ghcr.io/${REPO}@${ALT_DIGEST}`);
+    assert.equal(res.imageJson?.commit, RELEASE_SHA);
+  }
+});
+
 function extractCosignPin(script, label) {
-  const versions = [...script.matchAll(/^cosign_version="([^"]+)"$/gm)].map((m) => m[1]);
-  const hashes = [...script.matchAll(/^cosign_sha256="([0-9a-f]{64})"$/gm)].map((m) => m[1]);
+  const clean = stripShellComments(script);
+  const versions = [...clean.matchAll(/^cosign_version="([^"]+)"$/gm)].map((m) => m[1]);
+  const hashes = [...clean.matchAll(/^cosign_sha256="([0-9a-f]{64})"$/gm)].map((m) => m[1]);
   assert.equal(versions.length, 1, `expected exactly one cosign_version declaration in ${label}, found ${versions.length}`);
   assert.equal(hashes.length, 1, `expected exactly one cosign_sha256 declaration in ${label}, found ${hashes.length}`);
   return { version: versions[0], sha256: hashes[0] };
@@ -310,12 +404,16 @@ test("ci.yml publish and release-please.yml promote share the exact same pinned 
   assert.equal(ciPin.sha256, PINNED_COSIGN_SHA256);
 });
 
-test("release-please.yml sparse-checks out both committed public keys from the workflow ref and both keys exist", () => {
-  const mainPub = readFileSync(new URL("../keys/cosign-main.pub", import.meta.url), "utf8").trim();
-  const relPub = readFileSync(new URL("../keys/cosign-release.pub", import.meta.url), "utf8").trim();
-  assert.match(mainPub, /^-----BEGIN PUBLIC KEY-----\n[\s\S]+\n-----END PUBLIC KEY-----$/);
-  assert.match(relPub, /^-----BEGIN PUBLIC KEY-----\n[\s\S]+\n-----END PUBLIC KEY-----$/);
-  assert.notEqual(mainPub, relPub, "main and release public keys must differ");
+test("committed cosign public keys are valid distinct SPKI keys and promote sparse-checks them out strictly from the workflow ref", () => {
+  const mainPem = readFileSync(new URL("../keys/cosign-main.pub", import.meta.url), "utf8");
+  const relPem = readFileSync(new URL("../keys/cosign-release.pub", import.meta.url), "utf8");
+  const mainKey = createPublicKey(mainPem);
+  const relKey = createPublicKey(relPem);
+  assert.equal(mainKey.type, "public");
+  assert.equal(relKey.type, "public");
+  const mainDer = mainKey.export({ type: "spki", format: "der" });
+  const relDer = relKey.export({ type: "spki", format: "der" });
+  assert.equal(mainDer.equals(relDer), false, "main and release public keys must be cryptographically distinct");
 
   const rpRaw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
   const { rawJobs } = splitWorkflowJobs(rpRaw, { minJobs: 3, label: "release-please.yml" });
@@ -325,24 +423,81 @@ test("release-please.yml sparse-checks out both committed public keys from the w
   );
   assert.equal(checkoutSteps.length, 1, "expected exactly one actions/checkout step in promote");
 
-  const checkoutText = checkoutSteps[0].map(stripYamlComment).join("\n");
-  assert.doesNotMatch(checkoutText, /^\s+ref:/m, "promote checkout must use the workflow ref, never an explicit ref:");
-  assert.match(checkoutText, /\.github\/scripts\/release-line\.mjs/);
-  assert.match(checkoutText, /\.github\/keys\/cosign-main\.pub/);
-  assert.match(checkoutText, /\.github\/keys\/cosign-release\.pub/);
-  assert.match(checkoutText, /sparse-checkout-cone-mode:\s*false/);
-  assert.match(checkoutText, /persist-credentials:\s*false/);
+  const topKeys = extractStepTopLevelKeys(checkoutSteps[0]);
+  assert.deepEqual([...topKeys.keys()].sort(), ["name", "uses", "with"]);
+
+  const withMap = extractStepMapping(checkoutSteps[0], "with");
+  assert.equal(withMap.has("ref"), false, "promote checkout must not specify ref:");
+  assert.deepEqual([...withMap.keys()].sort(), [
+    "persist-credentials",
+    "sparse-checkout",
+    "sparse-checkout-cone-mode",
+  ]);
+  const sparsePaths = withMap
+    .get("sparse-checkout")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .sort();
+  assert.deepEqual(sparsePaths, [
+    ".github/keys/cosign-main.pub",
+    ".github/keys/cosign-release.pub",
+    ".github/scripts/release-line.mjs",
+  ]);
+  assert.equal(withMap.get("sparse-checkout-cone-mode"), "false");
+  assert.equal(withMap.get("persist-credentials"), "false");
 });
 
-test("ci-scripts-tests.yml triggers on workflows, scripts and keys and runs promote-verify.test.mjs", () => {
+test("no run step in promote fetches scripts or keys from another ref via git, contents API, or non-cosign URLs", () => {
+  const rpRaw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
+  const { rawJobs } = splitWorkflowJobs(rpRaw, { minJobs: 3, label: "release-please.yml" });
+  const promoteSteps = extractSteps(rawJobs.get("promote"), { preserveBlank: true });
+
+  let runStepsChecked = 0;
+  let urlsChecked = 0;
+  for (const step of promoteSteps) {
+    const topKeys = extractStepTopLevelKeys(step);
+    if (!topKeys.has("run")) continue;
+    runStepsChecked++;
+    const stepName = topKeys.get("name") ?? "(unnamed)";
+    const rawBody = step.some((l) => /^        run:\s*\|/.test(l))
+      ? extractStepRunScript(step)
+      : topKeys.get("run");
+    const clean = stripShellComments(rawBody);
+    assert.doesNotMatch(clean, /\bgit\b/, `promote step '${stepName}' must not invoke git`);
+    assert.doesNotMatch(clean, /\/(?:contents|git)\//, `promote step '${stepName}' must not read repo contents/git APIs`);
+    for (const m of clean.matchAll(/https?:\/\/[^\s"'`\\]+/g)) {
+      urlsChecked++;
+      assert.ok(
+        m[0].startsWith("https://github.com/sigstore/cosign/releases/download/"),
+        `promote step '${stepName}' contains unexpected URL '${m[0]}'`,
+      );
+    }
+  }
+  assert.ok(runStepsChecked >= 7, `expected at least 7 run steps in promote, found ${runStepsChecked}`);
+  assert.equal(urlsChecked, 1, `expected exactly 1 download URL in promote, found ${urlsChecked}`);
+});
+
+test("extractStepMapping rejects quoted, spaced, duplicate, tabbed, and flow-mapping with: entries", () => {
+  const badSteps = [
+    ["quoted ref key", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", '          "ref": main']],
+    ["single-quoted ref key", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          'ref': main"]],
+    ["space before colon", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          ref : main"]],
+    ["duplicate key", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          persist-credentials: false", "          persist-credentials: true"]],
+    ["tab indent", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "\t\tpersist-credentials: false"]],
+    ["merge key", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          <<: *defaults"]],
+    ["flow mapping", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          sparse-checkout: { a: b }"]],
+  ];
+  for (const [label, lines] of badSteps) {
+    assert.throws(() => extractStepMapping(lines, "with"), label);
+  }
+});
+
+test("ci-scripts-tests.yml triggers on .github/keys/** and runs promote-verify.test.mjs", () => {
   const raw = readFileSync(new URL("../workflows/ci-scripts-tests.yml", import.meta.url), "utf8");
-  const pathBlocks = [...raw.matchAll(/^    paths:\r?\n((?:      - .+\r?\n)+)/gm)];
-  assert.equal(pathBlocks.length, 2, `expected 2 paths blocks in ci-scripts-tests.yml, found ${pathBlocks.length}`);
-  for (const block of pathBlocks) {
-    assert.match(block[1], /^\s+-\s+"\.github\/workflows\/ci\.yml"$/m);
-    assert.match(block[1], /^\s+-\s+"\.github\/workflows\/release-please\.yml"$/m);
-    assert.match(block[1], /^\s+-\s+"\.github\/scripts\/\*\*"$/m);
-    assert.match(block[1], /^\s+-\s+"\.github\/keys\/\*\*"$/m);
+  const pathBlocks = extractTriggerPathBlocks(raw, { expectedBlocks: 2, label: "ci-scripts-tests.yml" });
+  for (const entries of pathBlocks) {
+    assert.ok(entries.includes(".github/keys/**"), "paths block missing .github/keys/**");
   }
   const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 1, label: "ci-scripts-tests.yml" });
   const scriptSteps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true }).map(extractStepTopLevelKeys);

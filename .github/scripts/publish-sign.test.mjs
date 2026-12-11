@@ -4,19 +4,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import {
+  extractJobPermissions,
+  extractStepMapping,
   extractStepRunScript,
   extractSteps,
   extractStepTopLevelKeys,
+  extractTriggerPathBlocks,
   splitWorkflowJobs,
-  stripYamlComment,
 } from "./workflow-yaml.mjs";
+import {
+  PINNED_COSIGN_SHA256,
+  PINNED_COSIGN_VERSION,
+  writeCosignDownloadStubs,
+} from "./cosign-test-stubs.mjs";
 import { scanDirsForSentinels } from "./publish-sign-scan.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -24,8 +31,6 @@ const SCAN_MODULE_URL = new URL("./publish-sign-scan.mjs", import.meta.url).href
 const VALID_IMAGE = "ghcr.io/mforce/cluckwork";
 const VALID_DIGEST = `sha256:${"a".repeat(64)}`;
 const VALID_SHA = "11b4f5f44e2f83b77d1757b82527640dc1666436";
-const PINNED_COSIGN_VERSION = "v3.1.6";
-const PINNED_COSIGN_SHA256 = "318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6";
 
 function loadPublishJob() {
   const raw = readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8");
@@ -36,32 +41,6 @@ function loadPublishJob() {
   const steps = extractSteps(publishRawLines, { preserveBlank: true });
   assert.ok(steps.length >= 8, `expected at least 8 steps in publish, found ${steps.length}`);
   return { publishLines, steps };
-}
-
-function unquoteYamlScalar(value) {
-  const trimmed = value.trim();
-  if (trimmed.length >= 2 && ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
-}
-
-function stepMapping(stepLines, blockKey) {
-  const idx = stepLines.findIndex((l) => new RegExp(`^      (?:- |  )${blockKey}:\\s*$`).test(stripYamlComment(l)));
-  assert.ok(idx >= 0, `step missing ${blockKey}: block`);
-  const entries = new Map();
-  for (let i = idx + 1; i < stepLines.length; i++) {
-    const stripped = stripYamlComment(stepLines[i]);
-    if (stripped.trim() === "") continue;
-    const lead = /^ */.exec(stripped)[0].length;
-    if (lead <= 8) break;
-    const m = /^          ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(stripped);
-    assert.ok(m, `unreadable ${blockKey}: entry: ${stepLines[i]}`);
-    assert.ok(!entries.has(m[1]), `duplicate ${blockKey}.${m[1]} key in step`);
-    entries.set(m[1], unquoteYamlScalar(m[2]));
-  }
-  assert.ok(entries.size > 0, `step ${blockKey}: block is empty`);
-  return entries;
 }
 
 const EXPECTED_PUBLISH_IF = [
@@ -111,8 +90,6 @@ function runSignStep(t, scenario = {}) {
   const summaryPath = join(actionsDir, "step-summary.md");
   const logPath = join(dir, "log.ndjson");
   const statePath = join(dir, "state.json");
-  const curlImpl = join(dir, "curl-stub.mjs");
-  const sha256Impl = join(dir, "sha256sum-stub.mjs");
   const cosignImpl = join(dir, "cosign-stub.mjs");
 
   const privateKey = scenario.privateKey ?? `sentinel-cosign-key-${randomBytes(8).toString("hex")}`;
@@ -184,49 +161,7 @@ process.exit(1);
 `,
   );
 
-  writeFileSync(
-    curlImpl,
-    `
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { scanDirsForSentinels } from ${JSON.stringify(SCAN_MODULE_URL)};
-const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
-const args = process.argv.slice(2);
-const outIdx = args.indexOf("-o");
-const outPath = outIdx >= 0 ? args[outIdx + 1] : "";
-const url = args.find((a) => a.startsWith("https://")) ?? "";
-const leakedToDisk = scanDirsForSentinels(state.scanDirs, state.sentinels);
-appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "curl", url, outPath, leakedToDisk }) + "\\n");
-if (state.curlExitCode !== 0) process.exit(state.curlExitCode);
-writeFileSync(outPath, "#!/bin/sh\\nexec \\"" + process.execPath + "\\" \\"" + state.cosignImpl + "\\" \\"$@\\"\\n");
-process.exit(0);
-`,
-  );
-
-  writeFileSync(
-    sha256Impl,
-    `
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { scanDirsForSentinels } from ${JSON.stringify(SCAN_MODULE_URL)};
-const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
-const stdin = readFileSync(0, "utf8");
-const args = process.argv.slice(2);
-const match = /^([0-9a-f]{64})  (.+)$/.exec(stdin.trim());
-const targetExists = match ? existsSync(match[2]) : false;
-const leakedToDisk = scanDirsForSentinels(state.scanDirs, state.sentinels);
-appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "sha256sum", args, stdin: stdin.trim(), targetExists, leakedToDisk }) + "\\n");
-if (!match || !targetExists) process.exit(1);
-process.exit(state.sha256ExitCode);
-`,
-  );
-
-  for (const [name, target] of [
-    ["curl", curlImpl],
-    ["sha256sum", sha256Impl],
-  ]) {
-    const wrapper = join(binDir, name);
-    writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${target}" "$@"\n`);
-    chmodSync(wrapper, 0o755);
-  }
+  writeCosignDownloadStubs({ dir, binDir, scanModuleUrl: SCAN_MODULE_URL });
 
   const script = extractStepRunScript(loadSignStep());
   const stepEnv = {
@@ -293,16 +228,7 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   const { publishLines, steps } = loadPublishJob();
 
   // Exact permissions: signing with a key pair adds no token permission.
-  const permsIdx = publishLines.findIndex((line) => /^    permissions:\s*$/.test(line));
-  assert.ok(permsIdx >= 0, "publish job missing permissions block");
-  const permEntries = [];
-  for (let i = permsIdx + 1; i < publishLines.length; i++) {
-    const line = publishLines[i];
-    if (/^    \S/.test(line)) break;
-    const m = /^      ([a-z-]+):\s*(\S+)/.exec(line);
-    if (m) permEntries.push(`${m[1]}:${m[2]}`);
-  }
-  assert.deepEqual(permEntries.sort(), [
+  assert.deepEqual(extractJobPermissions(publishLines), [
     "contents:read",
     "packages:write",
   ]);
@@ -413,12 +339,12 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
     false,
     "'Record the published digest' must use root actions/upload-artifact with no subpath",
   );
-  const recordWith = stepMapping(steps[recordIdx], "with");
+  const recordWith = extractStepMapping(steps[recordIdx], "with");
   assert.equal(recordWith.get("name"), "published-digest-${{ steps.target.outputs.sha }}");
   assert.equal(recordWith.get("path"), "published-digest.txt");
 
   assert.deepEqual(
-    stepMapping(steps[signIdx], "env"),
+    extractStepMapping(steps[signIdx], "env"),
     new Map([
       ["COSIGN_PRIVATE_KEY", "${{ secrets.COSIGN_PRIVATE_KEY }}"],
       ["COSIGN_PASSWORD", "${{ secrets.COSIGN_PASSWORD }}"],
@@ -432,11 +358,10 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
 
 test("ci-scripts-tests.yml triggers on ci.yml for pull_request and push and runs publish-sign.test.mjs", () => {
   const raw = readFileSync(new URL("../workflows/ci-scripts-tests.yml", import.meta.url), "utf8");
-  const pathBlocks = [...raw.matchAll(/^    paths:\r?\n((?:      - .+\r?\n)+)/gm)];
-  assert.equal(pathBlocks.length, 2, `expected 2 paths blocks in ci-scripts-tests.yml, found ${pathBlocks.length}`);
-  for (const block of pathBlocks) {
-    assert.match(block[1], /^\s+-\s+"\.github\/workflows\/ci\.yml"$/m);
-    assert.match(block[1], /^\s+-\s+"\.github\/scripts\/\*\*"$/m);
+  const pathBlocks = extractTriggerPathBlocks(raw, { expectedBlocks: 2, label: "ci-scripts-tests.yml" });
+  for (const entries of pathBlocks) {
+    assert.ok(entries.includes(".github/workflows/ci.yml"), "paths block missing ci.yml");
+    assert.ok(entries.includes(".github/scripts/**"), "paths block missing .github/scripts/**");
   }
   const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 1, label: "ci-scripts-tests.yml" });
   const scriptSteps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true }).map(extractStepTopLevelKeys);
