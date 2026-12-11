@@ -10,6 +10,9 @@
 //       <branch-compare> is the compare API's `.status` for
 //       `<branch>...<release sha>`, or `missing` on a 404. <branch-rules> is the
 //       comma-joined rule types `rules/branches/<branch>` returns.
+//   node release-line.mjs workflow-ref <github-ref>
+//       exits 0 only when the workflow itself runs on refs/heads/main or a
+//       refs/heads/release/vX.Y.x branch; refuses any other branch or tag
 //   node release-line.mjs cosign-key <source-ref>
 //       prints the committed cosign public key path for a trusted source ref
 //       (.github/keys/cosign-main.pub or .github/keys/cosign-release.pub)
@@ -129,6 +132,16 @@ export function trustedSourceBranch(sourceRef) {
   if (typeof sourceRef !== "string" || !sourceRef.startsWith("refs/heads/")) return null;
   const branch = sourceRef.slice("refs/heads/".length);
   return branch === "main" || LINE_BRANCH.test(branch) ? branch : null;
+}
+
+// Stops a mistaken manual Release dispatch from an unsupported branch or tag
+// (#1562). Reuses `trustedSourceBranch` so there is one definition of trusted
+// release refs.
+export function checkWorkflowRef(workflowRef) {
+  if (trustedSourceBranch(workflowRef)) return null;
+  return {
+    error: `Release ran from '${workflowRef ?? ""}', which is neither refs/heads/main nor a release/vX.Y.x branch; dispatch Release from main or the release's own release/vX.Y.x branch (see docs/releasing.md#when-a-release-goes-wrong)`,
+  };
 }
 
 // Maps a trusted source ref to its committed cosign public key path (#1562).
@@ -352,6 +365,10 @@ function main([command, ...args]) {
     const result = maintenanceSourceRef({ tag, branchCompare, branchRules: rules.split(",").filter(Boolean) });
     if (result.error) refuse(result.error);
     console.log(result.ref);
+  } else if (command === "workflow-ref") {
+    const [workflowRef] = args;
+    const result = checkWorkflowRef(workflowRef);
+    if (result) refuse(result.error);
   } else if (command === "cosign-key") {
     const [sourceRef] = args;
     const keyPath = cosignPublicKeyPath(sourceRef);

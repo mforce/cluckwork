@@ -1150,10 +1150,12 @@ jobs:
       # Sign the pushed index digest with the branch line's cosign key (#1562).
       # Placed before the digest artifact upload so a signing failure leaves no
       # `published-digest-<sha>` artifact for this run. `COMMIT_SHA` is
-      # `github.sha` (not `steps.target.outputs.sha`) so a behind-tip
-      # `workflow_dispatch` cannot sign an older commit as the branch tip (#1564).
-      # See `.github/AGENTS.md` ("Deploy by the index digest") for the canonical
-      # trust boundary.
+      # `github.sha` (not `steps.target.outputs.sha`) so the signed `commit`
+      # annotation equals the run's `head_sha` and matches promotion's artifact
+      # origin check and commit check (#1564). On a push or same-tip dispatch
+      # that is the built commit; on a behind-tip `workflow_dispatch` it labels
+      # the older commit's bytes with the branch tip. See `.github/AGENTS.md`
+      # ("Deploy by the index digest") for the canonical trust boundary.
       #
       # If `COSIGN_PRIVATE_KEY` is absent in the target environment, this step
       # prints a warning and exits 0 so the digest is still recorded, though

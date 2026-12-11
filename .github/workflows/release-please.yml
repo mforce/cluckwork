@@ -216,9 +216,9 @@ jobs:
       contents: write # publish the release and append the digest to its notes
       packages: write # add the version tag in the registry
       actions: read # read the digest CI recorded for the released commit
-    # This job checks out only `release-line.mjs` and `.github/keys/*.pub`, and late; otherwise it calls
-    # APIs and retags a manifest server-side. But `gh` infers which repository
-    # to act on from the git remote, and before that checkout there is none:
+    # This job checks out only `release-line.mjs` and `.github/keys/*.pub`, and
+    # late; otherwise it calls APIs and retags a manifest server-side. But `gh`
+    # infers which repository to act on from the git remote, and before that checkout there is none:
     # every bare `gh release` / `gh run` call dies with
     #   failed to run git: fatal: not a git repository
     # before it reaches its own logic. GH_REPO supplies that out of band.
@@ -319,6 +319,18 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
+      # Stop a mistaken manual dispatch from an unsupported branch or tag
+      # before any checked-out script or public key is used to promote a
+      # release (#1562). This catches accidental dispatches only; it cannot
+      # bind someone who can change the workflow itself on a branch they
+      # control.
+      - name: Refuse a dispatch from an unsupported ref
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          node .github/scripts/release-line.mjs workflow-ref "$WORKFLOW_REF"
+
       # Which branch's CI must have built the image. Derived from where the
       # commit lives, never read from image.json or any other writable input:
       # main if the commit is on main, else the release/vX.Y.x branch the tag
@@ -364,7 +376,7 @@ jobs:
               ref="$(node .github/scripts/release-line.mjs source-ref \
                 "$TAG" "$branch_compare" "$branch_rules")" ;;
           esac
-          echo "$RELEASE_SHA must carry provenance from $ref"
+          echo "$RELEASE_SHA must carry a cosign signature for $ref"
           printf 'ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
 
       - name: Promote the commit image to the version tag
@@ -491,9 +503,12 @@ jobs:
           # `.github/AGENTS.md` ("Deploy by the index digest") for the canonical
           # trust boundary instead of restating it here.
           #
-          # The public key comes from the sparse checkout of this workflow's own
-          # ref above, never from `$RELEASE_SHA` or an artifact. Always pass both
-          # `-a` flags AND check the JSON claims independently: `cosign verify`
+          # The public keys and verifier come from the sparse checkout of this
+          # workflow's own ref above (on a push, the release commit itself on
+          # the protected branch; on a repair dispatch, the dispatched branch
+          # tip, not the release commit named by `inputs.sha` or
+          # `targetCommitish`, and never an artifact). Always pass both `-a`
+          # flags AND check the JSON claims independently: `cosign verify`
           # without `-a` exits 0 for any image signed by the key, and the error
           # text for an unsigned image is misleading.
           pub_key="$(node .github/scripts/release-line.mjs cosign-key "$SOURCE_REF")"
