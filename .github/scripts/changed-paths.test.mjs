@@ -46,7 +46,7 @@ test("a documentation-only change is documentation only", () => {
       "AGENTS.md",
       "LICENSE",
       ".github/ISSUE_TEMPLATE/bug.yml",
-      ".github/PULL_REQUEST_TEMPLATE.md",
+      ".github/pull_request_template.md",
     ]),
     true,
   );
@@ -57,7 +57,7 @@ test("each documentation form is documentation on its own", () => {
   assert.equal(isDocumentation("README.md"), true);
   assert.equal(isDocumentation("LICENSE"), true);
   assert.equal(isDocumentation(".github/ISSUE_TEMPLATE/config.yml"), true);
-  assert.equal(isDocumentation(".github/PULL_REQUEST_TEMPLATE.md"), true);
+  assert.equal(isDocumentation(".github/pull_request_template.md"), true);
 });
 
 // The easy bug: asking "are any docs changed" instead of "are no code files
@@ -140,7 +140,7 @@ const NON_IMAGE_PATHS = [
   ".hermes/plugins/git-guard/plugin.py",
   ".agents/roles/reviewer.md",
   ".github/ISSUE_TEMPLATE/bug.yml",
-  ".github/PULL_REQUEST_TEMPLATE.md",
+  ".github/pull_request_template.md",
   "AGENTS.md",
   "LICENSE",
 ];
