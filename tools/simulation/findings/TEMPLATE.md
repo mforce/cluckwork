@@ -77,8 +77,9 @@ this list forward rather than presenting sim-stack numbers as
 production-equivalent. All isolated to `tools/simulation/.env.sim`; see
 `tools/simulation/README.md` for the load-bearing parameter table.
 
-1. **All three per-IP rate-limit buckets raised** (Login, Refresh,
-   ClientErrors) to 1,000,000. **Invalidates:** any claim about real-world
+1. **Five per-IP rate-limit buckets raised** (Login, Refresh, ClientErrors,
+   SecondFactor, PasskeyOptions) to 1,000,000. The per-IP OAuth buckets keep
+   their Production limits. **Invalidates:** any claim about real-world
    per-IP throttling behavior under load.
 2. **k6 manages each `cluckwork_rt_<account-id>` refresh cookie manually** —
    it is `Secure` and the sim stack is plain HTTP over loopback, so k6's cookie
@@ -109,6 +110,9 @@ production-equivalent. All isolated to `tools/simulation/.env.sim`; see
    port publish. Reachable on `127.0.0.1` because loopback is force-added to
    the host-filter list. **Invalidates:** anything about TLS-termination
    overhead or traefik routing.
+8. **A local Redis sidecar** for shared state: plaintext, no password, no
+   published port. **Invalidates:** any shared-state latency or failure
+   behavior as representative of a networked, authenticated Redis.
 
 ---
 
