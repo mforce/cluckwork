@@ -321,10 +321,9 @@ an encrypted key without its passphrase:
 3. Replace `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` in the target environment
    (`cosign-main` or `cosign-release`). Back up the replacement encrypted `.key`
    file and its passphrase in your offline secret store, then delete the `.key`
-   file from local disk. Between the two secret writes the stored key and
-   passphrase do not match, whichever you write first, so any `publish` run that
-   starts in that window fails at the sign step after `publish` has already
-   pushed `:sha-<commit>`; see
+   file from local disk. Any `publish` run that starts between the two secret
+   writes while the stored key and passphrase do not match fails at the sign
+   step after `publish` has already pushed `:sha-<commit>`; see
    [If `publish` failed at the signing step](#failed-signing) to recover once
    both secrets are stored.
 4. Immediately open and merge pull requests that replace the rotated `.pub`
@@ -722,9 +721,9 @@ before it ships.
   the deploy recipe refuse any digest with no matching signature). To recover,
   re-run only `publish` within the 1-day `runtime-image-*` window to sign the
   digest that attempt computes, or use **Re-run all jobs** to rebuild the image
-  and sign the new build. If an earlier attempt already uploaded
-  `published-digest-<sha>`, follow steps 2–3 of the absent-key bullet above
-  before dispatching **Release**.
+  and sign the new build. After the retry has signed, follow steps 2–4 of the
+  absent-key bullet above before dispatching **Release**; they check the
+  `published-digest-<sha>` artifact of every eligible run.
 - **If the release commit's own CI run failed**, use **Re-run all jobs** on that
   run — it keeps the original `GITHUB_SHA` and `GITHUB_REF` even after later
   commits land on the branch (available for 30 days) and rebuilds the image at
