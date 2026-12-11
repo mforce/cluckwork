@@ -510,11 +510,19 @@ before it ships.
      next to `publish` in the Actions UI). `publish` reloads the image
      tarballs, pushes the child manifests again, and computes the index digest
      from that run's results without comparing it to attempt 1's digest.
-  2. Read the digest the re-run signed (from the `Publish the commit image` log
-     or step summary), and read the digest inside the `published-digest-<sha>`
-     artifact that promotion will download
-     (`gh run download <run-id> -n published-digest-<sha>`).
-  3. Dispatch **Release** only when those two digests are equal.
+  2. Confirm that the `Sign the published image with cosign` step ran and
+     signed (without the `COSIGN_PRIVATE_KEY is not configured` skip warning),
+     then read the digest from that attempt's `Publish the commit image` log or
+     step summary (that step prints its digest before `Sign` runs, so the same
+     value appears even when signing failed or skipped). Compare it with the
+     digest inside the `published-digest-<sha>` artifact from the CI run that
+     promotion selects (`gh run download <run-id> -n published-digest-<sha>`).
+     If more than one trusted CI run exists for that commit SHA, promotion may
+     select another run; verify against the run ID named in the promotion log
+     (`CI run <id> recorded a digest for ...`) rather than assuming it matches
+     the run you just re-ran.
+  3. Dispatch **Release** (or confirm the promotion log) only when the signed
+     digest and the selected run's `published-digest-<sha>` digest are equal.
   4. If they differ, or if the re-upload fails and no usable artifact carries
      the signed digest, delete the conflicting `published-digest-<sha>`
      artifact from the run and re-run `publish` (or rebuild with **Re-run all
@@ -528,7 +536,7 @@ before it ships.
     ([`client.d.ts`](https://unpkg.com/@actions/artifact@6.3.1/lib/internal/client.d.ts)),
     and `gh run download` takes the first non-expired match by name without
     binding to a run attempt
-    ([`download.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/run/download/download.go#L152-L163)).
+    ([`download.go`](https://github.com/cli/cli/blob/v2.107.0/pkg/cmd/run/download/download.go#L155-L169)).
     GitHub's re-run documentation does not settle whether a second attempt of
     the same run replaces, duplicates or conflicts on `published-digest-<sha>`
     when attempt 1 already uploaded it. This same caveat applies whenever
