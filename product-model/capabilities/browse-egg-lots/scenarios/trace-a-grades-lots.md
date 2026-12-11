@@ -14,7 +14,7 @@ steps:
   contexts:
     web:
       place: farm-web::farm::stock
-- text: The Product lists the grade's lots with production date, flock, produced, available and restricted-until
+- text: The Product lists the grade's lots with production date, produced, available and restricted-until
   kind: product
   actor: read-only
   entities:
@@ -22,13 +22,9 @@ steps:
     effect: reads
     facts:
     - Production date
-    - Flock
     - Produced
     - Available
     - Restricted until
-  - entity: flock
-    effect: reads
-    facts: []
   contexts:
     web:
       place: farm-web::farm::stock
