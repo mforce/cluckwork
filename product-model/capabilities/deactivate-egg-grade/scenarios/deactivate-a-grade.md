@@ -36,4 +36,4 @@ The farm stops using a grade.
 
 ## Outcome
 
-The grade leaves pickers; its stock remains and can be sold only after reactivating.
+The grade leaves pickers and its stock remains. New lines need the grade reactivated; lines added before can still confirm.

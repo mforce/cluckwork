@@ -13,7 +13,7 @@ A received batch of an inventory item, created by recording a purchase.
 
 - **Received date** — the farm day it arrived
 - **Quantity received** — the decimal quantity received
-- **Remaining** — what is left after usage and corrections; never below what has been consumed
+- **Remaining** — what is left after usage and corrections; never below zero or above the quantity received
 - **Unit cost** — the lot's cost per unit
 - **Supplier lot number** — optional
 - **Expiry** — an optional expiry date, which may be in the future

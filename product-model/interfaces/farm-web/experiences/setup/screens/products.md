@@ -3,7 +3,6 @@ entities:
 - entity: product
   shows:
   - Name
-  - Product type
   - Egg grade
   - Selling unit
   - Default price
@@ -11,7 +10,6 @@ entities:
   - Notes
   collects:
   - Name
-  - Product type
   - Egg grade
   - Selling unit
   - Default price

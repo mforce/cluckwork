@@ -3,14 +3,13 @@ kind: primary
 routes:
   cli: Operator CLI
 steps:
-- text: The Operator runs the recovery command for the locked-out admin's farm code and email with a reason
+- text: The Operator runs the recovery command for the locked-out admin's email with a reason, adding the farm's account id when the same email exists on more than one farm
   kind: actor
   actor: operator
   entities:
   - entity: farm
     effect: reads
-    facts:
-    - Farm code
+    facts: []
   - entity: user
     effect: reads
     facts:
@@ -18,7 +17,7 @@ steps:
   contexts:
     cli:
       place: operator-cli
-- text: The Product resets the password to a temporary one that must be changed at sign-in, clears the lockout, ends every session and prints the password
+- text: The Product resets the password to a temporary one that must be changed at sign-in, clears two-factor authentication, removes passkeys, clears the lockout, ends every session and prints the password
   kind: product
   actor: operator
   entities:

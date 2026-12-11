@@ -45,8 +45,8 @@ terms this document uses without re-introducing them.
 - **[6. Unified Phase Plan](#6-unified-phase-plan)**
   - [Phase 1.0 — MVP (shippable egg loop) — ✅ SHIPPED (2026-07-16, epic #13)](#phase-10--mvp-shippable-egg-loop---shipped-2026-07-16-epic-13)
   - [Phase 1.1 — Egg loop hardening (formerly Phase 1 remainder)](#phase-11--egg-loop-hardening-formerly-phase-1-remainder)
-  - [Phase 1.5 — Egg product hardening](#phase-15--egg-product-hardening)
   - [Phase 1.6 — Multi-farm tenancy](#phase-16--multi-farm-tenancy)
+  - [Phase 1.5 — Egg product hardening](#phase-15--egg-product-hardening)
   - [Phase 2 — Pullet / chicken raising](#phase-2--pullet--chicken-raising)
   - [Phase 3 — Broilers / meat birds](#phase-3--broilers--meat-birds)
   - [Phase 4 — Meat processing](#phase-4--meat-processing)
@@ -542,7 +542,7 @@ Within the resolved catalog, a missing translation key falls back to the English
 
 Bootstrap and self-service:
 
-- The login response (and any current-user/profile endpoint) includes `language`, so the SPA resolves the catalog before first paint. The JWT does not carry language; a change takes effect on the next catalog load, not via token refresh.
+- The current-user endpoint includes `language`; the login response carries the access token and its expiry, not the language. After sign-in the SPA reads the current user and the farm settings, resolves the catalog, and only then shows the app shell. The JWT does not carry language; a change takes effect on the next catalog load, not via token refresh.
 - Every authenticated user — including Read-only (§5.1) — may update their **own** `users.language`. This is a self-service profile preference, not a farm-scoped permission.
 
 API error localization:
@@ -752,13 +752,16 @@ Several independent farms on one deployment, on one shared database with row-lev
 isolation. Sign-in takes a **farm code**; one email address can belong to a user in
 more than one farm; an account can be suspended, and suspension takes effect on the
 next authenticated request. Farms are created by an operator (`provision-account`),
-not by public signup. All four single-instance scaling blockers are closed, and the
-background-work contract is **at most one active leader** with at-least-once,
+not by public signup. The serving contract still requires exactly one API
+instance; see the
+[serving-instance rule](../../docs/decisions/271-single-serving-instance.md).
+The background-work contract is **at most one active leader** with at-least-once,
 idempotent handlers — never "exactly once". That guarantee holds on a
 **session-pinned** Postgres endpoint; under a transaction-pooling proxy the
 advisory lock can migrate across backends and single-leader is *not* guaranteed
-(#556 is open), so that topology relies on the at-least-once + idempotent
-contract.
+unless `ConnectionStrings:LeaderLease` points the lease at a session-pinned
+endpoint. Without that setting the topology relies on the at-least-once +
+idempotent contract.
 
 Decisions, rejected alternatives and accepted costs:
 [`docs/decisions/530-multi-farm-tenancy.md`](../../docs/decisions/530-multi-farm-tenancy.md).
@@ -1259,6 +1262,8 @@ egg_unit_conversions
 - updated_at
 ```
 
+The shipped table is per account and has no `farm_id`; the per-farm override row above is the design for an account with several farms.
+
 Suggested defaults (farm may override):
 
 ```text
@@ -1276,8 +1281,9 @@ case       = 360   (30 dozen; farm-specific — confirm at setup)
 - Resolve `eggs_per_unit` at line creation and **snapshot it on the sales order item**
   (see §10.5 `base_unit_factor`). A later change to the farm's carton/case definition
   must not reinterpret existing orders — same immutability principle as §4.6.
-- If the selected unit has no active conversion for the farm, block sale confirmation.
-  Never guess a factor.
+- If the selected unit has no active conversion, refuse the line when it is added
+  (`SalesOrder.NoUnitConversion`). Never guess a factor. A line already on an order keeps
+  its snapshot and still confirms after its conversion is deactivated.
 - KPI conversions (e.g. dozens produced for feed-cost-per-dozen, §19.3) use the same
   table: `dozens = total eggs / 12`.
 

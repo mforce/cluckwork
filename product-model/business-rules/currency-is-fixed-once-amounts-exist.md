@@ -14,7 +14,7 @@ references:
 
 # The farm currency cannot change once any amount is recorded in it
 
-No sales order, payment, expense, priced product or feed money may exist; otherwise the whole settings save is refused. A farm that truly changes operating currency gets a new farm.
+No sales order, payment, expense, priced product, inventory purchase, inventory item with a default unit cost or feed usage may exist; otherwise the whole settings save is refused. A farm that truly changes operating currency gets a new farm.
 
 ## Rationale
 

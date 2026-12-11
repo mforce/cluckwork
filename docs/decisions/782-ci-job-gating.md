@@ -101,13 +101,13 @@ request touch anything the container image reads?" It gates `image` alone, and
 `web` keeps the `docs_only` condition.
 
 **The two sets are different on purpose and must not be merged.** `specs/` is
-CODE for `docs_only`, because `web/src/routes/helpGlossary.test.mjs` reads
+CODE for `docs_only`, because `web/src/routes/helpGlossary.test.ts` reads
 `../specs/product/GLOSSARY.md`; it is non-image, because the Dockerfile never
 reads it. `tests/` and `tools/` are non-image for the same reason. The closed
 non-image set is: `docs/`, `specs/`, `product-model/`, `graphify-out/`,
 `tests/`, `tools/`, `.githooks/`, `.claude/`, `.codex/`, `.pi/`, `.hermes/`,
-`.agents/`, `.specify/`, `.github/ISSUE_TEMPLATE/`,
-`.github/PULL_REQUEST_TEMPLATE.md`, a root `*.md`, and `LICENSE`. Everything
+`.agents/`, `.github/ISSUE_TEMPLATE/`,
+`.github/pull_request_template.md`, a root `*.md`, and `LICENSE`. Everything
 else is image-relevant, including `src/`, `web/`, the Dockerfile,
 `Directory.Build.props`, `Directory.Packages.props`, `Cluckwork.slnx`,
 `.editorconfig`, `.dockerignore`, `.github/workflows/ci.yml`, and any top-level
