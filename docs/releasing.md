@@ -150,7 +150,10 @@ Verification requires **cosign v3** (`v3.1.6` or a compatible v3 release),
 (`.github/keys/cosign-main.pub` for `main`, or `.github/keys/cosign-release.pub`
 for `release/vX.Y.x`). Run the commands below from a checkout of this repository
 at a trusted commit (or pass explicit paths to `release-line.mjs` and the `.pub`
-file).
+file). For a release signed before a planned rotation, use the `.pub` that was
+committed when that release was promoted (from git history at the release tag);
+this never applies after a compromise (see **Compromise rotation** under
+[Cosign signing keys: setup and rotation](#cosign-signing-keys-setup-and-rotation)).
 
 Two steps, answering two different questions: *which* image, and whether it was
 signed by this repo's CI key:
@@ -354,16 +357,23 @@ drain, back up the replacement encrypted `.key` file and its passphrase in your
 offline secret store before deleting the `.key` file from local disk, commit
 the replacement `.pub` file (whether main or release) on `main` and **every
 existing `release/vX.Y.x` branch** as well as in the deploy repo, and rebuild
-any unpromoted commit signed during the exposure window. Cancel every queued or
+any unpromoted commit signed with the compromised key. Cancel every queued or
 running **Release** run triggered before the key update landed (each run checks
 out its triggering commit and `cancel-in-progress: false` lets it finish under
-the old key), and check any release published in that window. After the updates
-land, promote from a **Release** run triggered after the update (by push or by
-dispatch); those runs refuse any unpromoted image signed with the old key until
-it is re-published with the new key (any `publish` run that fails between the
-two secret writes is recovered with **Re-run all jobs** once both secrets are
-stored). Because CI does not upload signatures to a public transparency log, a
-leaked private key leaves no external log of what it signed.
+the old key). After the updates land, promote from a **Release** run triggered
+after the update (by push or by dispatch); those runs refuse any unpromoted
+image signed with the old key until it is re-published with the new key (any
+`publish` run that fails between the two secret writes is recovered with
+**Re-run all jobs** once both secrets are stored).
+
+After a compromise, treat every release signed with the compromised key as
+unverified (promotion refuses published releases, so they cannot be re-signed).
+Do not deploy those releases again and do not roll back to them. Never verify
+with the compromised `.pub` (not from git history either): an image the
+attacker signed would pass. To roll back or run older code, cut a new release
+from a commit whose image is signed with the replacement key. Because CI does
+not upload signatures to a public transparency log, a leaked private key leaves
+no external log of what it signed.
 
 ## Hotfix releases
 
@@ -554,11 +564,17 @@ before it ships.
      log or step summary (that step prints its digest before `Sign` runs, so
      the same value appears even when signing failed or skipped).
   3. Before dispatching **Release**, check the `published-digest-<sha>`
-     artifact on every eligible CI run for that commit SHA
-     (`gh run download <run-id> -n published-digest-<sha>`), and proceed only
-     when every eligible candidate carries that signed digest. After
-     dispatching **Release**, confirm the run ID reported in the promotion log
-     (`CI run <id> recorded a digest for ...`).
+     artifact on every eligible CI run for that commit SHA (a `push` or
+     `workflow_dispatch` run of `.github/workflows/ci.yml` in this repo, not a
+     fork, whose head branch is the release's line and whose head SHA is the
+     release commit, with an unexpired `published-digest-<sha>` artifact). List
+     candidate runs with
+     `gh run list -R mforce/cluckwork --workflow ci.yml --branch <line> --commit <sha>`
+     (keeping `push` and `workflow_dispatch` runs), inspect each run's
+     unexpired artifact (`gh run download <run-id> -n published-digest-<sha>`),
+     and proceed only when every eligible candidate carries that signed digest.
+     After dispatching **Release**, confirm the run ID reported in the
+     promotion log (`CI run <id> recorded a digest for ...`).
   4. If any eligible run's artifact differs, or if the re-upload fails and no
      usable artifact carries the signed digest, delete the conflicting
      `published-digest-<sha>` artifact from the run and re-run `publish` (or
