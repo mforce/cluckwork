@@ -669,7 +669,10 @@ before it ships.
      from that run's results without comparing it to attempt 1's digest. After
      that window, while the run can still be re-run (available for 30 days),
      use **Re-run all jobs** on the original run to rebuild the image, then
-     continue at step 2.
+     continue at step 2. When the original run can no longer be re-run,
+     dispatch a fresh **CI** run as the `[skip ci]` bullet above describes if
+     the release commit is still the tip of its branch, then continue at step
+     2; if the branch has moved on, the late-repair known limit below applies.
   2. Confirm that the `Sign the published image with cosign` step ran and
      signed (without the `COSIGN_PRIVATE_KEY is not configured` skip warning),
      then read the signed digest from that attempt's `Publish the commit image`
@@ -680,8 +683,9 @@ before it ships.
      `workflow_dispatch` run of `.github/workflows/ci.yml` in this repo, not a
      fork, whose head branch is the release's line and whose head SHA is the
      release commit, with an unexpired `published-digest-<sha>` artifact). List
-     every unexpired artifact without truncation via
-     `gh api --paginate 'repos/mforce/cluckwork/actions/artifacts?name=published-digest-<sha>&per_page=100' --jq '.artifacts[] | select(.expired == false) | [.workflow_run.id,.workflow_run.head_branch,.workflow_run.head_sha] | @tsv'`,
+     every unexpired artifact (artifact ID, run ID, branch, SHA) without
+     truncation via
+     `gh api --paginate 'repos/mforce/cluckwork/actions/artifacts?name=published-digest-<sha>&per_page=100' --jq '.artifacts[] | select(.expired == false) | [.id,.workflow_run.id,.workflow_run.head_branch,.workflow_run.head_sha] | @tsv'`,
      and verify each listed run's event, workflow path, branch, SHA and head
      repo with
      `gh api repos/mforce/cluckwork/actions/runs/<run-id> --jq '[.id,.event,.path,.head_branch,.head_sha,.head_repository.full_name] | @tsv'`.
@@ -697,7 +701,9 @@ before it ships.
   4. If step 3 does not pass:
      1. **Delete conflicts first.** If any eligible run's
         `published-digest-<sha>` artifact differs from the signed digest,
-        delete each such artifact. Do not re-run anything yet.
+        delete each such artifact using its artifact ID from step 3
+        (`gh api -X DELETE repos/mforce/cluckwork/actions/artifacts/<artifact-id>`).
+        Do not re-run anything yet.
      2. **Check again.** Repeat step 3. If at least one eligible run now has
         an artifact that matches the signed digest and none differs, step 3
         passes: dispatch **Release** (no re-run is needed).
@@ -711,6 +717,7 @@ before it ships.
         - dispatching a fresh **CI** run, possible only while the release
           commit is still the tip of its branch (see the `[skip ci]` bullet
           above).
+
         Then repeat step 2 on that run (its signed digest is now the one to
         compare against) and step 3.
   - **Unverified on GitHub Actions re-runs:** `actions/upload-artifact@v7`
