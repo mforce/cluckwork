@@ -218,8 +218,8 @@ jobs:
       actions: read # read the digest CI recorded for the released commit
     # This job checks out only `release-line.mjs` and `.github/keys/*.pub`, and
     # late; otherwise it calls APIs and retags a manifest server-side. But `gh`
-    # infers which repository to act on from the git remote, and before that checkout there is none:
-    # every bare `gh release` / `gh run` call dies with
+    # infers which repository to act on from the git remote, and before that
+    # checkout there is none: every bare `gh release` / `gh run` call dies with
     #   failed to run git: fatal: not a git repository
     # before it reaches its own logic. GH_REPO supplies that out of band.
     #
@@ -503,11 +503,10 @@ jobs:
           # `.github/AGENTS.md` ("Deploy by the index digest") for the canonical
           # trust boundary instead of restating it here.
           #
-          # The public keys and verifier come from the sparse checkout of this
-          # workflow's own ref above (on a push, the release commit itself on
-          # the protected branch; on a repair dispatch, the dispatched branch
-          # tip, not the release commit named by `inputs.sha` or
-          # `targetCommitish`, and never an artifact). Always pass both `-a`
+          # The public keys and verifier come from the sparse checkout of the
+          # commit that triggered this workflow run (the pushed or dispatched
+          # branch tip); the release commit comes from the release being
+          # promoted, and neither comes from an artifact. Always pass both `-a`
           # flags AND check the JSON claims independently: `cosign verify`
           # without `-a` exits 0 for any image signed by the key, and the error
           # text for an unsigned image is misleading.

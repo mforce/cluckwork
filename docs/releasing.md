@@ -322,7 +322,11 @@ an encrypted key without its passphrase:
      promotion refuses any unpromoted image (including an open draft or repair)
      signed with the old key. Re-publish that commit (re-run `publish` within
      the 1-day `runtime-image-*` window, or rebuild with **Re-run all jobs**) so
-     it receives a signature from the new key before promoting.
+     it receives a signature from the new key before promoting. Because the
+     earlier attempt already uploaded `published-digest-<sha>`, follow the
+     digest check and unverified re-run caveat in
+     [When a release goes wrong](#when-a-release-goes-wrong) before dispatching
+     Release.
 5. Run the `cosign verify` command above by hand using the new public key
    against the next push run's own image on each rotated branch (`COMMIT` = that
    run's head SHA, `ref` = `refs/heads/main` or `refs/heads/release/vX.Y.x`, and
@@ -481,7 +485,9 @@ before it ships.
   missing image. To finish it: Actions → **Release** → *Run workflow*, selecting
   `main` (for a normal release) or the release's own `release/vX.Y.x` branch
   (for a hotfix release) in *Use workflow from*, with the tag. Promotion refuses
-  any dispatch started from another branch or from a tag ref.
+  a tag ref and any branch outside `main` and `release/vX.Y.x`; it does not
+  check that the dispatched branch is the release's own line, so choose the
+  right line yourself.
 - **If a commit was never built at all**, run Actions → **CI** → *Run workflow* with
   that commit's sha first, then the Release step above. This happens when a commit
   message contains `[skip ci]` (GitHub matches it anywhere in the message, so it can
@@ -499,27 +505,44 @@ before it ships.
   and recorded `published-digest-<sha>` with a warning and no signature (so
   **Re-run failed jobs** does not apply). Promotion refuses that unsigned image
   until the key is stored and the image is signed:
-  - Within the 1-day `runtime-image-*` artifact window, re-run only the
-    `publish` job (`gh run rerun --job <publish-job-id>` or the re-run icon next
-    to `publish` in the Actions UI). It loads the same boot-tested images,
-    computes the same index digest and signs it before the upload step.
+  1. Within the 1-day `runtime-image-*` artifact window, re-run only the
+     `publish` job (`gh run rerun --job <publish-job-id>` or the re-run icon
+     next to `publish` in the Actions UI). `publish` reloads the image
+     tarballs, pushes the child manifests again, and computes the index digest
+     from that run's results without comparing it to attempt 1's digest.
+  2. Read the digest the re-run signed (from the `Publish the commit image` log
+     or step summary), and read the digest inside the `published-digest-<sha>`
+     artifact that promotion will download
+     (`gh run download <run-id> -n published-digest-<sha>`).
+  3. Dispatch **Release** only when those two digests are equal.
+  4. If they differ, or if the re-upload fails and no usable artifact carries
+     the signed digest, delete the conflicting `published-digest-<sha>`
+     artifact from the run and re-run `publish` (or rebuild with **Re-run all
+     jobs**), or dispatch a fresh **CI** run before another commit lands on the
+     branch.
   - **Unverified on GitHub Actions re-runs:** `actions/upload-artifact@v7`
-    leaves `overwrite` at its default (`false`, failing if an artifact with the
-    same name already exists on the run), and GitHub's re-run documentation does
-    not specify whether a new attempt of the same run replaces, duplicates or
-    conflicts on `published-digest-<sha>`. On a `publish`-only re-run within the
-    1-day window, the signature is already attached to the digest recorded by
-    attempt 1 even if the re-upload conflicts. On **Re-run all jobs** (which
-    rebuilds the images and can produce a new digest), if attempt 1's unsigned
-    `published-digest-<sha>` artifact causes an upload conflict or stays ahead
-    of the new artifact in `gh run download` (which takes the first matching
-    non-expired artifact), delete that unsigned artifact from the run first or
-    dispatch a fresh CI run before another commit lands on the branch.
+    leaves `overwrite` at its default (`false`,
+    [`action.yml`](https://github.com/actions/upload-artifact/blob/v7/action.yml)),
+    its bundled `@actions/artifact` 6.3.1 client notes duplicate artifact names
+    across re-runs
+    ([`client.d.ts`](https://unpkg.com/@actions/artifact@6.3.1/lib/internal/client.d.ts)),
+    and `gh run download` takes the first non-expired match by name without
+    binding to a run attempt
+    ([`download.go`](https://github.com/cli/cli/blob/trunk/pkg/cmd/run/download/download.go#L152-L163)).
+    GitHub's re-run documentation does not settle whether a second attempt of
+    the same run replaces, duplicates or conflicts on `published-digest-<sha>`
+    when attempt 1 already uploaded it. This same caveat applies whenever
+    **Re-run all jobs** is used on a run whose earlier attempt already uploaded
+    `published-digest-<sha>`: compare the signed digest with the artifact
+    digest before promoting, or delete the earlier artifact first.
 - **If the release commit's own CI run failed**, use **Re-run all jobs** on that
   run — it keeps the original `GITHUB_SHA` and `GITHUB_REF` even after later
   commits land on the branch (available for 30 days) and rebuilds the image at
-  the release commit. **Re-run failed jobs** works for a failed `publish` job
-  only within one day, while the `image` job's hand-off artifacts still exist.
+  the release commit (if an earlier attempt already uploaded
+  `published-digest-<sha>`, check the signed digest against the artifact or
+  delete the old artifact first, as above). **Re-run failed jobs** works for a
+  failed `publish` job only within one day, while the `image` job's hand-off
+  artifacts still exist.
 - **Known limit (pre-signing versions):** a version whose image was published
   before cosign signing existed (before commit `0dbe578d`, #1570) carries no
   cosign signature. The promotion gate refuses any repair or re-promotion of
