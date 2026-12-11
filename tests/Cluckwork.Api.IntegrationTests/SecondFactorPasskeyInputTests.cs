@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -60,5 +61,34 @@ public sealed class SecondFactorPasskeyInputTests(SecondFactorFactory factory) :
         Assert.Equal("https://localhost",
             (await atOwn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("passkey").GetProperty("address").GetString());
         Assert.Equal((1, 1), await Factory.PasskeyStateAsync(accountId, userId));
+    }
+
+    // Registration whose attestation JSON carries "transports": null stores an
+    // empty array rather than JSON null, so Identity 10.0.16's GetPasskeysAsync
+    // projection succeeds on subsequent ceremony starts (dotnet/efcore#38454).
+    [Fact]
+    public async Task APasskeyWithNullTransports_StoresEmptyArray_AndSubsequentCeremonyStartReturnsOk()
+    {
+        var (_, accountId, userId, client, _) = await SignedInPlainAsync(asOwner: false);
+        var grant = await GrantOf(await StepUpAsync(client, TestHarness.Password));
+        var ceremony = await StartPasskeyAsync(client);
+        var credential = JsonNode.Parse(new SoftwareAuthenticator().Attest(ceremony.Options))!;
+        credential["response"]!["transports"] = null;
+
+        var registered = await FinishPasskeyAsync(client, grant, ceremony.Id, credential.ToJsonString());
+
+        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+
+        var storedTransports = await Factory.WithTenantScopeAsync(accountId, db =>
+            db.Database.SqlQuery<string>(
+                $"""SELECT ("Data" -> 'Transports')::text AS "Value" FROM "AspNetUserPasskeys" WHERE "UserId" = {userId}""")
+                .SingleAsync());
+        Assert.Equal("[]", storedTransports);
+
+        // Registering a first factor rotates the session; use the replacement token.
+        var body = await registered.Content.ReadFromJsonAsync<JsonElement>();
+        var authed = Factory.CreateAuthedClient(body.GetProperty("accessToken").GetString()!);
+        var stepUpOptions = await authed.PostAsync(StepUpPasskeyOptionsPath, null);
+        Assert.Equal(HttpStatusCode.OK, stepUpOptions.StatusCode);
     }
 }

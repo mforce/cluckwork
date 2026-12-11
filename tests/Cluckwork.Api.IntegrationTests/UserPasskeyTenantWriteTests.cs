@@ -25,6 +25,7 @@ public sealed class UserPasskeyTenantWriteTests(CluckworkWebApplicationFactory f
         Data = new IdentityPasskeyData
         {
             PublicKey = [1], Name = "probe", CreatedAt = DateTimeOffset.UnixEpoch,
+            Transports = [],
             AttestationObject = [1], ClientDataJson = [1],
         },
     };
