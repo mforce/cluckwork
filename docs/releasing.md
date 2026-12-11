@@ -524,8 +524,10 @@ before it ships.
   4. If any eligible run's artifact differs, or if the re-upload fails and no
      usable artifact carries the signed digest, delete the conflicting
      `published-digest-<sha>` artifact from the run and re-run `publish` (or
-     rebuild with **Re-run all jobs**), or dispatch a fresh **CI** run before
-     another commit lands on the branch.
+     rebuild with **Re-run all jobs**). Dispatching a fresh **CI** run (before
+     another commit lands on the branch) is enough only when no eligible run
+     with a different digest remains; otherwise resolve the conflicting run
+     first, then repeat the precheck in step 3.
   - **Unverified on GitHub Actions re-runs:** `actions/upload-artifact@v7`
     leaves `overwrite` at its default (`false`,
     [`action.yml`](https://github.com/actions/upload-artifact/blob/v7/action.yml)),
