@@ -146,17 +146,14 @@ reference to `cosign verify`, even when deploying on arm64. A platform manifest
 digest identifies only one child and is not the subject this workflow signs.
 
 Verification requires **cosign v3** (`v3.1.6` or a compatible v3 release),
-**Node.js**, the committed public key for the release's source branch
+**Node.js**, and the committed public key for the release's source branch
 (`.github/keys/cosign-main.pub` for `main`, or `.github/keys/cosign-release.pub`
-for `release/vX.Y.x`), and the timestamp trust file
-(`.github/keys/cosign-trusted-root.json`). Run the commands below from a
-checkout of this repository at a trusted commit (or pass explicit paths to
-`release-line.mjs`, the `.pub` file, and the trust file). For a release signed
-before a planned rotation, pass the retired `.pub` kept in the deploy repo
-(planned rotation step 6 under
+for `release/vX.Y.x`). Run the commands below from a checkout of this repository
+at a trusted commit (or pass explicit paths to `release-line.mjs` and the `.pub`
+file). For a release signed before a planned rotation, pass the retired `.pub`
+kept in the deploy repo (planned rotation step 6 under
 [Cosign signing keys: setup and rotation](#cosign-signing-keys-setup-and-rotation));
-for a compromised key, verification also requires a trusted timestamp strictly
-before the cutoff (see **Compromise rotation** there).
+this never applies to a compromised key (see **Compromise rotation** there).
 
 Two steps, answering two different questions: *which* image, and whether it was
 signed by this repo's CI key:
@@ -182,8 +179,6 @@ COMMIT=$(gh api repos/mforce/cluckwork/commits/vX.Y.Z --jq .sha) || exit 1
 SOURCE_REF="refs/heads/main"
 VERIFY_OUT=$(cosign verify \
   --key .github/keys/cosign-main.pub \
-  --trusted-root .github/keys/cosign-trusted-root.json \
-  --use-signed-timestamps \
   --insecure-ignore-tlog \
   -a "commit=$COMMIT" \
   -a "ref=$SOURCE_REF" \
@@ -192,17 +187,14 @@ printf '%s' "$VERIFY_OUT" | node .github/scripts/release-line.mjs \
   verify-cosign-claims "$DIGEST" "$COMMIT" "$SOURCE_REF" || exit 1
 ```
 
-All six options matter and do **different** jobs:
+All four options matter and do **different** jobs:
 `--key` binds verification to the branch line's public key (`.github/keys/cosign-main.pub`
-or `.github/keys/cosign-release.pub`); `--trusted-root` pins the RFC 3161 timestamp
-authority certificates (`.github/keys/cosign-trusted-root.json`);
-`--use-signed-timestamps` requires a valid RFC 3161 timestamp from that authority
-(without it, `cosign verify` ignores timestamps even when `--trusted-root` is given);
-`--insecure-ignore-tlog` is required because CI signs without uploading to a public
-transparency log; `-a "commit=$COMMIT"` binds the signature to the release tag's
-commit; and `-a "ref=..."` binds it to `refs/heads/main` (or `refs/heads/release/vX.Y.x`
-for a hotfix version, see [Hotfix releases](#hotfix-releases)). Automated gates must
-always pass all flags AND parse `cosign verify`'s JSON stdout to compare
+or `.github/keys/cosign-release.pub`); `--insecure-ignore-tlog` is required because
+CI signs with an empty signing config and uploads nothing to the public transparency
+log; `-a "commit=$COMMIT"` binds the signature to the release tag's commit; and
+`-a "ref=..."` binds it to `refs/heads/main` (or `refs/heads/release/vX.Y.x` for a
+hotfix version, see [Hotfix releases](#hotfix-releases)). Automated gates must
+always pass both `-a` flags AND parse `cosign verify`'s JSON stdout to compare
 `critical.image["docker-manifest-digest"]`, `optional.commit` and `optional.ref`
 (because `cosign verify` without `-a` exits 0 for any image signed by the key, and
 its error text on an unsigned image is misleading).
@@ -248,13 +240,11 @@ prove, and of why each flag is required.
 The digest also appears at the bottom of the release notes, for humans.
 Deployment configuration itself lives in the separate deploy repo, not here.
 
-**Releases cut before timestamped cosign signing existed cannot pass step 2.**
-Images published before the first signed `main` build (`0dbe578d`,
-[#1570](https://github.com/mforce/cluckwork/pull/1570)) carry no cosign
-signature, and images signed before RFC 3161 timestamping landed
-([#1580](https://github.com/mforce/cluckwork/pull/1580)) carry no trusted
-timestamp; `cosign verify --use-signed-timestamps` and the promotion gate refuse
-both. (`v0.0.1` also predates `image.json`, so step 1 404s on it as well.)
+**Releases cut before cosign signing existed cannot pass step 2.** Images published
+before the first signed `main` build (`0dbe578d`, #1570) carry no cosign signature,
+so `cosign verify` refuses them and the current promotion gate refuses any repair
+or re-promotion of those versions. (`v0.0.1` also predates `image.json`, so step 1
+404s on it as well.)
 
 ### Cosign signing keys: setup and rotation
 
@@ -360,22 +350,7 @@ an encrypted key without its passphrase:
    `--key`, so an earlier image is not mistaken for proof.
 6. Update the deploy repo's copy of the public key (keep the retired `.pub` in
    the deploy repo only as long as you still deploy earlier releases signed with
-   it, alongside `.github/keys/cosign-trusted-root.json`).
-
-**Timestamp authority certificate rotation:** CI timestamps every signature with
-the Sigstore public RFC 3161 service (`https://timestamp.sigstore.dev/api/v1/timestamp`,
-configured with `EXACT:1` and no public transparency log) pinned in
-`.github/keys/cosign-trusted-root.json`. Because cosign pins each TSA leaf
-certificate by serial number, both `cosign sign` and `cosign verify` for new
-signatures fail after the service replaces its leaf certificate until the new
-chain is appended. Fetch the new chain from
-`https://timestamp.sigstore.dev/api/v1/timestamp/certchain`, verify its DER
-certificates match `https://raw.githubusercontent.com/sigstore/root-signing/main/targets/trusted_root.json`,
-rebuild `.github/keys/cosign-trusted-root.json` with `cosign trusted-root create`
-passing every existing TSA chain first and **appending** the new `--tsa=...`
-entry (never remove older entries, so previously signed releases stay
-verifiable after the old leaf expires), and commit the updated file to `main`,
-every existing `release/vX.Y.x` branch, and the deploy repo.
+   it).
 
 **Compromise rotation:** generate a replacement key pair locally, replace the
 environment secrets immediately without waiting for in-progress CI runs to
@@ -392,31 +367,13 @@ image signed with the old key until it is re-published with the new key (any
 `publish` run that fails between the two secret writes is recovered with
 **Re-run all jobs** once both secrets are stored).
 
-After a compromise, set a UTC cutoff time (`YYYY-MM-DDTHH:MM:SSZ`) strictly
-before the theft. Releases signed with the leaked key whose verified signature
-carries a trusted RFC 3161 timestamp strictly earlier than the cutoff
-(`genTime < cutoff`) may still be deployed and rolled back to; releases
-timestamped at or after the cutoff, or carrying no trusted timestamp, are
-unverified and refused. **Catch:** anything timestamped before the cutoff is
-trusted, so a theft earlier than believed lets an attacker's image pass.
-Because the image digest is immutable, at least one verified signature on that
-digest with a trusted timestamp before the cutoff suffices to show those exact
-bytes were signed before the cutoff. During recovery, verify a pre-cutoff
-release with the retired `.pub` and `.github/keys/cosign-trusted-root.json`
-using the cutoff checker (requires `node`, `openssl`, and `cosign` v3):
-
-```bash
-node .github/scripts/cosign-cutoff.mjs \
-  "$REF" "$DIGEST" "$COMMIT" "$SOURCE_REF" \
-  <retired-.pub> .github/keys/cosign-trusted-root.json <cutoff-YYYY-MM-DDTHH:MM:SSZ>
-```
-
-The checker runs `cosign verify --use-signed-timestamps`, downloads the
-Sigstore bundle(s), cryptographically binds the verified DSSE signature and
-claims to `<retired-.pub>`, verifies the RFC 3161 token at its `genTime` with
-exact leaf pinning against `.github/keys/cosign-trusted-root.json`, and exits 0
-only when `genTime < cutoff`. Because CI does not upload signatures to a public
-transparency log, a leaked private key leaves no external log of what it signed.
+After a compromise, treat every release signed with the compromised key as
+unverified. Do not deploy those releases again and do not roll back to them.
+Never verify with the compromised `.pub` (not from git history either): an image
+the attacker signed would pass. To roll back or run older code, cut a new
+release from a commit whose image is signed with the replacement key. Because CI
+does not upload signatures to a public transparency log, a leaked private key
+leaves no external log of what it signed.
 
 ## Hotfix releases
 
@@ -469,10 +426,9 @@ same draft, promote and publish path as `main`. The steps below use
    - the cosign signing change in `.github/workflows/ci.yml` (`Sign the
      published image with cosign`),
    - both public keys (`.github/keys/cosign-main.pub` and
-     `.github/keys/cosign-release.pub`) and the timestamp trust file
-     (`.github/keys/cosign-trusted-root.json`), byte-identical to `origin/main`
-     at the time the branch is cut (regardless of the tag's history, so a tag
-     predating a key or TSA rotation cannot reintroduce a retired file), and
+     `.github/keys/cosign-release.pub`), byte-identical to `origin/main` at the
+     time the branch is cut (regardless of the tag's history, so a tag predating
+     a key rotation cannot reintroduce a retired key), and
    - the cosign promotion verification change in
      `.github/workflows/release-please.yml` and
      `.github/scripts/release-line.mjs` (`verify-cosign-claims`, without
@@ -481,11 +437,10 @@ same draft, promote and publish path as `main`. The steps below use
    Bring any missing hotfix, signing, key-rotation, or promotion changes onto
    the branch as commits (cherry-pick or merge) in this setup PR, and confirm
    the setup PR passes CI before moving to step 4. The command below checks only
-   that both key files and `cosign-trusted-root.json` match `origin/main`, the
-   signing step name is in `ci.yml`, `verify-cosign-claims` is in
-   `release-please.yml` and `release-line.mjs`, and `gh attestation verify` is
-   absent from `release-please.yml`; it does not replace a green CI run on the
-   setup PR:
+   that both key files match `origin/main`, the signing step name is in `ci.yml`,
+   `verify-cosign-claims` is in `release-please.yml` and `release-line.mjs`, and
+   `gh attestation verify` is absent from `release-please.yml`; it does not
+   replace a green CI run on the setup PR:
 
    ```bash
    git fetch origin main release/v0.1.x
@@ -495,7 +450,6 @@ same draft, promote and publish path as `main`. The steps below use
    git diff --exit-code origin/main -- .github/keys/ \
      && test -f .github/keys/cosign-main.pub \
      && test -f .github/keys/cosign-release.pub \
-     && test -f .github/keys/cosign-trusted-root.json \
      && grep -q 'Sign the published image with cosign' .github/workflows/ci.yml \
      && grep -q 'verify-cosign-claims' .github/workflows/release-please.yml \
      && grep -q 'verify-cosign-claims' .github/scripts/release-line.mjs \
@@ -509,8 +463,7 @@ same draft, promote and publish path as `main`. The steps below use
    branch's `ci.yml` and `release-please.yml` carry the hotfix-line triggers
    (`release/v*.*.x`), the publish and signing steps, the step that derives the
    source ref, and the cosign promotion check, and so
-   `.github/scripts/release-line.mjs`, `.github/keys/*.pub`, and
-   `.github/keys/cosign-trusted-root.json` exist. If the
+   `.github/scripts/release-line.mjs` and `.github/keys/*.pub` exist. If the
    hotfix commit brings `"always-bump-minor"` and a `Release-As: 1.0.0` line in
    its message, set `always-bump-patch` anyway, and squash-merge so that
    message stays off the branch. Do not cherry-pick the fix itself before this
@@ -658,18 +611,10 @@ before it ships.
   delete the old artifact first, as above). **Re-run failed jobs** works for a
   failed `publish` job only within one day, while the `image` job's hand-off
   artifacts still exist.
-- **If `Sign the published image with cosign` fails because the timestamp
-  service is down**, `publish` fails closed before `Record the published
-  digest` and leaves neither an untimestamped signature nor a
-  `published-digest-<sha>` artifact. Once `timestamp.sigstore.dev` answers
-  again, re-run `publish` (`gh run rerun --job <publish-job-id>` within the
-  1-day `runtime-image-*` window, or **Re-run all jobs**).
-- **Known limit (pre-signing and pre-timestamp versions):** a version whose
-  image was published before cosign signing existed (before commit `0dbe578d`,
-  [#1570](https://github.com/mforce/cluckwork/pull/1570)) carries no cosign
-  signature, and one signed before RFC 3161 timestamping landed
-  ([#1580](https://github.com/mforce/cluckwork/pull/1580)) carries no trusted
-  timestamp. The promotion gate and deploy recipe refuse both.
+- **Known limit (pre-signing versions):** a version whose image was published
+  before cosign signing existed (before commit `0dbe578d`, #1570) carries no
+  cosign signature. The promotion gate refuses any repair or re-promotion of
+  such a version.
 - **Known limit — late repair with no re-runnable CI run:** once another commit has
   landed on that branch and no CI run for the release commit can be re-run (for
   example a `[skip ci]` commit that never created a run), there is **no supported
