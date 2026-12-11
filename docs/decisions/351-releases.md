@@ -910,3 +910,67 @@ place.
   so no cherry-pick is planned; a release line gets signing only when its branch
   carries this workflow change, so any line cut or revived later needs the
   change on its branch before it ships.
+
+## Amendment, 2026-12-11: cosign verification in promotion and attestation removal (#1562, slice 2)
+
+Promotion now relies on the cosign signature in place of GitHub's artifact
+attestation. Per the maintainer's 2026-12-09 decision on #1562, the switchover
+happens in one step with no multi-release overlap period. Per the maintainer's
+2026-12-11 decision, `actions/attest-build-provenance` is removed from `ci.yml`'s
+`publish` job in the same change.
+
+### What changed
+
+- **Promotion verifies the cosign signature before retagging.**
+  `release-please.yml`'s `promote` job replaces `gh attestation verify` with
+  pinned `cosign` `v3.1.6` (downloaded to `$RUNNER_TEMP/cosign`, checked against
+  its SHA-256 via `sha256sum -c -` before execution, and removed on exit along
+  with its JSON output file). `promote` widens its existing sparse checkout
+  (which checks out the workflow's own ref, never `$RELEASE_SHA`) to include
+  `.github/keys/cosign-main.pub` and `.github/keys/cosign-release.pub`.
+  `promote`'s job permissions stay unchanged (`actions: read`, `contents: write`,
+  `packages: write`; it never held `attestations: read`).
+- **Per-line key selection and independent claim checks in `release-line.mjs`.**
+  `release-line.mjs` adds `cosign-key <source-ref>` (maps `refs/heads/main` to
+  `.github/keys/cosign-main.pub` and `refs/heads/release/vX.Y.x` to
+  `.github/keys/cosign-release.pub`, refusing any other ref before cosign is
+  downloaded) and `verify-cosign-claims <digest> <release-sha> <source-ref>`.
+  `promote` runs `cosign verify --key "$pub_key" --insecure-ignore-tlog -a "commit=$RELEASE_SHA" -a "ref=$SOURCE_REF" "$image@$digest"`
+  and then pipes stdout JSON into `verify-cosign-claims`, which requires at
+  least one verified payload and requires every returned payload to match
+  `critical.image["docker-manifest-digest"]`, `optional.commit` and
+  `optional.ref` (Policy A). Checking the JSON claims independently protects
+  against `cosign verify` exiting 0 when `-a` flags are absent, and refusing on
+  exit code and claims avoids relying on cosign error text. Accepting at least
+  one payload (with every payload matching) supports a re-run of `publish`
+  signing the same index digest a second time: `sigstore/cosign` `v3.1.6`
+  (`cmd/cosign/cli/verify/verify.go`) emits one JSON payload per verified OCI
+  1.1 referrer bundle without deduplicating.
+- **Release notes and deploy recipe.** `Record the digest and publish the
+  release` derives the release's public key with `release-line.mjs cosign-key`
+  and prints the `cosign verify` command in the `### Container image` block,
+  pointing to `docs/releasing.md, "Deploying"`.
+- **Attestation step removed from `ci.yml`, absent-key warning kept.**
+  `publish` removes `actions/attest-build-provenance@v4` together with
+  `id-token: write` and `attestations: write`, leaving `contents: read` and
+  `packages: write`. Per the maintainer's 2026-12-11 decision ("Keep the
+  warning"), an absent `COSIGN_PRIVATE_KEY` still prints a warning and exits 0
+  so `Record the published digest` runs, while the warning, step summary and
+  runbook now state plainly that promotion refuses unsigned images until
+  `publish` is re-run with the key present.
+- **Cross-workflow cosign pin guard.** `cosign_version` and `cosign_sha256`
+  stay inline in `ci.yml` and `release-please.yml` so `ci.yml`'s `publish` job
+  keeps zero git checkout surface while holding private keys.
+  `.github/scripts/promote-verify.test.mjs` (run by `ci-scripts-tests.yml`,
+  which now also triggers on `.github/keys/**`) asserts that both workflows
+  declare the exact same version and SHA-256, checks the sparse checkout and
+  public key files, and executes the extracted `promote` script through shared
+  `promote-harness.mjs` against stubbed `curl`, `sha256sum`, `cosign`, `gh` and
+  `docker`.
+- **Known limits.**
+  - Versions whose images were published before cosign signing existed (before
+    commit `0dbe578d`, #1570) carry no cosign signature. The new promotion gate
+    refuses to promote or re-promote them, and the deploy `cosign verify`
+    recipe refuses them.
+  - `cosign-release.pub` remains unproven against a real hotfix-line build
+    until the first `release/v*.*.x` branch publishes (#1568).

@@ -141,18 +141,21 @@ the title. The release PR's title states the version it now proposes (#1320 move
 
 **Deploy by the index digest, never by tag.** Tags can be moved; a digest cannot.
 Docker selects the amd64 or arm64 manifest from that index on the target host.
-The image attestation names the index digest, so pass the release's full index
-reference to `gh attestation verify`, even when deploying on arm64. A platform
-manifest digest identifies only one child and is not the subject this workflow
-attests.
+The cosign signature names the index digest, so pass the release's full index
+reference to `cosign verify`, even when deploying on arm64. A platform manifest
+digest identifies only one child and is not the subject this workflow signs.
 
-Two steps, answering two different questions — *which* image, and whether it is
-really ours:
+Verification requires **cosign v3** (`v3.1.6` or a compatible v3 release) and the
+committed public key for the release's source branch (`.github/keys/cosign-main.pub`
+for `main`, or `.github/keys/cosign-release.pub` for `release/vX.Y.x`).
+
+Two steps, answering two different questions: *which* image, and whether it was
+signed by this repo's CI key:
 
 ```bash
-# 0. gh needs registry credentials for an oci:// subject. The token needs
-#    read access to the package (`read:packages` on a PAT); GHCR authenticates
-#    the token and ignores the username, so any username value works.
+# 0. cosign needs registry credentials for GHCR. The token needs read access
+#    to the package (`read:packages` on a PAT); GHCR authenticates the token
+#    and ignores the username, so any username value works.
 echo "$GITHUB_TOKEN" | docker login ghcr.io -u x-access-token --password-stdin
 
 # 1. Obtain the index digest (machine-readable; no prose to parse) and resolve
@@ -162,34 +165,41 @@ REF=$(jq -r .reference image.json)
 COMMIT=$(gh api repos/mforce/cluckwork/commits/vX.Y.Z --jq .sha)
 [ "$COMMIT" = "$(jq -r .commit image.json)" ] || exit 1
 
-# 2. Verify those bytes came from this repo's CI at the release commit
-gh attestation verify "oci://$REF" \
-  --repo mforce/cluckwork \
-  --signer-workflow mforce/cluckwork/.github/workflows/ci.yml \
-  --source-ref refs/heads/main \
-  --source-digest "$COMMIT" \
-  --bundle-from-oci
+# 2. Verify the cosign signature for the index digest, commit and source ref.
+#    For a hotfix release, use .github/keys/cosign-release.pub and
+#    refs/heads/release/vX.Y.x (see "Hotfix releases").
+cosign verify \
+  --key .github/keys/cosign-main.pub \
+  --insecure-ignore-tlog \
+  -a "commit=$COMMIT" \
+  -a "ref=refs/heads/main" \
+  "$REF"
 ```
 
-All four flags matter, none is the default, and they do **different** jobs:
-`--bundle-from-oci` reads the attestation from the registry copy rather than the
-GitHub API; `--signer-workflow` binds the claim to this workflow, not merely to
-this repo; `--source-ref` binds it to `main`; `--source-digest` binds it to the
-release tag's commit. Only the last three narrow *whose* claim is accepted. Copy
-the command as-is, except for a hotfix version, where the source ref is its
-release branch (see [Hotfix releases](#hotfix-releases)).
+All four options matter and do **different** jobs:
+`--key` binds verification to the branch line's public key (`.github/keys/cosign-main.pub`
+or `.github/keys/cosign-release.pub`); `--insecure-ignore-tlog` is required because
+CI signs with an empty signing config and uploads nothing to the public transparency
+log; `-a "commit=$COMMIT"` binds the signature to the release tag's commit; and
+`-a "ref=..."` binds it to `refs/heads/main` (or `refs/heads/release/vX.Y.x` for a
+hotfix version, see [Hotfix releases](#hotfix-releases)). Automated gates must
+always pass both `-a` flags AND parse `cosign verify`'s JSON stdout to compare
+`critical.image["docker-manifest-digest"]`, `optional.commit` and `optional.ref`
+(because `cosign verify` without `-a` exits 0 for any image signed by the key, and
+its error text on an unsigned image is misleading).
 
 Step 2 is the one that matters, and step 1 cannot substitute for it. Knowing a
-digest tells you *what* you are deploying but nothing about *where it came from*
-— if someone pushed those bytes by hand, the digest is still a perfectly valid,
-perfectly immutable digest. The attestation is a signed claim by this repo's CI
-workflow, so bytes **CI never built** carry no such claim and fail the check.
-`--source-digest` also stops an *older commit's* attested image being
-substituted; step 3 confirms the release tag resolves to the same verified
-digest.
+digest tells you *what* you are deploying but nothing about *where it came from*:
+if someone pushed those bytes by hand, the digest is still a perfectly valid,
+perfectly immutable digest. A key signature proves that someone holding the line's
+private key signed the digest; the GitHub Actions environment rule (`cosign-main`
+or `cosign-release`) limits that key to CI on a trusted branch, and the `commit`
+and `ref` annotations are claims by the key holder. Bytes **CI never signed** fail
+the check. `-a "commit=$COMMIT"` also stops an *older commit's* signed image being
+substituted; step 3 confirms the release tag resolves to the same verified digest.
 
 That covers a credential that can push to the registry, stops a fork or non-CI
-artifact from substituting an older attested digest at promotion time, and stops
+artifact from substituting an older signed digest at promotion time, and stops
 a branch writer getting *their own* bytes deployed. Also confirm the tag still
 agrees with what you verified:
 
@@ -209,49 +219,17 @@ Step 3 catches an asset rewritten on its own. It does **not** catch someone who
 can also push to the registry and move the tag to match, and it says nothing
 about a change merged to `main` or to a release branch. **Read the deploy bullet in
 [`.github/AGENTS.md`](../.github/AGENTS.md#releases-and-image-publishing-351) before relying on
-any of this** — it is the canonical statement of what each step does and does not
+any of this**: it is the canonical statement of what each step does and does not
 prove, and of why each flag is required.
 
 The digest also appears at the bottom of the release notes, for humans.
 Deployment configuration itself lives in the separate deploy repo, not here.
 
-**Releases cut before this landed support neither step.** Their images were
-published before attestation existed, so step 1 404s and step 2 finds nothing to
-verify — the digest in the release notes is all there is, and it carries no
-proof of origin. This applies to `v0.0.1` only; every release from the next one
-on has both.
-
-### Verifying the cosign signature
-
-To avoid depending on one attestation feature whose availability can change,
-`ci.yml`'s `publish` job also signs the index digest with cosign v3 once the
-signing keys are configured, storing a Sigstore bundle as an OCI referrer beside
-the image with signed `commit` and `ref` annotations and no public transparency
-log upload. Promotion still checks only the GitHub build-provenance attestation
-today; replacing that promotion gate with cosign verification arrives in a later
-change once the signing keys and committed public keys are in place.
-
-To verify a signed image, use **cosign v3** (`v3.1.6` or a compatible v3 release)
-with the committed public key for its source branch,
-`.github/keys/cosign-main.pub` or `.github/keys/cosign-release.pub`:
-
-```bash
-# Requires a prior `docker login ghcr.io` and cosign v3.
-# Choose the key and ref by the release's source branch: use
-# .github/keys/cosign-main.pub and refs/heads/main for releases built from
-# main, or .github/keys/cosign-release.pub and refs/heads/release/vX.Y.x for
-# releases built from a hotfix release branch (see "Hotfix releases").
-cosign verify \
-  --key .github/keys/cosign-main.pub \
-  --insecure-ignore-tlog \
-  -a "commit=$COMMIT" \
-  -a "ref=refs/heads/main" \
-  "$REF"
-```
-
-`--insecure-ignore-tlog` is required because CI signs with an empty signing
-config and uploads nothing to the public transparency log; verification checks
-the signature against the committed public key and the registry only.
+**Releases cut before cosign signing existed cannot pass step 2.** Images published
+before the first signed `main` build (`0dbe578d`, #1570) carry no cosign signature,
+so `cosign verify` refuses them and the current promotion gate refuses any repair
+or re-promotion of those versions. (`v0.0.1` also predates `image.json`, so step 1
+404s on it as well.)
 
 ### Cosign signing keys: setup and rotation
 
@@ -261,7 +239,7 @@ separates `main` from the release branches, and the signed `ref` annotation
 names the particular branch (`refs/heads/main` or `refs/heads/release/vX.Y.x`).
 The signed `commit` annotation records `github.sha`, which equals the built
 commit on `push` and same-tip `workflow_dispatch`, and names the branch tip on
-a behind-tip dispatch (matching the build-provenance attestation). Each private
+a behind-tip dispatch (matching promotion's artifact check and commit check). Each private
 key lives only in its own GitHub Actions environment, never as a repository
 secret:
 
@@ -272,14 +250,15 @@ secret:
 
 Initial setup happens in two stages:
 
-**Stage 1 — Before the first push of the workflow change:** create both
+**Stage 1: Before the first push of the workflow change:** create both
 environments (`cosign-main` and `cosign-release`), empty, with their branch
 rules above. GitHub's documentation states that running a workflow that
 references a nonexistent environment creates that environment with no
-protection rules (without exempting skipped jobs). Do not populate the secrets
-yet; while `COSIGN_PRIVATE_KEY` is absent, CI skips signing with a warning.
+protection rules (without exempting skipped jobs). While `COSIGN_PRIVATE_KEY`
+is absent, CI skips signing with a warning and still records the digest, though
+promotion refuses unsigned images until `publish` is re-run with the key present.
 
-**Stage 2 — After the merge (run key generation locally outside the repository,
+**Stage 2: After the merge (run key generation locally outside the repository,
 with `umask 077`):**
 
 ```bash
@@ -301,8 +280,8 @@ an encrypted key without its passphrase:
    store, then delete both `.key` files from local disk. Never commit a `.key`
    file.
 4. Commit `cosign-main.pub` to `.github/keys/cosign-main.pub` and
-   `cosign-release.pub` to `.github/keys/cosign-release.pub`. The later
-   promotion-gate change cannot land until both public keys are committed.
+   `cosign-release.pub` to `.github/keys/cosign-release.pub`. Promotion reads
+   those public keys from the workflow's own ref checkout.
 5. Watch the next push to `main` in CI confirm `Sign the published image with
    cosign` succeeds, then verify **that run's** image (never an earlier image,
    so an older build is not mistaken for proof) with the `cosign verify`
@@ -368,9 +347,9 @@ same draft, promote and publish path as `main`. The steps below use
    refuses unless creation, force pushes and direct pushes are all
    restricted. `branches/<branch>`'s `protected` field is not enough, because
    any matching rule sets it. A `release/vX.Y.x` name that existed before the
-   rulesets is permanently untrusted as a `--source-ref`. Anyone with push
-   access could have run their own `ci.yml` on it and kept images attested to
-   that ref, and deleting the branch withdraws none of those attestations. So
+   rulesets is permanently untrusted as a cosign `ref`. Anyone with push
+   access could have run their own `ci.yml` on it and kept images signed for
+   that ref, and deleting the branch withdraws none of those signatures. So
    that minor line cannot be hotfixed through this flow; ship the fix from
    `main` instead. No `release/` ref existed when hotfix support was added.
 2. **Cut the branch from the release tag.** For a fix on top of `v0.1.5`, as a
@@ -425,13 +404,14 @@ same draft, promote and publish path as `main`. The steps below use
    "Release v0.1.6" PR whose base is `release/v0.1.x`. Merging it drafts
    `v0.1.6` at that branch's commit, promotes the image the branch's CI
    published, and publishes the release.
-6. **Verify the deploy against the branch ref.** In step 2 of
-   [Deploying](#deploying), pass `--source-ref refs/heads/release/v0.1.x`.
-   Derive it from the version you are deploying (`v0.1.6` belongs to
+6. **Verify the deploy against the release key and branch ref.** In step 2 of
+   [Deploying](#deploying), pass `--key .github/keys/cosign-release.pub` and
+   `-a "ref=refs/heads/release/v0.1.x"`.
+   Derive the ref from the version you are deploying (`v0.1.6` belongs to
    `release/v0.1.x`). Do not copy it from `image.json`, which is writable. The
-   release notes print the ref promotion verified, for humans. The deploy repo
-   (cluckwork-deploy) must accept that ref for a hotfix version; this repo does
-   not change it.
+   release notes print the key and ref promotion verified, for humans. The deploy
+   repo (cluckwork-deploy) must accept that key and ref for a hotfix version;
+   this repo does not change it.
 
 **When the Release workflow refuses a proposal.** It checks each release PR's
 proposed version before anyone merges it. On a hotfix line it refuses a
@@ -485,15 +465,24 @@ before it ships.
   **must itself be run from `main`** (the default branch in the *Run workflow*
   dropdown), or from the release branch for a hotfix commit, **before the next
   merge lands on that branch** (while the branch tip is still the release commit).
-  The sha you type names the commit to build, but a `workflow_dispatch` attestation
-  records the dispatched branch's ref and tip as its source commit, so an image
-  dispatched from any other branch or after a later commit has landed fails both
-  promotion and deploy verification.
+  The sha you type names the commit to build, but a `workflow_dispatch` cosign
+  signature records `github.sha` and `github.ref` (the dispatched branch's tip
+  and ref) in its `commit` and `ref` annotations, so an image dispatched from
+  any other branch or after a later commit has landed fails both promotion and
+  deploy verification.
+- **If `publish` ran while `COSIGN_PRIVATE_KEY` was absent**, CI recorded the
+  digest with a warning and no signature. Promotion refuses that unsigned image
+  until the key is stored and `publish` is re-run (use **Re-run all jobs**, or
+  **Re-run failed jobs** within the 1-day artifact window if `publish` failed).
 - **If the release commit's own CI run failed**, use **Re-run all jobs** on that
   run — it keeps the original `GITHUB_SHA` and `GITHUB_REF` even after later
   commits land on the branch (available for 30 days) and rebuilds the image at
   the release commit. **Re-run failed jobs** works for a failed `publish` job
   only within one day, while the `image` job's hand-off artifacts still exist.
+- **Known limit (pre-signing versions):** a version whose image was published
+  before cosign signing existed (before commit `0dbe578d`, #1570) carries no
+  cosign signature. The promotion gate refuses any repair or re-promotion of
+  such a version.
 - **Known limit — late repair with no re-runnable CI run:** once another commit has
   landed on that branch and no CI run for the release commit can be re-run (for
   example a `[skip ci]` commit that never created a run), there is **no supported
