@@ -646,6 +646,8 @@ test("release-please.yml keeps --paginate --slurp and cosign verification wiring
   assert.match(promoteScript, /gh api --paginate --slurp\s+"repos\/\$GITHUB_REPOSITORY\/actions\/artifacts\?name=\$artifact&per_page=100"/);
   assert.match(promoteScript, /node \.github\/scripts\/release-line\.mjs cosign-key "\$SOURCE_REF"/);
   assert.match(promoteScript, /sha256sum -c -/);
+  assert.match(promoteScript, /--trusted-root "\$trusted_root"/);
+  assert.match(promoteScript, /--use-signed-timestamps/);
   assert.match(promoteScript, /--insecure-ignore-tlog/);
   assert.match(promoteScript, /-a "commit=\$RELEASE_SHA"/);
   assert.match(promoteScript, /-a "ref=\$SOURCE_REF"/);

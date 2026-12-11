@@ -441,13 +441,24 @@ export function runPromoteStep(t, scenario = {}) {
   writeFileSync(logPath, "");
 
   let cwd = REPO_ROOT;
-  if (scenario.missingKey) {
+  if (scenario.missingKey || scenario.missingTrustedRoot) {
     cwd = join(dir, "checkout");
     mkdirSync(join(cwd, ".github", "scripts"), { recursive: true });
     copyFileSync(
       join(REPO_ROOT, ".github", "scripts", "release-line.mjs"),
       join(cwd, ".github", "scripts", "release-line.mjs"),
     );
+    if (!scenario.missingKey) {
+      mkdirSync(join(cwd, ".github", "keys"), { recursive: true });
+      copyFileSync(
+        join(REPO_ROOT, ".github", "keys", "cosign-main.pub"),
+        join(cwd, ".github", "keys", "cosign-main.pub"),
+      );
+      copyFileSync(
+        join(REPO_ROOT, ".github", "keys", "cosign-release.pub"),
+        join(cwd, ".github", "keys", "cosign-release.pub"),
+      );
+    }
   }
 
   const sourceRef = scenario.sourceRef ?? "refs/heads/main";
@@ -644,6 +655,9 @@ export function assertVerifyAndRetag(res, { sourceRef, tag, digest = VALID_DIGES
     "verify",
     "--key",
     expectedKey,
+    "--trusted-root",
+    ".github/keys/cosign-trusted-root.json",
+    "--use-signed-timestamps",
     "--insecure-ignore-tlog",
     "-a",
     `commit=${RELEASE_SHA}`,

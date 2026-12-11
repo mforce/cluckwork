@@ -31,7 +31,8 @@ name: CI scripts and guards
 # job permissions and gating, `release-line.test.mjs` pins `release-please.yml`'s
 # `promote` artifact-origin wiring, `promote-verify.test.mjs` pins
 # `release-please.yml`'s `promote` permissions, step structure, cosign
-# verification gate, public keys and cross-workflow cosign pin,
+# verification gate, public keys, trusted root and cross-workflow cosign pin,
+# `cosign-cutoff.test.mjs` tests the recovery cutoff checker,
 # `publish-sign.test.mjs` pins `ci.yml`'s `publish` cosign signing step,
 # environment and permissions, and `git_guard_test.py` loads the Hermes plugin
 # directly.
@@ -95,6 +96,8 @@ jobs:
         run: sudo locale-gen en_US.UTF-8
       - name: Run the promote cosign verification self-tests
         run: node --test .github/scripts/promote-verify.test.mjs
+      - name: Run the cosign cutoff checker self-tests
+        run: node --test .github/scripts/cosign-cutoff.test.mjs
       - name: Run the publish cosign signing self-tests
         run: node --test .github/scripts/publish-sign.test.mjs
       - name: Run the Aspire bundle fingerprint self-tests

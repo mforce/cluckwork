@@ -5,7 +5,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPublicKey, generateKeyPairSync } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, X509Certificate } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -647,16 +647,21 @@ test("release-please.yml refuses unknown SOURCE_REF and missing public key befor
     assert.equal(res.outputs, "", badRef);
   }
 
-  const missingKey = runPromoteStep(t, {
-    missingKey: true,
-    pages: [{ total_count: 1, artifacts: [realArt] }],
-    runs: { 48202066476: baseRun({ id: 48202066476 }) },
-  });
-  assert.notEqual(missingKey.status, 0);
-  assert.equal(missingKey.events.filter((e) => e.cmd === "curl").length, 0);
-  assert.equal(missingKey.events.filter((e) => e.cmd === "cosign-verify").length, 0);
-  assert.equal(missingKey.events.filter((e) => e.cmd === "docker").length, 0);
-  assert.equal(missingKey.outputs, "");
+  for (const [label, scenario] of [
+    ["missing public key", { missingKey: true }],
+    ["missing trusted root", { missingTrustedRoot: true }],
+  ]) {
+    const missing = runPromoteStep(t, {
+      ...scenario,
+      pages: [{ total_count: 1, artifacts: [realArt] }],
+      runs: { 48202066476: baseRun({ id: 48202066476 }) },
+    });
+    assert.notEqual(missing.status, 0, label);
+    assert.equal(missing.events.filter((e) => e.cmd === "curl").length, 0, label);
+    assert.equal(missing.events.filter((e) => e.cmd === "cosign-verify").length, 0, label);
+    assert.equal(missing.events.filter((e) => e.cmd === "docker").length, 0, label);
+    assert.equal(missing.outputs, "", label);
+  }
 });
 
 test("release-please.yml fails closed on cosign download error or SHA-256 mismatch before running cosign or retagging", (t) => {
@@ -703,7 +708,7 @@ test("Record the digest and publish the release renders valid cosign verify reci
     const joinedCmd = verifyLines.slice(1).join("\n").replace(/[ \t]*\\\n[ \t]*/g, " ");
     assert.equal(
       joinedCmd,
-      `cosign verify --key ${expectedKey} --insecure-ignore-tlog -a "commit=${RELEASE_SHA}" -a "ref=${sourceRef}" "ghcr.io/${REPO}@${ALT_DIGEST}"`,
+      `cosign verify --key ${expectedKey} --trusted-root .github/keys/cosign-trusted-root.json --use-signed-timestamps --insecure-ignore-tlog -a "commit=${RELEASE_SHA}" -a "ref=${sourceRef}" "ghcr.io/${REPO}@${ALT_DIGEST}"`,
     );
     assert.equal(res.imageJson?.reference, `ghcr.io/${REPO}@${ALT_DIGEST}`);
     assert.equal(res.imageJson?.commit, RELEASE_SHA);
@@ -818,10 +823,40 @@ test("committed cosign public keys are single PUBLIC KEY PEM blocks with distinc
   assert.deepEqual(sparsePaths, [
     ".github/keys/cosign-main.pub",
     ".github/keys/cosign-release.pub",
+    ".github/keys/cosign-trusted-root.json",
     ".github/scripts/release-line.mjs",
   ]);
   assert.equal(withMap.get("sparse-checkout-cone-mode"), "false");
   assert.equal(withMap.get("persist-credentials"), "false");
+});
+
+test("committed cosign-trusted-root.json holds only the single Sigstore TSA entry with its exact two pinned certificates", () => {
+  const raw = readFileSync(new URL("../keys/cosign-trusted-root.json", import.meta.url), "utf8");
+  const tr = JSON.parse(raw);
+  assert.deepEqual(Object.keys(tr).sort(), ["mediaType", "timestampAuthorities"], "trusted root must contain only mediaType and timestampAuthorities (no tlogs, CAs, or ctlogs)");
+  assert.equal(tr.mediaType, "application/vnd.dev.sigstore.trustedroot+json;version=0.1");
+  assert.ok(Array.isArray(tr.timestampAuthorities) && tr.timestampAuthorities.length === 1, "expected exactly 1 timestamp authority");
+
+  const tsa = tr.timestampAuthorities[0];
+  assert.equal(tsa.uri, "https://timestamp.sigstore.dev/api/v1/timestamp");
+  assert.deepEqual(tsa.validFor, { start: "2025-07-04T00:00:00Z" });
+  const certs = tsa.certChain?.certificates;
+  assert.ok(Array.isArray(certs) && certs.length === 2, "expected leaf and root certificates");
+
+  const expectedHashes = [
+    "85f927bc07ab62cac3b44356c10efc81b2c6883fda7ab9e6d870d9d13acd05b7",
+    "2aca8fea5d3ce48b01cc77076293c280e6c23ffe44034757ee7833ca9f45d633",
+  ];
+  const parsed = certs.map((entry, idx) => {
+    const der = Buffer.from(entry.rawBytes, "base64");
+    const hash = createHash("sha256").update(der).digest("hex");
+    assert.equal(hash, expectedHashes[idx], `TSA cert[${idx}] DER SHA-256 drifted`);
+    return new X509Certificate(der);
+  });
+  assert.equal(parsed[0].ca, false, "TSA cert[0] must be a non-CA leaf");
+  assert.equal(parsed[1].ca, true, "TSA cert[1] must be a CA root");
+  assert.equal(parsed[0].verify(parsed[1].publicKey), true, "TSA leaf must be signed by TSA root");
+  assert.equal(parsed[1].verify(parsed[1].publicKey), true, "TSA root must be self-signed");
 });
 
 test("extractStepMapping rejects malformed with: entries and block-scalar env: entries alongside a valid entry", () => {

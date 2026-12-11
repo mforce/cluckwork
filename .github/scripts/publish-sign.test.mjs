@@ -185,8 +185,10 @@ process.exit(1);
   if (process.env.LANG) stepEnv.LANG = process.env.LANG;
   if (process.env.LC_ALL) stepEnv.LC_ALL = process.env.LC_ALL;
   stepEnv.IMAGE = scenario.image ?? VALID_IMAGE;
+  const stepCwd = scenario.missingTrustedRoot ? join(dir, "empty-cwd") : REPO_ROOT;
+  if (scenario.missingTrustedRoot) mkdirSync(stepCwd);
   const res = spawnSync("bash", ["-c", script], {
-    cwd: REPO_ROOT,
+    cwd: stepCwd,
     encoding: "utf8",
     env: stepEnv,
   });
@@ -270,17 +272,36 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   const stepMaps = steps.map(extractStepTopLevelKeys);
 
   const names = stepMaps.map((m) => m.get("name") ?? "");
+  const resolveIdx = names.indexOf("Resolve and authorise the commit to publish");
+  const checkoutIdx = names.indexOf("Check out the cosign trusted root");
+  const downloadIdx = names.indexOf("Download the verified images");
   const publishIdx = names.indexOf("Publish the commit image");
   const signIdx = names.indexOf("Sign the published image with cosign");
   const recordIdx = names.indexOf("Record the published digest");
   const logoutIdx = names.indexOf("Log out of GHCR");
+  assert.ok(resolveIdx >= 0, "missing resolve step");
+  assert.ok(checkoutIdx >= 0, "missing trusted root checkout step");
+  assert.ok(downloadIdx >= 0, "missing download images step");
   assert.ok(publishIdx >= 0, "missing publish step");
   assert.ok(signIdx >= 0, "missing cosign sign step");
   assert.ok(recordIdx >= 0, "missing record digest step");
   assert.ok(logoutIdx >= 0, "missing GHCR logout step");
+  assert.ok(resolveIdx < checkoutIdx && checkoutIdx < downloadIdx, "trusted root checkout must run after resolve and before downloading images");
   assert.ok(publishIdx < signIdx, "sign step must run after publish step");
   assert.ok(signIdx < recordIdx, "sign step must run before digest artifact upload");
   assert.ok(recordIdx < logoutIdx, "logout step must run after digest artifact upload");
+  const checkoutSteps = stepMaps.filter((m) => (m.get("uses") ?? "").startsWith("actions/checkout@"));
+  assert.equal(checkoutSteps.length, 1, "expected exactly one actions/checkout step in publish");
+  assert.deepEqual([...stepMaps[checkoutIdx].keys()].sort(), ["name", "uses", "with"]);
+  assert.equal(stepMaps[checkoutIdx].get("uses"), "actions/checkout@v7");
+  assert.deepEqual(
+    extractStepMapping(steps[checkoutIdx], "with"),
+    new Map([
+      ["sparse-checkout", ".github/keys/cosign-trusted-root.json"],
+      ["sparse-checkout-cone-mode", "false"],
+      ["persist-credentials", "false"],
+    ]),
+  );
   assert.equal(
     stepMaps.filter((m) => (m.get("uses") ?? "").toLowerCase().startsWith("actions/attest-build-provenance")).length,
     0,
@@ -386,7 +407,7 @@ test("sign step skips with a visible warning and runs neither curl nor cosign wh
   }
 });
 
-test("sign step downloads pinned cosign, checks SHA-256, creates an empty signing config, signs by digest with commit and ref, and keeps key material off disk and logs", (t) => {
+test("sign step downloads pinned cosign, checks SHA-256, creates a TSA signing config, signs by digest with commit and ref, and keeps key material off disk and logs", (t) => {
   for (const [sourceRef, passwordOpt] of [
     ["refs/heads/main", undefined],
     ["refs/heads/release/v1.0.x", ""],
@@ -410,7 +431,14 @@ test("sign step downloads pinned cosign, checks SHA-256, creates an empty signin
     assert.equal(shaEvt.targetExists, true);
     assert.deepEqual(shaEvt.args, ["-c", "-"]);
 
-    assert.deepEqual(cfgEvt.args, ["signing-config", "create", "--out", res.signingConfigPath]);
+    assert.deepEqual(cfgEvt.args, [
+      "signing-config",
+      "create",
+      "--tsa=url=https://timestamp.sigstore.dev/api/v1/timestamp,api-version=1,start-time=2025-07-04T00:00:00Z,operator=sigstore.dev",
+      "--tsa-config=EXACT:1",
+      "--out",
+      res.signingConfigPath,
+    ]);
     assert.equal(signEvt.signingConfigMatches, true);
     assert.deepEqual(signEvt.args, [
       "sign",
@@ -418,6 +446,8 @@ test("sign step downloads pinned cosign, checks SHA-256, creates an empty signin
       "env://COSIGN_PRIVATE_KEY",
       "--signing-config",
       res.signingConfigPath,
+      "--trusted-root",
+      ".github/keys/cosign-trusted-root.json",
       "--yes",
       "-a",
       `commit=${VALID_SHA}`,
@@ -448,6 +478,7 @@ test("sign step fails closed before downloading or signing on malformed image, d
     ["feature branch ref", { sourceRef: "refs/heads/feat/x" }],
     ["non-numeric release ref", { sourceRef: "refs/heads/release/vfoo.bar.x" }],
     ["bare branch name without refs/heads/", { sourceRef: "main" }],
+    ["missing trusted root", { missingTrustedRoot: true }],
   ];
 
   for (const [label, scenario] of cases) {
