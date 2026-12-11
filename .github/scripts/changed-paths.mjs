@@ -37,7 +37,7 @@ import { pathToFileURL } from "node:url";
 // out that one file instead would leave nothing to notice when a second web test
 // starts reading a second specs path, so the whole directory is code.
 const DOCUMENTATION_PREFIXES = ["docs/", ".github/ISSUE_TEMPLATE/"];
-const DOCUMENTATION_FILES = new Set(["LICENSE", ".github/PULL_REQUEST_TEMPLATE.md"]);
+const DOCUMENTATION_FILES = new Set(["LICENSE", ".github/pull_request_template.md"]);
 
 // Only a ROOT `*.md` is documentation. `web/README.md` sits next to the code it
 // describes and nothing proves a change there cannot matter to the web job.
@@ -100,7 +100,7 @@ const NON_IMAGE_PREFIXES = [
   ".agents/",
   ".github/ISSUE_TEMPLATE/",
 ];
-const NON_IMAGE_FILES = new Set(["LICENSE", ".github/PULL_REQUEST_TEMPLATE.md"]);
+const NON_IMAGE_FILES = new Set(["LICENSE", ".github/pull_request_template.md"]);
 
 export function isNonImage(path) {
   if (typeof path !== "string" || path === "" || isSuspicious(path)) return false;

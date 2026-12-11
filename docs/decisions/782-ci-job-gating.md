@@ -107,7 +107,7 @@ reads it. `tests/` and `tools/` are non-image for the same reason. The closed
 non-image set is: `docs/`, `specs/`, `product-model/`, `graphify-out/`,
 `tests/`, `tools/`, `.githooks/`, `.claude/`, `.codex/`, `.pi/`, `.hermes/`,
 `.agents/`, `.github/ISSUE_TEMPLATE/`,
-`.github/PULL_REQUEST_TEMPLATE.md`, a root `*.md`, and `LICENSE`. Everything
+`.github/pull_request_template.md`, a root `*.md`, and `LICENSE`. Everything
 else is image-relevant, including `src/`, `web/`, the Dockerfile,
 `Directory.Build.props`, `Directory.Packages.props`, `Cluckwork.slnx`,
 `.editorconfig`, `.dockerignore`, `.github/workflows/ci.yml`, and any top-level
