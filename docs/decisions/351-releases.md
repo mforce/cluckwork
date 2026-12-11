@@ -979,25 +979,24 @@ happens in one step with no multi-release overlap period. Per the maintainer's
   public key files, and executes the extracted `promote` script through shared
   `promote-harness.mjs` against stubbed `curl`, `sha256sum`, `cosign`, `gh` and
   `docker`.
-- **Compromise recovery uses GitHub's release record.** Cosign signatures here
-  carry no timestamp and are not written to a transparency log, so after a
-  signing-key theft older releases are judged by GitHub's own release record
-  rather than by a signature log (maintainer, 2026-12-11). A release signed
-  with the stolen key stays trusted for deploy and rollback only when GitHub's
-  non-draft release record (`published_at`) and its single `image.json` asset
-  (`created_at`, `updated_at`, uploaded by `github-actions[bot]`) are all
-  earlier than an operator-chosen cutoff, the downloaded `image.json` matches
-  GitHub's asset SHA-256 digest and binds `.tag`, `.repository`, `.image` and
-  `.reference`, and the normal deploy recipe passes with the retired `.pub`.
-  This rests on GitHub's API integrity, the security of accounts that can write
-  releases, and choosing a cutoff earlier than both the key theft and any
-  compromise of a release-asset writer (anything before the cutoff is trusted,
-  binding `.tag` stops a renamed pre-cutoff release from passing, and condition
-  3 is kept for a single recipe rather than as evidence against the thief).
-  Releases from at or after the cutoff are refused for deploy and rollback, and
-  a production release from at or after the cutoff is unverified (with no
-  runbook instruction on how to handle it, per the maintainer's 2026-12-11
-  decision).
+- **Compromise recovery uses the deploy repo's reviewed retired-key list.**
+  Cosign signatures here carry no timestamp and are not written to a
+  transparency log, so after a signing-key theft a release signed with the
+  compromised key is unverified unless the deploy repo's reviewed retired-key
+  list names its digest (maintainer, 2026-12-11). That list is written and
+  reviewed in the deploy repo at rotation for releases approved before an
+  operator-chosen cutoff earlier than both the key theft and any compromise of
+  a credential that can write a release asset here or an approved row in the
+  deploy repo; anything approved before the cutoff is trusted, so a theft
+  earlier than believed lets an attacker's release pass. GitHub's release
+  record and `image.json` asset check (checking non-draft status,
+  `github-actions[bot]` uploader, pre-cutoff `published_at`/`created_at`/
+  `updated_at`, asset SHA-256, and `.tag`/`.repository`/`.image`/`.reference`
+  bindings) is documented in `docs/releasing.md` as an optional manual
+  cross-check resting on GitHub's API and release-writer account security,
+  while a signature made with a stolen key is not evidence after the theft. A
+  production release that is not on the list is unverified, with no runbook
+  instruction on how to handle it (maintainer, 2026-12-11).
 - **Known limits.**
   - Versions whose images were published before cosign signing existed (before
     commit `0dbe578d`, #1570) carry no cosign signature. The new promotion gate

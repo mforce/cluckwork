@@ -153,10 +153,11 @@ at a trusted commit (or pass explicit paths to `release-line.mjs` and the `.pub`
 file). For a release signed before a key rotation, pass the retired `.pub` kept in
 the deploy repo (planned rotation step 6 under
 [Cosign signing keys: setup and rotation](#cosign-signing-keys-setup-and-rotation));
-for a compromised key, the release must also pass the GitHub release-record
-cutoff check under **Compromise rotation** there. Using a retired key at the
-deploy gates depends on the deploy repo supporting it; check that repo's key
-documentation before relying on a deploy or rollback across a key change.
+for a compromised key, only releases whose digest is named on the deploy repo's
+reviewed retired-key list stay trusted (see **Compromise rotation** there).
+Using a retired key at the deploy gates depends on the deploy repo supporting
+it; check that repo's key documentation before relying on a deploy or rollback
+across a key change.
 
 Two steps, answering two different questions: *which* image, and whether it was
 signed by this repo's CI key:
@@ -368,50 +369,50 @@ offline secret store before deleting the `.key` file from local disk, commit
 the replacement `.pub` file (whether main or release) on `main` and **every
 existing `release/vX.Y.x` branch** as well as in the deploy repo (keeping the
 retired `.pub` in the deploy repo only as long as you still deploy or roll back
-to pre-cutoff releases signed with it), and rebuild any unpromoted commit
-signed with the compromised key. Cancel every queued or running **Release** run
-triggered before the key update landed (each run checks out its triggering
-commit and `cancel-in-progress: false` lets it finish under the old key). After
-the updates land, promote from a **Release** run triggered after the update (by
-push or by dispatch); those runs refuse any unpromoted image signed with the
-old key until it is re-published with the new key (a `publish` run that fails
-at signing between the two secret writes leaves its `:sha-<commit>` image
-unsigned with no `published-digest-<sha>` artifact and no signature, so
-promotion cannot use it and the deploy recipe refuses it; re-run `publish`
-within the 1-day `runtime-image-*` window or use **Re-run all jobs** once both
-secrets are stored to sign it).
+to releases listed on the deploy repo's reviewed retired-key list), and rebuild
+any unpromoted commit signed with the compromised key. Cancel every queued or
+running **Release** run triggered before the key update landed (each run checks
+out its triggering commit and `cancel-in-progress: false` lets it finish under
+the old key). After the updates land, promote from a **Release** run triggered
+after the update (by push or by dispatch); those runs refuse any unpromoted
+image signed with the old key until it is re-published with the new key (a
+`publish` run that fails at signing between the two secret writes leaves its
+`:sha-<commit>` image unsigned with no `published-digest-<sha>` artifact and no
+signature, so promotion cannot use it and the deploy recipe refuses it; re-run
+`publish` within the 1-day `runtime-image-*` window or use **Re-run all jobs**
+once both secrets are stored to sign it).
 
-After a signing-key theft, set a UTC cutoff time strictly before the theft. A
-release `vX.Y.Z` signed with the stolen key stays trusted for deploy and
-rollback only when **all three** conditions hold, checked in order from a
-workstation with a GitHub credential (`gh`) and GHCR read access (`docker login
-ghcr.io`, step 0 of [Deploying](#deploying)):
+After a compromise, a release signed with the compromised key is unverified
+unless the deploy repo's reviewed retired-key list names its digest; cosign
+signatures here carry no timestamp and nothing is uploaded to a public
+transparency log. That list is written and reviewed in the deploy repo at
+rotation and holds only releases approved before a UTC cutoff time that the
+maintainer sets, which must be earlier than the theft of the key and earlier
+than the compromise of any credential that can write a release asset in this
+repository or an approved row in the deploy repo. Anything approved before the
+cutoff is trusted, so a theft earlier than believed lets an attacker's release
+pass; check the deploy repo's key documentation for the rotation and list
+procedure. A production release that is not on the list is unverified.
 
-1. **GitHub's release record** (`gh api repos/mforce/cluckwork/releases/tags/vX.Y.Z`):
-   `tag_name` is `vX.Y.Z`; `draft` is `false`; `published_at` is earlier than
-   the cutoff; there is exactly one asset named `image.json`; its
-   `uploader.login` is `github-actions[bot]`; its `created_at` and `updated_at`
-   are both earlier than the cutoff; and its `digest` field is present
-   (`sha256:<64 hex>`).
-2. **The downloaded `image.json`**: its SHA-256 equals that asset `digest`
-   field; `.tag` is `vX.Y.Z`; `.repository` is `mforce/cluckwork`; `.image` is
-   `ghcr.io/mforce/cluckwork`; `.digest` is `sha256:<64 hex>`; and `.reference`
-   equals `.image + "@" + .digest`.
-3. **The normal deploy recipe** (steps 1 to 3 of [Deploying](#deploying))
-   passes against that `image.json` with the stolen key's retired `.pub`.
-
-The block below checks all three conditions in order and exits non-zero on the
-first failed condition, refusing any missing or `null` field. GitHub's REST API
-returns fixed-width 20-character UTC timestamps (`YYYY-MM-DDTHH:MM:SSZ`), so
-after `jq` validates that exact format and checks the calendar round-trip on
-`CUTOFF` and every API timestamp, string comparison (`<`) matches chronological
-order in UTC:
+**Optional cross-check (manual):** before adding a release `vX.Y.Z` to that
+list, the maintainer may run this optional check by hand on a workstation with
+a GitHub credential (`gh`). It checks (1) GitHub's release record (`tag_name`
+is `vX.Y.Z`, `draft` is `false`, `published_at` is earlier than the cutoff,
+there is exactly one asset named `image.json`, its `uploader.login` is
+`github-actions[bot]`, its `created_at` and `updated_at` are both earlier than
+the cutoff, and its `digest` field is present) and (2) the downloaded
+`image.json` (its SHA-256 equals that asset `digest`, `.tag` is `vX.Y.Z`,
+`.repository` is `mforce/cluckwork`, `.image` is `ghcr.io/mforce/cluckwork`,
+`.digest` is `sha256:<64 hex>`, and `.reference` equals
+`.image + "@" + .digest`). The block exits non-zero on the first failure and
+refuses any missing or `null` field. GitHub's REST API returns fixed-width
+20-character UTC timestamps (`YYYY-MM-DDTHH:MM:SSZ`), so after `jq` validates
+that exact format and checks the calendar round-trip on `CUTOFF` and every API
+timestamp, string comparison (`<`) matches chronological order in UTC:
 
 ```bash
 TAG="vX.Y.Z"
-CUTOFF="YYYY-MM-DDTHH:MM:SSZ"             # UTC time strictly before the theft
-SOURCE_REF="refs/heads/main"              # or refs/heads/release/vX.Y.x for a hotfix
-RETIRED_PUB="/path/to/retired-cosign.pub" # stolen key's retired .pub from the deploy repo
+CUTOFF="YYYY-MM-DDTHH:MM:SSZ" # UTC time strictly before the theft
 
 (
   set -euo pipefail
@@ -455,42 +456,16 @@ RETIRED_PUB="/path/to/retired-cosign.pub" # stolen key's retired .pub from the d
     and (.digest | type == "string" and test("^sha256:[0-9a-f]{64}$"))
     and .reference == (.image + "@" + .digest)
   ' "$TMP/image.json" >/dev/null
-
-  # 3. Run steps 1 to 3 of "Deploying" against the verified image.json with
-  #    the stolen key's retired .pub.
-  REF=$(jq -er .reference "$TMP/image.json")
-  DIGEST="${REF##*@}"
-  ASSET_COMMIT=$(jq -er '.commit | select(type == "string" and test("^[0-9a-f]{40}$"))' "$TMP/image.json")
-  COMMIT=$(gh api "repos/mforce/cluckwork/commits/$TAG" --jq .sha)
-  [ "$COMMIT" = "$ASSET_COMMIT" ]
-  VERIFY_OUT=$(cosign verify \
-    --key "$RETIRED_PUB" \
-    --insecure-ignore-tlog \
-    -a "commit=$COMMIT" \
-    -a "ref=$SOURCE_REF" \
-    "$REF")
-  printf '%s' "$VERIFY_OUT" | node .github/scripts/release-line.mjs \
-    verify-cosign-claims "$DIGEST" "$COMMIT" "$SOURCE_REF"
-  TAGGED=$(docker buildx imagetools inspect "ghcr.io/mforce/cluckwork:$TAG" \
-    --format '{{json .Manifest.Digest}}' | tr -d '"')
-  [ "$TAGGED" = "$DIGEST" ]
 )
 ```
 
-Releases from at or after the cutoff are refused for deploy and rollback.
-
-**What this rule rests on:** cosign signatures here carry no timestamp and
-nothing is uploaded to a public transparency log, so recovery relies on
-GitHub's own release record rather than a signature log. That proof is as good
-as GitHub's API and the security of the accounts that can write releases.
-Anything from before the cutoff is trusted, so a theft earlier than believed
-lets an attacker's release pass; the cutoff must be earlier than the theft of
-the key and earlier than the compromise of any credential that can write a
-release asset in this repository. Binding `tag_name` and `image.json`'s `.tag`
-stops an old pre-cutoff release from passing after being renamed to a newer
-version. After a theft, condition 3 is not evidence against the thief, because
-the thief can pass it; it stays so there is one deploy recipe. A production
-release from at or after the cutoff is unverified.
+A pass shows that GitHub recorded this non-draft release and this `image.json`
+before the cutoff, uploaded by `github-actions[bot]`, under this version
+(binding `tag_name` and `.tag` stops an old release renamed to a newer version
+from passing). It does not show anything about a theft earlier than the cutoff,
+and it rests on GitHub's API records and on the security of the accounts that
+can write releases. A signature made with a stolen key is not evidence after
+the theft.
 
 ## Hotfix releases
 
