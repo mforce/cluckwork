@@ -2,7 +2,19 @@
 // release-line.test.mjs and promote-verify.test.mjs.
 
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -82,34 +94,247 @@ export function loadPromoteJobStepScript(stepName) {
   return extractStepRunScript(matching[0]);
 }
 
-export function runWorkflowRefStep(workflowRef) {
-  const script = loadPromoteJobStepScript("Refuse a dispatch from an unsupported ref");
-  const res = spawnSync("bash", ["-c", script], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-    env: {
-      PATH: process.env.PATH ?? "/usr/bin:/bin",
-      WORKFLOW_REF: workflowRef,
-    },
-  });
-  return { status: res.status, stdout: res.stdout, stderr: res.stderr };
+function resolveHostTool(name) {
+  const dirs = (process.env.PATH ?? "/usr/bin:/bin").split(":").filter(Boolean);
+  for (const dir of dirs) {
+    const candidate = join(dir, name);
+    try {
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // continue searching PATH
+    }
+  }
+  assert.fail(`required host tool '${name}' not found on PATH`);
 }
 
-function installFailingGitStub(dir, binDir) {
-  const gitImpl = join(dir, "git-stub.mjs");
+const BASH = resolveHostTool("bash");
+
+function installAllowedHostTools(binDir, tools) {
+  for (const tool of tools) {
+    const target = tool === "node" ? process.execPath : resolveHostTool(tool);
+    symlinkSync(target, join(binDir, tool));
+  }
+}
+
+function installFailingToolStubs(dir, binDir, names) {
+  const impl = join(dir, "fail-tool-stub.mjs");
   writeFileSync(
-    gitImpl,
+    impl,
     `
 import { appendFileSync } from "node:fs";
-const args = process.argv.slice(2);
+const [cmd, ...args] = process.argv.slice(2);
 if (process.env.STUB_LOG) {
-  appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "git", args }) + "\\n");
+  appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd, args }) + "\\n");
 }
-process.stderr.write("unexpected git call: " + args.join(" ") + "\\n");
+process.stderr.write("unexpected " + cmd + " call: " + args.join(" ") + "\\n");
 process.exit(1);
 `,
   );
-  installStubWrappers(binDir, [["git", gitImpl]]);
+  for (const name of names) {
+    const wrapper = join(binDir, name);
+    writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${impl}" "${name}" "$@"\n`);
+    chmodSync(wrapper, 0o755);
+  }
+}
+
+function readStubEvents(logPath) {
+  return readFileSync(logPath, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+export function assertNoForbiddenToolCalls(events, { allowCurl = false } = {}) {
+  const forbidden = new Set(["git", "wget", "gh-unexpected"]);
+  if (!allowCurl) forbidden.add("curl");
+  const hits = events.filter((e) => forbidden.has(e.cmd));
+  assert.deepEqual(hits, [], `unexpected tool invocation(s): ${JSON.stringify(hits)}`);
+}
+
+export function runWorkflowRefStep(t, workflowRef) {
+  const dir = mkdtempSync(join(tmpdir(), "workflow-ref-step-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binDir = join(dir, "bin");
+  const logPath = join(dir, "log.ndjson");
+  mkdirSync(binDir);
+  writeFileSync(logPath, "");
+  installAllowedHostTools(binDir, ["node"]);
+  installFailingToolStubs(dir, binDir, ["git", "curl", "wget", "gh"]);
+
+  const script = loadPromoteJobStepScript("Refuse a dispatch from an unsupported ref");
+  const res = spawnSync(BASH, ["-c", script], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    env: {
+      PATH: binDir,
+      TMPDIR: dir,
+      STUB_LOG: logPath,
+      WORKFLOW_REF: workflowRef,
+    },
+  });
+  return { status: res.status, stdout: res.stdout, stderr: res.stderr, events: readStubEvents(logPath) };
+}
+
+export function runResolveStep(
+  t,
+  {
+    eventName = "push",
+    pushTag = "",
+    pushSha = "",
+    inputTag = "",
+    inputSha = "",
+    isDraft = true,
+    targetCommitish = RELEASE_SHA,
+  } = {},
+) {
+  const dir = mkdtempSync(join(tmpdir(), "resolve-step-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binDir = join(dir, "bin");
+  const githubOutput = join(dir, "github-output.txt");
+  const logPath = join(dir, "log.ndjson");
+  const statePath = join(dir, "state.json");
+  const ghImpl = join(dir, "gh-stub.mjs");
+  mkdirSync(binDir);
+  writeFileSync(githubOutput, "");
+  writeFileSync(logPath, "");
+  writeFileSync(statePath, JSON.stringify({ isDraft, targetCommitish }));
+
+  writeFileSync(
+    ghImpl,
+    `
+import { appendFileSync, readFileSync } from "node:fs";
+const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
+const log = (entry) => appendFileSync(process.env.STUB_LOG, JSON.stringify(entry) + "\\n");
+const args = process.argv.slice(2);
+if (
+  args.length === 7 &&
+  args[0] === "release" &&
+  args[1] === "view" &&
+  args[3] === "--json" &&
+  args[4] === "isDraft,targetCommitish" &&
+  args[5] === "--jq" &&
+  args[6] === "[.isDraft, .targetCommitish] | @tsv"
+) {
+  log({ cmd: "gh-release-view", tag: args[2] });
+  process.stdout.write(String(state.isDraft) + "\\t" + String(state.targetCommitish) + "\\n");
+  process.exit(0);
+}
+log({ cmd: "gh-unexpected", args });
+process.stderr.write("unexpected gh call: " + args.join(" ") + "\\n");
+process.exit(1);
+`,
+  );
+
+  installAllowedHostTools(binDir, ["cut", "grep"]);
+  installFailingToolStubs(dir, binDir, ["git", "curl", "wget"]);
+  installStubWrappers(binDir, [["gh", ghImpl]]);
+
+  const script = loadPromoteJobStepScript("Resolve the release to promote");
+  const res = spawnSync(BASH, ["-c", script], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    env: {
+      PATH: binDir,
+      TMPDIR: dir,
+      GITHUB_EVENT_NAME: eventName,
+      GH_TOKEN: "stub-token",
+      PUSH_TAG: pushTag,
+      PUSH_SHA: pushSha,
+      INPUT_TAG: inputTag,
+      INPUT_SHA: inputSha,
+      GITHUB_OUTPUT: githubOutput,
+      STUB_STATE: statePath,
+      STUB_LOG: logPath,
+    },
+  });
+  return {
+    status: res.status,
+    stdout: res.stdout,
+    stderr: res.stderr,
+    outputs: readFileSync(githubOutput, "utf8"),
+    events: readStubEvents(logPath),
+  };
+}
+
+export function runDeriveStep(t, { tag = "v1.2.0", releaseSha = RELEASE_SHA, responses = {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "derive-step-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const binDir = join(dir, "bin");
+  const githubOutput = join(dir, "github-output.txt");
+  const logPath = join(dir, "log.ndjson");
+  const statePath = join(dir, "state.json");
+  const ghImpl = join(dir, "gh-stub.mjs");
+  mkdirSync(binDir);
+  writeFileSync(githubOutput, "");
+  writeFileSync(logPath, "");
+  writeFileSync(statePath, JSON.stringify({ repo: REPO, releaseSha, responses }));
+
+  writeFileSync(
+    ghImpl,
+    `
+import { appendFileSync, readFileSync } from "node:fs";
+const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
+const log = (entry) => appendFileSync(process.env.STUB_LOG, JSON.stringify(entry) + "\\n");
+const args = process.argv.slice(2);
+const prefix = "repos/" + state.repo + "/";
+if (args.length === 4 && args[0] === "api" && args[1].startsWith(prefix) && args[2] === "--jq") {
+  const relPath = args[1].slice(prefix.length);
+  const jq = args[3];
+  const allowedCompare =
+    (relPath === "compare/main..." + state.releaseSha ||
+      new RegExp("^compare/release/v\\\\d+\\\\.\\\\d+\\\\.x\\\\.\\\\.\\\\." + state.releaseSha + "$").test(relPath)) &&
+    jq === ".status";
+  const allowedRules =
+    /^rules\\/branches\\/release\\/v\\d+\\.\\d+\\.x$/.test(relPath) && jq === '[.[].type] | join(",")';
+  if (allowedCompare || allowedRules) {
+    log({ cmd: "gh-api", path: relPath, jq });
+    const entry = state.responses[relPath];
+    if (entry === undefined) {
+      process.stderr.write("gh: Not Found (HTTP 404)\\n");
+      process.exit(1);
+    }
+    if (typeof entry === "object" && entry !== null && entry.error) {
+      process.stderr.write(entry.error + "\\n");
+      process.exit(entry.code ?? 1);
+    }
+    process.stdout.write(String(entry));
+    process.exit(0);
+  }
+}
+log({ cmd: "gh-unexpected", args });
+process.stderr.write("unexpected gh call: " + args.join(" ") + "\\n");
+process.exit(1);
+`,
+  );
+
+  installAllowedHostTools(binDir, ["node", "mktemp", "grep", "cat"]);
+  installFailingToolStubs(dir, binDir, ["git", "curl", "wget"]);
+  installStubWrappers(binDir, [["gh", ghImpl]]);
+
+  const script = loadPromoteJobStepScript("Derive the ref the image must have been built on");
+  const res = spawnSync(BASH, ["-c", script], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    env: {
+      PATH: binDir,
+      TMPDIR: dir,
+      GITHUB_REPOSITORY: REPO,
+      GH_TOKEN: "stub-token",
+      TAG: tag,
+      RELEASE_SHA: releaseSha,
+      GITHUB_OUTPUT: githubOutput,
+      STUB_STATE: statePath,
+      STUB_LOG: logPath,
+    },
+  });
+  return {
+    status: res.status,
+    stdout: res.stdout,
+    stderr: res.stderr,
+    outputs: readFileSync(githubOutput, "utf8"),
+    events: readStubEvents(logPath),
+  };
 }
 
 export function runRecordStep(t, { sourceRef, tag = "v1.2.0", releaseSha = RELEASE_SHA, digest = VALID_DIGEST } = {}) {
@@ -120,42 +345,51 @@ export function runRecordStep(t, { sourceRef, tag = "v1.2.0", releaseSha = RELEA
   const summaryPath = join(dir, "step-summary.md");
   const capturedNotes = join(dir, "captured-notes.md");
   const capturedAsset = join(dir, "captured-image.json");
+  const logPath = join(dir, "log.ndjson");
   const ghImpl = join(dir, "gh-stub.mjs");
   mkdirSync(binDir);
   mkdirSync(runnerTemp);
   writeFileSync(summaryPath, "");
+  writeFileSync(logPath, "");
 
   writeFileSync(
     ghImpl,
     `
-import { copyFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync } from "node:fs";
+const log = (entry) => appendFileSync(process.env.STUB_LOG, JSON.stringify(entry) + "\\n");
 const args = process.argv.slice(2);
 if (args[0] === "release" && args[1] === "view") {
+  log({ cmd: "gh-release-view", args });
   process.stdout.write("## Changelog\\n\\n- feat: sample change\\n");
   process.exit(0);
 }
 if (args[0] === "release" && args[1] === "upload") {
+  log({ cmd: "gh-release-upload", args });
   copyFileSync(args[3], process.env.CAPTURED_ASSET);
   process.exit(0);
 }
 if (args[0] === "release" && args[1] === "edit") {
+  log({ cmd: "gh-release-edit", args });
   const notesIdx = args.indexOf("--notes-file");
   if (notesIdx < 0 || !args[notesIdx + 1]) process.exit(1);
   copyFileSync(args[notesIdx + 1], process.env.CAPTURED_NOTES);
   process.exit(0);
 }
+log({ cmd: "gh-unexpected", args });
 process.stderr.write("unexpected gh call: " + args.join(" ") + "\\n");
 process.exit(1);
 `,
   );
+  installAllowedHostTools(binDir, ["node", "mktemp", "awk", "jq"]);
+  installFailingToolStubs(dir, binDir, ["git", "curl", "wget"]);
   installStubWrappers(binDir, [["gh", ghImpl]]);
-  installFailingGitStub(dir, binDir);
 
   const script = loadPromoteJobStepScript("Record the digest and publish the release");
   const recordEnv = {
-    ...process.env,
-    PATH: `${binDir}:${process.env.PATH}`,
+    PATH: binDir,
+    TMPDIR: dir,
     GITHUB_REPOSITORY: REPO,
+    GH_TOKEN: "stub-token",
     TAG: tag,
     RELEASE_SHA: releaseSha,
     DIGEST: digest,
@@ -164,9 +398,10 @@ process.exit(1);
     GITHUB_STEP_SUMMARY: summaryPath,
     CAPTURED_NOTES: capturedNotes,
     CAPTURED_ASSET: capturedAsset,
+    STUB_LOG: logPath,
   };
   recordEnv.IMAGE = `ghcr.io/${REPO}`;
-  const res = spawnSync("bash", ["-c", script], {
+  const res = spawnSync(BASH, ["-c", script], {
     cwd: REPO_ROOT,
     encoding: "utf8",
     env: recordEnv,
@@ -179,6 +414,7 @@ process.exit(1);
     notes: existsSync(capturedNotes) ? readFileSync(capturedNotes, "utf8") : "",
     imageJson: existsSync(capturedAsset) ? JSON.parse(readFileSync(capturedAsset, "utf8")) : null,
     summary: readFileSync(summaryPath, "utf8"),
+    events: readStubEvents(logPath),
   };
 }
 
@@ -267,6 +503,7 @@ if (args[0] === "api") {
     process.stdout.write(JSON.stringify(entry));
     process.exit(0);
   }
+  log({ cmd: "gh-unexpected", args });
   process.stderr.write("unexpected gh api call: " + args.join(" ") + "\\n");
   process.exit(1);
 }
@@ -281,6 +518,7 @@ if (args[0] === "run" && args[1] === "download") {
   process.exit(0);
 }
 
+log({ cmd: "gh-unexpected", args });
 process.stderr.write("unexpected gh call: " + args.join(" ") + "\\n");
 process.exit(1);
 `,
@@ -316,8 +554,11 @@ process.exit(0);
 `,
   );
 
+  const hostTools = ["node", "mktemp", "rm", "cat", "tr", "grep", "chmod", "seq"];
+  if (scenario.jqStdout === undefined) hostTools.push("jq");
+  installAllowedHostTools(binDir, hostTools);
   writeCosignDownloadStubs({ dir, binDir });
-  installFailingGitStub(dir, binDir);
+  installFailingToolStubs(dir, binDir, ["git", "wget"]);
   installStubWrappers(binDir, [
     ["gh", ghImpl],
     ["docker", dockerImpl],
@@ -333,13 +574,14 @@ process.exit(0);
   }
 
   const script = loadPromoteJobStepScript("Promote the commit image to the version tag");
-  const res = spawnSync("bash", ["-c", script], {
+  const res = spawnSync(BASH, ["-c", script], {
     cwd,
     encoding: "utf8",
     env: {
-      ...process.env,
-      PATH: `${binDir}:${process.env.PATH}`,
+      PATH: binDir,
+      TMPDIR: dir,
       GITHUB_REPOSITORY: REPO,
+      GH_TOKEN: "stub-token",
       TAG: scenario.tag ?? "v1.0.1",
       RELEASE_SHA,
       SOURCE_REF: sourceRef,
@@ -350,15 +592,11 @@ process.exit(0);
       STUB_LOG: logPath,
     },
   });
-  const events = readFileSync(logPath, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
   return {
     status: res.status,
     stdout: res.stdout,
     stderr: res.stderr,
-    events,
+    events: readStubEvents(logPath),
     outputs: readFileSync(githubOutput, "utf8"),
     cosignBinPath: join(runnerTemp, "cosign"),
     verifyOutPath: join(runnerTemp, "cosign-verify.json"),
@@ -366,6 +604,7 @@ process.exit(0);
 }
 
 export function assertVerifyAndRetag(res, { sourceRef, tag, digest = VALID_DIGEST }) {
+  assertNoForbiddenToolCalls(res.events, { allowCurl: true });
   const expectedKey =
     sourceRef === "refs/heads/main" ? ".github/keys/cosign-main.pub" : ".github/keys/cosign-release.pub";
   const curls = res.events.filter((e) => e.cmd === "curl");

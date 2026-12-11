@@ -12,24 +12,32 @@ import { fileURLToPath } from "node:url";
 
 import { checkWorkflowRef, cosignPublicKeyPath, verifyCosignPayloads } from "./release-line.mjs";
 import {
+  extractJobBlockScalar,
+  extractJobMapping,
+  extractJobPermissions,
+  extractJobTopLevelKeys,
   extractStepMapping,
   extractStepRunScript,
   extractSteps,
   extractStepTopLevelKeys,
   extractTriggerPathBlocks,
+  LITERAL_BLOCK_SCALAR,
   splitWorkflowJobs,
   stripShellComments,
 } from "./workflow-yaml.mjs";
 import { PINNED_COSIGN_SHA256, PINNED_COSIGN_VERSION } from "./cosign-test-stubs.mjs";
 import {
+  assertNoForbiddenToolCalls,
   assertVerifyAndRetag,
   baseArtifact,
   baseRun,
   OTHER_SHA,
   RELEASE_SHA,
   REPO,
+  runDeriveStep,
   runPromoteStep,
   runRecordStep,
+  runResolveStep,
   runWorkflowRefStep,
   VALID_DIGEST,
   validCosignPayload,
@@ -38,20 +46,83 @@ import {
 const CLI = fileURLToPath(new URL("./release-line.mjs", import.meta.url));
 const OTHER_DIGEST = `sha256:${"b".repeat(64)}`;
 const ALT_DIGEST = `sha256:${"c".repeat(64)}`;
-const LITERAL_BLOCK_SCALAR = /^\|(?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+const PUBLIC_KEY_PEM = /^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END PUBLIC KEY-----$/;
+
+const EXPECTED_PROMOTE_IF = [
+  "always() && (",
+  "  needs.release-please.outputs.release_created == 'true'",
+  "  || github.event_name == 'workflow_dispatch'",
+  ")",
+].join("\n");
 
 const EXPECTED_PROMOTE_STEPS = [
-  { name: "Log in to GHCR", keys: ["env", "name", "run"], runKind: "single" },
-  { name: "Resolve the release to promote", keys: ["env", "id", "name", "run"], runKind: "literal" },
+  {
+    name: "Log in to GHCR",
+    keys: ["env", "name", "run"],
+    runKind: "single",
+    env: new Map([["GHCR_TOKEN", "${{ secrets.GITHUB_TOKEN }}"]]),
+  },
+  {
+    name: "Resolve the release to promote",
+    id: "target",
+    keys: ["env", "id", "name", "run"],
+    runKind: "literal",
+    env: new Map([
+      ["GH_TOKEN", "${{ github.token }}"],
+      ["PUSH_TAG", "${{ needs.release-please.outputs.tag_name }}"],
+      ["PUSH_SHA", "${{ needs.release-please.outputs.sha }}"],
+      ["INPUT_TAG", "${{ inputs.tag }}"],
+      ["INPUT_SHA", "${{ inputs.sha }}"],
+    ]),
+  },
   {
     name: "Check out the release-line decisions and cosign public keys",
     keys: ["name", "uses", "with"],
     uses: "actions/checkout@v7",
   },
-  { name: "Refuse a dispatch from an unsupported ref", keys: ["env", "name", "run"], runKind: "literal" },
-  { name: "Derive the ref the image must have been built on", keys: ["env", "id", "name", "run"], runKind: "literal" },
-  { name: "Promote the commit image to the version tag", keys: ["env", "id", "name", "run"], runKind: "literal" },
-  { name: "Record the digest and publish the release", keys: ["env", "name", "run"], runKind: "literal" },
+  {
+    name: "Refuse a dispatch from an unsupported ref",
+    keys: ["env", "name", "run"],
+    runKind: "literal",
+    env: new Map([["WORKFLOW_REF", "${{ github.ref }}"]]),
+  },
+  {
+    name: "Derive the ref the image must have been built on",
+    id: "source",
+    keys: ["env", "id", "name", "run"],
+    runKind: "literal",
+    env: new Map([
+      ["GH_TOKEN", "${{ github.token }}"],
+      ["TAG", "${{ steps.target.outputs.tag }}"],
+      ["RELEASE_SHA", "${{ steps.target.outputs.sha }}"],
+    ]),
+  },
+  {
+    name: "Promote the commit image to the version tag",
+    id: "promote",
+    keys: ["env", "id", "name", "run"],
+    runKind: "literal",
+    env: new Map([
+      ["GH_TOKEN", "${{ github.token }}"],
+      ["TAG", "${{ steps.target.outputs.tag }}"],
+      ["RELEASE_SHA", "${{ steps.target.outputs.sha }}"],
+      ["SOURCE_REF", "${{ steps.source.outputs.ref }}"],
+      ["REPO_ID", "${{ github.repository_id }}"],
+    ]),
+  },
+  {
+    name: "Record the digest and publish the release",
+    keys: ["env", "name", "run"],
+    runKind: "literal",
+    env: new Map([
+      ["GH_TOKEN", "${{ github.token }}"],
+      ["TAG", "${{ steps.target.outputs.tag }}"],
+      ["RELEASE_SHA", "${{ steps.target.outputs.sha }}"],
+      ["IMAGE", "${{ steps.promote.outputs.image }}"],
+      ["DIGEST", "${{ steps.promote.outputs.digest }}"],
+      ["SOURCE_REF", "${{ steps.source.outputs.ref }}"],
+    ]),
+  },
   { name: "Log out of GHCR", keys: ["if", "name", "run"], ifExpr: "always()", runKind: "single" },
 ];
 
@@ -61,22 +132,20 @@ function runCli(args, stdin = "") {
 
 function parsePublicKeyPem(pem, label) {
   const trimmed = pem.trim();
-  assert.match(
-    trimmed,
-    /^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END PUBLIC KEY-----$/,
-    `${label} must be a single PUBLIC KEY PEM block`,
-  );
-  assert.equal((trimmed.match(/-----BEGIN /g) ?? []).length, 1, `${label} must contain exactly one PEM block`);
-  const key = createPublicKey(trimmed);
-  assert.equal(key.type, "public");
-  return key.export({ type: "spki", format: "der" });
+  assert.ok(PUBLIC_KEY_PEM.test(trimmed), `${label} is not a single PUBLIC KEY PEM block`);
+  try {
+    return createPublicKey(trimmed).export({ type: "spki", format: "der" });
+  } catch {
+    assert.fail(`${label} is not a valid SPKI public key`);
+  }
 }
 
-test("checkWorkflowRef and the extracted workflow-ref step admit main and release/vX.Y.x only", () => {
+test("checkWorkflowRef and the extracted workflow-ref step admit main and release/vX.Y.x only", (t) => {
   for (const good of ["refs/heads/main", "refs/heads/release/v1.2.x"]) {
     assert.equal(checkWorkflowRef(good), null, good);
-    const res = runWorkflowRefStep(good);
+    const res = runWorkflowRefStep(t, good);
     assert.equal(res.status, 0, `${good}: ${res.stderr}`);
+    assertNoForbiddenToolCalls(res.events);
   }
 
   for (const bad of [
@@ -94,17 +163,33 @@ test("checkWorkflowRef and the extracted workflow-ref step admit main and releas
     assert.match(err.error, /release\/vX\.Y\.x/);
     assert.match(err.error, /docs\/releasing\.md#when-a-release-goes-wrong/);
 
-    const res = runWorkflowRefStep(bad);
+    const res = runWorkflowRefStep(t, bad);
     assert.notEqual(res.status, 0, bad);
     assert.equal(res.stdout, "", bad);
     assert.match(res.stderr, /^::error::/, bad);
+    assertNoForbiddenToolCalls(res.events);
   }
 });
 
-test("release-please.yml promote keeps an exact step table, adjacent ref refusal, literal run blocks, and exact env wiring", () => {
+test("release-please.yml promote pins job keys, if, env, permissions, step table, ids, run kinds, and all step env maps", () => {
   const rpRaw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
   const { rawJobs } = splitWorkflowJobs(rpRaw, { minJobs: 3, label: "release-please.yml" });
-  const steps = extractSteps(rawJobs.get("promote"), { preserveBlank: true });
+  const promoteLines = rawJobs.get("promote");
+
+  const jobKeys = extractJobTopLevelKeys(promoteLines);
+  assert.deepEqual(
+    [...jobKeys.keys()].sort(),
+    ["env", "if", "name", "needs", "permissions", "runs-on", "steps", "timeout-minutes"],
+    "promote job top-level keys drifted",
+  );
+  assert.equal(jobKeys.get("needs"), "release-please");
+  assert.equal(jobKeys.get("runs-on"), "ubuntu-26.04");
+  assert.equal(jobKeys.get("timeout-minutes"), "50");
+  assert.equal(extractJobBlockScalar(promoteLines, "if"), EXPECTED_PROMOTE_IF);
+  assert.deepEqual(extractJobMapping(promoteLines, "env"), new Map([["GH_REPO", "${{ github.repository }}"]]));
+  assert.deepEqual(extractJobPermissions(promoteLines), ["actions:read", "contents:write", "packages:write"]);
+
+  const steps = extractSteps(promoteLines, { preserveBlank: true });
   const maps = steps.map(extractStepTopLevelKeys);
 
   assert.equal(
@@ -118,6 +203,11 @@ test("release-please.yml promote keeps an exact step table, adjacent ref refusal
     const actual = maps[i];
     assert.equal(actual.get("name"), expected.name, `promote step[${i}] name drifted`);
     assert.deepEqual([...actual.keys()].sort(), expected.keys, `promote step '${expected.name}' top-level keys drifted`);
+    if (expected.id !== undefined) {
+      assert.equal(actual.get("id"), expected.id, `promote step '${expected.name}' id drifted`);
+    } else {
+      assert.equal(actual.has("id"), false, `promote step '${expected.name}' must not declare id:`);
+    }
     if (expected.uses !== undefined) {
       assert.equal(actual.get("uses"), expected.uses, `promote step '${expected.name}' uses drifted`);
     } else {
@@ -125,6 +215,13 @@ test("release-please.yml promote keeps an exact step table, adjacent ref refusal
     }
     if (expected.ifExpr !== undefined) {
       assert.equal(actual.get("if"), expected.ifExpr, `promote step '${expected.name}' if drifted`);
+    }
+    if (expected.env !== undefined) {
+      assert.deepEqual(
+        extractStepMapping(steps[i], "env"),
+        expected.env,
+        `promote step '${expected.name}' env wiring drifted`,
+      );
     }
     if (expected.runKind === "literal") {
       const runVal = actual.get("run") ?? "";
@@ -151,35 +248,115 @@ test("release-please.yml promote keeps an exact step table, adjacent ref refusal
   const names = maps.map((m) => m.get("name") ?? "");
   const checkoutIdx = names.indexOf("Check out the release-line decisions and cosign public keys");
   const refGuardIdx = names.indexOf("Refuse a dispatch from an unsupported ref");
-  const promoteIdx = names.indexOf("Promote the commit image to the version tag");
-  const recordIdx = names.indexOf("Record the digest and publish the release");
   assert.equal(refGuardIdx, checkoutIdx + 1, "workflow-ref refusal must run immediately after checkout");
+});
 
+test("Resolve the release to promote handles push, commit-draft dispatch, and branch-draft explicit-SHA dispatch without forbidden tools", (t) => {
+  const pushRes = runResolveStep(t, {
+    eventName: "push",
+    pushTag: "v1.2.0",
+    pushSha: RELEASE_SHA,
+    isDraft: true,
+    targetCommitish: RELEASE_SHA,
+  });
+  assert.equal(pushRes.status, 0, pushRes.stderr);
+  assert.equal(pushRes.outputs, `tag=v1.2.0\nsha=${RELEASE_SHA}\n`);
+  assert.deepEqual(pushRes.events, [{ cmd: "gh-release-view", tag: "v1.2.0" }]);
+  assertNoForbiddenToolCalls(pushRes.events);
+
+  const dispatchRes = runResolveStep(t, {
+    eventName: "workflow_dispatch",
+    inputTag: "v1.2.0",
+    inputSha: "",
+    isDraft: true,
+    targetCommitish: RELEASE_SHA,
+  });
+  assert.equal(dispatchRes.status, 0, dispatchRes.stderr);
+  assert.equal(dispatchRes.outputs, `tag=v1.2.0\nsha=${RELEASE_SHA}\n`);
+  assertNoForbiddenToolCalls(dispatchRes.events);
+
+  const branchDraftRes = runResolveStep(t, {
+    eventName: "workflow_dispatch",
+    inputTag: "v1.2.0",
+    inputSha: RELEASE_SHA,
+    isDraft: true,
+    targetCommitish: "main",
+  });
+  assert.equal(branchDraftRes.status, 0, branchDraftRes.stderr);
+  assert.equal(branchDraftRes.outputs, `tag=v1.2.0\nsha=${RELEASE_SHA}\n`);
+  assert.match(branchDraftRes.stdout, /::warning::.*cannot be cross-checked against the draft/);
+  assertNoForbiddenToolCalls(branchDraftRes.events);
+
+  const missingShaRes = runResolveStep(t, {
+    eventName: "workflow_dispatch",
+    inputTag: "v1.2.0",
+    inputSha: "",
+    isDraft: true,
+    targetCommitish: "main",
+  });
+  assert.notEqual(missingShaRes.status, 0);
+  assert.equal(missingShaRes.outputs, "");
+  assertNoForbiddenToolCalls(missingShaRes.events);
+
+  const publishedRes = runResolveStep(t, {
+    eventName: "workflow_dispatch",
+    inputTag: "v1.2.0",
+    inputSha: RELEASE_SHA,
+    isDraft: false,
+    targetCommitish: RELEASE_SHA,
+  });
+  assert.notEqual(publishedRes.status, 0);
+  assert.equal(publishedRes.outputs, "");
+  assertNoForbiddenToolCalls(publishedRes.events);
+});
+
+test("Derive the ref the image must have been built on outputs main and release-line refs without forbidden tools", (t) => {
+  const mainRes = runDeriveStep(t, {
+    tag: "v1.2.0",
+    releaseSha: RELEASE_SHA,
+    responses: {
+      [`compare/main...${RELEASE_SHA}`]: "identical",
+    },
+  });
+  assert.equal(mainRes.status, 0, mainRes.stderr);
+  assert.equal(mainRes.outputs, "ref=refs/heads/main\n");
   assert.deepEqual(
-    extractStepMapping(steps[refGuardIdx], "env"),
-    new Map([["WORKFLOW_REF", "${{ github.ref }}"]]),
+    mainRes.events.map((e) => e.path),
+    [`compare/main...${RELEASE_SHA}`],
   );
+  assertNoForbiddenToolCalls(mainRes.events);
+
+  const lineRes = runDeriveStep(t, {
+    tag: "v1.2.1",
+    releaseSha: RELEASE_SHA,
+    responses: {
+      [`compare/main...${RELEASE_SHA}`]: "diverged",
+      [`compare/release/v1.2.x...${RELEASE_SHA}`]: "identical",
+      "rules/branches/release/v1.2.x": "creation,non_fast_forward,pull_request",
+    },
+  });
+  assert.equal(lineRes.status, 0, lineRes.stderr);
+  assert.equal(lineRes.outputs, "ref=refs/heads/release/v1.2.x\n");
   assert.deepEqual(
-    extractStepMapping(steps[promoteIdx], "env"),
-    new Map([
-      ["GH_TOKEN", "${{ github.token }}"],
-      ["TAG", "${{ steps.target.outputs.tag }}"],
-      ["RELEASE_SHA", "${{ steps.target.outputs.sha }}"],
-      ["SOURCE_REF", "${{ steps.source.outputs.ref }}"],
-      ["REPO_ID", "${{ github.repository_id }}"],
-    ]),
+    lineRes.events.map((e) => e.path),
+    [
+      `compare/main...${RELEASE_SHA}`,
+      `compare/release/v1.2.x...${RELEASE_SHA}`,
+      "rules/branches/release/v1.2.x",
+    ],
   );
-  assert.deepEqual(
-    extractStepMapping(steps[recordIdx], "env"),
-    new Map([
-      ["GH_TOKEN", "${{ github.token }}"],
-      ["TAG", "${{ steps.target.outputs.tag }}"],
-      ["RELEASE_SHA", "${{ steps.target.outputs.sha }}"],
-      ["IMAGE", "${{ steps.promote.outputs.image }}"],
-      ["DIGEST", "${{ steps.promote.outputs.digest }}"],
-      ["SOURCE_REF", "${{ steps.source.outputs.ref }}"],
-    ]),
-  );
+  assertNoForbiddenToolCalls(lineRes.events);
+
+  const apiErrRes = runDeriveStep(t, {
+    tag: "v1.2.0",
+    releaseSha: RELEASE_SHA,
+    responses: {
+      [`compare/main...${RELEASE_SHA}`]: { error: "gh: API rate limit exceeded (HTTP 403)", code: 1 },
+    },
+  });
+  assert.notEqual(apiErrRes.status, 0);
+  assert.equal(apiErrRes.outputs, "");
+  assertNoForbiddenToolCalls(apiErrRes.events);
 });
 
 test("cosignPublicKeyPath maps main and release/vX.Y.x refs to their committed keys and rejects everything else", () => {
@@ -447,6 +624,7 @@ test("Record the digest and publish the release renders valid cosign verify reci
   ]) {
     const res = runRecordStep(t, { sourceRef, tag, releaseSha: RELEASE_SHA, digest: ALT_DIGEST });
     assert.equal(res.status, 0, `${sourceRef}: ${res.stderr}`);
+    assertNoForbiddenToolCalls(res.events);
     assert.doesNotMatch(res.notes, /gh attestation verify/, sourceRef);
 
     const blocks = [...res.notes.matchAll(/```\n([\s\S]*?)\n```/g)].map((m) => m[1]);
@@ -512,12 +690,41 @@ test("committed cosign public keys are single PUBLIC KEY PEM blocks with distinc
   const privatePem = privateKey.export({ type: "pkcs8", format: "pem" });
   const sec1PrivatePem = privateKey.export({ type: "sec1", format: "pem" });
   const publicPem = publicKey.export({ type: "spki", format: "pem" });
-  assert.throws(() => parsePublicKeyPem(privatePem, "in-memory pkcs8"), /single PUBLIC KEY PEM block/);
-  assert.throws(() => parsePublicKeyPem(sec1PrivatePem, "in-memory sec1"), /single PUBLIC KEY PEM block/);
+  assert.throws(() => parsePublicKeyPem(privatePem, "in-memory pkcs8"), /is not a single PUBLIC KEY PEM block/);
+  assert.throws(() => parsePublicKeyPem(sec1PrivatePem, "in-memory sec1"), /is not a single PUBLIC KEY PEM block/);
   assert.throws(
     () => parsePublicKeyPem(`${publicPem}\n${publicPem}`, "concatenated public PEMs"),
-    /single PUBLIC KEY PEM block|exactly one PEM block/,
+    /is not a single PUBLIC KEY PEM block/,
   );
+
+  // Rejected input text must never appear in the thrown AssertionError or its actual field.
+  const marker = "harmless-marker-must-not-appear-in-error";
+  const base64Marker = Buffer.from(marker).toString("base64");
+  for (const [label, badInput, needle, expectedMsg] of [
+    [
+      "marker in non-public PEM",
+      `-----BEGIN PRIVATE KEY-----\n${marker}\n-----END PRIVATE KEY-----`,
+      marker,
+      /is not a single PUBLIC KEY PEM block/,
+    ],
+    [
+      "marker in malformed SPKI body",
+      `-----BEGIN PUBLIC KEY-----\n${base64Marker}\n-----END PUBLIC KEY-----`,
+      base64Marker,
+      /is not a valid SPKI public key/,
+    ],
+  ]) {
+    let caught = null;
+    try {
+      parsePublicKeyPem(badInput, label);
+    } catch (err) {
+      caught = err;
+    }
+    assert.ok(caught, `${label}: expected rejection`);
+    assert.match(caught.message, expectedMsg, label);
+    assert.equal(String(caught).includes(needle), false, `${label}: error string leaked input`);
+    assert.equal(String(caught.actual ?? "").includes(needle), false, `${label}: actual field leaked input`);
+  }
 
   const rpRaw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
   const { rawJobs } = splitWorkflowJobs(rpRaw, { minJobs: 3, label: "release-please.yml" });
@@ -552,42 +759,60 @@ test("committed cosign public keys are single PUBLIC KEY PEM blocks with distinc
   assert.equal(withMap.get("persist-credentials"), "false");
 });
 
-test("extractStepMapping rejects quoted, spaced, folded, duplicate, tabbed, and flow-mapping with: entries alongside a valid entry", () => {
-  const base = ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          persist-credentials: false"];
-  const badSteps = [
-    ["quoted ref key", [...base, '          "ref": main'], /unreadable with: entry/],
-    ["single-quoted ref key", [...base, "          'ref': main"], /unreadable with: entry/],
-    ["space before colon", [...base, "          ref : main"], /unreadable with: entry/],
-    ["folded block scalar", [...base, "          sparse-checkout: >", "            .github/scripts/release-line.mjs"], /folded block scalar/],
-    ["folded strip scalar", [...base, "          sparse-checkout: >-", "            .github/scripts/release-line.mjs"], /folded block scalar/],
-    ["duplicate key", [...base, "          persist-credentials: true"], /duplicate with\.persist-credentials/],
-    ["tab indent", [...base, "\t\tsparse-checkout-cone-mode: false"], /tab indentation/],
-    ["merge key", [...base, "          <<: *defaults"], /unreadable with: entry/],
-    ["flow mapping", [...base, "          sparse-checkout: { a: b }"], /unsupported YAML form/],
+test("extractStepMapping rejects malformed with: entries and block-scalar env: entries alongside a valid entry", () => {
+  const withBase = ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          persist-credentials: false"];
+  const badWithSteps = [
+    ["quoted ref key", [...withBase, '          "ref": main'], /unreadable with: entry/],
+    ["single-quoted ref key", [...withBase, "          'ref': main"], /unreadable with: entry/],
+    ["space before colon", [...withBase, "          ref : main"], /unreadable with: entry/],
+    ["folded block scalar", [...withBase, "          sparse-checkout: >", "            .github/scripts/release-line.mjs"], /folded block scalar/],
+    ["folded strip scalar", [...withBase, "          sparse-checkout: >-", "            .github/scripts/release-line.mjs"], /folded block scalar/],
+    ["duplicate key", [...withBase, "          persist-credentials: true"], /duplicate with\.persist-credentials/],
+    ["tab indent", [...withBase, "\t\tsparse-checkout-cone-mode: false"], /tab indentation/],
+    ["merge key", [...withBase, "          <<: *defaults"], /unreadable with: entry/],
+    ["flow mapping", [...withBase, "          sparse-checkout: { a: b }"], /unsupported YAML form/],
   ];
-  for (const [label, lines, pattern] of badSteps) {
+  for (const [label, lines, pattern] of badWithSteps) {
     assert.throws(() => extractStepMapping(lines, "with"), pattern, label);
+  }
+
+  const envBase = ["      - name: Record", "        env:", "          TAG: v1.2.0"];
+  const badEnvSteps = [
+    ["literal block in env", [...envBase, "          SOURCE_REF: |", "            refs/heads/main"], /block scalar not allowed for env\.SOURCE_REF/],
+    ["literal strip block in env", [...envBase, "          SOURCE_REF: |-", "            refs/heads/main"], /block scalar not allowed for env\.SOURCE_REF/],
+    ["folded block in env", [...envBase, "          SOURCE_REF: >", "            refs/heads/main"], /folded block scalar not allowed for env\.SOURCE_REF/],
+  ];
+  for (const [label, lines, pattern] of badEnvSteps) {
+    assert.throws(() => extractStepMapping(lines, "env"), pattern, label);
   }
 });
 
-test("stripShellComments strips leading and inline comments while preserving quoted, escaped, and parameter-expansion hashes", () => {
+test("stripShellComments strips comments while preserving single/double quotes (including multiline), escapes, and word-internal hashes", () => {
   const input = [
     "# leading comment",
     "  # indented comment",
-    "echo '# single-quoted hash' # trailing comment",
-    'echo "double-quoted # hash" # another comment',
+    "echo 'a # single-quoted' # trailing comment",
+    'echo "a # double-quoted" # another comment',
     'echo "escaped \\" # still inside double quotes"',
-    'printf "%s" "${digest#sha256:}" "${SOURCE_REF#refs/heads/}"',
-    "echo foo#bar baz\\#qux",
+    "echo \\' # comment after escaped single quote",
+    'printf "%s %s" foo#bar "${digest#sha256:}"',
+    "echo 'single line 1",
+    "# still single-quoted' # after single quote",
+    'echo "double line 1',
+    '# still double-quoted" # after double quote',
   ].join("\n");
   const expected = [
     "",
     "",
-    "echo '# single-quoted hash'",
-    'echo "double-quoted # hash"',
+    "echo 'a # single-quoted'",
+    'echo "a # double-quoted"',
     'echo "escaped \\" # still inside double quotes"',
-    'printf "%s" "${digest#sha256:}" "${SOURCE_REF#refs/heads/}"',
-    "echo foo#bar baz\\#qux",
+    "echo \\'",
+    'printf "%s %s" foo#bar "${digest#sha256:}"',
+    "echo 'single line 1",
+    "# still single-quoted'",
+    'echo "double line 1',
+    '# still double-quoted"',
   ].join("\n");
   assert.equal(stripShellComments(input), expected);
 });

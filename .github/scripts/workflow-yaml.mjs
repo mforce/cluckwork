@@ -4,6 +4,10 @@
 
 import assert from "node:assert/strict";
 
+export const LITERAL_BLOCK_SCALAR = /^\|(?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+const BLOCK_SCALAR_OPENER = /^[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+const NESTED_BLOCK_OPENER = /:[ \t]*[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+
 export function stripYamlComment(line) {
   let quote = null;
   for (let i = 0; i < line.length; i++) {
@@ -117,8 +121,6 @@ export function extractStepRunScript(stepLines) {
 export function extractStepTopLevelKeys(stepLines) {
   assert.ok(Array.isArray(stepLines) && stepLines.length >= 1, "step is empty");
   const keys = new Map();
-  const blockScalarOpener = /^[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
-  const nestedBlockOpener = /:[ \t]*[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
 
   const first = stripYamlComment(stepLines[0]);
   const firstMatch = /^      - ([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(first);
@@ -126,7 +128,7 @@ export function extractStepTopLevelKeys(stepLines) {
   const firstVal = (firstMatch[2] ?? "").trim();
   keys.set(firstMatch[1], firstVal);
   let currentKey = firstMatch[1];
-  let inBlockScalar = blockScalarOpener.test(firstVal);
+  let inBlockScalar = BLOCK_SCALAR_OPENER.test(firstVal);
   let blockIndent = 8;
 
   for (let i = 1; i < stepLines.length; i++) {
@@ -147,7 +149,7 @@ export function extractStepTopLevelKeys(stepLines) {
 
     if (sLead > 8) {
       assert.notEqual(currentKey, "uses", `unexpected continuation line under uses: ${rawLine}`);
-      if (nestedBlockOpener.test(stripped)) {
+      if (NESTED_BLOCK_OPENER.test(stripped)) {
         inBlockScalar = true;
         blockIndent = sLead;
       }
@@ -160,7 +162,7 @@ export function extractStepTopLevelKeys(stepLines) {
     const val = (keyMatch[2] ?? "").trim();
     keys.set(keyMatch[1], val);
     currentKey = keyMatch[1];
-    if (blockScalarOpener.test(val)) {
+    if (BLOCK_SCALAR_OPENER.test(val)) {
       inBlockScalar = true;
       blockIndent = 8;
     }
@@ -182,16 +184,17 @@ function unquoteYamlScalar(value) {
 }
 
 // Strict parser for a step's nested mapping (`with:` or `env:`) at indent 10.
-// Supports single-line scalars and literal block scalars (`|`), and rejects
-// folded block scalars (`>`), quoted keys, spaces before `:`, tabs, duplicate
-// keys, merge keys (`<<`), flow mappings, and unreadable entries.
-export function extractStepMapping(stepLines, blockKey) {
+// Supports single-line scalars, plus literal block scalars (`|`) when
+// `allowLiteralBlock` is true (default for `with:`, false for `env:` so
+// trailing-newline block scalars cannot silently pass single-line env checks).
+// Rejects folded block scalars (`>`), quoted keys, spaces before `:`, tabs,
+// duplicate keys, merge keys (`<<`), flow mappings, and unreadable entries.
+export function extractStepMapping(stepLines, blockKey, { allowLiteralBlock = blockKey === "with" } = {}) {
   assert.ok(Array.isArray(stepLines) && stepLines.length >= 1, "step is empty");
   const idx = stepLines.findIndex((l) => new RegExp(`^      (?:- |  )${blockKey}:\\s*$`).test(stripYamlComment(l)));
   assert.ok(idx >= 0, `step missing ${blockKey}: block`);
 
   const entries = new Map();
-  const literalBlockOpener = /^\|(?:[+-][0-9]*|[0-9]+[+-]?)?$/;
   let i = idx + 1;
   while (i < stepLines.length) {
     const rawLine = stepLines[i];
@@ -218,7 +221,8 @@ export function extractStepMapping(stepLines, blockKey) {
 
     assert.ok(!/^>/.test(rawVal), `folded block scalar not allowed for ${blockKey}.${key}: ${rawLine}`);
 
-    if (literalBlockOpener.test(rawVal)) {
+    if (LITERAL_BLOCK_SCALAR.test(rawVal)) {
+      assert.ok(allowLiteralBlock, `block scalar not allowed for ${blockKey}.${key}: ${rawLine}`);
       const body = [];
       let blockIndent = null;
       i++;
@@ -250,6 +254,112 @@ export function extractStepMapping(stepLines, blockKey) {
   }
 
   assert.ok(entries.size > 0, `step ${blockKey}: block is empty`);
+  return entries;
+}
+
+// Strict top-level key reader for a job returned by `splitWorkflowJobs`
+// (`rawJobs`, indent 4 keys). Tracks block scalars so nested `run: |` bodies
+// cannot confuse key scanning, and rejects tabs, duplicate keys, and unreadable
+// indent-4 lines.
+export function extractJobTopLevelKeys(jobLines) {
+  assert.ok(Array.isArray(jobLines) && jobLines.length >= 1, "job is empty");
+  const keys = new Map();
+  let inBlockScalar = false;
+  let blockIndent = 4;
+
+  for (let i = 0; i < jobLines.length; i++) {
+    const rawLine = jobLines[i];
+    if (rawLine.trim() === "") continue;
+    const lead = /^ */.exec(rawLine)[0].length;
+    assert.notEqual(rawLine[lead], "\t", `tab indentation inside job: ${rawLine}`);
+
+    if (inBlockScalar) {
+      if (lead > blockIndent) continue;
+      inBlockScalar = false;
+    }
+
+    const stripped = stripYamlComment(rawLine);
+    if (stripped.trim() === "") continue;
+    const sLead = /^ */.exec(stripped)[0].length;
+    assert.ok(sLead >= 4, `unexpected indentation < 4 inside job: ${rawLine}`);
+
+    if (sLead > 4) {
+      if (NESTED_BLOCK_OPENER.test(stripped)) {
+        inBlockScalar = true;
+        blockIndent = sLead;
+      }
+      continue;
+    }
+
+    const keyMatch = /^    ([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(stripped);
+    assert.ok(keyMatch, `unreadable job key line: ${rawLine}`);
+    assert.ok(!keys.has(keyMatch[1]), `duplicate job key '${keyMatch[1]}'`);
+    const val = (keyMatch[2] ?? "").trim();
+    keys.set(keyMatch[1], val);
+    if (BLOCK_SCALAR_OPENER.test(val)) {
+      inBlockScalar = true;
+      blockIndent = 4;
+    }
+  }
+
+  assert.ok(keys.size >= 1, "job has no top-level keys");
+  return keys;
+}
+
+// Strict parser for a job-level literal block scalar (e.g. `if: |`) at indent 4.
+export function extractJobBlockScalar(jobLines, blockKey) {
+  const idx = jobLines.findIndex((l) => new RegExp(`^    ${blockKey}:[ \\t]+`).test(stripYamlComment(l)));
+  assert.ok(idx >= 0, `job missing ${blockKey}: block`);
+  const opener = stripYamlComment(jobLines[idx]).slice(4 + blockKey.length + 1).trim();
+  assert.match(opener, LITERAL_BLOCK_SCALAR, `job ${blockKey}: must use a literal '|' block scalar`);
+  const body = [];
+  let indent = null;
+  for (let i = idx + 1; i < jobLines.length; i++) {
+    const line = jobLines[i];
+    if (line.trim() === "") {
+      body.push("");
+      continue;
+    }
+    const lead = /^ */.exec(line)[0].length;
+    assert.notEqual(line[lead], "\t", `tab indentation inside job ${blockKey}: ${line}`);
+    if (lead <= 4) break;
+    if (indent === null) indent = lead;
+    assert.ok(lead >= indent, `unexpected dedent inside job ${blockKey}: ${line}`);
+    body.push(line.slice(indent));
+  }
+  const text = body.join("\n").replace(/\n+$/, "");
+  assert.ok(text.length > 0, `empty job ${blockKey}: block scalar`);
+  return text;
+}
+
+// Strict parser for a job-level single-line mapping (e.g. `env:` at indent 4,
+// entries at indent 6). Rejects block scalars, tabs, duplicates, flow forms,
+// and unreadable entries.
+export function extractJobMapping(jobLines, blockKey) {
+  const idx = jobLines.findIndex((l) => new RegExp(`^    ${blockKey}:\\s*$`).test(stripYamlComment(l)));
+  assert.ok(idx >= 0, `job missing ${blockKey}: block`);
+  const entries = new Map();
+  for (let i = idx + 1; i < jobLines.length; i++) {
+    const rawLine = jobLines[i];
+    if (rawLine.trim() === "") continue;
+    const rawLead = /^ */.exec(rawLine)[0].length;
+    assert.notEqual(rawLine[rawLead], "\t", `tab indentation inside job ${blockKey}: ${rawLine}`);
+    const stripped = stripYamlComment(rawLine);
+    if (stripped.trim() === "") continue;
+    const lead = /^ */.exec(stripped)[0].length;
+    if (lead <= 4) break;
+    assert.equal(lead, 6, `unexpected indentation (${lead}) inside job ${blockKey}: ${rawLine}`);
+    const m = /^      ([A-Za-z0-9_-]+):(?:[ \t]+(.*))?$/.exec(stripped);
+    assert.ok(m, `unreadable job ${blockKey}: entry: ${rawLine}`);
+    const key = m[1];
+    assert.ok(!entries.has(key), `duplicate job ${blockKey}.${key} key`);
+    const rawVal = (m[2] ?? "").trim();
+    assert.ok(!/^[|>]/.test(rawVal), `block scalar not allowed for job ${blockKey}.${key}: ${rawLine}`);
+    assert.ok(rawVal.length > 0, `missing value for job ${blockKey}.${key}: ${rawLine}`);
+    assert.ok(!rawVal.startsWith("*") && !rawVal.startsWith("{") && !rawVal.startsWith("["), `unsupported YAML form in job ${blockKey}.${key}: ${rawLine}`);
+    entries.set(key, unquoteYamlScalar(rawVal));
+  }
+  assert.ok(entries.size > 0, `job ${blockKey}: block is empty`);
   return entries;
 }
 
@@ -304,14 +414,14 @@ export function extractTriggerPathBlocks(rawText, { expectedBlocks = 2, label = 
   return blocks;
 }
 
-// Strips shell `#` comments from a `run: |` script while preserving `#` inside
-// single quotes, double quotes, and `${...}` parameter expansions.
+// Strips shell `#` comments from a `run: |` script. Tracks single and double
+// quotes (with `\"` escapes) across lines plus unquoted `\` escapes; does not
+// parse unquoted `${...}` containing whitespace before `#` or heredocs.
 export function stripShellComments(script) {
+  let quote = null;
   return script
     .split("\n")
     .map((line) => {
-      let quote = null;
-      let paramDepth = 0;
       for (let i = 0; i < line.length; i++) {
         const ch = line[i];
         if (quote === "'") {
@@ -329,12 +439,7 @@ export function stripShellComments(script) {
           }
           if (ch === "'" || ch === '"') {
             quote = ch;
-          } else if (ch === "$" && line[i + 1] === "{") {
-            paramDepth++;
-            i++;
-          } else if (ch === "}" && paramDepth > 0) {
-            paramDepth--;
-          } else if (ch === "#" && paramDepth === 0 && (i === 0 || /\s/.test(line[i - 1]))) {
+          } else if (ch === "#" && (i === 0 || /\s/.test(line[i - 1]))) {
             return line.slice(0, i).trimEnd();
           }
         }

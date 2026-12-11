@@ -27,6 +27,7 @@ import {
   stripShellComments,
 } from "./workflow-yaml.mjs";
 import {
+  assertNoForbiddenToolCalls,
   assertVerifyAndRetag,
   baseArtifact,
   baseRun,
@@ -559,6 +560,7 @@ test("release-please.yml retries on exit 2 when the valid artifact appears on a 
   });
 
   assert.equal(res.status, 0, res.stderr);
+  assertNoForbiddenToolCalls(res.events, { allowCurl: true });
   assert.equal(res.events.filter((e) => e.cmd === "sleep").length, 1);
   const downloads = res.events.filter((e) => e.cmd === "gh-download");
   assert.equal(downloads.length, 1);
@@ -578,6 +580,7 @@ test("release-please.yml skips HTTP 404 run fetches and fails closed immediately
     },
   });
   assert.equal(skipped404.status, 0, skipped404.stderr);
+  assertNoForbiddenToolCalls(skipped404.events, { allowCurl: true });
   assert.equal(skipped404.events.filter((e) => e.cmd === "sleep").length, 0);
   const downloads = skipped404.events.filter((e) => e.cmd === "gh-download");
   assert.equal(downloads.length, 1);
@@ -646,14 +649,10 @@ test("release-please.yml keeps minimal promote permissions, --paginate --slurp, 
   assert.deepEqual(extractJobPermissions(promoteLines), ["actions:read", "contents:write", "packages:write"]);
 
   const steps = extractSteps(rawJobs.get("promote"), { preserveBlank: true });
-  assert.ok(steps.length >= 8, `expected at least 8 steps in promote, found ${steps.length}`);
-
   const promoteSteps = steps.filter((s) => s.some((l) => /^\s*-\s+name:\s*Promote the commit image to the version tag$/.test(l)));
   assert.equal(promoteSteps.length, 1, "expected exactly one Promote the commit image step");
-  const promoteStepHeader = promoteSteps[0].join("\n");
   const promoteScript = stripShellComments(extractStepRunScript(promoteSteps[0])).replace(/[ \t]*\\\r?\n[ \t]*/g, " ");
 
-  assert.match(promoteStepHeader, /REPO_ID:\s*\$\{\{\s*github\.repository_id\s*\}\}/);
   assert.match(promoteScript, /set -euo pipefail/);
   assert.match(promoteScript, /gh api --paginate --slurp\s+"repos\/\$GITHUB_REPOSITORY\/actions\/artifacts\?name=\$artifact&per_page=100"/);
   assert.match(promoteScript, /node \.github\/scripts\/release-line\.mjs cosign-key "\$SOURCE_REF"/);
