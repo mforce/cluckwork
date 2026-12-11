@@ -3,7 +3,6 @@ entities:
 - entity: farm
   shows:
   - Name
-  - Farm code
   - Timezone
   - Locale
   - Currency

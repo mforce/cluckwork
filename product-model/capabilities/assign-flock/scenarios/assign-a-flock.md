@@ -3,7 +3,7 @@ kind: primary
 routes:
   web: Web
 steps:
-- text: The Owner opens the flocks of a person who is a plain worker, picks one and re-enters their own current password
+- text: The Owner opens the flocks of a person who is a plain worker, picks one and confirms with a step-up proof
   kind: actor
   actor: owner
   entities:

@@ -17,9 +17,7 @@ entities:
   - Received date
   - Quantity received
   - Remaining
-  - Unit cost
   - Supplier lot number
-  - Expiry
   collects:
   - Received date
   - Quantity received

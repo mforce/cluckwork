@@ -3,7 +3,6 @@ entities:
 - entity: user
   shows:
   - Email
-  - Display name
   - UI language
   - Counting unit
   collects:

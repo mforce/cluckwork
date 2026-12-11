@@ -7,7 +7,6 @@ entities:
 - entity: egg-lot
   shows:
   - Production date
-  - Flock
   - Produced
   - Available
   - Restricted until

@@ -3,7 +3,7 @@ kind: primary
 routes:
   web: Web
 steps:
-- text: The Owner chooses role on another person, picks the new role and re-enters their own current password
+- text: The Owner chooses role on another person, picks the new role and confirms with a step-up proof
   kind: actor
   actor: owner
   entities:

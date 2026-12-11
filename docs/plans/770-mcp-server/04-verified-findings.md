@@ -1,4 +1,4 @@
-> Planning record, not current documentation. Status: Design merged in #785; issue closed. Being built under epic #789: #788 shipped, #805 merged in #1181, #806 merged in #1195; the epic stays open for #807 to #811. Where this disagrees with the code, the code is right. See [docs/plans/README.md](../README.md).
+> Planning record, not current documentation. Status: Design merged in #785; issue closed. Built under epic #789: #788 shipped, #805 merged in #1181, #806 in #1195, #807 in #1209, #809 in #1210, #808 and #810 in #1216, #811 in #1218. Where this disagrees with the code, the code is right. See [docs/plans/README.md](../README.md).
 # Orchestrator verification of contested candidate claims
 
 Verified against the csharp-sdk **v2.2.0 tag** source and the shipped 2.2.0 nupkg, by the

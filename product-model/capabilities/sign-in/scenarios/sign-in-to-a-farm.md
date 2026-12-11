@@ -16,7 +16,7 @@ steps:
   contexts:
     web:
       place: farm-web::public::sign-in
-- text: The Product checks the credentials against that farm's people and starts a session in this browser tab
+- text: The Product checks the credentials against that farm's people and, when the person holds no second factor, starts a session in this browser tab
   kind: product
   actor: visitor
   entities:
@@ -58,3 +58,4 @@ They are signed in to that farm with their role.
 
 - A link ending in ?farm=<code> prefills the farm code; an invalid code in the link is ignored.
 - One browser can hold separate sessions for several farms.
+- A person who holds a second factor is then asked for one they have set up and can use here: an authenticator or recovery code, or a passkey. The session starts only after that. A person whose only factor is a passkey, where passkeys cannot be used, sees a warning and cannot finish signing in.
