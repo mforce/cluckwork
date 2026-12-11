@@ -230,6 +230,24 @@ jobs:
     env:
       GH_REPO: ${{ github.repository }}
     steps:
+      # Stop a mistaken manual dispatch from an unsupported branch or tag
+      # before logging in, checking out any repo file, or running any script
+      # from the dispatched ref (#1562). This refuses dispatches of this
+      # workflow file from an unsupported ref; it does not protect against a
+      # branch that changes the workflow file itself.
+      - name: Refuse a dispatch from an unsupported ref
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          LC_ALL=C
+          shopt -u nocasematch
+          if [[ "$WORKFLOW_REF" =~ ^refs/heads/(main|release/v[0-9]+\.[0-9]+\.x)$ ]]; then
+            exit 0
+          fi
+          printf "::error::Release ran from '%s', which is neither refs/heads/main nor a release/vX.Y.x branch; dispatch Release from main or the release's own release/vX.Y.x branch (see docs/releasing.md#when-a-release-goes-wrong)\n" "$WORKFLOW_REF" >&2
+          exit 1
+
       - name: Log in to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -318,18 +336,6 @@ jobs:
             .github/keys/cosign-release.pub
           sparse-checkout-cone-mode: false
           persist-credentials: false
-
-      # Stop a mistaken manual dispatch from an unsupported branch or tag
-      # before any checked-out script or public key is used to promote a
-      # release (#1562). This catches accidental dispatches only; it cannot
-      # bind someone who can change the workflow itself on a branch they
-      # control.
-      - name: Refuse a dispatch from an unsupported ref
-        env:
-          WORKFLOW_REF: ${{ github.ref }}
-        run: |
-          set -euo pipefail
-          node .github/scripts/release-line.mjs workflow-ref "$WORKFLOW_REF"
 
       # Which branch's CI must have built the image. Derived from where the
       # commit lives, never read from image.json or any other writable input:
