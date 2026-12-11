@@ -11,7 +11,7 @@ One row of a flock's append-only bird ledger: birds that died, were culled or we
 
 ## Information kept
 
-- **Date** — the farm day it happened; it takes effect from the next day
+- **Date** — the farm day it happened; the flock's current bird count changes at once, and the production report's opening bird count reflects it from the next day
 - **Type** — Mortality, Cull or Adjustment
 - **Quantity** — birds removed; only an Adjustment may be negative, adding birds back
 - **Note** — an optional note

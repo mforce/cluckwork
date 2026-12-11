@@ -36,7 +36,6 @@ Delete any line that does not apply — an inapplicable ticked box is noise.
 - [ ] A new Production boot guard or config key also updates the sim harness (#370).
 - [ ] Docs updated in this PR — `specs/product/GLOSSARY.md` and the SPA Help page
       for anything user-visible.
-- [ ] The slice is on its phase epic's checklist (#14 Phase 1.1, #15 Phase 1.5).
 - [ ] A non-obvious decision is recorded in `docs/decisions/`, or there is none.
 - [ ] No hardcoded credential, in application **or** test code.
 - [ ] No hardcoded hosting-provider name in code, config, or a committed doc.

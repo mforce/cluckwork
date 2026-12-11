@@ -15,4 +15,4 @@ references:
 
 # Recover an admin
 
-Break-glass recovery for a sole Owner who lost their password: reset it to a printed temporary password, clear any lockout and revoke every session. It is audited as a break-glass reset with the reason and host.
+Break-glass recovery for a sole Owner who lost their password: reset it to a printed temporary password, clear two-factor authentication and remove passkeys, clear any lockout and revoke every session. It is audited as a break-glass reset with the reason and host.

@@ -12,4 +12,4 @@ references:
 
 # Operator
 
-A person with shell access to the deployment who provisions, suspends, renames and recovers farms with the server's command verbs.
+A person with shell access to the deployment who provisions, suspends, renames and recovers farms, and clears passkeys, with the server's command verbs.
