@@ -145,9 +145,12 @@ The cosign signature names the index digest, so pass the release's full index
 reference to `cosign verify`, even when deploying on arm64. A platform manifest
 digest identifies only one child and is not the subject this workflow signs.
 
-Verification requires **cosign v3** (`v3.1.6` or a compatible v3 release) and the
-committed public key for the release's source branch (`.github/keys/cosign-main.pub`
-for `main`, or `.github/keys/cosign-release.pub` for `release/vX.Y.x`).
+Verification requires **cosign v3** (`v3.1.6` or a compatible v3 release),
+**Node.js**, and the committed public key for the release's source branch
+(`.github/keys/cosign-main.pub` for `main`, or `.github/keys/cosign-release.pub`
+for `release/vX.Y.x`). Run the commands below from a checkout of this repository
+at a trusted commit (or pass explicit paths to `release-line.mjs` and the `.pub`
+file).
 
 Two steps, answering two different questions: *which* image, and whether it was
 signed by this repo's CI key:
@@ -316,11 +319,12 @@ an encrypted key without its passphrase:
    stored.
 4. Immediately open and merge pull requests that replace the rotated `.pub`
    file (`.github/keys/cosign-main.pub` or `.github/keys/cosign-release.pub`)
-   on **every branch that may run promotion**: `main` and **every active
+   on **every branch that may run promotion**: `main` and **every existing
    `release/vX.Y.x` branch**. Promotion reads both public keys from the branch
-   the workflow runs on, and a supported release-branch dispatch can promote a
-   `main` draft, so leaving an older copy of either key on any active release
-   branch leaves it trusting the retired key or refusing the new one.
+   the workflow runs on, and the refusal step admits any existing
+   `release/vX.Y.x` branch without matching it to the release's own line, so
+   leaving an older copy of either key on any existing release branch leaves it
+   trusting the retired key or refusing the new one.
    - **Refusal window:** between step 3 and merging the new `.pub` on the branch
      that promotes a release, CI signs new images with the new key while
      promotion still checks the old `.pub`, so promotion refuses those images
@@ -347,15 +351,16 @@ an encrypted key without its passphrase:
 environment secrets immediately without waiting for in-progress CI runs to
 drain, back up the replacement encrypted `.key` file and its passphrase in your
 offline secret store before deleting the `.key` file from local disk, commit
-the replacement `.pub` file (whether main or release) on **every branch that
-may run promotion** (`main` and every active `release/vX.Y.x` branch) as well
-as in the deploy repo, and rebuild any unpromoted commit signed during the
-exposure window. After those branch updates land, promote only with a fresh
-**Release** dispatch, and treat any **Release** run started before the update
-as using the old key. Once the new `.pub` lands,
-promotion refuses any unpromoted image signed with the old key until it is
-re-published with the new key (any `publish` run that fails between the two
-secret writes is recovered with **Re-run all jobs** once both secrets are
+the replacement `.pub` file (whether main or release) on `main` and **every
+existing `release/vX.Y.x` branch** as well as in the deploy repo, and rebuild
+any unpromoted commit signed during the exposure window. Cancel every queued or
+running **Release** run triggered before the key update landed (each run checks
+out its triggering commit and `cancel-in-progress: false` lets it finish under
+the old key), and check any release published in that window. After the updates
+land, promote from a **Release** run triggered after the update (by push or by
+dispatch); those runs refuse any unpromoted image signed with the old key until
+it is re-published with the new key (any `publish` run that fails between the
+two secret writes is recovered with **Re-run all jobs** once both secrets are
 stored). Because CI does not upload signatures to a public transparency log, a
 leaked private key leaves no external log of what it signed.
 
@@ -410,26 +415,29 @@ same draft, promote and publish path as `main`. The steps below use
    - the cosign signing change in `.github/workflows/ci.yml` (`Sign the
      published image with cosign`),
    - both public keys (`.github/keys/cosign-main.pub` and
-     `.github/keys/cosign-release.pub`), and
+     `.github/keys/cosign-release.pub`), byte-identical to `origin/main` at the
+     time the branch is cut (regardless of the tag's history, so a tag predating
+     a key rotation cannot reintroduce a retired key), and
    - the cosign promotion verification change in
      `.github/workflows/release-please.yml` and
-     `.github/scripts/release-line.mjs` (replacing `gh attestation verify` with
-     `cosign verify` and `verify-cosign-claims`).
+     `.github/scripts/release-line.mjs` (`verify-cosign-claims`, without
+     `gh attestation verify`).
 
-   If the tag predates hotfix support or cosign signing and promotion, bring
-   those commits onto the branch in this same setup PR (for a tag that predates
-   hotfix support altogether, cherry-pick the hotfix commit plus the cosign
-   signing and promotion commits from `origin/main`, or sync `.github/workflows/ci.yml`,
-   `.github/workflows/release-please.yml`, `.github/scripts/release-line.mjs`,
-   and `.github/keys/*.pub` from `origin/main`). Confirm all three are present
-   on the branch before opening step 4's PR:
+   Bring any missing hotfix, signing, key-rotation, or promotion changes onto
+   the branch as commits (cherry-pick or merge) in this setup PR, and confirm
+   the setup PR passes CI before moving to step 4. The command below checks only
+   that both key files match `origin/main`, the signing step name is in `ci.yml`,
+   `verify-cosign-claims` is in `release-please.yml` and `release-line.mjs`, and
+   `gh attestation verify` is absent from `release-please.yml`; it does not
+   replace a green CI run on the setup PR:
 
    ```bash
    git fetch origin main release/v0.1.x
    git switch -c setup-release-line origin/release/v0.1.x
-   # bring over hotfix support, cosign signing, public keys, and cosign promotion
-   # from origin/main, set "versioning": "always-bump-patch", then verify:
-   test -f .github/keys/cosign-main.pub \
+   # cherry-pick or merge missing hotfix, signing, key, and promotion commits
+   # from origin/main, set "versioning": "always-bump-patch", then check:
+   git diff --exit-code origin/main -- .github/keys/ \
+     && test -f .github/keys/cosign-main.pub \
      && test -f .github/keys/cosign-release.pub \
      && grep -q 'Sign the published image with cosign' .github/workflows/ci.yml \
      && grep -q 'verify-cosign-claims' .github/workflows/release-please.yml \
@@ -460,8 +468,8 @@ same draft, promote and publish path as `main`. The steps below use
    `v0.1.6` at that branch's commit, promotes the image the branch's CI
    published, and publishes the release.
 6. **Verify the deploy against the release key and branch ref.** In step 2 of
-   [Deploying](#deploying), pass `--key .github/keys/cosign-release.pub` and
-   `-a "ref=refs/heads/release/v0.1.x"`.
+   [Deploying](#deploying), set `SOURCE_REF="refs/heads/release/v0.1.x"` and
+   pass `--key .github/keys/cosign-release.pub`; edit nothing else.
    Derive the ref from the version you are deploying (`v0.1.6` belongs to
    `release/v0.1.x`). Do not copy it from `image.json`, which is writable. The
    release notes print the key and ref promotion verified, for humans. The deploy
