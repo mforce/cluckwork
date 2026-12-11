@@ -47,7 +47,6 @@ exclusions:
   - deploy/
   - .github/
   - .githooks/
-  - .specify/
   - graphify-out/
 - description: 'Documentation, specifications, schema docs and design mockups: read as evidence, not product code.'
   paths:

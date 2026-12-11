@@ -98,7 +98,6 @@ const NON_IMAGE_PREFIXES = [
   ".pi/",
   ".hermes/",
   ".agents/",
-  ".specify/",
   ".github/ISSUE_TEMPLATE/",
 ];
 const NON_IMAGE_FILES = new Set(["LICENSE", ".github/PULL_REQUEST_TEMPLATE.md"]);
