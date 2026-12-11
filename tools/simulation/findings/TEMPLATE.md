@@ -8,8 +8,8 @@
 > throwaway `cluckwork-sim` compose stack — a Production-config app
 > container **sharing this developer box's CPU/RAM with everything else
 > running on it**, talking to a **local Postgres sidecar** over an
-> unauthenticated loopback link, hit from **one source IP**, with every
-> per-IP rate limiter raised to a number that will never trip. It is **not**
+> unauthenticated loopback link, hit from **one source IP**, with five
+> per-IP rate limits raised for this run. It is **not**
 > a capacity plan, **not** a production SLA, and **not** a sizing exercise
 > for any specific container shape. Read it as: "does the harness work,
 > does the request mix behave sanely relative to itself, does anything look
@@ -74,7 +74,7 @@ users should be owned by **exactly one** capacity VU, every rep.
 
 Every consumer of this harness's output — this doc included — must carry
 this list forward rather than presenting sim-stack numbers as
-production-equivalent. All isolated to `tools/simulation/.env.sim`; see
+production-equivalent. These deviations apply to the simulation stack; see
 `tools/simulation/README.md` for the load-bearing parameter table.
 
 1. **Five per-IP rate-limit buckets raised** (Login, Refresh, ClientErrors,

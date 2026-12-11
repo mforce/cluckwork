@@ -17,8 +17,8 @@
 > endpoint; under a **transaction-pooling** proxy it is not guaranteed (a
 > backend-PID affinity check narrows but does not close the window) and relies on
 > the at-least-once + idempotent contract unless `ConnectionStrings:LeaderLease`
-> points the lease at a session-pinned endpoint. The auth limiters and the
-> report concurrency cap now count in the shared stores
+> points the lease at a session-pinned endpoint. The fixed-window auth limits and the
+> report concurrency cap now use the shared stores
 > (`DistributedIpFixedWindowRateLimiter`, `DistributedReportConcurrencyLimiter`).
 > None of this authorizes a second serving instance: the rule linked above still
 > requires exactly one. The four-blockers analysis below is the original

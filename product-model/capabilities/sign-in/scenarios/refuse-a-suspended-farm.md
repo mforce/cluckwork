@@ -33,4 +33,4 @@ The farm is offline.
 
 ## Outcome
 
-Nobody is signed in. A disabled person gets the Invalid email or password answer instead.
+Nobody is signed in. The suspension answer comes before any credential check, so everyone who tries a password sign-in to this farm gets it, a disabled person included.
