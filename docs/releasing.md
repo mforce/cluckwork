@@ -297,10 +297,10 @@ an encrypted key without its passphrase:
 5. Watch the next push to `main` in CI confirm `Sign the published image with
    cosign` succeeds, then verify **that run's** image (never an earlier image,
    so an older build is not mistaken for proof) with the `cosign verify`
-   command above: set `COMMIT` to that push run's head SHA, keep
-   `ref=refs/heads/main`, and build `REF` (`ghcr.io/mforce/cluckwork@<digest>`)
+   command above: set `COMMIT` to that push run's head SHA, leave `SOURCE_REF`
+   at `refs/heads/main`, build `REF` (`ghcr.io/mforce/cluckwork@<digest>`)
    from the digest inside that run's `published-digest-<sha>` artifact
-   (`published-digest.txt`).
+   (`published-digest.txt`), and set `DIGEST="${REF##*@}"`.
 
 **Planned rotation (one line at a time, e.g. `main` or `release`):**
 
@@ -341,9 +341,10 @@ an encrypted key without its passphrase:
 5. Run the `cosign verify` command above by hand using that line's new `.pub`
    file as `--key` against the next push run's own image on each rotated branch
    (`COMMIT` = that run's head SHA, `SOURCE_REF` = that branch's ref,
-   `refs/heads/main` or `refs/heads/release/vX.Y.x`, and `REF` =
+   `refs/heads/main` or `refs/heads/release/vX.Y.x`, `REF` =
    `ghcr.io/mforce/cluckwork@<digest>` from that run's `published-digest-<sha>`
-   artifact) so an earlier image is not mistaken for proof.
+   artifact, and `DIGEST="${REF##*@}"`) so an earlier image is not mistaken for
+   proof.
 6. Update the deploy repo's copy of the public key (keep the old `.pub` only as
    long as you still deploy earlier releases signed with it).
 
