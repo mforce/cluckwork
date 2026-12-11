@@ -928,9 +928,11 @@ happens in one step with no multi-release overlap period. Per the maintainer's
   with its JSON output file). `promote` widens its existing sparse checkout
   (which checks out the commit that triggered the workflow run, i.e. the pushed
   or dispatched branch tip; `RELEASE_SHA` comes from the `target` step, either
-  the draft's commit-valued `targetCommitish` or the operator-supplied `sha`
-  input with a warning when `targetCommitish` is a branch name) to include
-  `.github/keys/cosign-main.pub` and `.github/keys/cosign-release.pub`. Per the
+  the draft's commit-valued `targetCommitish`, or, when `targetCommitish` is a
+  branch name, the supplied SHA (`release-please`'s `sha` output on a push, or
+  the operator's `sha` input on a dispatch) with a warning that it cannot be
+  cross-checked against the draft) to include `.github/keys/cosign-main.pub`
+  and `.github/keys/cosign-release.pub`. Per the
   maintainer's 2026-12-11 decision ("Refuse and document"), `promote` runs
   `release-line.mjs workflow-ref "$WORKFLOW_REF"` (with
   `WORKFLOW_REF: ${{ github.ref }}`) immediately after checkout and refuses any

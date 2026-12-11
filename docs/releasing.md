@@ -512,22 +512,20 @@ before it ships.
      from that run's results without comparing it to attempt 1's digest.
   2. Confirm that the `Sign the published image with cosign` step ran and
      signed (without the `COSIGN_PRIVATE_KEY is not configured` skip warning),
-     then read the digest from that attempt's `Publish the commit image` log or
-     step summary (that step prints its digest before `Sign` runs, so the same
-     value appears even when signing failed or skipped). Compare it with the
-     digest inside the `published-digest-<sha>` artifact from the CI run that
-     promotion selects (`gh run download <run-id> -n published-digest-<sha>`).
-     If more than one trusted CI run exists for that commit SHA, promotion may
-     select another run; verify against the run ID named in the promotion log
-     (`CI run <id> recorded a digest for ...`) rather than assuming it matches
-     the run you just re-ran.
-  3. Dispatch **Release** (or confirm the promotion log) only when the signed
-     digest and the selected run's `published-digest-<sha>` digest are equal.
-  4. If they differ, or if the re-upload fails and no usable artifact carries
-     the signed digest, delete the conflicting `published-digest-<sha>`
-     artifact from the run and re-run `publish` (or rebuild with **Re-run all
-     jobs**), or dispatch a fresh **CI** run before another commit lands on the
-     branch.
+     then read the signed digest from that attempt's `Publish the commit image`
+     log or step summary (that step prints its digest before `Sign` runs, so
+     the same value appears even when signing failed or skipped).
+  3. Before dispatching **Release**, check the `published-digest-<sha>`
+     artifact on every eligible CI run for that commit SHA
+     (`gh run download <run-id> -n published-digest-<sha>`), and proceed only
+     when every eligible candidate carries that signed digest. After
+     dispatching **Release**, confirm the run ID reported in the promotion log
+     (`CI run <id> recorded a digest for ...`).
+  4. If any eligible run's artifact differs, or if the re-upload fails and no
+     usable artifact carries the signed digest, delete the conflicting
+     `published-digest-<sha>` artifact from the run and re-run `publish` (or
+     rebuild with **Re-run all jobs**), or dispatch a fresh **CI** run before
+     another commit lands on the branch.
   - **Unverified on GitHub Actions re-runs:** `actions/upload-artifact@v7`
     leaves `overwrite` at its default (`false`,
     [`action.yml`](https://github.com/actions/upload-artifact/blob/v7/action.yml)),

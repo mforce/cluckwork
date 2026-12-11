@@ -506,12 +506,14 @@ jobs:
           # The public keys and verifier come from the sparse checkout of the
           # commit that triggered this workflow run (the pushed or dispatched
           # branch tip); RELEASE_SHA comes from the `target` step (either the
-          # draft's commit-valued targetCommitish, or the operator-supplied
-          # `sha` input with a warning when targetCommitish is a branch name).
-          # Neither comes from an artifact. Always pass both `-a` flags AND
-          # check the JSON claims independently: `cosign verify` without `-a`
-          # exits 0 for any image signed by the key, and the error text for an
-          # unsigned image is misleading.
+          # draft's commit-valued targetCommitish, or, when targetCommitish is
+          # a branch name, the supplied SHA: release-please's `sha` output on a
+          # push, or the operator's `sha` input on a dispatch, with a warning
+          # that it cannot be cross-checked against the draft). Neither comes
+          # from an artifact. Always pass both `-a` flags AND check the JSON
+          # claims independently: `cosign verify` without `-a` exits 0 for any
+          # image signed by the key, and the error text for an unsigned image
+          # is misleading.
           pub_key="$(node .github/scripts/release-line.mjs cosign-key "$SOURCE_REF")"
           if [ ! -f "$pub_key" ]; then
             echo "::error::cosign public key '$pub_key' is missing from checkout; refusing to promote $image@$digest"
