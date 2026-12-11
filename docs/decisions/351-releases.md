@@ -925,19 +925,21 @@ happens in one step with no multi-release overlap period. Per the maintainer's
   `release-please.yml`'s `promote` job replaces `gh attestation verify` with
   pinned `cosign` `v3.1.6` (downloaded to `$RUNNER_TEMP/cosign`, checked against
   its SHA-256 via `sha256sum -c -` before execution, and removed on exit along
-  with its JSON output file). `promote` widens its existing sparse checkout
+  with its JSON output file). Per the maintainer's 2026-12-11 decision
+  ("Refuse and document"), `promote`'s first step (before registry login and
+  before any checkout) runs an inline bash check on `WORKFLOW_REF`
+  (`${{ github.ref }}`) using no repo files and refuses any dispatch of this
+  workflow file from a ref other than `refs/heads/main` or
+  `refs/heads/release/vX.Y.x`; this does not protect against a branch that
+  changes the workflow file itself, which rests on who may push branches and
+  dispatch workflows. `promote` then widens its existing sparse checkout
   (which checks out the commit that triggered the workflow run, i.e. the pushed
   or dispatched branch tip; `RELEASE_SHA` comes from the `target` step, either
   the draft's commit-valued `targetCommitish`, or, when `targetCommitish` is a
   branch name, the supplied SHA (`release-please`'s `sha` output on a push, or
   the operator's `sha` input on a dispatch) with a warning that it cannot be
   cross-checked against the draft) to include `.github/keys/cosign-main.pub`
-  and `.github/keys/cosign-release.pub`. Per the
-  maintainer's 2026-12-11 decision ("Refuse and document"), `promote` runs
-  `release-line.mjs workflow-ref "$WORKFLOW_REF"` (with
-  `WORKFLOW_REF: ${{ github.ref }}`) immediately after checkout and refuses any
-  dispatch started from a ref other than `refs/heads/main` or
-  `refs/heads/release/vX.Y.x` before using the checked-out files.
+  and `.github/keys/cosign-release.pub`.
   `promote`'s job permissions stay unchanged (`actions: read`, `contents: write`,
   `packages: write`; it never held `attestations: read`).
 - **Per-line key selection and independent claim checks in `release-line.mjs`.**

@@ -160,20 +160,25 @@ echo "$GITHUB_TOKEN" | docker login ghcr.io -u x-access-token --password-stdin
 
 # 1. Obtain the index digest (machine-readable; no prose to parse) and resolve
 #    the release tag's commit from git rather than trusting image.json alone
-gh release download vX.Y.Z -p image.json -R mforce/cluckwork
+gh release download vX.Y.Z -p image.json -R mforce/cluckwork || exit 1
 REF=$(jq -r .reference image.json)
-COMMIT=$(gh api repos/mforce/cluckwork/commits/vX.Y.Z --jq .sha)
+DIGEST="${REF##*@}"
+COMMIT=$(gh api repos/mforce/cluckwork/commits/vX.Y.Z --jq .sha) || exit 1
 [ "$COMMIT" = "$(jq -r .commit image.json)" ] || exit 1
 
-# 2. Verify the cosign signature for the index digest, commit and source ref.
-#    For a hotfix release, use .github/keys/cosign-release.pub and
-#    refs/heads/release/vX.Y.x (see "Hotfix releases").
-cosign verify \
+# 2. Verify the cosign signature and check every returned JSON payload against
+#    the index digest, commit and source ref. For a hotfix release, use
+#    .github/keys/cosign-release.pub and refs/heads/release/vX.Y.x
+#    (see "Hotfix releases").
+SOURCE_REF="refs/heads/main"
+VERIFY_OUT=$(cosign verify \
   --key .github/keys/cosign-main.pub \
   --insecure-ignore-tlog \
   -a "commit=$COMMIT" \
-  -a "ref=refs/heads/main" \
-  "$REF"
+  -a "ref=$SOURCE_REF" \
+  "$REF") || exit 1
+printf '%s' "$VERIFY_OUT" | node .github/scripts/release-line.mjs \
+  verify-cosign-claims "$DIGEST" "$COMMIT" "$SOURCE_REF" || exit 1
 ```
 
 All four options matter and do **different** jobs:
@@ -215,8 +220,8 @@ agrees with what you verified:
 #    `.digest` matching the tag — and a check reading `.digest` would pass while
 #    you deploy the old one. $REF is what step 2 verified and what you deploy.
 TAGGED=$(docker buildx imagetools inspect ghcr.io/mforce/cluckwork:vX.Y.Z \
-  --format '{{json .Manifest.Digest}}' | tr -d '"')
-[ "$TAGGED" = "${REF##*@}" ] || exit 1
+  --format '{{json .Manifest.Digest}}' | tr -d '"') || exit 1
+[ "$TAGGED" = "$DIGEST" ] || exit 1
 ```
 
 Step 3 catches an asset rewritten on its own. It does **not** catch someone who
@@ -309,11 +314,13 @@ an encrypted key without its passphrase:
    starts in that window fails at the sign step and uploads no digest. If that
    happens, recover the run with **Re-run all jobs** after both secrets are
    stored.
-4. Immediately open and merge a pull request that replaces
-   `.github/keys/cosign-main.pub` on `main` (or replaces
-   `.github/keys/cosign-release.pub` on `main` and on **every active
-   `release/vX.Y.x` branch**, because each release line promotes from its own
-   branch checkout).
+4. Immediately open and merge pull requests that replace the rotated `.pub`
+   file (`.github/keys/cosign-main.pub` or `.github/keys/cosign-release.pub`)
+   on **every branch that may run promotion**: `main` and **every active
+   `release/vX.Y.x` branch**. Promotion reads both public keys from the branch
+   the workflow runs on, and a supported release-branch dispatch can promote a
+   `main` draft, so leaving an older copy of either key on any active release
+   branch leaves it trusting the retired key or refusing the new one.
    - **Refusal window:** between step 3 and merging the new `.pub` on the branch
      that promotes a release, CI signs new images with the new key while
      promotion still checks the old `.pub`, so promotion refuses those images
@@ -340,9 +347,12 @@ an encrypted key without its passphrase:
 environment secrets immediately without waiting for in-progress CI runs to
 drain, back up the replacement encrypted `.key` file and its passphrase in your
 offline secret store before deleting the `.key` file from local disk, commit
-the replacement `.pub` file on `main` and (for `cosign-release`) on **every
-active `release/vX.Y.x` branch** as well as in the deploy repo, and rebuild any
-unpromoted commit signed during the exposure window. Once the new `.pub` lands,
+the replacement `.pub` file (whether main or release) on **every branch that
+may run promotion** (`main` and every active `release/vX.Y.x` branch) as well
+as in the deploy repo, and rebuild any unpromoted commit signed during the
+exposure window. After those branch updates land, promote only with a fresh
+**Release** dispatch, and treat any **Release** run started before the update
+as using the old key. Once the new `.pub` lands,
 promotion refuses any unpromoted image signed with the old key until it is
 re-published with the new key (any `publish` run that fails between the two
 secret writes is recovered with **Re-run all jobs** once both secrets are
@@ -396,28 +406,47 @@ same draft, promote and publish path as `main`. The steps below use
    the branch's `release-please-config.json`. Without it the line proposes the
    next minor, as `main` does, and the Release workflow refuses the proposal.
 
-   If the tag predates hotfix support, the same PR MUST also cherry-pick the
-   commit that added it to `main`. The tag predates it when
-   `gh api "repos/mforce/cluckwork/contents/.github/scripts/release-line.mjs?ref=v0.1.5"`
-   answers 404, as it does for `v0.1.5`:
+   Before step 4, the branch MUST carry all three of:
+   - the cosign signing change in `.github/workflows/ci.yml` (`Sign the
+     published image with cosign`),
+   - both public keys (`.github/keys/cosign-main.pub` and
+     `.github/keys/cosign-release.pub`), and
+   - the cosign promotion verification change in
+     `.github/workflows/release-please.yml` and
+     `.github/scripts/release-line.mjs` (replacing `gh attestation verify` with
+     `cosign verify` and `verify-cosign-claims`).
+
+   If the tag predates hotfix support or cosign signing and promotion, bring
+   those commits onto the branch in this same setup PR (for a tag that predates
+   hotfix support altogether, cherry-pick the hotfix commit plus the cosign
+   signing and promotion commits from `origin/main`, or sync `.github/workflows/ci.yml`,
+   `.github/workflows/release-please.yml`, `.github/scripts/release-line.mjs`,
+   and `.github/keys/*.pub` from `origin/main`). Confirm all three are present
+   on the branch before opening step 4's PR:
 
    ```bash
    git fetch origin main release/v0.1.x
    git switch -c setup-release-line origin/release/v0.1.x
-   git cherry-pick -x "$(git log origin/main --diff-filter=A --format=%H \
-     -- .github/scripts/release-line.mjs)"
-   # then set "versioning": "always-bump-patch" and commit
+   # bring over hotfix support, cosign signing, public keys, and cosign promotion
+   # from origin/main, set "versioning": "always-bump-patch", then verify:
+   test -f .github/keys/cosign-main.pub \
+     && test -f .github/keys/cosign-release.pub \
+     && grep -q 'Sign the published image with cosign' .github/workflows/ci.yml \
+     && grep -q 'verify-cosign-claims' .github/workflows/release-please.yml \
+     && grep -q 'verify-cosign-claims' .github/scripts/release-line.mjs \
+     && ! grep -q 'gh attestation verify' .github/workflows/release-please.yml
    ```
 
    Open it against `release/v0.1.x`. It gets CI because a pull request run
    reads the workflow definitions from the PR's merge commit, which carries
    the new triggers. Merging it is the branch's first push that runs CI and
-   publishes an image. If the cherry-pick conflicts, resolve it so the
+   publishes a signed image. If cherry-picking conflicts, resolve it so the
    branch's `ci.yml` and `release-please.yml` carry the hotfix-line triggers
-   (`release/v*.*.x`), the publish gate, and the step that derives the source
-   ref, and so `.github/scripts/release-line.mjs` exists. The cherry-picked
-   commit also brings `"always-bump-minor"` and a `Release-As: 1.0.0` line in
-   its message: set `always-bump-patch` anyway, and squash-merge so that
+   (`release/v*.*.x`), the publish and signing steps, the step that derives the
+   source ref, and the cosign promotion check, and so
+   `.github/scripts/release-line.mjs` and `.github/keys/*.pub` exist. If the
+   hotfix commit brings `"always-bump-minor"` and a `Release-As: 1.0.0` line in
+   its message, set `always-bump-patch` anyway, and squash-merge so that
    message stays off the branch. Do not cherry-pick the fix itself before this
    PR merges: it would get no CI and no image. Titled `chore:`, this PR opens
    no release PR, because hidden types make no changelog entry; the line's
