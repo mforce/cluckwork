@@ -33,4 +33,4 @@ The farm is offline.
 
 ## Outcome
 
-Nobody is signed in. A disabled person is refused differently, with the Invalid email or password answer.
+Nobody is signed in. A disabled person gets the Invalid email or password answer instead.

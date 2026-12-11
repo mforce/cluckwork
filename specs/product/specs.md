@@ -542,7 +542,7 @@ Within the resolved catalog, a missing translation key falls back to the English
 
 Bootstrap and self-service:
 
-- The current-user endpoint includes `language`; the login response carries only the access token. After sign-in the SPA reads the current user and the farm settings, resolves the catalog, and only then shows the app shell. The JWT does not carry language; a change takes effect on the next catalog load, not via token refresh.
+- The current-user endpoint includes `language`; the login response carries the access token and its expiry, not the language. After sign-in the SPA reads the current user and the farm settings, resolves the catalog, and only then shows the app shell. The JWT does not carry language; a change takes effect on the next catalog load, not via token refresh.
 - Every authenticated user — including Read-only (§5.1) — may update their **own** `users.language`. This is a self-service profile preference, not a farm-scoped permission.
 
 API error localization:
