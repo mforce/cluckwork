@@ -666,7 +666,10 @@ before it ships.
      `publish` job (`gh run rerun --job <publish-job-id>` or the re-run icon
      next to `publish` in the Actions UI). `publish` reloads the image
      tarballs, pushes the child manifests again, and computes the index digest
-     from that run's results without comparing it to attempt 1's digest.
+     from that run's results without comparing it to attempt 1's digest. After
+     that window, while the run can still be re-run (available for 30 days),
+     use **Re-run all jobs** on the original run to rebuild the image, then
+     continue at step 2.
   2. Confirm that the `Sign the published image with cosign` step ran and
      signed (without the `COSIGN_PRIVATE_KEY is not configured` skip warning),
      then read the signed digest from that attempt's `Publish the commit image`
@@ -692,19 +695,24 @@ before it ships.
      **Release**, confirm the run ID reported in the promotion log
      (`CI run <id> recorded a digest for ...`).
   4. If step 3 does not pass:
-     - When an eligible run's `published-digest-<sha>` artifact differs from
-       the signed digest, delete that conflicting artifact, then re-run
-       `publish` (within the 1-day `runtime-image-*` window) or rebuild with
-       **Re-run all jobs**.
-     - When no eligible run has a `published-digest-<sha>` artifact carrying
-       the signed digest (for example, the upload failed), there is nothing to
-       delete; re-run `publish` (within the 1-day window) or rebuild with
-       **Re-run all jobs**.
-     - Dispatching a fresh **CI** run (before another commit lands on the
-       branch) is enough only when no eligible run with a different digest
-       remains; otherwise delete the conflicting artifact first.
-     After any corrective re-run, rebuild, or fresh **CI** run, repeat step 2
-     (confirm that it signed and read its digest) and then step 3.
+     1. **Delete conflicts first.** If any eligible run's
+        `published-digest-<sha>` artifact differs from the signed digest,
+        delete each such artifact. Do not re-run anything yet.
+     2. **Check again.** Repeat step 3. If at least one eligible run now has
+        an artifact that matches the signed digest and none differs, step 3
+        passes: dispatch **Release** (no re-run is needed).
+     3. **Only when no eligible artifact is left** (zero eligible artifacts
+        existed, for example because the upload failed, so there is nothing to
+        delete; or every one was deleted in sub-step 1), obtain one by ONE of:
+        - re-running only `publish` on the run whose attempt signed the
+          signed digest, within the 1-day `runtime-image-*` window;
+        - using **Re-run all jobs** on that run (available for 30 days), which
+          rebuilds the image and can produce a different digest; or
+        - dispatching a fresh **CI** run, possible only while the release
+          commit is still the tip of its branch (see the `[skip ci]` bullet
+          above).
+        Then repeat step 2 on that run (its signed digest is now the one to
+        compare against) and step 3.
   - **Unverified on GitHub Actions re-runs:** `actions/upload-artifact@v7`
     leaves `overwrite` at its default (`false`,
     [`action.yml`](https://github.com/actions/upload-artifact/blob/v7/action.yml)),
@@ -718,8 +726,7 @@ before it ships.
     the same run replaces, duplicates or conflicts on `published-digest-<sha>`
     when attempt 1 already uploaded it. This same caveat applies whenever
     **Re-run all jobs** is used on a run whose earlier attempt already uploaded
-    `published-digest-<sha>`: compare the signed digest with the artifact
-    digest before promoting, or delete the earlier artifact first.
+    `published-digest-<sha>`: follow steps 2–4 above before promoting.
 - <a id="failed-signing"></a>**If `publish` failed at the signing step**,
   `publish` had already pushed `:sha-<commit>` before the signing step ran.
   Because the signing step failed and `Record the published digest` runs after
