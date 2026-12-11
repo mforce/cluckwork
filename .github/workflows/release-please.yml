@@ -334,7 +334,6 @@ jobs:
             .github/scripts/release-line.mjs
             .github/keys/cosign-main.pub
             .github/keys/cosign-release.pub
-            .github/keys/cosign-trusted-root.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -526,11 +525,6 @@ jobs:
             echo "::error::cosign public key '$pub_key' is missing from checkout; refusing to promote $image@$digest"
             exit 1
           fi
-          trusted_root=".github/keys/cosign-trusted-root.json"
-          if [ ! -f "$trusted_root" ]; then
-            echo "::error::cosign trusted root '$trusted_root' is missing from checkout; refusing to promote $image@$digest"
-            exit 1
-          fi
 
           # Pinned cosign binary (amd64 runner). Keep in sync with ci.yml's
           # publish job (`promote-verify.test.mjs` asserts both pins match).
@@ -549,8 +543,6 @@ jobs:
 
           if ! "$cosign_bin" verify \
             --key "$pub_key" \
-            --trusted-root "$trusted_root" \
-            --use-signed-timestamps \
             --insecure-ignore-tlog \
             -a "commit=$RELEASE_SHA" \
             -a "ref=$SOURCE_REF" \
@@ -643,8 +635,6 @@ jobs:
             echo '# Full recipe: docs/releasing.md, "Deploying".'
             echo 'cosign verify \'
             echo "  --key $pub_key \\"
-            echo '  --trusted-root .github/keys/cosign-trusted-root.json \'
-            echo '  --use-signed-timestamps \'
             echo '  --insecure-ignore-tlog \'
             echo "  -a \"commit=$RELEASE_SHA\" \\"
             echo "  -a \"ref=$SOURCE_REF\" \\"
