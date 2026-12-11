@@ -22,6 +22,7 @@ internal static partial class TestHarness
                     Data = new IdentityPasskeyData
                     {
                         PublicKey = [1], Name = $"Seeded {i}", CreatedAt = DateTimeOffset.UtcNow,
+                        Transports = [],
                         AttestationObject = [1], ClientDataJson = "{}"u8.ToArray(),
                     },
                 });
@@ -44,6 +45,7 @@ internal static partial class TestHarness
                 Data = new IdentityPasskeyData
                 {
                     PublicKey = key.PublicKey, Name = "Seeded", CreatedAt = DateTimeOffset.UtcNow,
+                    Transports = [],
                     IsUserVerified = true, IsBackupEligible = true, IsBackedUp = true,
                     AttestationObject = [1], ClientDataJson = "{}"u8.ToArray(),
                 },
