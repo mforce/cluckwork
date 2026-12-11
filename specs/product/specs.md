@@ -542,7 +542,7 @@ Within the resolved catalog, a missing translation key falls back to the English
 
 Bootstrap and self-service:
 
-- The login response (and any current-user/profile endpoint) includes `language`, so the SPA resolves the catalog before first paint. The JWT does not carry language; a change takes effect on the next catalog load, not via token refresh.
+- The current-user endpoint includes `language`; the login response carries only the access token. After sign-in the SPA reads the current user and the farm settings, resolves the catalog, and only then shows the app shell. The JWT does not carry language; a change takes effect on the next catalog load, not via token refresh.
 - Every authenticated user — including Read-only (§5.1) — may update their **own** `users.language`. This is a self-service profile preference, not a farm-scoped permission.
 
 API error localization:
@@ -1262,6 +1262,8 @@ egg_unit_conversions
 - updated_at
 ```
 
+The shipped table is per account and has no `farm_id`; the per-farm override row above is the design for an account with several farms.
+
 Suggested defaults (farm may override):
 
 ```text
@@ -1279,8 +1281,9 @@ case       = 360   (30 dozen; farm-specific — confirm at setup)
 - Resolve `eggs_per_unit` at line creation and **snapshot it on the sales order item**
   (see §10.5 `base_unit_factor`). A later change to the farm's carton/case definition
   must not reinterpret existing orders — same immutability principle as §4.6.
-- If the selected unit has no active conversion for the farm, block sale confirmation.
-  Never guess a factor.
+- If the selected unit has no active conversion, refuse the line when it is added
+  (`SalesOrder.NoUnitConversion`). Never guess a factor. A line already on an order keeps
+  its snapshot and still confirms after its conversion is deactivated.
 - KPI conversions (e.g. dozens produced for feed-cost-per-dozen, §19.3) use the same
   table: `dozens = total eggs / 12`.
 
