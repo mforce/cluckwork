@@ -25,6 +25,8 @@
     <PackageReference Include="OpenIddict.Validation.DataProtection" />
     <PackageReference Include="OpenIddict.Validation.ServerIntegration" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" />
+    <!-- Pin patched Microsoft.Bcl.Cryptography (GHSA-jhxf-6qff-p2jg, NU1903); see Directory.Packages.props. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Serilog.Extensions.Logging" />
     <PackageReference Include="StackExchange.Redis" />
   </ItemGroup>

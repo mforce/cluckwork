@@ -230,7 +230,9 @@ internal sealed class PasskeyCredentials(
                 Name = name,
                 CreatedAt = passkey.CreatedAt,
                 SignCount = passkey.SignCount,
-                Transports = passkey.Transports,
+                // Store an empty array rather than null: EF Core 10 throws on JSON null in
+                // Identity 10.0.16's GetPasskeysAsync projection (dotnet/efcore#38454).
+                Transports = passkey.Transports ?? [],
                 IsUserVerified = passkey.IsUserVerified,
                 IsBackupEligible = passkey.IsBackupEligible,
                 IsBackedUp = passkey.IsBackedUp,
