@@ -970,8 +970,9 @@ happens in one step with no multi-release overlap period. Per the maintainer's
   plainly"). Per the maintainer's 2026-12-11 decision ("Keep the warning"), an
   absent `COSIGN_PRIVATE_KEY` still prints a warning and exits 0 (adding no
   signature) so `Record the published digest` runs, while the warning, step
-  summary and runbook now state plainly that promotion refuses any digest with
-  no matching signature until a `publish` re-run signs it with the key present.
+  summary and [runbook](../releasing.md#when-a-release-goes-wrong) now state
+  plainly that promotion refuses any digest with no matching signature until a
+  `publish` re-run signs it with the key present.
 - **Cross-workflow cosign pin guard.** `cosign_version` and `cosign_sha256`
   stay inline in `ci.yml` and `release-please.yml` so `ci.yml`'s `publish` job
   keeps zero git checkout surface while holding private keys.
@@ -993,12 +994,13 @@ happens in one step with no multi-release overlap period. Per the maintainer's
   Anything approved before the cutoff is trusted, so a theft earlier than
   believed lets an attacker's release pass; see `keys/README.md`, section
   "Rotation", in the deploy repo for the rotation and list procedure. A
-  production release that is not on the list is unverified (with no runbook
-  instruction, maintainer, 2026-12-11). The GitHub release-record and
-  `image.json` check is documented in `docs/releasing.md` under **Compromise
-  rotation** as an optional manual cross-check resting on GitHub's API and
-  release-writer account security, while a signature made with a stolen key is
-  not evidence after the theft.
+  production release that is not on the list is unverified (the runbook
+  deliberately gives no instruction for it; maintainer, 2026-12-11). The GitHub
+  release-record and `image.json` check is documented as the optional
+  cross-check in the
+  [runbook's compromise rotation section](../releasing.md#cosign-signing-keys-setup-and-rotation),
+  resting on GitHub's API and release-writer account security, while a
+  signature made with a stolen key is not evidence after the theft.
 - **Known limits.**
   - Versions whose images were published before cosign signing existed (before
     commit `0dbe578d`, #1570) carry no cosign signature. The new promotion gate
