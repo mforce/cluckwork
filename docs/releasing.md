@@ -150,10 +150,10 @@ Verification requires **cosign v3** (`v3.1.6` or a compatible v3 release),
 (`.github/keys/cosign-main.pub` for `main`, or `.github/keys/cosign-release.pub`
 for `release/vX.Y.x`). Run the commands below from a checkout of this repository
 at a trusted commit (or pass explicit paths to `release-line.mjs` and the `.pub`
-file). For a release signed before a planned rotation, use the `.pub` that was
-committed when that release was promoted (from git history at the release tag);
-this never applies after a compromise (see **Compromise rotation** under
-[Cosign signing keys: setup and rotation](#cosign-signing-keys-setup-and-rotation)).
+file). For a release signed before a planned rotation, pass the retired `.pub`
+kept in the deploy repo (planned rotation step 6 under
+[Cosign signing keys: setup and rotation](#cosign-signing-keys-setup-and-rotation));
+this never applies to a compromised key (see **Compromise rotation** there).
 
 Two steps, answering two different questions: *which* image, and whether it was
 signed by this repo's CI key:
@@ -348,8 +348,9 @@ an encrypted key without its passphrase:
    block, edit the `SOURCE_REF=` line to that branch's ref (`refs/heads/main`
    or `refs/heads/release/vX.Y.x`) and pass that line's new `.pub` file as
    `--key`, so an earlier image is not mistaken for proof.
-6. Update the deploy repo's copy of the public key (keep the old `.pub` only as
-   long as you still deploy earlier releases signed with it).
+6. Update the deploy repo's copy of the public key (keep the retired `.pub` in
+   the deploy repo only as long as you still deploy earlier releases signed with
+   it).
 
 **Compromise rotation:** generate a replacement key pair locally, replace the
 environment secrets immediately without waiting for in-progress CI runs to
@@ -367,13 +368,12 @@ image signed with the old key until it is re-published with the new key (any
 **Re-run all jobs** once both secrets are stored).
 
 After a compromise, treat every release signed with the compromised key as
-unverified (promotion refuses published releases, so they cannot be re-signed).
-Do not deploy those releases again and do not roll back to them. Never verify
-with the compromised `.pub` (not from git history either): an image the
-attacker signed would pass. To roll back or run older code, cut a new release
-from a commit whose image is signed with the replacement key. Because CI does
-not upload signatures to a public transparency log, a leaked private key leaves
-no external log of what it signed.
+unverified. Do not deploy those releases again and do not roll back to them.
+Never verify with the compromised `.pub` (not from git history either): an image
+the attacker signed would pass. To roll back or run older code, cut a new
+release from a commit whose image is signed with the replacement key. Because CI
+does not upload signatures to a public transparency log, a leaked private key
+leaves no external log of what it signed.
 
 ## Hotfix releases
 
@@ -568,11 +568,16 @@ before it ships.
      `workflow_dispatch` run of `.github/workflows/ci.yml` in this repo, not a
      fork, whose head branch is the release's line and whose head SHA is the
      release commit, with an unexpired `published-digest-<sha>` artifact). List
-     candidate runs with
-     `gh run list -R mforce/cluckwork --workflow ci.yml --branch <line> --commit <sha>`
-     (keeping `push` and `workflow_dispatch` runs), inspect each run's
-     unexpired artifact (`gh run download <run-id> -n published-digest-<sha>`),
-     and proceed only when every eligible candidate carries that signed digest.
+     every unexpired artifact without truncation via
+     `gh api --paginate 'repos/mforce/cluckwork/actions/artifacts?name=published-digest-<sha>&per_page=100' --jq '.artifacts[] | select(.expired == false) | [.workflow_run.id,.workflow_run.head_branch,.workflow_run.head_sha] | @tsv'`,
+     and verify each listed run's event, workflow path, branch, SHA and head
+     repo with
+     `gh api repos/mforce/cluckwork/actions/runs/<run-id> --jq '[.id,.event,.path,.head_branch,.head_sha,.head_repository.full_name] | @tsv'`.
+     Download each eligible run's artifact into its own directory so
+     `published-digest.txt` does not collide
+     (`gh run download <run-id> -R mforce/cluckwork -n published-digest-<sha> --dir <dir>/<run-id>`),
+     compare each `<dir>/<run-id>/published-digest.txt` against the signed
+     digest from step 2, and proceed only when every eligible candidate matches.
      After dispatching **Release**, confirm the run ID reported in the
      promotion log (`CI run <id> recorded a digest for ...`).
   4. If any eligible run's artifact differs, or if the re-upload fails and no
