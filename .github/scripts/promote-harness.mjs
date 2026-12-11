@@ -153,7 +153,7 @@ export function assertNoForbiddenToolCalls(events, { allowCurl = false } = {}) {
   assert.deepEqual(hits, [], `unexpected tool invocation(s): ${JSON.stringify(hits)}`);
 }
 
-export function runWorkflowRefStep(t, workflowRef) {
+export function runWorkflowRefStep(t, workflowRef, { extraEnv = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "workflow-ref-step-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const binDir = join(dir, "bin");
@@ -169,6 +169,7 @@ export function runWorkflowRefStep(t, workflowRef) {
     cwd: emptyCwd,
     encoding: "utf8",
     env: {
+      ...extraEnv,
       PATH: binDir,
       TMPDIR: dir,
       STUB_LOG: logPath,

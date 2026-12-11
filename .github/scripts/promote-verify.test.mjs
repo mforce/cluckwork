@@ -141,14 +141,23 @@ function parsePublicKeyPem(pem, label) {
 }
 
 test("extracted inline workflow-ref step runs without repo files and agrees with trustedSourceBranch on every ref", (t) => {
+  const utf8LocaleEnv = { LC_ALL: "en_US.UTF-8", LANG: "en_US.UTF-8" };
   const cases = [
     ["refs/heads/main", true],
     ["refs/heads/release/v1.2.x", true],
     ["refs/heads/release/v12.34.x", true],
     ["refs/heads/feat/x", false],
+    ["refs/heads/master", false],
+    ["refs/heads/mainx", false],
     ["refs/heads/Main", false],
     ["refs/heads/Release/v1.2.x", false],
+    ["refs/heads/release/v.2.x", false],
+    ["refs/heads/release/v1..x", false],
+    ["refs/heads/release/v1a2.x", false],
+    ["refs/heads/release/v1.2ax", false],
+    ["refs/heads/release/v1.2.3", false],
     ["refs/heads/release/v1.2.x/extra", false],
+    ["refs/heads/x/release/v1.2.x", false],
     ["x/refs/heads/main", false],
     ["refs/tags/v1.2.0", false],
     ["refs/heads/release/v1.2.x ", false],
@@ -156,14 +165,15 @@ test("extracted inline workflow-ref step runs without repo files and agrees with
     ["refs/heads/release/v1.2.x\n", false],
     ["main", false],
     ["", false],
+    ["refs/heads/release/v\u0661.2.x", false, utf8LocaleEnv],
   ];
 
-  for (const [ref, expectedOk] of cases) {
+  for (const [ref, expectedOk, extraEnv] of cases) {
     const label = JSON.stringify(ref);
     const jsOk = trustedSourceBranch(ref) !== null;
     assert.equal(jsOk, expectedOk, `trustedSourceBranch(${label})`);
 
-    const res = runWorkflowRefStep(t, ref);
+    const res = runWorkflowRefStep(t, ref, { extraEnv });
     const stepOk = res.status === 0;
     assert.equal(stepOk, jsOk, `workflow-ref step disagreed with trustedSourceBranch on ${label}: ${res.stderr}`);
     assert.deepEqual(res.events, [], `${label}: unexpected external tool invocation`);
