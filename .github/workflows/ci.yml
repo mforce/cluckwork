@@ -1037,6 +1037,13 @@ jobs:
 
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
 
+      - name: Check out the cosign trusted root
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/keys/cosign-trusted-root.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Download the verified images
         uses: actions/download-artifact@v8
         with:
@@ -1198,6 +1205,11 @@ jobs:
             echo "::error::'${SOURCE_REF:-(empty)}' is not refs/heads/main or a release/vX.Y.x ref — refusing to sign"
             exit 1
           fi
+          trusted_root=".github/keys/cosign-trusted-root.json"
+          if [ ! -f "$trusted_root" ]; then
+            echo "::error::cosign trusted root '$trusted_root' is missing from checkout; refusing to sign"
+            exit 1
+          fi
 
           # Pinned cosign binary (amd64 runner). To bump, update BOTH the tag and
           # the SHA-256 here and in release-please.yml from `cosign_checksums.txt`
@@ -1217,14 +1229,18 @@ jobs:
           printf '%s  %s\n' "$cosign_sha256" "$cosign_bin" | sha256sum -c -
           chmod +x "$cosign_bin"
 
-          # Empty signing config (no Rekor, no Fulcio, no TSA): signs in cosign
-          # v3's default Sigstore bundle format as an OCI 1.1 referrer without
-          # uploading to a public transparency log or contacting Sigstore TUF.
-          "$cosign_bin" signing-config create --out "$signing_config"
+          # Signing config naming the Sigstore public RFC 3161 TSA (EXACT:1, no
+          # Rekor, no Fulcio): signs in cosign v3's Sigstore bundle format as an
+          # OCI 1.1 referrer with a trusted timestamp and no transparency log.
+          "$cosign_bin" signing-config create \
+            --tsa="url=https://timestamp.sigstore.dev/api/v1/timestamp,api-version=1,start-time=2025-07-04T00:00:00Z,operator=sigstore.dev" \
+            --tsa-config="EXACT:1" \
+            --out "$signing_config"
 
           "$cosign_bin" sign \
             --key env://COSIGN_PRIVATE_KEY \
             --signing-config "$signing_config" \
+            --trusted-root "$trusted_root" \
             --yes \
             -a "commit=$COMMIT_SHA" \
             -a "ref=$SOURCE_REF" \
