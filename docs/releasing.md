@@ -573,8 +573,9 @@ before it ships.
      and verify each listed run's event, workflow path, branch, SHA and head
      repo with
      `gh api repos/mforce/cluckwork/actions/runs/<run-id> --jq '[.id,.event,.path,.head_branch,.head_sha,.head_repository.full_name] | @tsv'`.
-     Download each eligible run's artifact into its own directory so
-     `published-digest.txt` does not collide
+     Start each pass through this step with a new empty `<dir>`, download each
+     eligible run's artifact into its own directory so `published-digest.txt`
+     does not collide
      (`gh run download <run-id> -R mforce/cluckwork -n published-digest-<sha> --dir <dir>/<run-id>`),
      compare each `<dir>/<run-id>/published-digest.txt` against the signed
      digest from step 2, and proceed only when every eligible candidate matches.
