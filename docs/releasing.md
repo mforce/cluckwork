@@ -231,10 +231,9 @@ log upload. Promotion still checks only the GitHub build-provenance attestation
 today; replacing that promotion gate with cosign verification arrives in a later
 change once the signing keys and committed public keys are in place.
 
-Once the maintainer commits the public keys at `.github/keys/cosign-main.pub`
-and `.github/keys/cosign-release.pub` and populates the signing secrets, you can
-verify a signed image with **cosign v3** (`v3.1.6` or compatible v3 release)
-against the registry:
+To verify a signed image, use **cosign v3** (`v3.1.6` or a compatible v3 release)
+with the committed public key for its source branch,
+`.github/keys/cosign-main.pub` or `.github/keys/cosign-release.pub`:
 
 ```bash
 # Requires a prior `docker login ghcr.io` and cosign v3.
