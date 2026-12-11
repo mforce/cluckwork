@@ -142,6 +142,15 @@ function parsePublicKeyPem(pem, label) {
 
 test("extracted inline workflow-ref step runs without repo files and agrees with trustedSourceBranch on every ref", (t) => {
   const utf8LocaleEnv = { LC_ALL: "en_US.UTF-8", LANG: "en_US.UTF-8" };
+  const localeProbe = spawnSync("bash", ["-c", '[[ "$1" =~ ^[0-9]$ ]]', "--", "\u0661"], {
+    encoding: "utf8",
+    env: { PATH: process.env.PATH ?? "/usr/bin:/bin", ...utf8LocaleEnv },
+  });
+  assert.ok(
+    localeProbe.status === 0 && localeProbe.stderr === "",
+    `locale ${utf8LocaleEnv.LC_ALL} is required for the non-ASCII digit parity check (generate it with: sudo locale-gen en_US.UTF-8); bash exited ${localeProbe.status}: ${localeProbe.stderr.trim()}`,
+  );
+
   const cases = [
     ["refs/heads/main", true],
     ["refs/heads/release/v1.2.x", true],

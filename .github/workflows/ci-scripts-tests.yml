@@ -88,6 +88,10 @@ jobs:
         run: node --test .github/scripts/e2e-nightly-issue.test.mjs
       - name: Run the release-line decision self-tests
         run: node --test .github/scripts/release-line.test.mjs
+      # The workflow-ref parity test checks LC_ALL=C against a non-ASCII digit
+      # under en_US.UTF-8; generate the locale on runners that ship only C.UTF-8.
+      - name: Generate en_US.UTF-8 locale for workflow-ref parity test
+        run: sudo locale-gen en_US.UTF-8
       - name: Run the promote cosign verification self-tests
         run: node --test .github/scripts/promote-verify.test.mjs
       - name: Run the publish cosign signing self-tests
