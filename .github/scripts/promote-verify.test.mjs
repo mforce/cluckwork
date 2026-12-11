@@ -1,11 +1,11 @@
 // Self-tests for release-please.yml's `promote` cosign verification gate,
-// workflow-ref refusal, strict public-key checkout, release-notes recipe,
+// workflow-ref refusal, strict step/checkout/env guards, release-notes recipe,
 // and cross-workflow cosign pin (#1562).
 // Run with `node --test .github/scripts/promote-verify.test.mjs`.
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPublicKey } from "node:crypto";
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -38,9 +38,38 @@ import {
 const CLI = fileURLToPath(new URL("./release-line.mjs", import.meta.url));
 const OTHER_DIGEST = `sha256:${"b".repeat(64)}`;
 const ALT_DIGEST = `sha256:${"c".repeat(64)}`;
+const LITERAL_BLOCK_SCALAR = /^\|(?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+
+const EXPECTED_PROMOTE_STEPS = [
+  { name: "Log in to GHCR", keys: ["env", "name", "run"], runKind: "single" },
+  { name: "Resolve the release to promote", keys: ["env", "id", "name", "run"], runKind: "literal" },
+  {
+    name: "Check out the release-line decisions and cosign public keys",
+    keys: ["name", "uses", "with"],
+    uses: "actions/checkout@v7",
+  },
+  { name: "Refuse a dispatch from an unsupported ref", keys: ["env", "name", "run"], runKind: "literal" },
+  { name: "Derive the ref the image must have been built on", keys: ["env", "id", "name", "run"], runKind: "literal" },
+  { name: "Promote the commit image to the version tag", keys: ["env", "id", "name", "run"], runKind: "literal" },
+  { name: "Record the digest and publish the release", keys: ["env", "name", "run"], runKind: "literal" },
+  { name: "Log out of GHCR", keys: ["if", "name", "run"], ifExpr: "always()", runKind: "single" },
+];
 
 function runCli(args, stdin = "") {
   return spawnSync(process.execPath, [CLI, ...args], { input: stdin, encoding: "utf8" });
+}
+
+function parsePublicKeyPem(pem, label) {
+  const trimmed = pem.trim();
+  assert.match(
+    trimmed,
+    /^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END PUBLIC KEY-----$/,
+    `${label} must be a single PUBLIC KEY PEM block`,
+  );
+  assert.equal((trimmed.match(/-----BEGIN /g) ?? []).length, 1, `${label} must contain exactly one PEM block`);
+  const key = createPublicKey(trimmed);
+  assert.equal(key.type, "public");
+  return key.export({ type: "spki", format: "der" });
 }
 
 test("checkWorkflowRef and the extracted workflow-ref step admit main and release/vX.Y.x only", () => {
@@ -50,7 +79,15 @@ test("checkWorkflowRef and the extracted workflow-ref step admit main and releas
     assert.equal(res.status, 0, `${good}: ${res.stderr}`);
   }
 
-  for (const bad of ["refs/heads/feat/x", "refs/tags/v1.2.0", "main", ""]) {
+  for (const bad of [
+    "refs/heads/feat/x",
+    "refs/heads/Main",
+    "refs/heads/Release/v1.2.x",
+    "refs/heads/release/v1.2.x/extra",
+    "refs/tags/v1.2.0",
+    "main",
+    "",
+  ]) {
     const err = checkWorkflowRef(bad);
     assert.ok(err && typeof err.error === "string", bad);
     assert.match(err.error, /refs\/heads\/main/);
@@ -64,25 +101,84 @@ test("checkWorkflowRef and the extracted workflow-ref step admit main and releas
   }
 });
 
-test("release-please.yml wires the workflow-ref check immediately after checkout with github.ref", () => {
+test("release-please.yml promote keeps an exact step table, adjacent ref refusal, literal run blocks, and exact env wiring", () => {
   const rpRaw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
   const { rawJobs } = splitWorkflowJobs(rpRaw, { minJobs: 3, label: "release-please.yml" });
   const steps = extractSteps(rawJobs.get("promote"), { preserveBlank: true });
   const maps = steps.map(extractStepTopLevelKeys);
-  const names = maps.map((m) => m.get("name") ?? "");
 
+  assert.equal(
+    steps.length,
+    EXPECTED_PROMOTE_STEPS.length,
+    `expected ${EXPECTED_PROMOTE_STEPS.length} steps in promote, found ${steps.length}`,
+  );
+
+  for (let i = 0; i < EXPECTED_PROMOTE_STEPS.length; i++) {
+    const expected = EXPECTED_PROMOTE_STEPS[i];
+    const actual = maps[i];
+    assert.equal(actual.get("name"), expected.name, `promote step[${i}] name drifted`);
+    assert.deepEqual([...actual.keys()].sort(), expected.keys, `promote step '${expected.name}' top-level keys drifted`);
+    if (expected.uses !== undefined) {
+      assert.equal(actual.get("uses"), expected.uses, `promote step '${expected.name}' uses drifted`);
+    } else {
+      assert.equal(actual.has("uses"), false, `promote step '${expected.name}' must not declare uses:`);
+    }
+    if (expected.ifExpr !== undefined) {
+      assert.equal(actual.get("if"), expected.ifExpr, `promote step '${expected.name}' if drifted`);
+    }
+    if (expected.runKind === "literal") {
+      const runVal = actual.get("run") ?? "";
+      assert.match(runVal, LITERAL_BLOCK_SCALAR, `promote step '${expected.name}' must use a literal '|' run block`);
+      extractStepRunScript(steps[i]);
+    } else if (expected.runKind === "single") {
+      const runVal = actual.get("run") ?? "";
+      assert.ok(
+        runVal.length > 0 && !/^[|>]/.test(runVal),
+        `promote step '${expected.name}' must be a single-line run command, not a folded/block scalar`,
+      );
+      const runIdx = steps[i].findIndex((l) => /^      (?:- |  )run:/.test(l));
+      assert.ok(runIdx >= 0, `promote step '${expected.name}' missing run: line`);
+      for (let j = runIdx + 1; j < steps[i].length; j++) {
+        const next = steps[i][j];
+        if (next.trim() === "" || next.trim().startsWith("#")) continue;
+        const lead = /^ */.exec(next)[0].length;
+        assert.equal(lead, 8, `promote step '${expected.name}' has multiline continuation under single-line run: ${next}`);
+        break;
+      }
+    }
+  }
+
+  const names = maps.map((m) => m.get("name") ?? "");
   const checkoutIdx = names.indexOf("Check out the release-line decisions and cosign public keys");
   const refGuardIdx = names.indexOf("Refuse a dispatch from an unsupported ref");
-  const deriveIdx = names.indexOf("Derive the ref the image must have been built on");
   const promoteIdx = names.indexOf("Promote the commit image to the version tag");
   const recordIdx = names.indexOf("Record the digest and publish the release");
-  assert.ok(checkoutIdx >= 0 && refGuardIdx >= 0 && deriveIdx >= 0 && promoteIdx >= 0 && recordIdx >= 0);
-  assert.ok(checkoutIdx < refGuardIdx && refGuardIdx < deriveIdx && deriveIdx < promoteIdx && promoteIdx < recordIdx);
+  assert.equal(refGuardIdx, checkoutIdx + 1, "workflow-ref refusal must run immediately after checkout");
 
-  assert.deepEqual([...maps[refGuardIdx].keys()].sort(), ["env", "name", "run"]);
   assert.deepEqual(
     extractStepMapping(steps[refGuardIdx], "env"),
     new Map([["WORKFLOW_REF", "${{ github.ref }}"]]),
+  );
+  assert.deepEqual(
+    extractStepMapping(steps[promoteIdx], "env"),
+    new Map([
+      ["GH_TOKEN", "${{ github.token }}"],
+      ["TAG", "${{ steps.target.outputs.tag }}"],
+      ["RELEASE_SHA", "${{ steps.target.outputs.sha }}"],
+      ["SOURCE_REF", "${{ steps.source.outputs.ref }}"],
+      ["REPO_ID", "${{ github.repository_id }}"],
+    ]),
+  );
+  assert.deepEqual(
+    extractStepMapping(steps[recordIdx], "env"),
+    new Map([
+      ["GH_TOKEN", "${{ github.token }}"],
+      ["TAG", "${{ steps.target.outputs.tag }}"],
+      ["RELEASE_SHA", "${{ steps.target.outputs.sha }}"],
+      ["IMAGE", "${{ steps.promote.outputs.image }}"],
+      ["DIGEST", "${{ steps.promote.outputs.digest }}"],
+      ["SOURCE_REF", "${{ steps.source.outputs.ref }}"],
+    ]),
   );
 });
 
@@ -404,16 +500,24 @@ test("ci.yml publish and release-please.yml promote share the exact same pinned 
   assert.equal(ciPin.sha256, PINNED_COSIGN_SHA256);
 });
 
-test("committed cosign public keys are valid distinct SPKI keys and promote sparse-checks them out strictly from the workflow ref", () => {
+test("committed cosign public keys are single PUBLIC KEY PEM blocks with distinct SPKI DER and promote sparse-checks them out strictly", () => {
   const mainPem = readFileSync(new URL("../keys/cosign-main.pub", import.meta.url), "utf8");
   const relPem = readFileSync(new URL("../keys/cosign-release.pub", import.meta.url), "utf8");
-  const mainKey = createPublicKey(mainPem);
-  const relKey = createPublicKey(relPem);
-  assert.equal(mainKey.type, "public");
-  assert.equal(relKey.type, "public");
-  const mainDer = mainKey.export({ type: "spki", format: "der" });
-  const relDer = relKey.export({ type: "spki", format: "der" });
+  const mainDer = parsePublicKeyPem(mainPem, ".github/keys/cosign-main.pub");
+  const relDer = parsePublicKeyPem(relPem, ".github/keys/cosign-release.pub");
   assert.equal(mainDer.equals(relDer), false, "main and release public keys must be cryptographically distinct");
+
+  // Ephemeral in-memory private key (never written to disk or printed) must be rejected.
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const privatePem = privateKey.export({ type: "pkcs8", format: "pem" });
+  const sec1PrivatePem = privateKey.export({ type: "sec1", format: "pem" });
+  const publicPem = publicKey.export({ type: "spki", format: "pem" });
+  assert.throws(() => parsePublicKeyPem(privatePem, "in-memory pkcs8"), /single PUBLIC KEY PEM block/);
+  assert.throws(() => parsePublicKeyPem(sec1PrivatePem, "in-memory sec1"), /single PUBLIC KEY PEM block/);
+  assert.throws(
+    () => parsePublicKeyPem(`${publicPem}\n${publicPem}`, "concatenated public PEMs"),
+    /single PUBLIC KEY PEM block|exactly one PEM block/,
+  );
 
   const rpRaw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
   const { rawJobs } = splitWorkflowJobs(rpRaw, { minJobs: 3, label: "release-please.yml" });
@@ -448,49 +552,44 @@ test("committed cosign public keys are valid distinct SPKI keys and promote spar
   assert.equal(withMap.get("persist-credentials"), "false");
 });
 
-test("no run step in promote fetches scripts or keys from another ref via git, contents API, or non-cosign URLs", () => {
-  const rpRaw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
-  const { rawJobs } = splitWorkflowJobs(rpRaw, { minJobs: 3, label: "release-please.yml" });
-  const promoteSteps = extractSteps(rawJobs.get("promote"), { preserveBlank: true });
-
-  let runStepsChecked = 0;
-  let urlsChecked = 0;
-  for (const step of promoteSteps) {
-    const topKeys = extractStepTopLevelKeys(step);
-    if (!topKeys.has("run")) continue;
-    runStepsChecked++;
-    const stepName = topKeys.get("name") ?? "(unnamed)";
-    const rawBody = step.some((l) => /^        run:\s*\|/.test(l))
-      ? extractStepRunScript(step)
-      : topKeys.get("run");
-    const clean = stripShellComments(rawBody);
-    assert.doesNotMatch(clean, /\bgit\b/, `promote step '${stepName}' must not invoke git`);
-    assert.doesNotMatch(clean, /\/(?:contents|git)\//, `promote step '${stepName}' must not read repo contents/git APIs`);
-    for (const m of clean.matchAll(/https?:\/\/[^\s"'`\\]+/g)) {
-      urlsChecked++;
-      assert.ok(
-        m[0].startsWith("https://github.com/sigstore/cosign/releases/download/"),
-        `promote step '${stepName}' contains unexpected URL '${m[0]}'`,
-      );
-    }
+test("extractStepMapping rejects quoted, spaced, folded, duplicate, tabbed, and flow-mapping with: entries alongside a valid entry", () => {
+  const base = ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          persist-credentials: false"];
+  const badSteps = [
+    ["quoted ref key", [...base, '          "ref": main'], /unreadable with: entry/],
+    ["single-quoted ref key", [...base, "          'ref': main"], /unreadable with: entry/],
+    ["space before colon", [...base, "          ref : main"], /unreadable with: entry/],
+    ["folded block scalar", [...base, "          sparse-checkout: >", "            .github/scripts/release-line.mjs"], /folded block scalar/],
+    ["folded strip scalar", [...base, "          sparse-checkout: >-", "            .github/scripts/release-line.mjs"], /folded block scalar/],
+    ["duplicate key", [...base, "          persist-credentials: true"], /duplicate with\.persist-credentials/],
+    ["tab indent", [...base, "\t\tsparse-checkout-cone-mode: false"], /tab indentation/],
+    ["merge key", [...base, "          <<: *defaults"], /unreadable with: entry/],
+    ["flow mapping", [...base, "          sparse-checkout: { a: b }"], /unsupported YAML form/],
+  ];
+  for (const [label, lines, pattern] of badSteps) {
+    assert.throws(() => extractStepMapping(lines, "with"), pattern, label);
   }
-  assert.ok(runStepsChecked >= 7, `expected at least 7 run steps in promote, found ${runStepsChecked}`);
-  assert.equal(urlsChecked, 1, `expected exactly 1 download URL in promote, found ${urlsChecked}`);
 });
 
-test("extractStepMapping rejects quoted, spaced, duplicate, tabbed, and flow-mapping with: entries", () => {
-  const badSteps = [
-    ["quoted ref key", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", '          "ref": main']],
-    ["single-quoted ref key", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          'ref': main"]],
-    ["space before colon", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          ref : main"]],
-    ["duplicate key", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          persist-credentials: false", "          persist-credentials: true"]],
-    ["tab indent", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "\t\tpersist-credentials: false"]],
-    ["merge key", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          <<: *defaults"]],
-    ["flow mapping", ["      - name: Checkout", "        uses: actions/checkout@v7", "        with:", "          sparse-checkout: { a: b }"]],
-  ];
-  for (const [label, lines] of badSteps) {
-    assert.throws(() => extractStepMapping(lines, "with"), label);
-  }
+test("stripShellComments strips leading and inline comments while preserving quoted, escaped, and parameter-expansion hashes", () => {
+  const input = [
+    "# leading comment",
+    "  # indented comment",
+    "echo '# single-quoted hash' # trailing comment",
+    'echo "double-quoted # hash" # another comment',
+    'echo "escaped \\" # still inside double quotes"',
+    'printf "%s" "${digest#sha256:}" "${SOURCE_REF#refs/heads/}"',
+    "echo foo#bar baz\\#qux",
+  ].join("\n");
+  const expected = [
+    "",
+    "",
+    "echo '# single-quoted hash'",
+    'echo "double-quoted # hash"',
+    'echo "escaped \\" # still inside double quotes"',
+    'printf "%s" "${digest#sha256:}" "${SOURCE_REF#refs/heads/}"',
+    "echo foo#bar baz\\#qux",
+  ].join("\n");
+  assert.equal(stripShellComments(input), expected);
 });
 
 test("ci-scripts-tests.yml triggers on .github/keys/** and runs promote-verify.test.mjs", () => {

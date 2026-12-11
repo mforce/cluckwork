@@ -170,7 +170,7 @@ export function extractStepTopLevelKeys(stepLines) {
   return keys;
 }
 
-export function unquoteYamlScalar(value) {
+function unquoteYamlScalar(value) {
   const trimmed = value.trim();
   if (
     trimmed.length >= 2 &&
@@ -182,16 +182,16 @@ export function unquoteYamlScalar(value) {
 }
 
 // Strict parser for a step's nested mapping (`with:` or `env:`) at indent 10.
-// Supports single-line scalars and block scalars (`|` / `>`), and rejects
-// quoted keys, spaces before `:`, tabs, duplicate keys, merge keys (`<<`),
-// flow mappings, and unreadable entries.
+// Supports single-line scalars and literal block scalars (`|`), and rejects
+// folded block scalars (`>`), quoted keys, spaces before `:`, tabs, duplicate
+// keys, merge keys (`<<`), flow mappings, and unreadable entries.
 export function extractStepMapping(stepLines, blockKey) {
   assert.ok(Array.isArray(stepLines) && stepLines.length >= 1, "step is empty");
   const idx = stepLines.findIndex((l) => new RegExp(`^      (?:- |  )${blockKey}:\\s*$`).test(stripYamlComment(l)));
   assert.ok(idx >= 0, `step missing ${blockKey}: block`);
 
   const entries = new Map();
-  const blockScalarOpener = /^[|>](?:[+-][0-9]*|[0-9]+[+-]?)?$/;
+  const literalBlockOpener = /^\|(?:[+-][0-9]*|[0-9]+[+-]?)?$/;
   let i = idx + 1;
   while (i < stepLines.length) {
     const rawLine = stepLines[i];
@@ -216,7 +216,9 @@ export function extractStepMapping(stepLines, blockKey) {
     assert.ok(!entries.has(key), `duplicate ${blockKey}.${key} key in step`);
     const rawVal = (m[2] ?? "").trim();
 
-    if (blockScalarOpener.test(rawVal)) {
+    assert.ok(!/^>/.test(rawVal), `folded block scalar not allowed for ${blockKey}.${key}: ${rawLine}`);
+
+    if (literalBlockOpener.test(rawVal)) {
       const body = [];
       let blockIndent = null;
       i++;

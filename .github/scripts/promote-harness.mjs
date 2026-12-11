@@ -95,6 +95,23 @@ export function runWorkflowRefStep(workflowRef) {
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };
 }
 
+function installFailingGitStub(dir, binDir) {
+  const gitImpl = join(dir, "git-stub.mjs");
+  writeFileSync(
+    gitImpl,
+    `
+import { appendFileSync } from "node:fs";
+const args = process.argv.slice(2);
+if (process.env.STUB_LOG) {
+  appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "git", args }) + "\\n");
+}
+process.stderr.write("unexpected git call: " + args.join(" ") + "\\n");
+process.exit(1);
+`,
+  );
+  installStubWrappers(binDir, [["git", gitImpl]]);
+}
+
 export function runRecordStep(t, { sourceRef, tag = "v1.2.0", releaseSha = RELEASE_SHA, digest = VALID_DIGEST } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "record-step-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -132,6 +149,7 @@ process.exit(1);
 `,
   );
   installStubWrappers(binDir, [["gh", ghImpl]]);
+  installFailingGitStub(dir, binDir);
 
   const script = loadPromoteJobStepScript("Record the digest and publish the release");
   const recordEnv = {
@@ -299,6 +317,7 @@ process.exit(0);
   );
 
   writeCosignDownloadStubs({ dir, binDir });
+  installFailingGitStub(dir, binDir);
   installStubWrappers(binDir, [
     ["gh", ghImpl],
     ["docker", dockerImpl],

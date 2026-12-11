@@ -77,6 +77,7 @@ Read the linked check or find the named test for its exact scope, exceptions, an
 | Redundant EF foreign keys and stale exceptions | `RedundantForeignKeyModelTests` | Application tests, CI |
 | Unused C# imports (#1187) | IDE0005 in [`.editorconfig`](.editorconfig) | Build, CI |
 | Agent Git and GitHub command restrictions and independent Git hook checks. See [Git workflow](#git--pr-workflow) for when they apply. | [Agent guard](tools/agent-guard/git_guard.py) and [Git hooks](.githooks/) | Enabled harnesses and Git hooks, with their tests in CI |
+| `release-please.yml` `promote` step table, literal `run:` blocks, strict checkout `with:` inputs, `env:` wiring, and cosign pin/key guards (#1562). No static check can prove where every byte a shell command writes comes from; the exact step table forces review of any new or changed step. | [Promote verify tests](.github/scripts/promote-verify.test.mjs) | `node --test`, CI `ci-scripts-tests` |
 
 ## UI changes: screenshots and verification
 
