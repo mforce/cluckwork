@@ -280,7 +280,7 @@ guard's floor is unchanged there.
 **The rule.** `Account.IsActive` is checked on **every authenticated request**, folded into
 the per-request read `CredentialEpochMiddleware` already performs for #364's credential
 epoch (since #857, the correlated subquery in `CredentialEpochVerifier.VerifyAsync`,
-`src/Cluckwork.Infrastructure/Identity/CredentialEpochVerifier.cs`; the middleware refuses
+`src/Cluckwork.Infrastructure/Modules/Access/Identity/CredentialEpochVerifier.cs`; the middleware refuses
 any verdict but `Current`). Suspension also revokes, in the same transaction, every user's credential epoch
 and security stamp and every open refresh token
 (`src/Cluckwork.Infrastructure/Identity/AccountSuspensionService.cs:164-190`).
@@ -321,7 +321,8 @@ lease is a correctness primitive.
 direct connection or a session-pooled proxy. Under a **transaction-pooling** proxy the lock
 can migrate across backends and single-leader is *not* guaranteed; a backend-PID affinity
 check narrows the window without closing it. That topology relies on the at-least-once +
-idempotent contract until a dedicated session-pinned lease endpoint (#556) lands.
+idempotent contract unless `ConnectionStrings:LeaderLease` points the lease at a
+session-pinned endpoint.
 
 ---
 
