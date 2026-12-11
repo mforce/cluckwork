@@ -98,7 +98,7 @@ duplicate-email path across two farms starts failing, including password resets.
 
 **What this does NOT cover.** Removing the stock validator removes its checks too, so the
 replacement reimplements them: the non-blank check and `AllowedUserNameCharacters`
-(`src/Cluckwork.Infrastructure/Identity/AccountScopedUserValidator.cs:122-133`) and the
+(`src/Cluckwork.Infrastructure/Modules/Access/Identity/AccountScopedUserValidator.cs:122-133`) and the
 email required/well-formed checks (`:171-181`). Drop those and invalid usernames become
 acceptable.
 
@@ -107,11 +107,11 @@ acceptable.
 ## 4. Login takes a farm code, and says so when it is wrong
 
 **The rule.** The login body is `{farmCode, email, password}`
-(`src/Cluckwork.Api/Endpoints/Auth/AuthEndpoints.cs:624`); the farm is resolved by slug,
+(`LoginRequest` in `src/Cluckwork.Api/Modules/Access/Auth/AuthEndpoints.cs`); the farm is resolved by slug,
 trimmed and lower-cased before lookup
-(`src/Cluckwork.Infrastructure/Repositories/AccountRepository.cs:42-49`). An unrecognised
+(`FindBySlugAsync` in `src/Cluckwork.Infrastructure/Modules/Farm/Repositories/AccountRepository.cs`). An unrecognised
 farm code returns a **distinct** response, `Auth.UnknownFarmCode`
-(`AuthEndpoints.cs:160,193-206`), not the generic invalid-credentials error.
+(`UnknownFarmCodeCode` in `src/Cluckwork.Api/Modules/Access/Auth/AuthEndpoints.Login.cs`), not the generic invalid-credentials error.
 
 **Why a distinct response, given it is an enumeration oracle.** Because the generic
 alternative is worse in practice: an operator who mistypes their farm code otherwise gets
@@ -122,11 +122,11 @@ The disclosure is accepted deliberately, and bounded by the three rules below.
 **Three constraints that come with it, each enforced in code.** The unknown-farm branch:
 
 - is **rate-limited before the lookup** — the limiter is endpoint middleware
-  (`AuthEndpoints.cs:44`), which ASP.NET runs before the handler body reaches
-  `FindBySlugAsync` at `:193`;
-- **carries no slug into logs or metrics** (`AuthEndpoints.cs:196-198`), or an
+  (`RequireRateLimiting` on the login route in `AuthEndpoints.cs`), which ASP.NET runs before the handler body reaches
+  `FindBySlugAsync` through `ResolveFarmCodeAsync`;
+- **carries no slug into logs or metrics** (the unknown-farm branch in `AuthEndpoints.Login.cs`), or an
   attacker-supplied value becomes unbounded log cardinality;
-- **deliberately does not call `AccessFailedAsync`** (`:199-201`). There is no user row on
+- **deliberately does not call `AccessFailedAsync`** (the same branch). There is no user row on
   this branch, and a farm code must never burn a real account's lockout budget. This
   constraint is recorded in the code and nowhere else; it is easy to "fix" by adding the
   call for symmetry, which would hand an attacker a way to lock out any account whose
@@ -140,7 +140,7 @@ it without disturbing the others.
 **Why `Account.Slug` uses a plain unique index**, not a fifth `lower(...)` expression index
 (`20260818235944_AddAccountSlug.cs:58-62`): the slug is stored already canonical, so the
 expression index would be indexing a transformation of a value that is never in any other
-form. The reasoning is repeated at `src/Cluckwork.Domain/Accounts/Account.cs:20-22`.
+form. The reasoning is repeated at the top of `src/Cluckwork.Domain/Modules/Farm/Contracts/FarmCode.cs`.
 Renameable since #732 by the rename-account verb; the plain unique index still
 suffices because Account.Rename writes an already-normalized value. See
 732-farm-code-rename.md.
@@ -280,10 +280,10 @@ guard's floor is unchanged there.
 **The rule.** `Account.IsActive` is checked on **every authenticated request**, folded into
 the per-request read `CredentialEpochMiddleware` already performs for #364's credential
 epoch (since #857, the correlated subquery in `CredentialEpochVerifier.VerifyAsync`,
-`src/Cluckwork.Infrastructure/Identity/CredentialEpochVerifier.cs`; the middleware refuses
+`src/Cluckwork.Infrastructure/Modules/Access/Identity/CredentialEpochVerifier.cs`; the middleware refuses
 any verdict but `Current`). Suspension also revokes, in the same transaction, every user's credential epoch
 and security stamp and every open refresh token
-(`src/Cluckwork.Infrastructure/Identity/AccountSuspensionService.cs:164-190`).
+(`src/Cluckwork.Infrastructure/Modules/Access/Identity/AccountSuspensionService.cs:164-190`).
 
 **Why it costs nothing extra.** The round trip already happens for #364 and must not be
 cached — the round trip *is* the fail-closed guarantee. `AccountIsActive` joins that
@@ -321,7 +321,8 @@ lease is a correctness primitive.
 direct connection or a session-pooled proxy. Under a **transaction-pooling** proxy the lock
 can migrate across backends and single-leader is *not* guaranteed; a backend-PID affinity
 check narrows the window without closing it. That topology relies on the at-least-once +
-idempotent contract until a dedicated session-pinned lease endpoint (#556) lands.
+idempotent contract unless `ConnectionStrings:LeaderLease` points the lease at a
+session-pinned endpoint.
 
 ---
 
@@ -351,8 +352,8 @@ one entry per user who has ever logged out, bounded by user count rather than tr
 it never expires. Redis would add **silent eviction** under `maxmemory` pressure —
 load-dependent, invisible, and biased towards exactly the never-expiring keys an LRU policy
 discards first. It is the same shape as `CredentialEpoch` (#364), so it lives beside it:
-`src/Cluckwork.Infrastructure/Identity/ApplicationUser.cs:48`, compared at
-`src/Cluckwork.Infrastructure/Identity/PersistentStepUpGrantRegistry.cs:53-61`.
+`StepUpLogoutEpoch` in `src/Cluckwork.Infrastructure/Modules/Access/Identity/ApplicationUser.cs`, compared at
+`src/Cluckwork.Infrastructure/Modules/Access/Identity/PersistentStepUpGrantRegistry.cs:53-61`.
 
 That is what makes Redis-only *mostly* safe, stated at the strength the code supports rather than the
 strength the epic body claimed: losing the limiter counters or the report-cap leases is a degradation,
@@ -369,7 +370,7 @@ entirely, on the grounds that Postgres is already mandatory and the volumes here
 step-ups and report starts — do not justify a second dependency. The owner weighed that
 against the native primitives and the absence of any expiry-cleanup work, and chose Redis.
 
-**Atomicity consequence.** `TryConsumeIfNotLoggedOutAsync` (`src/Cluckwork.Infrastructure/Identity/IStepUpGrantRegistry.cs:46`) once checked the logout epoch and
+**Atomicity consequence.** `TryConsumeIfNotLoggedOutAsync` (`src/Cluckwork.Infrastructure/Modules/Access/Identity/IStepUpGrantRegistry.cs:46`) once checked the logout epoch and
 consumed the grant id under **one** lock. With the epoch in Postgres and the grant id in
 Redis, no single lock spans both stores, so the order is load-bearing: **consume in Redis
 first, then read the epoch, and refuse on mismatch.** A logout landing between the two is
@@ -382,15 +383,15 @@ logout-revoked grant burns its id.
 
 **The rule.** `bootstrap-admin` keeps its first-run contract for the default account;
 `provision-account` creates farm 2+. Both reach the same Owner-creation core —
-`IIdentityProvider.CreateUserAsync` — with the same generated-password and
+`IUserAdministrationService.CreateUserAsync` — with the same generated-password and
 `MustChangePassword` semantics
-(`src/Cluckwork.Infrastructure/Identity/AccountProvisioner.cs:109-111` and
-`src/Cluckwork.Infrastructure/Identity/FirstRunAdminService.cs:340-342`).
+(`AccountProvisioner.cs` and `FirstRunAdminService.cs` in
+`src/Cluckwork.Infrastructure/Modules/Access/Identity/`, each passing `mustChangePassword: true`).
 
 **The #283 boundary, stated precisely.** The migration owns the **default** account's
 reference data, guarded with `WHERE NOT EXISTS` and still unmodified
 (`20260801190854_InitialCreate.cs:1426` and following). The **provisioner** owns a new
-account's grades and unit conversions (`AccountProvisioner.cs:102-103`). The property #283
+account's grades and unit conversions (the two `StageDefaults` calls in `AccountProvisioner.cs`). The property #283
 protects is *never boot-invoked* — not *never at runtime*. Reading it as the latter makes
 `provision-account` look like a violation when it is the intended path.
 
@@ -401,10 +402,10 @@ cross-farm credential *reuse*: a malicious farm owner can set a known password a
 elsewhere. The mitigation the epic body claimed here — that every administrator-set credential is generated,
 temporary and `MustChangePassword` — **is true only of the CLI provisioning paths**
 (`bootstrap-admin`, `provision-account`, `recover-admin`). It is **not** true of the normal HTTP API a
-farm Owner actually uses: `CreateUserHandler` deliberately leaves `mustChangePassword` false
-(`src/Cluckwork.Application/Features/Users/CreateUser/CreateUserHandler.cs:29`, per #339) and the
-admin reset path clears it (`src/Cluckwork.Infrastructure/Identity/IdentityProvider.cs:1024`, inside
-`ResetPasswordAndRevokeAsync`; the other clear at `:1098` is `ChangeOwnPasswordAsync`, a *self-service*
+farm Owner actually uses: `UserAdminContract.CreateUserAsync` deliberately leaves `mustChangePassword` false
+(`src/Cluckwork.Infrastructure/Modules/Access/Identity/UserAdminContract.cs`, which takes the parameter's default, per #339) and the
+admin reset path clears it (`SetUserPasswordAsync` in `src/Cluckwork.Infrastructure/Modules/Access/Identity/AdminPasswordReset.cs`, through
+`ResetPasswordAndRevokeAsync`; the other clear, in `PasswordChangeService.cs`, is `ChangeOwnPasswordAsync`, a *self-service*
 change and correctly not an admin action). So
 an Owner CAN set a known, durable password on a user in their own farm and try it elsewhere. Recorded
 here because the epic body asserted the opposite and this record would otherwise carry it forward.
@@ -459,7 +460,7 @@ a farm the device still **remembers**.
 Three, all deliberate and all bounded above:
 
 - the **distinct unknown-farm response** (§4) confirms whether a farm code exists;
-- the **suspended-farm response** — `Auth.FarmSuspended` (`src/Cluckwork.Api/Endpoints/Auth/AuthEndpoints.cs:167`, returned at `:208-217`) — additionally confirms that an existing farm is *suspended*, to an anonymous caller. It is deliberately returned **before** the credential check, so a suspended farm answers identically whether or not the password was right; the alternative leaked more, by falling through to a branch that discloses provisioning state. The cost is that farm status is observable without credentials;
+- the **suspended-farm response** — `Auth.FarmSuspended` (`FarmSuspendedCode` in `src/Cluckwork.Api/Modules/Access/Auth/AuthEndpoints.Login.cs`, returned from the `!farm.IsActive` branch) — additionally confirms that an existing farm is *suspended*, to an anonymous caller. It is deliberately returned **before** the credential check, so a suspended farm answers identically whether or not the password was right; the alternative leaked more, by falling through to a branch that discloses provisioning state. The cost is that farm status is observable without credentials;
 - the **device-local farm-code cache** is a durable roster of which farms a browser profile
   uses, which matters on a shared device.
 

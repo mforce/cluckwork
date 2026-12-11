@@ -40,4 +40,4 @@ Nobody on the farm can work until it is reactivated; signing out still works.
 
 ## Edge cases
 
-- Re-running against an already suspended farm changes nothing and audits nothing.
+- Re-running against an already suspended farm leaves it suspended and writes no second audit row; it revokes the farm's sessions again.

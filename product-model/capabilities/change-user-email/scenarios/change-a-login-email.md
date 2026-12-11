@@ -3,7 +3,7 @@ kind: primary
 routes:
   web: Web
 steps:
-- text: The Owner chooses change email on a person, enters the new address and re-enters their own current password
+- text: The Owner chooses change email on a person, enters the new address and confirms with a step-up proof
   kind: actor
   actor: owner
   entities:

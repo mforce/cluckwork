@@ -61,4 +61,4 @@ They see which houses still need recording; a house with no entry links to Daily
 
 - A Draft counts as an entry for today; a voided one does not.
 - The lay rate counts submitted days only and ends yesterday or earlier.
-- A day where some flocks recorded and others did not is drawn as partial and left out of the peak and average.
+- A day where some flocks recorded and others did not is drawn as partial and left out of the average, and out of the peak unless no day in the window is complete.

@@ -7,7 +7,7 @@ references:
 
 # Water usage
 
-Water a flock consumed on a day, entered directly or from meter readings. The one create-then-edit record type.
+Water a flock consumed on a day, entered directly or from meter readings. A water record is corrected in place.
 
 ## Information kept
 

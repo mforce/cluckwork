@@ -42,4 +42,4 @@ The flock shows its corrected details everywhere, history included.
 
 ## Edge cases
 
-- Someone saving against a stale copy of the flock is refused and reloads.
+- Current limitation: the edit form sends no expected version, so a later save from an older copy of the form can replace newer values. The database's version guard still catches two saves that overlap on the server.

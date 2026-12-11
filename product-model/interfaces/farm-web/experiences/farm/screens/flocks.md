@@ -7,8 +7,6 @@ entities:
   - Placement date
   - Initial count
   - Current birds
-  - Depleted on
-  - Archived on
   collects:
   - Name
   - Breed

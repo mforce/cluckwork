@@ -101,7 +101,7 @@ request touch anything the container image reads?" It gates `image` alone, and
 `web` keeps the `docs_only` condition.
 
 **The two sets are different on purpose and must not be merged.** `specs/` is
-CODE for `docs_only`, because `web/src/routes/helpGlossary.test.mjs` reads
+CODE for `docs_only`, because `web/src/routes/helpGlossary.test.ts` reads
 `../specs/product/GLOSSARY.md`; it is non-image, because the Dockerfile never
 reads it. `tests/` and `tools/` are non-image for the same reason. The closed
 non-image set is: `docs/`, `specs/`, `product-model/`, `graphify-out/`,

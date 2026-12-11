@@ -41,4 +41,4 @@ Birds were removed alive from a flock.
 
 ## Outcome
 
-The flock's current birds drop from the day after the cull.
+The flock's current birds drop at once; the production report's opening bird count is smaller from the day after the cull.

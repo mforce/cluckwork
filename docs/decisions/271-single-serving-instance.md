@@ -16,11 +16,13 @@
 > handlers — not "exactly once". Single-leader holds on a **session-pinned**
 > endpoint; under a **transaction-pooling** proxy it is not guaranteed (a
 > backend-PID affinity check narrows but does not close the window) and relies on
-> the at-least-once + idempotent contract — a dedicated session-pinned lease
-> endpoint is the fix (**#556**). The remaining single-instance blockers are #143
-> and #311 (both in-process); #307 and #338 are closed. The four-blockers analysis
-> below is the original (pre-#338) rationale — the holistic AGENTS.md/decision sync
-> is #537.
+> the at-least-once + idempotent contract unless `ConnectionStrings:LeaderLease`
+> points the lease at a session-pinned endpoint. The fixed-window auth limits and the
+> report concurrency cap now use the shared stores
+> (`DistributedIpFixedWindowRateLimiter`, `DistributedReportConcurrencyLimiter`).
+> None of this authorizes a second serving instance: the rule linked above still
+> requires exactly one. The four-blockers analysis below is the original
+> (pre-#338) rationale, kept as history.
 
 ## The rule
 
