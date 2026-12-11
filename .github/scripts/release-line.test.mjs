@@ -3,7 +3,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -19,6 +19,18 @@ import {
   trustedSourceBranch,
 } from "./release-line.mjs";
 import { extractStepRunScript, extractSteps, splitWorkflowJobs } from "./workflow-yaml.mjs";
+import {
+  assertVerifyAndRetag,
+  baseArtifact,
+  baseRun,
+  FORK_REPO_ID,
+  OTHER_SHA,
+  RELEASE_SHA,
+  REPO,
+  REPO_ID,
+  runPromoteStep,
+  VALID_DIGEST,
+} from "./promote-harness.mjs";
 
 const RULESET = ["deletion", "creation", "non_fast_forward", "pull_request"];
 
@@ -61,7 +73,7 @@ test("a maintenance branch missing any required rule is refused, naming what is 
     assert.deepEqual(
       maintenanceSourceRef({ tag: "v0.1.6", branchCompare: "behind", branchRules }),
       {
-        error: `release/v0.1.x lacks the active ruleset rules ${missing}, so an attestation naming it proves nothing; add the release rulesets, then dispatch Release with v0.1.6`,
+        error: `release/v0.1.x lacks the active ruleset rules ${missing}, so a cosign signature naming it proves nothing; add the release rulesets, then dispatch Release with v0.1.6`,
       },
       String(branchRules),
     );
@@ -183,47 +195,11 @@ test("the CLI reads taken tags from stdin, one per line", () => {
 });
 
 // Artifact-origin selection tests (#1531).
-const RELEASE_SHA = "11b4f5f44e2f83b77d1757b82527640dc1666436";
-const OTHER_SHA = "94b188f7a95c88c5903c242c630df39a99af2090";
-const REPO = "mforce/cluckwork";
-const REPO_ID = 1301193065;
-const FORK_REPO_ID = 9999999999;
-
 const baseCtx = (over = {}) => ({
   releaseSha: RELEASE_SHA,
   sourceRef: "refs/heads/main",
   repo: REPO,
   repoId: REPO_ID,
-  ...over,
-});
-
-const baseArtifact = (over = {}, wrOver = {}) => ({
-  id: 16236788723,
-  name: `published-digest-${RELEASE_SHA}`,
-  expired: false,
-  ...over,
-  workflow_run:
-    over.workflow_run === null
-      ? null
-      : {
-          id: 48202066476,
-          repository_id: REPO_ID,
-          head_repository_id: REPO_ID,
-          head_branch: "main",
-          head_sha: RELEASE_SHA,
-          ...wrOver,
-        },
-});
-
-const baseRun = (over = {}) => ({
-  id: 48202066476,
-  name: "CI",
-  path: ".github/workflows/ci.yml",
-  event: "push",
-  head_branch: "main",
-  head_sha: RELEASE_SHA,
-  repository: { id: REPO_ID, full_name: REPO },
-  head_repository: { id: REPO_ID, full_name: REPO },
   ...over,
 });
 
@@ -455,9 +431,6 @@ test("CLI candidate-runs and select-artifact exit 0 on match, 2 when none match,
   }
 });
 
-const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const VALID_DIGEST = `sha256:${"a".repeat(64)}`;
-
 test("shared workflow walker handles inline job comments, rejects duplicate jobs, and preserves shell comments in run: |", () => {
   const sample = [
     "name: Sample",
@@ -480,205 +453,6 @@ test("shared workflow walker handles inline job comments, rejects duplicate jobs
   assert.throws(() => splitWorkflowJobs(dup, { minJobs: 1, label: "dup.yml" }), /duplicate job key/);
 });
 
-function loadPromoteStepScript() {
-  const raw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
-  const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 3, label: "release-please.yml" });
-  const promoteLines = rawJobs.get("promote");
-  assert.ok(promoteLines, "promote job missing");
-  const steps = extractSteps(promoteLines, { preserveBlank: true });
-  const promoteSteps = steps.filter((s) => s.some((l) => /^\s*-\s+name:\s*Promote the commit image to the version tag$/.test(l)));
-  assert.equal(promoteSteps.length, 1, "expected exactly one Promote the commit image step");
-  return extractStepRunScript(promoteSteps[0]);
-}
-
-function runPromoteStep(t, scenario) {
-  const dir = mkdtempSync(join(tmpdir(), "promote-step-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const binDir = join(dir, "bin");
-  const runnerTemp = join(dir, "runner-temp");
-  const githubOutput = join(dir, "github-output.txt");
-  const statePath = join(dir, "state.json");
-  const logPath = join(dir, "log.ndjson");
-  const ghImpl = join(dir, "gh-stub.mjs");
-  const dockerImpl = join(dir, "docker-stub.mjs");
-  mkdirSync(binDir);
-  mkdirSync(runnerTemp);
-  writeFileSync(githubOutput, "");
-  writeFileSync(logPath, "");
-  writeFileSync(
-    statePath,
-    JSON.stringify({
-      pollCount: 0,
-      pagesByAttempt: scenario.pagesByAttempt ?? [scenario.pages ?? [{ total_count: 0, artifacts: [] }]],
-      runs: scenario.runs ?? {},
-      digest: scenario.digest ?? VALID_DIGEST,
-      inspectDigest: scenario.inspectDigest ?? scenario.digest ?? VALID_DIGEST,
-      verifyExitCode: scenario.verifyExitCode ?? 0,
-      dockerCreateExitCode: scenario.dockerCreateExitCode ?? 0,
-    }),
-  );
-
-  writeFileSync(
-    ghImpl,
-    `
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-const statePath = process.env.STUB_STATE;
-const logPath = process.env.STUB_LOG;
-const args = process.argv.slice(2);
-const state = JSON.parse(readFileSync(statePath, "utf8"));
-const log = (entry) => appendFileSync(logPath, JSON.stringify(entry) + "\\n");
-
-if (args[0] === "api") {
-  const url = args.find((a) => a.startsWith("repos/")) ?? "";
-  if (url.includes("/actions/artifacts?")) {
-    const idx = Math.min(state.pollCount, state.pagesByAttempt.length - 1);
-    state.pollCount++;
-    writeFileSync(statePath, JSON.stringify(state));
-    log({ cmd: "gh-artifacts", args });
-    process.stdout.write(JSON.stringify(state.pagesByAttempt[idx]));
-    process.exit(0);
-  }
-  const runMatch = /\\/actions\\/runs\\/(\\d+)$/.exec(url);
-  if (runMatch) {
-    const runId = runMatch[1];
-    log({ cmd: "gh-run", runId, args });
-    const entry = state.runs[runId];
-    if (!entry) {
-      process.stderr.write("gh: Not Found (HTTP 404)\\n");
-      process.exit(1);
-    }
-    if (entry.error) {
-      process.stderr.write(entry.error + "\\n");
-      process.exit(entry.code ?? 1);
-    }
-    process.stdout.write(JSON.stringify(entry));
-    process.exit(0);
-  }
-  process.stderr.write("unexpected gh api call: " + args.join(" ") + "\\n");
-  process.exit(1);
-}
-
-if (args[0] === "run" && args[1] === "download") {
-  const runId = args[2];
-  const dirIdx = args.indexOf("--dir");
-  const outDir = dirIdx >= 0 ? args[dirIdx + 1] : "";
-  log({ cmd: "gh-download", runId, args });
-  mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, "published-digest.txt"), state.digest + "\\n");
-  process.exit(0);
-}
-
-if (args[0] === "attestation" && args[1] === "verify") {
-  log({ cmd: "gh-verify", args });
-  process.exit(state.verifyExitCode);
-}
-
-process.stderr.write("unexpected gh call: " + args.join(" ") + "\\n");
-process.exit(1);
-`,
-  );
-
-  writeFileSync(
-    dockerImpl,
-    `
-import { appendFileSync, readFileSync } from "node:fs";
-const state = JSON.parse(readFileSync(process.env.STUB_STATE, "utf8"));
-const args = process.argv.slice(2);
-appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: "docker", args }) + "\\n");
-if (args.includes("create")) process.exit(state.dockerCreateExitCode);
-if (args.includes("inspect")) process.stdout.write(JSON.stringify(state.inspectDigest) + "\\n");
-process.exit(0);
-`,
-  );
-
-  for (const [name, target] of [
-    ["gh", ghImpl],
-    ["docker", dockerImpl],
-  ]) {
-    const wrapper = join(binDir, name);
-    writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${target}" "$@"\n`);
-    chmodSync(wrapper, 0o755);
-  }
-  const sleepWrapper = join(binDir, "sleep");
-  writeFileSync(sleepWrapper, '#!/bin/sh\nprintf \'{"cmd":"sleep"}\\n\' >> "$STUB_LOG"\n');
-  chmodSync(sleepWrapper, 0o755);
-
-  if (scenario.jqStdout !== undefined) {
-    const jqWrapper = join(binDir, "jq");
-    writeFileSync(jqWrapper, `#!/bin/sh\nprintf '%s\\n' '${scenario.jqStdout}'\n`);
-    chmodSync(jqWrapper, 0o755);
-  }
-
-  const script = loadPromoteStepScript();
-  const res = spawnSync("bash", ["-c", script], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      PATH: `${binDir}:${process.env.PATH}`,
-      GITHUB_REPOSITORY: REPO,
-      TAG: scenario.tag ?? "v1.0.1",
-      RELEASE_SHA,
-      SOURCE_REF: scenario.sourceRef ?? "refs/heads/main",
-      REPO_ID: String(REPO_ID),
-      RUNNER_TEMP: runnerTemp,
-      GITHUB_OUTPUT: githubOutput,
-      STUB_STATE: statePath,
-      STUB_LOG: logPath,
-    },
-  });
-  const events = readFileSync(logPath, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
-  return {
-    status: res.status,
-    stdout: res.stdout,
-    stderr: res.stderr,
-    events,
-    outputs: readFileSync(githubOutput, "utf8"),
-  };
-}
-
-function assertVerifyAndRetag(events, { sourceRef, tag, digest = VALID_DIGEST }) {
-  const verifies = events.filter((e) => e.cmd === "gh-verify");
-  assert.equal(verifies.length, 1);
-  assert.deepEqual(verifies[0].args, [
-    "attestation",
-    "verify",
-    `oci://ghcr.io/${REPO}@${digest}`,
-    "--repo",
-    REPO,
-    "--signer-workflow",
-    `${REPO}/.github/workflows/ci.yml`,
-    "--source-ref",
-    sourceRef,
-    "--source-digest",
-    RELEASE_SHA,
-    "--bundle-from-oci",
-  ]);
-  const dockerCalls = events.filter((e) => e.cmd === "docker");
-  assert.equal(dockerCalls.length, 2);
-  assert.deepEqual(dockerCalls[0].args, [
-    "buildx",
-    "imagetools",
-    "create",
-    "--prefer-index=false",
-    "--tag",
-    `ghcr.io/${REPO}:${tag}`,
-    `ghcr.io/${REPO}@${digest}`,
-  ]);
-  assert.deepEqual(dockerCalls[1].args, [
-    "buildx",
-    "imagetools",
-    "inspect",
-    `ghcr.io/${REPO}:${tag}`,
-    "--format",
-    "{{json .Manifest.Digest}}",
-  ]);
-}
-
 test("release-please.yml promotes the accepted run behind planted untrusted and rejected candidate runs", (t) => {
   const forkArt = baseArtifact({ id: 1 }, { id: 77, head_repository_id: FORK_REPO_ID });
   const badEventArt = baseArtifact({ id: 2 }, { id: 88 });
@@ -698,7 +472,7 @@ test("release-please.yml promotes the accepted run behind planted untrusted and 
   const downloads = res.events.filter((e) => e.cmd === "gh-download");
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].runId, "48202066476");
-  assertVerifyAndRetag(res.events, { sourceRef: "refs/heads/main", tag: "v1.0.1" });
+  assertVerifyAndRetag(res, { sourceRef: "refs/heads/main", tag: "v1.0.1" });
   assert.match(res.outputs, new RegExp(`^digest=${VALID_DIGEST}$`, "m"));
 });
 
@@ -724,7 +498,7 @@ test("release-please.yml promotes a release-line artifact using SOURCE_REF for l
   const downloads = res.events.filter((e) => e.cmd === "gh-download");
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].runId, "48202066476");
-  assertVerifyAndRetag(res.events, { sourceRef: "refs/heads/release/v1.0.x", tag: "v1.0.2" });
+  assertVerifyAndRetag(res, { sourceRef: "refs/heads/release/v1.0.x", tag: "v1.0.2" });
   assert.match(res.outputs, new RegExp(`^digest=${VALID_DIGEST}$`, "m"));
 });
 
@@ -738,7 +512,8 @@ test("release-please.yml rejects a malformed digest before verification or retag
 
   assert.notEqual(res.status, 0);
   assert.equal(res.events.filter((e) => e.cmd === "gh-download").length, 1);
-  assert.equal(res.events.filter((e) => e.cmd === "gh-verify").length, 0);
+  assert.equal(res.events.filter((e) => e.cmd === "curl").length, 0);
+  assert.equal(res.events.filter((e) => e.cmd === "cosign-verify").length, 0);
   assert.equal(res.events.filter((e) => e.cmd === "docker").length, 0);
   assert.equal(res.outputs, "");
 });
@@ -853,22 +628,7 @@ test("release-please.yml aborts immediately on a fatal select-artifact exit 1 wi
   assert.equal(res.outputs, "");
 });
 
-test("release-please.yml stops before retagging when gh attestation verify returns nonzero", (t) => {
-  const realArt = baseArtifact({ id: 1 }, { id: 48202066476 });
-  const res = runPromoteStep(t, {
-    pages: [{ total_count: 1, artifacts: [realArt] }],
-    runs: { 48202066476: baseRun({ id: 48202066476 }) },
-    verifyExitCode: 1,
-  });
-
-  assert.notEqual(res.status, 0);
-  assert.equal(res.events.filter((e) => e.cmd === "gh-download").length, 1);
-  assert.equal(res.events.filter((e) => e.cmd === "gh-verify").length, 1);
-  assert.equal(res.events.filter((e) => e.cmd === "docker").length, 0);
-  assert.equal(res.outputs, "");
-});
-
-test("release-please.yml keeps minimal promote permissions, --paginate --slurp, and --source-digest", () => {
+test("release-please.yml keeps minimal promote permissions, --paginate --slurp, and cosign verification wiring", () => {
   const raw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
   const { jobs, rawJobs } = splitWorkflowJobs(raw, { minJobs: 3, label: "release-please.yml" });
 
@@ -897,13 +657,26 @@ test("release-please.yml keeps minimal promote permissions, --paginate --slurp, 
   assert.match(promoteStep, /REPO_ID:\s*\$\{\{\s*github\.repository_id\s*\}\}/);
   assert.match(promoteStep, /set -euo pipefail/);
   assert.match(promoteStep, /gh api --paginate --slurp\s+"repos\/\$GITHUB_REPOSITORY\/actions\/artifacts\?name=\$artifact&per_page=100"/);
-  assert.match(promoteStep, /--source-digest "\$RELEASE_SHA"/);
+  assert.match(promoteStep, /node \.github\/scripts\/release-line\.mjs cosign-key "\$SOURCE_REF"/);
+  assert.match(promoteStep, /sha256sum -c -/);
+  assert.match(promoteStep, /--insecure-ignore-tlog/);
+  assert.match(promoteStep, /-a "commit=\$RELEASE_SHA"/);
+  assert.match(promoteStep, /-a "ref=\$SOURCE_REF"/);
+  assert.match(promoteStep, /node \.github\/scripts\/release-line\.mjs verify-cosign-claims "\$digest" "\$RELEASE_SHA" "\$SOURCE_REF"/);
+  assert.doesNotMatch(promoteStep, /gh attestation verify/);
   assert.match(promoteStep, /\[skip ci\]/);
 
   const publishSteps = steps.filter((s) => s.some((l) => /^\s*-\s+name:\s*Record the digest and publish the release$/.test(l)));
   assert.equal(publishSteps.length, 1, "expected exactly one Record the digest and publish step");
   const publishStep = publishSteps[0].join("\n");
-  assert.match(publishStep, /--source-digest \$RELEASE_SHA/);
+  assert.match(publishStep, /node \.github\/scripts\/release-line\.mjs cosign-key "\$SOURCE_REF"/);
+  assert.match(publishStep, /cosign verify/);
+  assert.match(publishStep, /--key \$pub_key/);
+  assert.match(publishStep, /--insecure-ignore-tlog/);
+  assert.match(publishStep, /-a \\"commit=\$RELEASE_SHA\\"/);
+  assert.match(publishStep, /-a \\"ref=\$SOURCE_REF\\"/);
+  assert.match(publishStep, /docs\/releasing\.md/);
+  assert.doesNotMatch(publishStep, /gh attestation verify/);
 });
 
 test("ci-scripts-tests.yml triggers on release-please.yml for both pull_request and push and runs release-line.test.mjs", () => {

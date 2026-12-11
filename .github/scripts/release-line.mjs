@@ -5,11 +5,18 @@
 //   node release-line.mjs branch <tag>
 //       prints the maintenance branch a tag belongs to (v0.1.6 -> release/v0.1.x)
 //   node release-line.mjs source-ref <tag> <branch-compare> <branch-rules>
-//       prints the maintenance-branch ref promotion must pass to
-//       `gh attestation verify --source-ref` for a commit that is not on main.
+//       prints the maintenance-branch ref promotion must verify in the cosign
+//       signature's `ref` annotation for a commit that is not on main.
 //       <branch-compare> is the compare API's `.status` for
 //       `<branch>...<release sha>`, or `missing` on a 404. <branch-rules> is the
 //       comma-joined rule types `rules/branches/<branch>` returns.
+//   node release-line.mjs cosign-key <source-ref>
+//       prints the committed cosign public key path for a trusted source ref
+//       (.github/keys/cosign-main.pub or .github/keys/cosign-release.pub)
+//   node release-line.mjs verify-cosign-claims <digest> <release-sha> <source-ref>
+//       reads `cosign verify` JSON output on stdin and exits 0 only when it
+//       contains at least one payload and every payload matches digest, commit
+//       and ref
 //   node release-line.mjs proposal <branch> <proposed version>   (taken tags on stdin)
 //       exits non-zero when a hotfix line proposes a version outside its line,
 //       or when the version's tag or release already exists
@@ -32,9 +39,12 @@ const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 const VERSION_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
 const LINE_BRANCH = /^release\/v(\d+)\.(\d+)\.x$/;
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
+const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/;
 const REPO_NAME = /^[^/\s]+\/[^/\s]+$/;
 const POSITIVE_INT = /^[1-9]\d*$/;
 const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
+const COSIGN_MAIN_KEY = ".github/keys/cosign-main.pub";
+const COSIGN_RELEASE_KEY = ".github/keys/cosign-release.pub";
 const ALLOWED_EVENTS = new Set(["push", "workflow_dispatch"]);
 const MAX_REPORTED_REJECTIONS = 5;
 
@@ -65,11 +75,11 @@ export function maintenanceSourceRef({ tag, branchCompare, branchRules }) {
   if (!branch) return { error: `'${tag}' is not a vX.Y.Z tag, so it names no maintenance branch, and its commit is not on main` };
   if (!reachable(branchCompare)) return { error: `the commit released as ${tag} is on neither main nor ${branch}` };
   // The ruleset is the premise for trusting this ref at all: ci.yml on an
-  // unruled branch is editable by anyone with push access, and an attestation
-  // pinned to that ref proves nothing about review.
+  // unruled branch is editable by anyone with push access, and a cosign
+  // signature naming that ref proves nothing about review.
   const active = new Set(branchRules);
   const missing = REQUIRED_RULES.filter((rule) => !active.has(rule));
-  if (missing.length > 0) return { error: `${branch} lacks the active ruleset rules ${missing.join(", ")}, so an attestation naming it proves nothing; add the release rulesets, then dispatch Release with ${tag}` };
+  if (missing.length > 0) return { error: `${branch} lacks the active ruleset rules ${missing.join(", ")}, so a cosign signature naming it proves nothing; add the release rulesets, then dispatch Release with ${tag}` };
   return { ref: `refs/heads/${branch}` };
 }
 
@@ -119,6 +129,60 @@ export function trustedSourceBranch(sourceRef) {
   if (typeof sourceRef !== "string" || !sourceRef.startsWith("refs/heads/")) return null;
   const branch = sourceRef.slice("refs/heads/".length);
   return branch === "main" || LINE_BRANCH.test(branch) ? branch : null;
+}
+
+// Maps a trusted source ref to its committed cosign public key path (#1562).
+// Any ref outside refs/heads/main and refs/heads/release/vX.Y.x returns null.
+export function cosignPublicKeyPath(sourceRef) {
+  const branch = trustedSourceBranch(sourceRef);
+  if (!branch) return null;
+  return branch === "main" ? COSIGN_MAIN_KEY : COSIGN_RELEASE_KEY;
+}
+
+// Validates the JSON array printed to stdout by `cosign verify` (#1562).
+// Policy A: accept at least one payload, and require every returned payload to
+// match the expected digest, commit and ref.
+export function verifyCosignPayloads({ payloads, digest, releaseSha, sourceRef }) {
+  if (typeof digest !== "string" || !IMAGE_DIGEST.test(digest)) {
+    return { ok: false, error: `image digest '${digest}' is not a sha256 digest` };
+  }
+  if (typeof releaseSha !== "string" || !COMMIT_SHA.test(releaseSha)) {
+    return { ok: false, error: `release sha '${releaseSha}' is not a 40-hex commit sha` };
+  }
+  if (!trustedSourceBranch(sourceRef)) {
+    return { ok: false, error: `source ref '${sourceRef}' is neither refs/heads/main nor a release/vX.Y.x ref` };
+  }
+  if (!Array.isArray(payloads)) {
+    return { ok: false, error: "cosign verify output is not a JSON array" };
+  }
+  if (payloads.length === 0) {
+    return { ok: false, error: "cosign verify returned no verified payloads" };
+  }
+  for (let i = 0; i < payloads.length; i++) {
+    const entry = payloads[i];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return { ok: false, error: `cosign payload[${i}] is not an object` };
+    }
+    const critical = entry.critical;
+    const image = critical && typeof critical === "object" && !Array.isArray(critical) ? critical.image : null;
+    if (!image || typeof image !== "object" || Array.isArray(image) || !Object.hasOwn(image, "docker-manifest-digest")) {
+      return { ok: false, error: `cosign payload[${i}] is missing critical.image.docker-manifest-digest` };
+    }
+    if (image["docker-manifest-digest"] !== digest) {
+      return { ok: false, error: `cosign payload[${i}] digest '${image["docker-manifest-digest"]}' != '${digest}'` };
+    }
+    const optional = entry.optional;
+    if (!optional || typeof optional !== "object" || Array.isArray(optional)) {
+      return { ok: false, error: `cosign payload[${i}] is missing optional annotations` };
+    }
+    if (!Object.hasOwn(optional, "commit") || optional.commit !== releaseSha) {
+      return { ok: false, error: `cosign payload[${i}] commit '${optional.commit}' != '${releaseSha}'` };
+    }
+    if (!Object.hasOwn(optional, "ref") || optional.ref !== sourceRef) {
+      return { ok: false, error: `cosign payload[${i}] ref '${optional.ref}' != '${sourceRef}'` };
+    }
+  }
+  return { ok: true, count: payloads.length };
 }
 
 function validateArtifactContext({ releaseSha, sourceRef, repo, repoId }) {
@@ -288,6 +352,16 @@ function main([command, ...args]) {
     const result = maintenanceSourceRef({ tag, branchCompare, branchRules: rules.split(",").filter(Boolean) });
     if (result.error) refuse(result.error);
     console.log(result.ref);
+  } else if (command === "cosign-key") {
+    const [sourceRef] = args;
+    const keyPath = cosignPublicKeyPath(sourceRef);
+    if (!keyPath) refuse(`source ref '${sourceRef}' is neither refs/heads/main nor a release/vX.Y.x ref`);
+    console.log(keyPath);
+  } else if (command === "verify-cosign-claims") {
+    const [digest, releaseSha, sourceRef] = args;
+    const payloads = readJson(0, "cosign verify output");
+    const result = verifyCosignPayloads({ payloads, digest, releaseSha, sourceRef });
+    if (!result.ok) refuse(result.error);
   } else if (command === "proposal") {
     const [branch, proposed] = args;
     const takenTags = readFileSync(0, "utf8").split("\n").map((line) => line.trim()).filter(Boolean);

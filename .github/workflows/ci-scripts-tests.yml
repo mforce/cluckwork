@@ -22,19 +22,23 @@ name: CI scripts and guards
 # the skip chain that design exists to avoid. A red run here is a red PR, which
 # is the whole job.
 #
-# `ci.yml`, `dependabot-lockfix.yml`, `e2e-smoke.yml`, `release-please.yml`, and
-# `.hermes/plugins/git-guard/**` are in the filter because six of these tests
-# read them: `changed-paths.test.mjs` pins the one classifying `git diff` line
-# and its `--no-renames` flag, `aspire-bundle-fingerprint.test.mjs` pins the
-# `aspire-fingerprint` job and the lockfix's handoff, `e2e-nightly-issue.test.mjs`
-# pins `e2e-smoke.yml`'s `report` job permissions and gating, `release-line.test.mjs`
-# pins `release-please.yml`'s `promote` artifact-origin wiring and `--source-digest`,
-# `publish-sign.test.mjs` pins `ci.yml`'s `publish` cosign signing step, environment
-# and permissions, and `git_guard_test.py` loads the Hermes plugin directly.
+# `ci.yml`, `dependabot-lockfix.yml`, `e2e-smoke.yml`, `release-please.yml`,
+# `.github/keys/**`, and `.hermes/plugins/git-guard/**` are in the filter because
+# seven of these tests read them: `changed-paths.test.mjs` pins the one
+# classifying `git diff` line and its `--no-renames` flag,
+# `aspire-bundle-fingerprint.test.mjs` pins the `aspire-fingerprint` job and the
+# lockfix's handoff, `e2e-nightly-issue.test.mjs` pins `e2e-smoke.yml`'s `report`
+# job permissions and gating, `release-line.test.mjs` pins `release-please.yml`'s
+# `promote` artifact-origin wiring and permissions, `promote-verify.test.mjs`
+# pins `release-please.yml`'s cosign verification gate, public keys and
+# cross-workflow cosign pin, `publish-sign.test.mjs` pins `ci.yml`'s `publish`
+# cosign signing step, environment and permissions, and `git_guard_test.py` loads
+# the Hermes plugin directly.
 
 on:
   pull_request:
     paths:
+      - ".github/keys/**"
       - ".github/scripts/**"
       - ".github/aspire-bundle.fingerprint"
       - ".github/workflows/ci.yml"
@@ -50,6 +54,7 @@ on:
       - main
       - release/v*.*.x
     paths:
+      - ".github/keys/**"
       - ".github/scripts/**"
       - ".github/aspire-bundle.fingerprint"
       - ".github/workflows/ci.yml"
@@ -83,6 +88,8 @@ jobs:
         run: node --test .github/scripts/e2e-nightly-issue.test.mjs
       - name: Run the release-line decision self-tests
         run: node --test .github/scripts/release-line.test.mjs
+      - name: Run the promote cosign verification self-tests
+        run: node --test .github/scripts/promote-verify.test.mjs
       - name: Run the publish cosign signing self-tests
         run: node --test .github/scripts/publish-sign.test.mjs
       - name: Run the Aspire bundle fingerprint self-tests

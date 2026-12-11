@@ -216,7 +216,7 @@ jobs:
       contents: write # publish the release and append the digest to its notes
       packages: write # add the version tag in the registry
       actions: read # read the digest CI recorded for the released commit
-    # This job checks out only `release-line.mjs`, and late; otherwise it calls
+    # This job checks out only `release-line.mjs` and `.github/keys/*.pub`, and late; otherwise it calls
     # APIs and retags a manifest server-side. But `gh` infers which repository
     # to act on from the git remote, and before that checkout there is none:
     # every bare `gh release` / `gh run` call dies with
@@ -309,10 +309,13 @@ jobs:
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
           printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
 
-      - name: Check out the release-line decisions
+      - name: Check out the release-line decisions and cosign public keys
         uses: actions/checkout@v7
         with:
-          sparse-checkout: .github/scripts/release-line.mjs
+          sparse-checkout: |
+            .github/scripts/release-line.mjs
+            .github/keys/cosign-main.pub
+            .github/keys/cosign-release.pub
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -320,7 +323,7 @@ jobs:
       # commit lives, never read from image.json or any other writable input:
       # main if the commit is on main, else the release/vX.Y.x branch the tag
       # names, and only if active ruleset rules restrict its creation, force
-      # pushes and direct pushes. Those rules are what make an attestation
+      # pushes and direct pushes. Those rules are what make a cosign signature
       # naming that ref mean "reviewed and merged", so the check encodes them
       # rather than assuming them. `branches/<b>.protected` is not enough: any
       # matching rule sets it, including one that lets anyone push a new
@@ -478,46 +481,56 @@ jobs:
           fi
           echo "Released commit was published as $digest"
 
-          # (What this check does and does not defend against is stated once, in
-          # .github/AGENTS.md's "Deploy by the index digest" bullet. Summarise and point there;
-          # do not grow a fourth parallel derivation of it here.)
+          # VERIFY THE COSIGN SIGNATURE BEFORE RETAGGING (#1562).
           #
-          # VERIFY PROVENANCE BEFORE RETAGGING. The artifact above proves CI's
-          # gates passed for these bytes, but only for the run that uploaded it —
-          # and an earlier trusted CI run of the same commit can still satisfy
-          # the lookup, including one written before attestation existed.
-          # "The attest step runs before the upload" is therefore fail-closed
-          # only within a single run; it is not a property of promotion.
+          # A key proves that someone holding the line's private key signed this
+          # digest, not which workflow file ran. The GitHub Actions environment
+          # rule (`cosign-main` for `main`, `cosign-release` for `release/v*.*.x`)
+          # is what limits each key to CI on a trusted branch, and the `commit`
+          # and `ref` annotations are claims by the key holder. See
+          # `.github/AGENTS.md` ("Deploy by the index digest") for the canonical
+          # trust boundary instead of restating it here.
           #
-          # Checking the attestation here closes that: promotion refuses unless
-          # the bytes it is about to name carry provenance from THIS repo's CI
-          # workflow on `$SOURCE_REF` at `$RELEASE_SHA`.
-          #
-          # `--bundle-from-oci` deliberately: it reads the registry copy rather
-          # than the GitHub API, so this also proves the referrer the deploy side
-          # depends on actually exists — on every release, rather than being
-          # discovered missing by whoever deploys. The GHCR login above is what
-          # satisfies the registry auth an `oci://` subject requires.
-          # `--source-ref` is not optional either, and it is the least obvious
-          # of the flags. `--signer-workflow` pins the workflow's PATH, not the
-          # ref it ran from — and `workflow_dispatch` runs the workflow
-          # DEFINITION from whichever ref is chosen. So without this, someone
-          # who can push a branch could edit ci.yml there, dispatch it, publish
-          # and attest arbitrary bytes, and the attestation would still satisfy
-          # a path-only check. Pinning the derived ref (main, or the ruled
-          # release/ branch above) means only the definition actually on that
-          # branch can produce a promotable attestation.
-          # `--source-digest` pins the attested source commit to `$RELEASE_SHA`
-          # (#1531). Repair-dispatch limits and known gaps: `docs/releasing.md`
-          # ("When a release goes wrong").
-          if ! gh attestation verify "oci://$image@$digest" \
-            --repo "$GITHUB_REPOSITORY" \
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci.yml" \
-            --source-ref "$SOURCE_REF" \
-            --source-digest "$RELEASE_SHA" \
-            --bundle-from-oci; then
-            echo "::error::no valid CI provenance from $SOURCE_REF at $RELEASE_SHA for $image@$digest — refusing to promote bytes whose origin cannot be established"
-            echo "::error::(if this was a CI repair dispatch, it must run from ${SOURCE_REF#refs/heads/} before another commit lands on that branch — see docs/releasing.md#when-a-release-goes-wrong)"
+          # The public key comes from the sparse checkout of this workflow's own
+          # ref above, never from `$RELEASE_SHA` or an artifact. Always pass both
+          # `-a` flags AND check the JSON claims independently: `cosign verify`
+          # without `-a` exits 0 for any image signed by the key, and the error
+          # text for an unsigned image is misleading.
+          pub_key="$(node .github/scripts/release-line.mjs cosign-key "$SOURCE_REF")"
+          if [ ! -f "$pub_key" ]; then
+            echo "::error::cosign public key '$pub_key' is missing from checkout; refusing to promote $image@$digest"
+            exit 1
+          fi
+
+          # Pinned cosign binary (amd64 runner). Keep in sync with ci.yml's
+          # publish job (`promote-verify.test.mjs` asserts both pins match).
+          cosign_version="v3.1.6"
+          cosign_sha256="318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
+
+          cosign_bin="$RUNNER_TEMP/cosign"
+          verify_out="$RUNNER_TEMP/cosign-verify.json"
+          trap 'rm -f "$cosign_bin" "$verify_out"' EXIT
+
+          curl --retry 5 --retry-delay 5 --retry-all-errors --retry-max-time 60 -fsSL \
+            "https://github.com/sigstore/cosign/releases/download/${cosign_version}/cosign-linux-amd64" \
+            -o "$cosign_bin"
+          printf '%s  %s\n' "$cosign_sha256" "$cosign_bin" | sha256sum -c -
+          chmod +x "$cosign_bin"
+
+          if ! "$cosign_bin" verify \
+            --key "$pub_key" \
+            --insecure-ignore-tlog \
+            -a "commit=$RELEASE_SHA" \
+            -a "ref=$SOURCE_REF" \
+            "$image@$digest" > "$verify_out"; then
+            echo "::error::no valid cosign signature from $SOURCE_REF at $RELEASE_SHA for $image@$digest (key $pub_key); refusing to promote"
+            echo "::error::(if this was a CI repair dispatch, it must run from ${SOURCE_REF#refs/heads/} before another commit lands on that branch; see docs/releasing.md#when-a-release-goes-wrong)"
+            exit 1
+          fi
+
+          if ! node .github/scripts/release-line.mjs verify-cosign-claims \
+            "$digest" "$RELEASE_SHA" "$SOURCE_REF" < "$verify_out"; then
+            echo "::error::cosign signature claims did not match $digest, $RELEASE_SHA and $SOURCE_REF; refusing to promote (see docs/releasing.md#when-a-release-goes-wrong)"
             exit 1
           fi
 
@@ -578,6 +591,7 @@ jobs:
           # no indication which is current — for the one reference the deploy
           # side is told to trust. Everything from the marker onward is dropped
           # before the current block is written.
+          pub_key="$(node .github/scripts/release-line.mjs cosign-key "$SOURCE_REF")"
           trimmed="$(mktemp)"
           awk '/^### Container image$/ { exit } { print }' "$notes" > "$trimmed"
           {
@@ -591,17 +605,16 @@ jobs:
             echo '```'
             echo
             echo 'Machine-readable: the `image.json` asset on this release.'
-            echo 'Verify the bytes came from this repo'"'"'s CI before deploying:'
+            echo 'Verify the cosign signature before deploying (requires cosign v3 and a prior `docker login ghcr.io`):'
             echo
             echo '```'
-            echo '# requires a prior `docker login ghcr.io` — an oci:// subject'
-            echo '# needs registry credentials. Full recipe: README, "Deploying".'
-            echo "gh attestation verify oci://$IMAGE@$DIGEST \\"
-            echo "  --repo $GITHUB_REPOSITORY \\"
-            echo "  --signer-workflow $GITHUB_REPOSITORY/.github/workflows/ci.yml \\"
-            echo "  --source-ref $SOURCE_REF \\"
-            echo "  --source-digest $RELEASE_SHA \\"
-            echo '  --bundle-from-oci'
+            echo '# Full recipe: docs/releasing.md, "Deploying".'
+            echo 'cosign verify \'
+            echo "  --key $pub_key \\"
+            echo '  --insecure-ignore-tlog \'
+            echo "  -a \"commit=$RELEASE_SHA\" \\"
+            echo "  -a \"ref=$SOURCE_REF\" \\"
+            echo "  \"$IMAGE@$DIGEST\""
             echo '```'
           } >> "$trimmed"
           notes="$trimmed"
@@ -612,13 +625,11 @@ jobs:
           # stable URL:
           #   gh release download <tag> -p image.json -R <owner>/<repo>
           #
-          # This removes the transcription step, not the trust question — it
-          # says which digest we published, it does not establish where those
-          # bytes came from. The attestation written by ci.yml (#354) is what
-          # carries that, and the two compose: read the digest here, verify it
-          # there. Stated that way on purpose — the attestation is a signed
-          # CLAIM by this repo's CI workflow, so verification shows that
-          # workflow attested the digest, not independently that it built it.
+          # This removes the transcription step, not the trust question: it
+          # says which digest was published, it does not establish where those
+          # bytes came from. The cosign signature written by ci.yml (#1562) is
+          # what carries that, and the two compose: read the digest here, verify
+          # it there. See `.github/AGENTS.md` for what a key signature proves.
           # `jq -n --arg`, not printf: printf does no JSON escaping, and TAG is
           # the one field here not constrained to a safe shape (IMAGE, DIGEST and
           # RELEASE_SHA are all pattern-checked upstream). A tag containing a

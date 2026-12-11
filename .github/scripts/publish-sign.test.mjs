@@ -303,9 +303,7 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
     if (m) permEntries.push(`${m[1]}:${m[2]}`);
   }
   assert.deepEqual(permEntries.sort(), [
-    "attestations:write",
     "contents:read",
-    "id-token:write",
     "packages:write",
   ]);
 
@@ -346,17 +344,22 @@ test("ci.yml publish job pins exact permissions, per-line environments, step ord
   const stepMaps = steps.map(extractStepTopLevelKeys);
 
   const names = stepMaps.map((m) => m.get("name") ?? "");
-  const attestIdx = names.indexOf("Attest the published image's build provenance");
+  const publishIdx = names.indexOf("Publish the commit image");
   const signIdx = names.indexOf("Sign the published image with cosign");
   const recordIdx = names.indexOf("Record the published digest");
   const logoutIdx = names.indexOf("Log out of GHCR");
-  assert.ok(attestIdx >= 0, "missing attest step");
+  assert.ok(publishIdx >= 0, "missing publish step");
   assert.ok(signIdx >= 0, "missing cosign sign step");
   assert.ok(recordIdx >= 0, "missing record digest step");
   assert.ok(logoutIdx >= 0, "missing GHCR logout step");
-  assert.ok(attestIdx < signIdx, "sign step must run after attest step");
+  assert.ok(publishIdx < signIdx, "sign step must run after publish step");
   assert.ok(signIdx < recordIdx, "sign step must run before digest artifact upload");
   assert.ok(recordIdx < logoutIdx, "logout step must run after digest artifact upload");
+  assert.equal(
+    stepMaps.filter((m) => (m.get("uses") ?? "").toLowerCase().startsWith("actions/attest-build-provenance")).length,
+    0,
+    "publish job must not run actions/attest-build-provenance",
+  );
 
   // Every step from Sign through Record the published digest inclusive must be
   // in the expected table with its exact top-level key set (no `if:`, no
@@ -451,8 +454,8 @@ test("sign step skips with a visible warning and runs neither curl nor cosign wh
     const res = runSignStep(t, { privateKey: "", sourceRef });
     assert.equal(res.status, 0, `${sourceRef}: ${res.stderr}`);
     assert.equal(res.events.length, 0, `${sourceRef} should not invoke curl, sha256sum or cosign`);
-    assert.match(res.stdout, new RegExp(`::warning::.*${expectedEnv}`), sourceRef);
-    assert.match(res.summary, new RegExp(expectedEnv), sourceRef);
+    assert.match(res.stdout, new RegExp(`::warning::.*${expectedEnv}.*Promotion refuses unsigned images`), sourceRef);
+    assert.match(res.summary, new RegExp(`${expectedEnv}.*Promotion refuses unsigned images`), sourceRef);
     assert.deepEqual(res.leakedInOutput, [], `${sourceRef} skip leaked secret to output`);
     assert.deepEqual(res.leakedToDiskOnExit, [], `${sourceRef} skip leaked secret to disk`);
   }
