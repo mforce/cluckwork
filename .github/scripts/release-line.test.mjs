@@ -26,7 +26,6 @@ import {
   stripShellComments,
 } from "./workflow-yaml.mjs";
 import {
-  assertNoForbiddenToolCalls,
   assertVerifyAndRetag,
   baseArtifact,
   baseRun,
@@ -559,7 +558,6 @@ test("release-please.yml retries on exit 2 when the valid artifact appears on a 
   });
 
   assert.equal(res.status, 0, res.stderr);
-  assertNoForbiddenToolCalls(res.events, { allowCurl: true });
   assert.equal(res.events.filter((e) => e.cmd === "sleep").length, 1);
   const downloads = res.events.filter((e) => e.cmd === "gh-download");
   assert.equal(downloads.length, 1);
@@ -579,7 +577,6 @@ test("release-please.yml skips HTTP 404 run fetches and fails closed immediately
     },
   });
   assert.equal(skipped404.status, 0, skipped404.stderr);
-  assertNoForbiddenToolCalls(skipped404.events, { allowCurl: true });
   assert.equal(skipped404.events.filter((e) => e.cmd === "sleep").length, 0);
   const downloads = skipped404.events.filter((e) => e.cmd === "gh-download");
   assert.equal(downloads.length, 1);

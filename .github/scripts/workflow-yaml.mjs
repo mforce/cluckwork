@@ -408,9 +408,9 @@ export function extractTriggerPathBlocks(rawText, { expectedBlocks = 2, label = 
 }
 
 // Strips shell `#` comments from a `run: |` script. Tracks single and double
-// quotes (with `\"` escapes) across lines plus unquoted `\` escapes (including
-// escaped spaces before `#`); does not parse unquoted `${...}` containing
-// whitespace before `#` or heredocs.
+// quotes (with `\"` escapes) across lines plus unquoted `\` escapes; does not
+// support an escaped whitespace character directly before a comment separator,
+// unquoted `${...}` containing whitespace before `#`, or heredocs.
 export function stripShellComments(script) {
   let quote = null;
   return script

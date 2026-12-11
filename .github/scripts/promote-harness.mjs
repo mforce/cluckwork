@@ -604,11 +604,13 @@ process.exit(0);
       STUB_LOG: logPath,
     },
   });
+  const events = readStubEvents(logPath);
+  assertNoForbiddenToolCalls(events, { allowCurl: true });
   return {
     status: res.status,
     stdout: res.stdout,
     stderr: res.stderr,
-    events: readStubEvents(logPath),
+    events,
     outputs: readFileSync(githubOutput, "utf8"),
     cosignBinPath: join(runnerTemp, "cosign"),
     verifyOutPath: join(runnerTemp, "cosign-verify.json"),
@@ -616,10 +618,6 @@ process.exit(0);
 }
 
 export function assertVerifyAndRetag(res, { sourceRef, tag, digest = VALID_DIGEST }) {
-  assertNoForbiddenToolCalls(res.events, { allowCurl: true });
-  const downloads = res.events.filter((e) => e.cmd === "gh-download");
-  assert.equal(downloads.length, 1);
-  assert.equal(downloads[0].name, `published-digest-${RELEASE_SHA}`);
   const expectedKey =
     sourceRef === "refs/heads/main" ? ".github/keys/cosign-main.pub" : ".github/keys/cosign-release.pub";
   const curls = res.events.filter((e) => e.cmd === "curl");

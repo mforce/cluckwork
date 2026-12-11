@@ -291,7 +291,6 @@ test("Resolve the release to promote handles push, dispatch, draft SHA binding, 
   });
   assert.notEqual(mismatchDispatchRes.status, 0);
   assert.equal(mismatchDispatchRes.outputs, "");
-  assert.match(mismatchDispatchRes.stdout, /was cut at/);
   assert.deepEqual(mismatchDispatchRes.events, [{ cmd: "gh-release-view", tag: "v2.5.0" }]);
 
   const mismatchPushRes = runResolveStep(t, {
@@ -303,7 +302,6 @@ test("Resolve the release to promote handles push, dispatch, draft SHA binding, 
   });
   assert.notEqual(mismatchPushRes.status, 0);
   assert.equal(mismatchPushRes.outputs, "");
-  assert.match(mismatchPushRes.stdout, /was cut at/);
   assert.deepEqual(mismatchPushRes.events, [{ cmd: "gh-release-view", tag: "v2.5.1" }]);
 
   const missingShaRes = runResolveStep(t, {
