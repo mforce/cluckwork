@@ -687,16 +687,24 @@ before it ships.
      does not collide
      (`gh run download <run-id> -R mforce/cluckwork -n published-digest-<sha> --dir <dir>/<run-id>`),
      compare each `<dir>/<run-id>/published-digest.txt` against the signed
-     digest from step 2, and proceed only when every eligible candidate matches.
-     After dispatching **Release**, confirm the run ID reported in the
-     promotion log (`CI run <id> recorded a digest for ...`).
-  4. If any eligible run's artifact differs, or if the re-upload fails and no
-     usable artifact carries the signed digest, delete the conflicting
-     `published-digest-<sha>` artifact from the run and re-run `publish` (or
-     rebuild with **Re-run all jobs**). Dispatching a fresh **CI** run (before
-     another commit lands on the branch) is enough only when no eligible run
-     with a different digest remains; otherwise resolve the conflicting run
-     first, then repeat the precheck in step 3.
+     digest from step 2, and proceed only when at least one eligible run has a
+     matching artifact and every eligible artifact matches. After dispatching
+     **Release**, confirm the run ID reported in the promotion log
+     (`CI run <id> recorded a digest for ...`).
+  4. If step 3 does not pass:
+     - When an eligible run's `published-digest-<sha>` artifact differs from
+       the signed digest, delete that conflicting artifact, then re-run
+       `publish` (within the 1-day `runtime-image-*` window) or rebuild with
+       **Re-run all jobs**.
+     - When no eligible run has a `published-digest-<sha>` artifact carrying
+       the signed digest (for example, the upload failed), there is nothing to
+       delete; re-run `publish` (within the 1-day window) or rebuild with
+       **Re-run all jobs**.
+     - Dispatching a fresh **CI** run (before another commit lands on the
+       branch) is enough only when no eligible run with a different digest
+       remains; otherwise delete the conflicting artifact first.
+     After any corrective re-run, rebuild, or fresh **CI** run, repeat step 2
+     (confirm that it signed and read its digest) and then step 3.
   - **Unverified on GitHub Actions re-runs:** `actions/upload-artifact@v7`
     leaves `overwrite` at its default (`false`,
     [`action.yml`](https://github.com/actions/upload-artifact/blob/v7/action.yml)),
@@ -727,11 +735,10 @@ before it ships.
 - **If the release commit's own CI run failed**, use **Re-run all jobs** on that
   run — it keeps the original `GITHUB_SHA` and `GITHUB_REF` even after later
   commits land on the branch (available for 30 days) and rebuilds the image at
-  the release commit (if an earlier attempt already uploaded
-  `published-digest-<sha>`, check the signed digest against the artifact or
-  delete the old artifact first, as above). **Re-run failed jobs** works for a
-  failed `publish` job only within one day, while the `image` job's hand-off
-  artifacts still exist.
+  the release commit. **Re-run failed jobs** works for a failed `publish` job
+  only within one day, while the `image` job's hand-off artifacts still exist.
+  After the retry has signed, follow steps 2–4 of the absent-key bullet above
+  before dispatching **Release**.
 - **Known limit (pre-signing versions):** a version whose image was published
   before cosign signing existed (before commit `0dbe578d`, #1570) carries no
   cosign signature. The promotion gate refuses any repair or re-promotion of
