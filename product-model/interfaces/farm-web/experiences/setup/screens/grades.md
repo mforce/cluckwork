@@ -6,7 +6,6 @@ entities:
   - Grade type
   - Sort order
   - Saleable
-  - Condition counter
   - Low-stock floor
   collects:
   - Name
@@ -24,4 +23,4 @@ references:
 
 # Grades
 
-The farm's grading buckets with their type, saleability, condition counter and low-stock floor.
+The farm's grading buckets with their type, saleability and low-stock floor.

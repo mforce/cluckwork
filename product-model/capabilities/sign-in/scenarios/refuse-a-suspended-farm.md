@@ -33,4 +33,4 @@ The farm is offline.
 
 ## Outcome
 
-Nobody is signed in; a disabled person is refused the same way.
+Nobody is signed in. Once sign-in finds the suspended farm, it returns the suspension message before checking the person's credentials, even for a disabled account.

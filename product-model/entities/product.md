@@ -16,7 +16,7 @@ What the farm sells. Each egg product maps to one egg grade, whose lots sales dr
 - **Egg grade** — the grade sales of this product draw from
 - **Selling unit** — the default packed unit
 - **Default price** — an optional price per selling unit
-- **Currency** — the farm currency when the product was created
+- **Currency** — the farm currency when the product was created, or when it most recently went from unpriced to priced
 - **Notes** — optional notes
 
 ## States

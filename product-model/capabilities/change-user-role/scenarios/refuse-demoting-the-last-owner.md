@@ -3,7 +3,7 @@ kind: validation
 routes:
   web: Web
 steps:
-- text: The Owner changes their own role, or the role of the only other active Owner
+- text: The Owner changes their own role
   kind: actor
   actor: owner
   entities:

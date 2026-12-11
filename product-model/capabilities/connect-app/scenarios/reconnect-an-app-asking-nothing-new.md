@@ -25,7 +25,7 @@ steps:
   contexts:
     web:
       place: farm-web::farm::connect-app
-- text: The Worker re-enters the password and chooses Allow
+- text: The Worker confirms with a step-up proof and chooses Allow
   kind: actor
   actor: worker
   entities: []

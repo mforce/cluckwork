@@ -3,7 +3,7 @@ kind: primary
 routes:
   web: Web
 steps:
-- text: The Owner chooses enable on a disabled person and re-enters their own current password
+- text: The Owner chooses enable on a disabled person and confirms with a step-up proof
   kind: actor
   actor: owner
   entities:
