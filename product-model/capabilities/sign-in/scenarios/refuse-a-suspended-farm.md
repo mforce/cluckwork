@@ -33,4 +33,4 @@ The farm is offline.
 
 ## Outcome
 
-Nobody is signed in. The suspension answer comes before any credential check, so everyone who tries a password sign-in to this farm gets it, a disabled person included.
+Nobody is signed in. Once sign-in finds the suspended farm, it returns the suspension message before checking the person's credentials, even for a disabled account.
