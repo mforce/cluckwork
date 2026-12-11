@@ -86,7 +86,7 @@ A Worker finishes counting and grading a flock's day.
 
 ## Outcome
 
-The day is Submitted; its egg lots carry a link back to it and the flock's bird count drops from the next day.
+The day is Submitted; its egg lots carry a link back to it; the flock's current birds drop at once, and the production report counts the smaller flock from the next day.
 
 ## Decision points
 

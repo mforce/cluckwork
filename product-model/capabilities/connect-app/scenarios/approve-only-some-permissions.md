@@ -21,7 +21,7 @@ steps:
   contexts:
     web:
       place: farm-web::farm::connect-app
-- text: The Manager unticks the permissions they do not want, re-enters their current password and chooses Allow
+- text: The Manager unticks the permissions they do not want, confirms with a step-up proof and chooses Allow
   kind: actor
   actor: manager
   entities: []
@@ -61,5 +61,5 @@ The app gets only the ticked permissions; the approval is audited as App connect
 
 ## Edge cases
 
-- Unticking everything leaves only Cancel, which needs no password and grants nothing.
+- Unticking everything leaves only Cancel, which needs no step-up proof and grants nothing.
 - Approving fewer permissions than an earlier approval does not take the others away; only disconnecting the app does.

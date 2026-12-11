@@ -18,4 +18,4 @@ references:
 
 # Sign in
 
-Sign in to one farm with its farm code, an email and a password. The farm code comes first because one email address can belong to people on several farms.
+Sign in to one farm with its farm code, an email and a password. The farm code comes first because one email address can belong to people on several farms. A person who holds a second factor is asked for it after the password, and is signed in only then. Where passkeys are available, a person can instead sign in with a passkey alone, with no password and an optional farm code.

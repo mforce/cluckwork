@@ -34,7 +34,7 @@ steps:
   contexts:
     web:
       place: farm-web::farm::connect-app
-- text: The Worker keeps the permissions ticked, re-enters their current password and chooses Allow
+- text: The Worker keeps the permissions ticked, confirms with a step-up proof and chooses Allow
   kind: actor
   actor: worker
   entities: []
@@ -78,5 +78,5 @@ The app can act for the person within what they allowed; the approval is audited
 ## Edge cases
 
 - Record expenses is marked Not allowed for your role for a Worker, has no checkbox and is never granted.
-- Cancel returns nothing to the app.
-- A wrong password gives the same denial whatever the reason.
+- Cancel grants nothing and returns the browser to the app with an access_denied refusal.
+- When the proof is a password, a wrong password gives the same denial whatever the reason.

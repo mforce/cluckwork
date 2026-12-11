@@ -44,7 +44,7 @@ Official: frozen for Workers, with its egg lots and mortality created.
 
 ### Locked
 
-Submitted more than seven farm days ago; Owners and Managers can still adjust or void it.
+A Submitted entry dated more than seven farm days ago; Owners and Managers can still adjust or void it.
 
 ### Adjusted
 

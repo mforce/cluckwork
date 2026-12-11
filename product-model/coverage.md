@@ -1,5 +1,5 @@
 ---
-scope: The Cluckwork API, domain and application layers, the farm web app, the MCP endpoint and the operator command verbs at c50b939c2449ca30a916099a2172cedd77d1fa56.
+scope: The Cluckwork API, domain and application layers, the farm web app, the MCP endpoint and the operator command verbs at c50b939c2449ca30a916099a2172cedd77d1fa56. The clear-passkeys verb and the passkey statements were added from 51761fe9e4a212a83f29d7cf847b1a85b78fc8d3; the rest of the covered list was not inspected again at that commit.
 method: Static inspection of source, the glossary, the specification and decision records; no code was run.
 covered:
 - description: Domain aggregates for farms, flocks, daily entries, egg grades and lots, catalog, sales, payments, inventory, water, expenses and audit events.
@@ -27,6 +27,7 @@ covered:
   - src/Cluckwork.Api/Cli/ReactivateAccountCliCommand.cs
   - src/Cluckwork.Api/Cli/RenameAccountCliCommand.cs
   - src/Cluckwork.Api/Cli/RecoverAdminCliCommand.cs
+  - src/Cluckwork.Api/Cli/ClearPasskeysCliCommand.cs
 - description: Infrastructure repositories, identity services and the daily-entry lock sweep behind the mapped behavior.
   paths:
   - src/Cluckwork.Infrastructure/Modules/
@@ -66,6 +67,7 @@ exclusions:
   - src/Cluckwork.Api/Configuration/
   - src/Cluckwork.Api/Cli/MigrateCliCommand.cs
   - src/Cluckwork.Api/Cli/HealthCheckCliCommand.cs
+  - src/Cluckwork.Api/Cli/RewrapKeyRingCliCommand.cs
   - src/Cluckwork.Infrastructure/Persistence/
 - description: 'OAuth authorization-code and token exchange: the standard protocol handshake run by the OAuth library, around the modeled registration and consent.'
   paths:
