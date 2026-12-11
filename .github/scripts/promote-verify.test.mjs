@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { checkWorkflowRef, cosignPublicKeyPath, verifyCosignPayloads } from "./release-line.mjs";
+import { cosignPublicKeyPath, trustedSourceBranch, verifyCosignPayloads } from "./release-line.mjs";
 import {
   extractJobBlockScalar,
   extractJobMapping,
@@ -57,6 +57,12 @@ const EXPECTED_PROMOTE_IF = [
 
 const EXPECTED_PROMOTE_STEPS = [
   {
+    name: "Refuse a dispatch from an unsupported ref",
+    keys: ["env", "name", "run"],
+    runKind: "literal",
+    env: new Map([["WORKFLOW_REF", "${{ github.ref }}"]]),
+  },
+  {
     name: "Log in to GHCR",
     keys: ["env", "name", "run"],
     runKind: "single",
@@ -79,12 +85,6 @@ const EXPECTED_PROMOTE_STEPS = [
     name: "Check out the release-line decisions and cosign public keys",
     keys: ["name", "uses", "with"],
     uses: "actions/checkout@v7",
-  },
-  {
-    name: "Refuse a dispatch from an unsupported ref",
-    keys: ["env", "name", "run"],
-    runKind: "literal",
-    env: new Map([["WORKFLOW_REF", "${{ github.ref }}"]]),
   },
   {
     name: "Derive the ref the image must have been built on",
@@ -140,34 +140,43 @@ function parsePublicKeyPem(pem, label) {
   }
 }
 
-test("checkWorkflowRef and the extracted workflow-ref step admit main and release/vX.Y.x only", (t) => {
-  for (const good of ["refs/heads/main", "refs/heads/release/v1.2.x"]) {
-    assert.equal(checkWorkflowRef(good), null, good);
-    const res = runWorkflowRefStep(t, good);
-    assert.equal(res.status, 0, `${good}: ${res.stderr}`);
-    assert.deepEqual(res.events, [], `${good}: unexpected stub event`);
-  }
+test("extracted inline workflow-ref step runs without repo files and agrees with trustedSourceBranch on every ref", (t) => {
+  const cases = [
+    ["refs/heads/main", true],
+    ["refs/heads/release/v1.2.x", true],
+    ["refs/heads/release/v12.34.x", true],
+    ["refs/heads/feat/x", false],
+    ["refs/heads/Main", false],
+    ["refs/heads/Release/v1.2.x", false],
+    ["refs/heads/release/v1.2.x/extra", false],
+    ["x/refs/heads/main", false],
+    ["refs/tags/v1.2.0", false],
+    ["refs/heads/release/v1.2.x ", false],
+    ["refs/heads/main\n", false],
+    ["refs/heads/release/v1.2.x\n", false],
+    ["main", false],
+    ["", false],
+  ];
 
-  for (const bad of [
-    "refs/heads/feat/x",
-    "refs/heads/Main",
-    "refs/heads/Release/v1.2.x",
-    "refs/heads/release/v1.2.x/extra",
-    "refs/tags/v1.2.0",
-    "main",
-    "",
-  ]) {
-    const err = checkWorkflowRef(bad);
-    assert.ok(err && typeof err.error === "string", bad);
-    assert.match(err.error, /refs\/heads\/main/);
-    assert.match(err.error, /release\/vX\.Y\.x/);
-    assert.match(err.error, /docs\/releasing\.md#when-a-release-goes-wrong/);
+  for (const [ref, expectedOk] of cases) {
+    const label = JSON.stringify(ref);
+    const jsOk = trustedSourceBranch(ref) !== null;
+    assert.equal(jsOk, expectedOk, `trustedSourceBranch(${label})`);
 
-    const res = runWorkflowRefStep(t, bad);
-    assert.notEqual(res.status, 0, bad);
-    assert.equal(res.stdout, "", bad);
-    assert.match(res.stderr, /^::error::/, bad);
-    assert.deepEqual(res.events, [], `${bad}: unexpected stub event`);
+    const res = runWorkflowRefStep(t, ref);
+    const stepOk = res.status === 0;
+    assert.equal(stepOk, jsOk, `workflow-ref step disagreed with trustedSourceBranch on ${label}: ${res.stderr}`);
+    assert.deepEqual(res.events, [], `${label}: unexpected external tool invocation`);
+    assert.equal(res.stdout, "", `${label}: unexpected stdout`);
+    if (expectedOk) {
+      assert.equal(res.stderr, "", `${label}: unexpected stderr`);
+    } else {
+      assert.equal(res.status, 1, label);
+      assert.match(res.stderr, /^::error::/, label);
+      assert.match(res.stderr, /refs\/heads\/main/, label);
+      assert.match(res.stderr, /release\/vX\.Y\.x/, label);
+      assert.match(res.stderr, /docs\/releasing\.md#when-a-release-goes-wrong/, label);
+    }
   }
 });
 
@@ -242,9 +251,11 @@ test("release-please.yml promote pins job keys, if, env, permissions, step table
   }
 
   const names = maps.map((m) => m.get("name") ?? "");
-  const checkoutIdx = names.indexOf("Check out the release-line decisions and cosign public keys");
   const refGuardIdx = names.indexOf("Refuse a dispatch from an unsupported ref");
-  assert.equal(refGuardIdx, checkoutIdx + 1, "workflow-ref refusal must run immediately after checkout");
+  const loginIdx = names.indexOf("Log in to GHCR");
+  const checkoutIdx = names.indexOf("Check out the release-line decisions and cosign public keys");
+  assert.equal(refGuardIdx, 0, "workflow-ref refusal must be the first step of promote");
+  assert.ok(refGuardIdx < loginIdx && refGuardIdx < checkoutIdx, "workflow-ref refusal must precede login and checkout");
 });
 
 test("Resolve the release to promote handles push, dispatch, draft SHA binding, and branch-draft fallback without forbidden tools", (t) => {
@@ -828,6 +839,15 @@ test("extractStepMapping rejects malformed with: entries and block-scalar env: e
     ["multiline timeout-minutes continuation", [...jobBase, "      60"]],
   ]) {
     assert.throws(() => extractJobTopLevelKeys(lines), /unexpected continuation line under job/, label);
+  }
+
+  for (const [label, lines] of [
+    ["multiline step name continuation", ["      - name: First line", "          continued", "        run: echo ok"]],
+    ["multiline step id continuation", ["      - name: Step", "        id: target", "          extra", "        run: echo ok"]],
+    ["multiline step uses continuation", ["      - name: Checkout", "        uses: actions/checkout@v7", "          extra"]],
+    ["multiline step if continuation", ["      - name: Logout", "        if: always()", "          || true", "        run: echo ok"]],
+  ]) {
+    assert.throws(() => extractStepTopLevelKeys(lines), /unexpected continuation line under step/, label);
   }
 });
 

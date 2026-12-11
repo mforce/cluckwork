@@ -113,11 +113,14 @@ export function extractStepRunScript(stepLines) {
   return script;
 }
 
+const SINGLE_LINE_STEP_KEYS = new Set(["name", "id", "uses", "if"]);
+
 // Strict top-level key reader for a single step returned by `extractSteps`
 // (indent 6 dash + single space, indent 8 keys). Returns a Map of key ->
 // raw trimmed rest-of-line value. Rejects wider dash spacing, spaces before
-// `:`, quoted keys, tabs, duplicate keys, multiline continuations under
-// `uses:`, and any unreadable key-level line instead of skipping them.
+// `:`, quoted keys, tabs, duplicate keys, multiline plain-scalar continuations
+// under pinned step fields (`name`, `id`, `uses`, `if`), and any unreadable
+// key-level line instead of skipping them.
 export function extractStepTopLevelKeys(stepLines) {
   assert.ok(Array.isArray(stepLines) && stepLines.length >= 1, "step is empty");
   const keys = new Map();
@@ -148,7 +151,10 @@ export function extractStepTopLevelKeys(stepLines) {
     assert.ok(sLead >= 8, `unexpected indentation < 8 inside step: ${rawLine}`);
 
     if (sLead > 8) {
-      assert.notEqual(currentKey, "uses", `unexpected continuation line under uses: ${rawLine}`);
+      assert.ok(
+        !SINGLE_LINE_STEP_KEYS.has(currentKey),
+        `unexpected continuation line under step ${currentKey}: ${rawLine}`,
+      );
       if (NESTED_BLOCK_OPENER.test(stripped)) {
         inBlockScalar = true;
         blockIndent = sLead;

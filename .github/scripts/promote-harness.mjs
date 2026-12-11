@@ -28,7 +28,7 @@ import {
   writeCosignDownloadStubs,
 } from "./cosign-test-stubs.mjs";
 
-export const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 export const RELEASE_SHA = "11b4f5f44e2f83b77d1757b82527640dc1666436";
 export const OTHER_SHA = "94b188f7a95c88c5903c242c630df39a99af2090";
 export const REPO = "mforce/cluckwork";
@@ -83,7 +83,7 @@ export function validCosignPayload({
   };
 }
 
-export function loadPromoteJobStepScript(stepName) {
+function loadPromoteJobStepScript(stepName) {
   const raw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
   const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 3, label: "release-please.yml" });
   const promoteLines = rawJobs.get("promote");
@@ -157,15 +157,16 @@ export function runWorkflowRefStep(t, workflowRef) {
   const dir = mkdtempSync(join(tmpdir(), "workflow-ref-step-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const binDir = join(dir, "bin");
+  const emptyCwd = join(dir, "empty-cwd");
   const logPath = join(dir, "log.ndjson");
   mkdirSync(binDir);
+  mkdirSync(emptyCwd);
   writeFileSync(logPath, "");
-  installAllowedHostTools(binDir, ["node"]);
-  installFailingToolStubs(dir, binDir, ["git", "curl", "wget", "gh"]);
+  installFailingToolStubs(dir, binDir, ["node", "git", "curl", "wget", "gh"]);
 
   const script = loadPromoteJobStepScript("Refuse a dispatch from an unsupported ref");
   const res = spawnSync(BASH, ["-c", script], {
-    cwd: REPO_ROOT,
+    cwd: emptyCwd,
     encoding: "utf8",
     env: {
       PATH: binDir,
@@ -618,6 +619,8 @@ process.exit(0);
 }
 
 export function assertVerifyAndRetag(res, { sourceRef, tag, digest = VALID_DIGEST }) {
+  const downloads = res.events.filter((e) => e.cmd === "gh-download");
+  assert.equal(downloads.length, 1);
   const expectedKey =
     sourceRef === "refs/heads/main" ? ".github/keys/cosign-main.pub" : ".github/keys/cosign-release.pub";
   const curls = res.events.filter((e) => e.cmd === "curl");
