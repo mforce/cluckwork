@@ -338,12 +338,12 @@ an encrypted key without its passphrase:
      digest check and unverified re-run caveat in
      [When a release goes wrong](#when-a-release-goes-wrong) before dispatching
      Release.
-5. Run the `cosign verify` command above by hand using the new public key
-   against the next push run's own image on each rotated branch (`COMMIT` = that
-   run's head SHA, `ref` = `refs/heads/main` or `refs/heads/release/vX.Y.x`, and
-   `REF` = `ghcr.io/mforce/cluckwork@<digest>` from that run's
-   `published-digest-<sha>` artifact) so an earlier image is not mistaken for
-   proof.
+5. Run the `cosign verify` command above by hand using that line's new `.pub`
+   file as `--key` against the next push run's own image on each rotated branch
+   (`COMMIT` = that run's head SHA, `SOURCE_REF` = that branch's ref,
+   `refs/heads/main` or `refs/heads/release/vX.Y.x`, and `REF` =
+   `ghcr.io/mforce/cluckwork@<digest>` from that run's `published-digest-<sha>`
+   artifact) so an earlier image is not mistaken for proof.
 6. Update the deploy repo's copy of the public key (keep the old `.pub` only as
    long as you still deploy earlier releases signed with it).
 
