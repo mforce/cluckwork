@@ -29,11 +29,12 @@ name: CI scripts and guards
 # `aspire-bundle-fingerprint.test.mjs` pins the `aspire-fingerprint` job and the
 # lockfix's handoff, `e2e-nightly-issue.test.mjs` pins `e2e-smoke.yml`'s `report`
 # job permissions and gating, `release-line.test.mjs` pins `release-please.yml`'s
-# `promote` artifact-origin wiring and permissions, `promote-verify.test.mjs`
-# pins `release-please.yml`'s cosign verification gate, public keys and
-# cross-workflow cosign pin, `publish-sign.test.mjs` pins `ci.yml`'s `publish`
-# cosign signing step, environment and permissions, and `git_guard_test.py` loads
-# the Hermes plugin directly.
+# `promote` artifact-origin wiring, `promote-verify.test.mjs` pins
+# `release-please.yml`'s `promote` permissions, step structure, cosign
+# verification gate, public keys and cross-workflow cosign pin,
+# `publish-sign.test.mjs` pins `ci.yml`'s `publish` cosign signing step,
+# environment and permissions, and `git_guard_test.py` loads the Hermes plugin
+# directly.
 
 on:
   pull_request:

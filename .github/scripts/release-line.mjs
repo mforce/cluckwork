@@ -131,8 +131,6 @@ export function trustedSourceBranch(sourceRef) {
   return branch === "main" || LINE_BRANCH.test(branch) ? branch : null;
 }
 
-// Maps a trusted source ref to its committed cosign public key path (#1562).
-// Any ref outside refs/heads/main and refs/heads/release/vX.Y.x returns null.
 export function cosignPublicKeyPath(sourceRef) {
   const branch = trustedSourceBranch(sourceRef);
   if (!branch) return null;
