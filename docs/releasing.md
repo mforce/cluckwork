@@ -155,9 +155,8 @@ the deploy repo (planned rotation step 6 under
 [Cosign signing keys: setup and rotation](#cosign-signing-keys-setup-and-rotation));
 for a compromised key, only releases whose digest is named on the deploy repo's
 reviewed retired-key list stay trusted (see **Compromise rotation** there).
-Using a retired key at the deploy gates depends on the deploy repo supporting
-it; check that repo's key documentation before relying on a deploy or rollback
-across a key change.
+For using a retired key at the deploy gates across a key change, see
+`keys/README.md`, section "Rotation", in the deploy repo.
 
 Two steps, answering two different questions: *which* image, and whether it was
 signed by this repo's CI key:
@@ -273,11 +272,12 @@ Initial setup happens in two stages:
 environments (`cosign-main` and `cosign-release`), empty, with their branch
 rules above. GitHub's documentation states that running a workflow that
 references a nonexistent environment creates that environment with no
-protection rules (without exempting skipped jobs). While `COSIGN_PRIVATE_KEY`
-is absent, `publish` pushes the image under its commit tag (`:sha-<commit>`)
-unsigned, skips signing with a warning, and still records
-`published-digest-<sha>`; promotion and the deploy recipe refuse that unsigned
-image until `publish` is re-run with the key present.
+protection rules (without exempting skipped jobs). While `COSIGN_PRIVATE_KEY` is absent, `publish` pushes the commit tag
+(`:sha-<commit>`) before the sign step, skips signing with a warning (adding
+no signature), and still uploads `published-digest-<sha>`. Promotion and the
+deploy recipe refuse any digest with no matching signature until a `publish`
+re-run signs it with the key present (see
+[When a release goes wrong](#when-a-release-goes-wrong)).
 
 **Stage 2: After the merge (run key generation locally outside the repository,
 with `umask 077`):**
@@ -323,13 +323,9 @@ an encrypted key without its passphrase:
    file and its passphrase in your offline secret store, then delete the `.key`
    file from local disk. Between the two secret writes the stored key and
    passphrase do not match, whichever you write first, so any `publish` run that
-   starts in that window fails at the sign step. Because `publish` pushes the
-   image under its commit tag (`:sha-<commit>`) before it signs, that image
-   exists unsigned in the registry, with no `published-digest-<sha>` artifact
-   (so promotion cannot use it) and no signature (so the deploy recipe refuses
-   it). Once both secrets are stored, re-run `publish` within the 1-day
-   `runtime-image-*` window (or use **Re-run all jobs**) to sign it and upload
-   the digest.
+   starts in that window fails at the sign step; see
+   [When a release goes wrong](#when-a-release-goes-wrong) for what that attempt
+   leaves behind and how to recover once both secrets are stored.
 4. Immediately open and merge pull requests that replace the rotated `.pub`
    file (`.github/keys/cosign-main.pub` or `.github/keys/cosign-release.pub`)
    on **every branch that may run promotion**: `main` and **every existing
@@ -362,25 +358,30 @@ an encrypted key without its passphrase:
    the deploy repo only as long as you still deploy earlier releases signed with
    it).
 
-**Compromise rotation:** generate a replacement key pair locally, replace the
-environment secrets immediately without waiting for in-progress CI runs to
-drain, back up the replacement encrypted `.key` file and its passphrase in your
-offline secret store before deleting the `.key` file from local disk, commit
-the replacement `.pub` file (whether main or release) on `main` and **every
-existing `release/vX.Y.x` branch** as well as in the deploy repo (keeping the
-retired `.pub` in the deploy repo only as long as you still deploy or roll back
-to releases listed on the deploy repo's reviewed retired-key list), and rebuild
-any unpromoted commit signed with the compromised key. Cancel every queued or
-running **Release** run triggered before the key update landed (each run checks
-out its triggering commit and `cancel-in-progress: false` lets it finish under
-the old key). After the updates land, promote from a **Release** run triggered
-after the update (by push or by dispatch); those runs refuse any unpromoted
-image signed with the old key until it is re-published with the new key (a
-`publish` run that fails at signing between the two secret writes leaves its
-`:sha-<commit>` image unsigned with no `published-digest-<sha>` artifact and no
-signature, so promotion cannot use it and the deploy recipe refuses it; re-run
-`publish` within the 1-day `runtime-image-*` window or use **Re-run all jobs**
-once both secrets are stored to sign it).
+**Compromise rotation:**
+
+1. Generate a replacement key pair locally with `cosign generate-key-pair`
+   (with `umask 077`).
+2. Replace `COSIGN_PRIVATE_KEY` and `COSIGN_PASSWORD` in the target
+   environment immediately without waiting for in-progress CI runs to drain.
+   Any `publish` run that fails at signing between the two secret writes is
+   recovered as described in
+   [When a release goes wrong](#when-a-release-goes-wrong).
+3. Back up the replacement encrypted `.key` file and its passphrase in your
+   offline secret store, then delete the `.key` file from local disk.
+4. Commit the replacement `.pub` file (whether main or release) on `main`
+   and **every existing `release/vX.Y.x` branch**.
+5. Update the deploy repo with the replacement `.pub` file, keeping the
+   retired `.pub` in the deploy repo only as long as you still deploy or roll
+   back to releases listed on its reviewed retired-key list (see
+   `keys/README.md`, section "Rotation", in the deploy repo).
+6. Cancel every queued or running **Release** run triggered before the key
+   update landed (each run checks out its triggering commit and
+   `cancel-in-progress: false` lets it finish under the old key).
+7. Rebuild any unpromoted commit signed with the compromised key, then
+   promote from a **Release** run triggered after the update (by push or by
+   dispatch); those runs refuse any unpromoted image signed with the old key
+   until it is re-published with the new key.
 
 After a compromise, a release signed with the compromised key is unverified
 unless the deploy repo's reviewed retired-key list names its digest; cosign
@@ -391,24 +392,28 @@ maintainer sets, which must be earlier than the theft of the key and earlier
 than the compromise of any credential that can write a release asset in this
 repository or an approved row in the deploy repo. Anything approved before the
 cutoff is trusted, so a theft earlier than believed lets an attacker's release
-pass; check the deploy repo's key documentation for the rotation and list
-procedure. A production release that is not on the list is unverified.
+pass; see `keys/README.md`, section "Rotation", in the deploy repo for the
+rotation and list procedure. A production release that is not on the list is
+unverified.
 
 **Optional cross-check (manual):** before adding a release `vX.Y.Z` to that
-list, the maintainer may run this optional check by hand on a workstation with
-a GitHub credential (`gh`). It checks (1) GitHub's release record (`tag_name`
-is `vX.Y.Z`, `draft` is `false`, `published_at` is earlier than the cutoff,
-there is exactly one asset named `image.json`, its `uploader.login` is
-`github-actions[bot]`, its `created_at` and `updated_at` are both earlier than
-the cutoff, and its `digest` field is present) and (2) the downloaded
-`image.json` (its SHA-256 equals that asset `digest`, `.tag` is `vX.Y.Z`,
-`.repository` is `mforce/cluckwork`, `.image` is `ghcr.io/mforce/cluckwork`,
-`.digest` is `sha256:<64 hex>`, and `.reference` equals
-`.image + "@" + .digest`). The block exits non-zero on the first failure and
-refuses any missing or `null` field. GitHub's REST API returns fixed-width
-20-character UTC timestamps (`YYYY-MM-DDTHH:MM:SSZ`), so after `jq` validates
-that exact format and checks the calendar round-trip on `CUTOFF` and every API
-timestamp, string comparison (`<`) matches chronological order in UTC:
+list, the maintainer may run this optional check by hand. It verifies GitHub's
+release record for `vX.Y.Z` and the downloaded `image.json`: non-draft status,
+one `github-actions[bot]` asset, pre-cutoff timestamps, matching file SHA-256,
+and a single JSON object binding the release's tag, repository, image, digest
+and reference. It requires Bash, `gh` with read access to this repository's
+releases, `jq` with `strptime`, `mktime` and `test`, `sha256sum`, and `mktemp`
+(run with GNU Bash 5.3.9, `gh` 2.106.1, `jq` 1.8.1, and uutils coreutils
+0.10.0 `sha256sum`/`mktemp`).
+
+The block exits non-zero on the first failure, refuses any missing or `null`
+value in the fields it checks, and on a pass prints `PASS <tag> <reference>`;
+compare the printed digest with the row you add to the deploy repo's list, and
+treat any non-zero exit as a refusal (a refusal can print nothing). GitHub's
+REST API returns fixed-width 20-character UTC timestamps
+(`YYYY-MM-DDTHH:MM:SSZ`), so after `jq` validates that exact format and checks
+the calendar round-trip on `CUTOFF` and every API timestamp, string comparison
+(`<`) matches chronological order in UTC:
 
 ```bash
 TAG="vX.Y.Z"
@@ -424,7 +429,7 @@ CUTOFF="YYYY-MM-DDTHH:MM:SSZ" # UTC time strictly before the theft
   ASSET_DIGEST=$(printf '%s' "$RELEASE_JSON" | jq -er --arg tag "$TAG" --arg cutoff "$CUTOFF" '
     def utc:
       type == "string"
-      and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+      and test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")
       and ((strptime("%Y-%m-%dT%H:%M:%SZ") | mktime | gmtime | strftime("%Y-%m-%dT%H:%M:%SZ")) == .);
     ([.assets[] | select(.name == "image.json")]) as $assets
     | select(
@@ -439,23 +444,30 @@ CUTOFF="YYYY-MM-DDTHH:MM:SSZ" # UTC time strictly before the theft
         .uploader.login == "github-actions[bot]"
         and (.created_at | utc and . < $cutoff)
         and (.updated_at | utc and . < $cutoff)
-        and (.digest | type == "string" and test("^sha256:[0-9a-f]{64}$"))
+        and (.digest | type == "string" and test("\\Asha256:[0-9a-f]{64}\\z"))
       )
     | .digest
   ')
 
   # 2. Download image.json, check its SHA-256 against GitHub's asset digest,
-  #    and bind tag, repository, image, digest and reference.
+  #    and require a single JSON object binding tag, repository, image, digest
+  #    and reference.
   gh release download "$TAG" -p image.json -R mforce/cluckwork -D "$TMP"
   FILE_DIGEST="sha256:$(sha256sum "$TMP/image.json" | cut -d ' ' -f1)"
   [ "$FILE_DIGEST" = "$ASSET_DIGEST" ]
-  jq -e --arg tag "$TAG" '
-    .tag == $tag
-    and .repository == "mforce/cluckwork"
-    and .image == "ghcr.io/mforce/cluckwork"
-    and (.digest | type == "string" and test("^sha256:[0-9a-f]{64}$"))
-    and .reference == (.image + "@" + .digest)
-  ' "$TMP/image.json" >/dev/null
+  VERIFIED_REF=$(jq -ser --arg tag "$TAG" '
+    select(length == 1 and (.[0] | type == "object"))
+    | .[0]
+    | select(
+        .tag == $tag
+        and .repository == "mforce/cluckwork"
+        and .image == "ghcr.io/mforce/cluckwork"
+        and (.digest | type == "string" and test("\\Asha256:[0-9a-f]{64}\\z"))
+        and .reference == (.image + "@" + .digest)
+      )
+    | .reference
+  ' "$TMP/image.json")
+  printf 'PASS %s %s\n' "$TAG" "$VERIFIED_REF"
 )
 ```
 
@@ -642,10 +654,12 @@ before it ships.
   any other branch or after a later commit has landed fails both promotion and
   deploy verification.
 - **If `publish` ran while `COSIGN_PRIVATE_KEY` was absent**, `publish` pushed
-  the commit-tagged image (`:sha-<commit>`) unsigned, skipped signing with a
-  warning and exited 0, and recorded `published-digest-<sha>` (so **Re-run
-  failed jobs** does not apply). Promotion and the deploy recipe refuse that
-  unsigned image until the key is stored and `publish` is re-run to sign it:
+  the commit tag (`:sha-<commit>`) before the sign step, skipped signing with a
+  warning and exited 0 (adding no signature), and still uploaded
+  `published-digest-<sha>` (so **Re-run failed jobs** does not apply). Unless an
+  earlier attempt or another eligible run of the same commit already signed that
+  digest, promotion and the deploy recipe refuse it until the key is stored and
+  a new `publish` attempt signs it:
   1. Within the 1-day `runtime-image-*` artifact window, re-run only the
      `publish` job (`gh run rerun --job <publish-job-id>` or the re-run icon
      next to `publish` in the Actions UI). `publish` reloads the image
@@ -703,10 +717,15 @@ before it ships.
   `published-digest-<sha>`, check the signed digest against the artifact or
   delete the old artifact first, as above). **Re-run failed jobs** works for a
   failed `publish` job only within one day, while the `image` job's hand-off
-  artifacts still exist. If `publish` failed at the signing step, `publish` had
-  already pushed the `:sha-<commit>` image unsigned, with no
-  `published-digest-<sha>` record (so promotion cannot use it) and no signature
-  (so the deploy recipe refuses it); re-running `publish` signs it.
+  artifacts still exist. Because `publish` pushes the commit tag
+  (`:sha-<commit>`) before it signs, a failed signing step adds no signature and
+  uploads no `published-digest-<sha>` artifact from that attempt (an earlier
+  attempt or another eligible run of the same commit can still have signed the
+  digest and uploaded an artifact already; promotion and the deploy recipe
+  refuse any digest with no matching signature). To recover, re-run only
+  `publish` within the 1-day `runtime-image-*` window to sign the digest that
+  attempt computes, or use **Re-run all jobs** to rebuild the image and sign
+  the new build (it does not sign the earlier unsigned digest).
 - **Known limit (pre-signing versions):** a version whose image was published
   before cosign signing existed (before commit `0dbe578d`, #1570) carries no
   cosign signature. The promotion gate refuses any repair or re-promotion of

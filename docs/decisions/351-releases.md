@@ -965,11 +965,13 @@ happens in one step with no multi-release overlap period. Per the maintainer's
 - **Attestation step removed from `ci.yml`, absent-key warning kept.**
   `publish` removes `actions/attest-build-provenance@v4` together with
   `id-token: write` and `attestations: write`, leaving `contents: read` and
-  `packages: write`. Per the maintainer's 2026-12-11 decision ("Keep the
-  warning"), an absent `COSIGN_PRIVATE_KEY` still prints a warning and exits 0
-  so `Record the published digest` runs, while the warning, step summary and
-  runbook now state plainly that promotion refuses unsigned images until
-  `publish` is re-run with the key present.
+  `packages: write`. `publish` pushes the commit-tagged image (`:sha-<commit>`)
+  before the signing step (maintainer, 2026-12-11, "Keep the order, say it
+  plainly"). Per the maintainer's 2026-12-11 decision ("Keep the warning"), an
+  absent `COSIGN_PRIVATE_KEY` still prints a warning and exits 0 (adding no
+  signature) so `Record the published digest` runs, while the warning, step
+  summary and runbook now state plainly that promotion refuses any digest with
+  no matching signature until a `publish` re-run signs it with the key present.
 - **Cross-workflow cosign pin guard.** `cosign_version` and `cosign_sha256`
   stay inline in `ci.yml` and `release-please.yml` so `ci.yml`'s `publish` job
   keeps zero git checkout surface while holding private keys.
@@ -980,23 +982,23 @@ happens in one step with no multi-release overlap period. Per the maintainer's
   `promote-harness.mjs` against stubbed `curl`, `sha256sum`, `cosign`, `gh` and
   `docker`.
 - **Compromise recovery uses the deploy repo's reviewed retired-key list.**
-  Cosign signatures here carry no timestamp and are not written to a
-  transparency log, so after a signing-key theft a release signed with the
-  compromised key is unverified unless the deploy repo's reviewed retired-key
-  list names its digest (maintainer, 2026-12-11). That list is written and
-  reviewed in the deploy repo at rotation for releases approved before an
-  operator-chosen cutoff earlier than both the key theft and any compromise of
-  a credential that can write a release asset here or an approved row in the
-  deploy repo; anything approved before the cutoff is trusted, so a theft
-  earlier than believed lets an attacker's release pass. GitHub's release
-  record and `image.json` asset check (checking non-draft status,
-  `github-actions[bot]` uploader, pre-cutoff `published_at`/`created_at`/
-  `updated_at`, asset SHA-256, and `.tag`/`.repository`/`.image`/`.reference`
-  bindings) is documented in `docs/releasing.md` as an optional manual
-  cross-check resting on GitHub's API and release-writer account security,
-  while a signature made with a stolen key is not evidence after the theft. A
-  production release that is not on the list is unverified, with no runbook
-  instruction on how to handle it (maintainer, 2026-12-11).
+  After a compromise, a release signed with the compromised key is unverified
+  unless the deploy repo's reviewed retired-key list names its digest; cosign
+  signatures here carry no timestamp and nothing is uploaded to a public
+  transparency log (maintainer, 2026-12-11). That list is written and reviewed
+  in the deploy repo at rotation and holds only releases approved before a UTC
+  cutoff time that the maintainer sets, which must be earlier than the theft
+  of the key and earlier than the compromise of any credential that can write
+  a release asset in this repository or an approved row in the deploy repo.
+  Anything approved before the cutoff is trusted, so a theft earlier than
+  believed lets an attacker's release pass; see `keys/README.md`, section
+  "Rotation", in the deploy repo for the rotation and list procedure. A
+  production release that is not on the list is unverified (with no runbook
+  instruction, maintainer, 2026-12-11). The GitHub release-record and
+  `image.json` check is documented in `docs/releasing.md` under **Compromise
+  rotation** as an optional manual cross-check resting on GitHub's API and
+  release-writer account security, while a signature made with a stolen key is
+  not evidence after the theft.
 - **Known limits.**
   - Versions whose images were published before cosign signing existed (before
     commit `0dbe578d`, #1570) carry no cosign signature. The new promotion gate
