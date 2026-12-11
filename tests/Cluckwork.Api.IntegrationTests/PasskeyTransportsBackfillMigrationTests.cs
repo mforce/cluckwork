@@ -1,9 +1,6 @@
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Infrastructure.Persistence;
-using Cluckwork.Infrastructure.Persistence.Interceptors;
-using Cluckwork.Infrastructure.Providers;
-using Cluckwork.Infrastructure.Providers.Postgres;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -13,23 +10,14 @@ using Npgsql;
 
 namespace Cluckwork.Api.IntegrationTests;
 
-// Data-migration guard for BackfillNullPasskeyTransports (dotnet/efcore#38454,
-// GHSA-47j5-f64q-w7xc): migrates by name to the previous migration, seeds rows
-// with JSON null, absent, and populated Transports via raw SQL, migrates
-// forward, and reads every row through Identity 10.0.16's UserStore.GetPasskeysAsync.
+// BackfillNullPasskeyTransports must normalize JSON null and absent Transports
+// without rewriting already-settled rows (dotnet/efcore#38454).
 public sealed class PasskeyTransportsBackfillMigrationTests
 {
     private const string PreviousMigrationId = "20261128061928_DropRedundantPasskeyUserForeignKey";
+    private const string TargetMigrationId = "20261211015413_BackfillNullPasskeyTransports";
     private const string DefaultAccountId = "0000000a-0000-0000-0000-000000000001";
     private const string UserId = "0000000a-0000-0000-0000-000000001570";
-
-    private static AppDbContext BuildContext(string connectionString)
-    {
-        var options = new DbContextOptionsBuilder<AppDbContext>();
-        new PostgresDbContextConfigurator().Configure(options, connectionString, new DatabaseResilienceOptions());
-        options.AddInterceptors(new TenantStampInterceptor(new TenantContext()));
-        return new AppDbContext(options.Options, new TenantContext(), new FlockScope());
-    }
 
     private const string InsertUserSql = $"""
         INSERT INTO "AspNetUsers" (
@@ -43,7 +31,7 @@ public sealed class PasskeyTransportsBackfillMigrationTests
             'passkey-backfill@example.com', 'PASSKEY-BACKFILL@EXAMPLE.COM',
             'passkey-backfill@example.com', 'PASSKEY-BACKFILL@EXAMPLE.COM',
             'hash-placeholder', 'stamp-placeholder', 'stamp-placeholder', false,
-            false, false, false, true, 0, 3);
+            false, false, false, true, 0, 4);
         """;
 
     private const string InsertPasskeysSql = $$"""
@@ -54,20 +42,51 @@ public sealed class PasskeyTransportsBackfillMigrationTests
             ('\x0202'::bytea, '{{UserId}}'::uuid, '{{DefaultAccountId}}'::uuid,
              '{"Name":"missing-transports","CreatedAt":"2026-12-10T00:00:00+00:00","PublicKey":"AQ==","SignCount":0,"IsUserVerified":true,"IsBackupEligible":true,"IsBackedUp":true,"AttestationObject":"AQ==","ClientDataJson":"e30="}'::jsonb),
             ('\x0303'::bytea, '{{UserId}}'::uuid, '{{DefaultAccountId}}'::uuid,
-             '{"Name":"populated-transports","CreatedAt":"2026-12-10T00:00:00+00:00","PublicKey":"AQ==","SignCount":0,"Transports":["internal","hybrid"],"IsUserVerified":true,"IsBackupEligible":true,"IsBackedUp":true,"AttestationObject":"AQ==","ClientDataJson":"e30="}'::jsonb);
+             '{"Name":"populated-transports","CreatedAt":"2026-12-10T00:00:00+00:00","PublicKey":"AQ==","SignCount":0,"Transports":["internal","hybrid"],"IsUserVerified":true,"IsBackupEligible":true,"IsBackedUp":true,"AttestationObject":"AQ==","ClientDataJson":"e30="}'::jsonb),
+            ('\x0404'::bytea, '{{UserId}}'::uuid, '{{DefaultAccountId}}'::uuid,
+             '{"Name":"empty-transports","CreatedAt":"2026-12-10T00:00:00+00:00","PublicKey":"AQ==","SignCount":0,"Transports":[],"IsUserVerified":true,"IsBackupEligible":true,"IsBackedUp":true,"AttestationObject":"AQ==","ClientDataJson":"e30="}'::jsonb);
         """;
 
+    private static async Task<Dictionary<string, string>> ReadXminsAsync(string connectionString)
+    {
+        var xmins = new Dictionary<string, string>(StringComparer.Ordinal);
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var cmd = new NpgsqlCommand(
+            $"""SELECT "Data" ->> 'Name', xmin::text FROM "AspNetUserPasskeys" WHERE "UserId" = '{UserId}'::uuid""",
+            connection);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            xmins[reader.GetString(0)] = reader.GetString(1);
+        return xmins;
+    }
+
+    private static void AssertNormalizedPasskeys(IList<UserPasskeyInfo> passkeys)
+    {
+        Assert.Equal(4, passkeys.Count);
+        var byName = passkeys.ToDictionary(p => p.Name!);
+        Assert.NotNull(byName["null-transports"].Transports);
+        Assert.Empty(byName["null-transports"].Transports!);
+        Assert.NotNull(byName["missing-transports"].Transports);
+        Assert.Empty(byName["missing-transports"].Transports!);
+        Assert.NotNull(byName["empty-transports"].Transports);
+        Assert.Empty(byName["empty-transports"].Transports!);
+        Assert.NotNull(byName["populated-transports"].Transports);
+        Assert.Equal(["internal", "hybrid"], byName["populated-transports"].Transports!);
+    }
+
     [Fact]
-    public async Task BackfillNullPasskeyTransports_NormalizesNullAndMissingTransports_PreservesPopulated_AndReadsViaUserStore()
+    public async Task BackfillNullPasskeyTransports_NormalizesNullAndMissingTransports_PreservesSettledRows_AndReadsViaUserStore()
     {
         await using var postgres = new SharedPostgresDatabase();
         await postgres.StartAsync();
-        await using var db = BuildContext(postgres.GetConnectionString());
+        var connectionString = postgres.GetConnectionString();
+        await using var db = BusinessRecordChronologyMigrationTests.BuildContext(connectionString);
 
         var migrator = db.Database.GetService<IMigrator>();
         await migrator.MigrateAsync(PreviousMigrationId);
 
-        await using (var connection = new NpgsqlConnection(postgres.GetConnectionString()))
+        await using (var connection = new NpgsqlConnection(connectionString))
         {
             await connection.OpenAsync();
             await using var userCmd = new NpgsqlCommand(InsertUserSql, connection);
@@ -76,29 +95,25 @@ public sealed class PasskeyTransportsBackfillMigrationTests
             await passkeyCmd.ExecuteNonQueryAsync();
         }
 
-        await migrator.MigrateAsync();
+        var before = await ReadXminsAsync(connectionString);
+
+        await migrator.MigrateAsync(TargetMigrationId);
+
+        var afterFirst = await ReadXminsAsync(connectionString);
+        Assert.NotEqual(before["null-transports"], afterFirst["null-transports"]);
+        Assert.NotEqual(before["missing-transports"], afterFirst["missing-transports"]);
+        Assert.Equal(before["empty-transports"], afterFirst["empty-transports"]);
+        Assert.Equal(before["populated-transports"], afterFirst["populated-transports"]);
 
         var user = await db.Users.SingleAsync(u => u.Id == Guid.Parse(UserId));
         using var store = new UserStore<ApplicationUser, ApplicationRole, AppDbContext, Guid>(db);
-        var passkeys = await ((IUserPasskeyStore<ApplicationUser>)store).GetPasskeysAsync(user, CancellationToken.None);
+        AssertNormalizedPasskeys(await ((IUserPasskeyStore<ApplicationUser>)store).GetPasskeysAsync(user, CancellationToken.None));
 
-        Assert.Equal(3, passkeys.Count);
-        var byName = passkeys.ToDictionary(p => p.Name!);
-        Assert.NotNull(byName["null-transports"].Transports);
-        Assert.Empty(byName["null-transports"].Transports!);
-        Assert.NotNull(byName["missing-transports"].Transports);
-        Assert.Empty(byName["missing-transports"].Transports!);
-        Assert.NotNull(byName["populated-transports"].Transports);
-        Assert.Equal(["internal", "hybrid"], byName["populated-transports"].Transports!);
-
-        // Down -> Up re-runs the backfill over already-normalized rows (idempotency check).
         await migrator.MigrateAsync(PreviousMigrationId);
-        await migrator.MigrateAsync();
+        await migrator.MigrateAsync(TargetMigrationId);
 
-        var rerun = await ((IUserPasskeyStore<ApplicationUser>)store).GetPasskeysAsync(user, CancellationToken.None);
-        Assert.Equal(3, rerun.Count);
-        var populatedAfterRerun = rerun.Single(p => p.Name == "populated-transports").Transports;
-        Assert.NotNull(populatedAfterRerun);
-        Assert.Equal(["internal", "hybrid"], populatedAfterRerun!);
+        var afterReplay = await ReadXminsAsync(connectionString);
+        Assert.Equal(afterFirst, afterReplay);
+        AssertNormalizedPasskeys(await ((IUserPasskeyStore<ApplicationUser>)store).GetPasskeysAsync(user, CancellationToken.None));
     }
 }
