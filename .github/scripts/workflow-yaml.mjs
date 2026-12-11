@@ -257,15 +257,16 @@ export function extractStepMapping(stepLines, blockKey, { allowLiteralBlock = bl
   return entries;
 }
 
+const SINGLE_LINE_JOB_KEYS = new Set(["needs", "runs-on", "timeout-minutes"]);
+
 // Strict top-level key reader for a job returned by `splitWorkflowJobs`
-// (`rawJobs`, indent 4 keys). Tracks block scalars so nested `run: |` bodies
-// cannot confuse key scanning, and rejects tabs, duplicate keys, and unreadable
-// indent-4 lines.
+// (`rawJobs`, indent 4 keys). Rejects tabs, duplicate keys, unreadable indent-4
+// lines, and multiline continuations under single-line scalar keys (`needs`,
+// `runs-on`, `timeout-minutes`).
 export function extractJobTopLevelKeys(jobLines) {
   assert.ok(Array.isArray(jobLines) && jobLines.length >= 1, "job is empty");
   const keys = new Map();
-  let inBlockScalar = false;
-  let blockIndent = 4;
+  let currentKey = null;
 
   for (let i = 0; i < jobLines.length; i++) {
     const rawLine = jobLines[i];
@@ -273,21 +274,16 @@ export function extractJobTopLevelKeys(jobLines) {
     const lead = /^ */.exec(rawLine)[0].length;
     assert.notEqual(rawLine[lead], "\t", `tab indentation inside job: ${rawLine}`);
 
-    if (inBlockScalar) {
-      if (lead > blockIndent) continue;
-      inBlockScalar = false;
-    }
-
     const stripped = stripYamlComment(rawLine);
     if (stripped.trim() === "") continue;
     const sLead = /^ */.exec(stripped)[0].length;
     assert.ok(sLead >= 4, `unexpected indentation < 4 inside job: ${rawLine}`);
 
     if (sLead > 4) {
-      if (NESTED_BLOCK_OPENER.test(stripped)) {
-        inBlockScalar = true;
-        blockIndent = sLead;
-      }
+      assert.ok(
+        !SINGLE_LINE_JOB_KEYS.has(currentKey),
+        `unexpected continuation line under job ${currentKey}: ${rawLine}`,
+      );
       continue;
     }
 
@@ -296,10 +292,7 @@ export function extractJobTopLevelKeys(jobLines) {
     assert.ok(!keys.has(keyMatch[1]), `duplicate job key '${keyMatch[1]}'`);
     const val = (keyMatch[2] ?? "").trim();
     keys.set(keyMatch[1], val);
-    if (BLOCK_SCALAR_OPENER.test(val)) {
-      inBlockScalar = true;
-      blockIndent = 4;
-    }
+    currentKey = keyMatch[1];
   }
 
   assert.ok(keys.size >= 1, "job has no top-level keys");
@@ -415,33 +408,40 @@ export function extractTriggerPathBlocks(rawText, { expectedBlocks = 2, label = 
 }
 
 // Strips shell `#` comments from a `run: |` script. Tracks single and double
-// quotes (with `\"` escapes) across lines plus unquoted `\` escapes; does not
-// parse unquoted `${...}` containing whitespace before `#` or heredocs.
+// quotes (with `\"` escapes) across lines plus unquoted `\` escapes (including
+// escaped spaces before `#`); does not parse unquoted `${...}` containing
+// whitespace before `#` or heredocs.
 export function stripShellComments(script) {
   let quote = null;
   return script
     .split("\n")
     .map((line) => {
+      let escapedPrev = false;
       for (let i = 0; i < line.length; i++) {
         const ch = line[i];
         if (quote === "'") {
           if (ch === "'") quote = null;
+          escapedPrev = false;
         } else if (quote === '"') {
           if (ch === "\\") {
             i++;
+            escapedPrev = false;
             continue;
           }
           if (ch === '"') quote = null;
+          escapedPrev = false;
         } else {
           if (ch === "\\") {
             i++;
+            escapedPrev = true;
             continue;
           }
           if (ch === "'" || ch === '"') {
             quote = ch;
-          } else if (ch === "#" && (i === 0 || /\s/.test(line[i - 1]))) {
+          } else if (ch === "#" && (i === 0 || (!escapedPrev && /\s/.test(line[i - 1])))) {
             return line.slice(0, i).trimEnd();
           }
+          escapedPrev = false;
         }
       }
       return line;

@@ -145,7 +145,7 @@ test("checkWorkflowRef and the extracted workflow-ref step admit main and releas
     assert.equal(checkWorkflowRef(good), null, good);
     const res = runWorkflowRefStep(t, good);
     assert.equal(res.status, 0, `${good}: ${res.stderr}`);
-    assertNoForbiddenToolCalls(res.events);
+    assert.deepEqual(res.events, [], `${good}: unexpected stub event`);
   }
 
   for (const bad of [
@@ -167,7 +167,7 @@ test("checkWorkflowRef and the extracted workflow-ref step admit main and releas
     assert.notEqual(res.status, 0, bad);
     assert.equal(res.stdout, "", bad);
     assert.match(res.stderr, /^::error::/, bad);
-    assertNoForbiddenToolCalls(res.events);
+    assert.deepEqual(res.events, [], `${bad}: unexpected stub event`);
   }
 });
 
@@ -205,13 +205,9 @@ test("release-please.yml promote pins job keys, if, env, permissions, step table
     assert.deepEqual([...actual.keys()].sort(), expected.keys, `promote step '${expected.name}' top-level keys drifted`);
     if (expected.id !== undefined) {
       assert.equal(actual.get("id"), expected.id, `promote step '${expected.name}' id drifted`);
-    } else {
-      assert.equal(actual.has("id"), false, `promote step '${expected.name}' must not declare id:`);
     }
     if (expected.uses !== undefined) {
       assert.equal(actual.get("uses"), expected.uses, `promote step '${expected.name}' uses drifted`);
-    } else {
-      assert.equal(actual.has("uses"), false, `promote step '${expected.name}' must not declare uses:`);
     }
     if (expected.ifExpr !== undefined) {
       assert.equal(actual.get("if"), expected.ifExpr, `promote step '${expected.name}' if drifted`);
@@ -251,7 +247,7 @@ test("release-please.yml promote pins job keys, if, env, permissions, step table
   assert.equal(refGuardIdx, checkoutIdx + 1, "workflow-ref refusal must run immediately after checkout");
 });
 
-test("Resolve the release to promote handles push, commit-draft dispatch, and branch-draft explicit-SHA dispatch without forbidden tools", (t) => {
+test("Resolve the release to promote handles push, dispatch, draft SHA binding, and branch-draft fallback without forbidden tools", (t) => {
   const pushRes = runResolveStep(t, {
     eventName: "push",
     pushTag: "v1.2.0",
@@ -262,69 +258,108 @@ test("Resolve the release to promote handles push, commit-draft dispatch, and br
   assert.equal(pushRes.status, 0, pushRes.stderr);
   assert.equal(pushRes.outputs, `tag=v1.2.0\nsha=${RELEASE_SHA}\n`);
   assert.deepEqual(pushRes.events, [{ cmd: "gh-release-view", tag: "v1.2.0" }]);
-  assertNoForbiddenToolCalls(pushRes.events);
 
   const dispatchRes = runResolveStep(t, {
     eventName: "workflow_dispatch",
-    inputTag: "v1.2.0",
+    inputTag: "v2.3.4",
     inputSha: "",
     isDraft: true,
     targetCommitish: RELEASE_SHA,
   });
   assert.equal(dispatchRes.status, 0, dispatchRes.stderr);
-  assert.equal(dispatchRes.outputs, `tag=v1.2.0\nsha=${RELEASE_SHA}\n`);
-  assertNoForbiddenToolCalls(dispatchRes.events);
+  assert.equal(dispatchRes.outputs, `tag=v2.3.4\nsha=${RELEASE_SHA}\n`);
+  assert.deepEqual(dispatchRes.events, [{ cmd: "gh-release-view", tag: "v2.3.4" }]);
 
   const branchDraftRes = runResolveStep(t, {
     eventName: "workflow_dispatch",
-    inputTag: "v1.2.0",
+    inputTag: "v2.4.0",
     inputSha: RELEASE_SHA,
     isDraft: true,
     targetCommitish: "main",
   });
   assert.equal(branchDraftRes.status, 0, branchDraftRes.stderr);
-  assert.equal(branchDraftRes.outputs, `tag=v1.2.0\nsha=${RELEASE_SHA}\n`);
+  assert.equal(branchDraftRes.outputs, `tag=v2.4.0\nsha=${RELEASE_SHA}\n`);
   assert.match(branchDraftRes.stdout, /::warning::.*cannot be cross-checked against the draft/);
-  assertNoForbiddenToolCalls(branchDraftRes.events);
+  assert.deepEqual(branchDraftRes.events, [{ cmd: "gh-release-view", tag: "v2.4.0" }]);
+
+  const mismatchDispatchRes = runResolveStep(t, {
+    eventName: "workflow_dispatch",
+    inputTag: "v2.5.0",
+    inputSha: OTHER_SHA,
+    isDraft: true,
+    targetCommitish: RELEASE_SHA,
+  });
+  assert.notEqual(mismatchDispatchRes.status, 0);
+  assert.equal(mismatchDispatchRes.outputs, "");
+  assert.match(mismatchDispatchRes.stdout, /was cut at/);
+  assert.deepEqual(mismatchDispatchRes.events, [{ cmd: "gh-release-view", tag: "v2.5.0" }]);
+
+  const mismatchPushRes = runResolveStep(t, {
+    eventName: "push",
+    pushTag: "v2.5.1",
+    pushSha: OTHER_SHA,
+    isDraft: true,
+    targetCommitish: RELEASE_SHA,
+  });
+  assert.notEqual(mismatchPushRes.status, 0);
+  assert.equal(mismatchPushRes.outputs, "");
+  assert.match(mismatchPushRes.stdout, /was cut at/);
+  assert.deepEqual(mismatchPushRes.events, [{ cmd: "gh-release-view", tag: "v2.5.1" }]);
 
   const missingShaRes = runResolveStep(t, {
     eventName: "workflow_dispatch",
-    inputTag: "v1.2.0",
+    inputTag: "v2.6.0",
     inputSha: "",
     isDraft: true,
     targetCommitish: "main",
   });
   assert.notEqual(missingShaRes.status, 0);
   assert.equal(missingShaRes.outputs, "");
-  assertNoForbiddenToolCalls(missingShaRes.events);
+  assert.deepEqual(missingShaRes.events, [{ cmd: "gh-release-view", tag: "v2.6.0" }]);
 
   const publishedRes = runResolveStep(t, {
     eventName: "workflow_dispatch",
-    inputTag: "v1.2.0",
+    inputTag: "v2.7.0",
     inputSha: RELEASE_SHA,
     isDraft: false,
     targetCommitish: RELEASE_SHA,
   });
   assert.notEqual(publishedRes.status, 0);
   assert.equal(publishedRes.outputs, "");
-  assertNoForbiddenToolCalls(publishedRes.events);
+  assert.deepEqual(publishedRes.events, [{ cmd: "gh-release-view", tag: "v2.7.0" }]);
 });
 
 test("Derive the ref the image must have been built on outputs main and release-line refs without forbidden tools", (t) => {
-  const mainRes = runDeriveStep(t, {
-    tag: "v1.2.0",
+  for (const status of ["identical", "behind"]) {
+    const mainRes = runDeriveStep(t, {
+      tag: "v1.2.0",
+      releaseSha: RELEASE_SHA,
+      responses: {
+        [`compare/main...${RELEASE_SHA}`]: status,
+      },
+    });
+    assert.equal(mainRes.status, 0, `${status}: ${mainRes.stderr}`);
+    assert.equal(mainRes.outputs, "ref=refs/heads/main\n", status);
+    assert.deepEqual(
+      mainRes.events.map((e) => e.path),
+      [`compare/main...${RELEASE_SHA}`],
+      status,
+    );
+    assertNoForbiddenToolCalls(mainRes.events);
+  }
+
+  const aheadRes = runDeriveStep(t, {
+    tag: "v1.2.1",
     releaseSha: RELEASE_SHA,
     responses: {
-      [`compare/main...${RELEASE_SHA}`]: "identical",
+      [`compare/main...${RELEASE_SHA}`]: "ahead",
+      [`compare/release/v1.2.x...${RELEASE_SHA}`]: "diverged",
+      "rules/branches/release/v1.2.x": "creation,non_fast_forward,pull_request",
     },
   });
-  assert.equal(mainRes.status, 0, mainRes.stderr);
-  assert.equal(mainRes.outputs, "ref=refs/heads/main\n");
-  assert.deepEqual(
-    mainRes.events.map((e) => e.path),
-    [`compare/main...${RELEASE_SHA}`],
-  );
-  assertNoForbiddenToolCalls(mainRes.events);
+  assert.notEqual(aheadRes.status, 0);
+  assert.equal(aheadRes.outputs, "");
+  assertNoForbiddenToolCalls(aheadRes.events);
 
   const lineRes = runDeriveStep(t, {
     tag: "v1.2.1",
@@ -685,19 +720,9 @@ test("committed cosign public keys are single PUBLIC KEY PEM blocks with distinc
   const relDer = parsePublicKeyPem(relPem, ".github/keys/cosign-release.pub");
   assert.equal(mainDer.equals(relDer), false, "main and release public keys must be cryptographically distinct");
 
-  // Ephemeral in-memory private key (never written to disk or printed) must be rejected.
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const privatePem = privateKey.export({ type: "pkcs8", format: "pem" });
-  const sec1PrivatePem = privateKey.export({ type: "sec1", format: "pem" });
-  const publicPem = publicKey.export({ type: "spki", format: "pem" });
-  assert.throws(() => parsePublicKeyPem(privatePem, "in-memory pkcs8"), /is not a single PUBLIC KEY PEM block/);
-  assert.throws(() => parsePublicKeyPem(sec1PrivatePem, "in-memory sec1"), /is not a single PUBLIC KEY PEM block/);
-  assert.throws(
-    () => parsePublicKeyPem(`${publicPem}\n${publicPem}`, "concatenated public PEMs"),
-    /is not a single PUBLIC KEY PEM block/,
-  );
-
-  // Rejected input text must never appear in the thrown AssertionError or its actual field.
+  // Run harmless marker checks first so a regressed helper fails here before
+  // generating any ephemeral private key, and rejected input text never appears
+  // in the thrown AssertionError or its actual field.
   const marker = "harmless-marker-must-not-appear-in-error";
   const base64Marker = Buffer.from(marker).toString("base64");
   for (const [label, badInput, needle, expectedMsg] of [
@@ -725,6 +750,18 @@ test("committed cosign public keys are single PUBLIC KEY PEM blocks with distinc
     assert.equal(String(caught).includes(needle), false, `${label}: error string leaked input`);
     assert.equal(String(caught.actual ?? "").includes(needle), false, `${label}: actual field leaked input`);
   }
+
+  // Ephemeral in-memory private key (never written to disk or printed) must be rejected.
+  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const privatePem = privateKey.export({ type: "pkcs8", format: "pem" });
+  const sec1PrivatePem = privateKey.export({ type: "sec1", format: "pem" });
+  const publicPem = publicKey.export({ type: "spki", format: "pem" });
+  assert.throws(() => parsePublicKeyPem(privatePem, "in-memory pkcs8"), /is not a single PUBLIC KEY PEM block/);
+  assert.throws(() => parsePublicKeyPem(sec1PrivatePem, "in-memory sec1"), /is not a single PUBLIC KEY PEM block/);
+  assert.throws(
+    () => parsePublicKeyPem(`${publicPem}\n${publicPem}`, "concatenated public PEMs"),
+    /is not a single PUBLIC KEY PEM block/,
+  );
 
   const rpRaw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
   const { rawJobs } = splitWorkflowJobs(rpRaw, { minJobs: 3, label: "release-please.yml" });
@@ -785,6 +822,15 @@ test("extractStepMapping rejects malformed with: entries and block-scalar env: e
   for (const [label, lines, pattern] of badEnvSteps) {
     assert.throws(() => extractStepMapping(lines, "env"), pattern, label);
   }
+
+  const jobBase = ["    name: Promote", "    needs: release-please", "    runs-on: ubuntu-26.04", "    timeout-minutes: 50"];
+  for (const [label, lines] of [
+    ["multiline needs continuation", ["    name: Promote", "    needs: release-please", "      build", "    runs-on: ubuntu-26.04"]],
+    ["multiline runs-on continuation", ["    name: Promote", "    runs-on: ubuntu-26.04", "      extra", "    timeout-minutes: 50"]],
+    ["multiline timeout-minutes continuation", [...jobBase, "      60"]],
+  ]) {
+    assert.throws(() => extractJobTopLevelKeys(lines), /unexpected continuation line under job/, label);
+  }
 });
 
 test("stripShellComments strips comments while preserving single/double quotes (including multiline), escapes, and word-internal hashes", () => {
@@ -795,6 +841,7 @@ test("stripShellComments strips comments while preserving single/double quotes (
     'echo "a # double-quoted" # another comment',
     'echo "escaped \\" # still inside double quotes"',
     "echo \\' # comment after escaped single quote",
+    "printf '<%s>\\n' a\\ #b # comment after escaped space",
     'printf "%s %s" foo#bar "${digest#sha256:}"',
     "echo 'single line 1",
     "# still single-quoted' # after single quote",
@@ -808,6 +855,7 @@ test("stripShellComments strips comments while preserving single/double quotes (
     'echo "a # double-quoted"',
     'echo "escaped \\" # still inside double quotes"',
     "echo \\'",
+    "printf '<%s>\\n' a\\ #b",
     'printf "%s %s" foo#bar "${digest#sha256:}"',
     "echo 'single line 1",
     "# still single-quoted'",

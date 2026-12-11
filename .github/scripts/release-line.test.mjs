@@ -19,7 +19,6 @@ import {
   trustedSourceBranch,
 } from "./release-line.mjs";
 import {
-  extractJobPermissions,
   extractStepRunScript,
   extractSteps,
   extractTriggerPathBlocks,
@@ -638,16 +637,9 @@ test("release-please.yml aborts immediately on a fatal select-artifact exit 1 wi
   assert.equal(res.outputs, "");
 });
 
-test("release-please.yml keeps minimal promote permissions, --paginate --slurp, and cosign verification wiring", () => {
+test("release-please.yml keeps --paginate --slurp and cosign verification wiring", () => {
   const raw = readFileSync(new URL("../workflows/release-please.yml", import.meta.url), "utf8");
-  const { jobs, rawJobs } = splitWorkflowJobs(raw, { minJobs: 3, label: "release-please.yml" });
-
-  const promoteLines = jobs.get("promote");
-  assert.ok(promoteLines, "promote job missing");
-
-  // Permissions block on promote stays exact: contents: write, packages: write, actions: read.
-  assert.deepEqual(extractJobPermissions(promoteLines), ["actions:read", "contents:write", "packages:write"]);
-
+  const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 3, label: "release-please.yml" });
   const steps = extractSteps(rawJobs.get("promote"), { preserveBlank: true });
   const promoteSteps = steps.filter((s) => s.some((l) => /^\s*-\s+name:\s*Promote the commit image to the version tag$/.test(l)));
   assert.equal(promoteSteps.length, 1, "expected exactly one Promote the commit image step");

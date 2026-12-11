@@ -124,8 +124,9 @@ function installFailingToolStubs(dir, binDir, names) {
     `
 import { appendFileSync } from "node:fs";
 const [cmd, ...args] = process.argv.slice(2);
+const logCmd = cmd === "gh" ? "gh-unexpected" : cmd;
 if (process.env.STUB_LOG) {
-  appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd, args }) + "\\n");
+  appendFileSync(process.env.STUB_LOG, JSON.stringify({ cmd: logCmd, args }) + "\\n");
 }
 process.stderr.write("unexpected " + cmd + " call: " + args.join(" ") + "\\n");
 process.exit(1);
@@ -184,6 +185,7 @@ export function runResolveStep(
     pushSha = "",
     inputTag = "",
     inputSha = "",
+    expectedTag = eventName === "workflow_dispatch" ? inputTag : pushTag,
     isDraft = true,
     targetCommitish = RELEASE_SHA,
   } = {},
@@ -198,7 +200,7 @@ export function runResolveStep(
   mkdirSync(binDir);
   writeFileSync(githubOutput, "");
   writeFileSync(logPath, "");
-  writeFileSync(statePath, JSON.stringify({ isDraft, targetCommitish }));
+  writeFileSync(statePath, JSON.stringify({ expectedTag, isDraft, targetCommitish }));
 
   writeFileSync(
     ghImpl,
@@ -211,6 +213,8 @@ if (
   args.length === 7 &&
   args[0] === "release" &&
   args[1] === "view" &&
+  Boolean(state.expectedTag) &&
+  args[2] === state.expectedTag &&
   args[3] === "--json" &&
   args[4] === "isDraft,targetCommitish" &&
   args[5] === "--jq" &&
@@ -454,6 +458,7 @@ export function runPromoteStep(t, scenario = {}) {
       pollCount: 0,
       pagesByAttempt: scenario.pagesByAttempt ?? [scenario.pages ?? [{ total_count: 0, artifacts: [] }]],
       runs: scenario.runs ?? {},
+      releaseSha: RELEASE_SHA,
       digest,
       inspectDigest: scenario.inspectDigest ?? digest,
       curlExitCode: scenario.curlExitCode ?? 0,
@@ -510,9 +515,16 @@ if (args[0] === "api") {
 
 if (args[0] === "run" && args[1] === "download") {
   const runId = args[2];
+  const nameIdx = args.indexOf("--name");
+  const artifactName = nameIdx >= 0 ? args[nameIdx + 1] : "";
   const dirIdx = args.indexOf("--dir");
   const outDir = dirIdx >= 0 ? args[dirIdx + 1] : "";
-  log({ cmd: "gh-download", runId, args });
+  if (artifactName !== "published-digest-" + state.releaseSha) {
+    log({ cmd: "gh-unexpected", args });
+    process.stderr.write("unexpected artifact name: " + artifactName + "\\n");
+    process.exit(1);
+  }
+  log({ cmd: "gh-download", runId, name: artifactName, args });
   mkdirSync(outDir, { recursive: true });
   writeFileSync(join(outDir, "published-digest.txt"), state.digest + "\\n");
   process.exit(0);
@@ -605,6 +617,9 @@ process.exit(0);
 
 export function assertVerifyAndRetag(res, { sourceRef, tag, digest = VALID_DIGEST }) {
   assertNoForbiddenToolCalls(res.events, { allowCurl: true });
+  const downloads = res.events.filter((e) => e.cmd === "gh-download");
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].name, `published-digest-${RELEASE_SHA}`);
   const expectedKey =
     sourceRef === "refs/heads/main" ? ".github/keys/cosign-main.pub" : ".github/keys/cosign-release.pub";
   const curls = res.events.filter((e) => e.cmd === "curl");
