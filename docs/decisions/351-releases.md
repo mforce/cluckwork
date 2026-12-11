@@ -938,20 +938,44 @@ happens in one step with no multi-release overlap period. Per the maintainer's
   the draft's commit-valued `targetCommitish`, or, when `targetCommitish` is a
   branch name, the supplied SHA (`release-please`'s `sha` output on a push, or
   the operator's `sha` input on a dispatch) with a warning that it cannot be
-  cross-checked against the draft) to include `.github/keys/cosign-main.pub`
-  and `.github/keys/cosign-release.pub`.
+  cross-checked against the draft) to include `.github/keys/cosign-main.pub`,
+  `.github/keys/cosign-release.pub` and `.github/keys/cosign-trusted-root.json`.
   `promote`'s job permissions stay unchanged (`actions: read`, `contents: write`,
   `packages: write`; it never held `attestations: read`).
+- **RFC 3161 trusted timestamps and recovery cutoff checker.** Per the
+  maintainer's 2026-12-11 decisions (`"Add a timestamp authority now"`,
+  `"Sigstore public service (Recommended)"`, `"One PR: hold #1580"`,
+  `"Trust releases before a cutoff (Recommended)"`),
+  `.github/keys/cosign-trusted-root.json` pins only the Sigstore public RFC 3161
+  timestamp service (`https://timestamp.sigstore.dev/api/v1/timestamp`, leaf +
+  self-signed root, `validFor.start = 2025-07-04T00:00:00Z`, no transparency log
+  or certificate authority). `ci.yml`'s `publish` job sparse-checks out only
+  `.github/keys/cosign-trusted-root.json` (with `persist-credentials: false`,
+  before `Download the verified images` so downloaded tarballs stay intact),
+  generates a signing config naming that TSA with `EXACT:1`, and passes
+  `--trusted-root .github/keys/cosign-trusted-root.json` to `cosign sign` (a
+  TSA outage fails signing before `Record the published digest`). For
+  compromise recovery, `.github/scripts/cosign-cutoff.mjs` verifies a release
+  with `cosign verify --use-signed-timestamps`, downloads its Sigstore v0.3
+  bundle(s), cryptographically binds the DSSE signature and claims to the
+  retired `.pub`, checks the RFC 3161 token with `openssl ts -verify -attime`
+  plus exact leaf pinning via `openssl cms -verify -nointern -certfile`, and
+  exits 0 only when at least one verified signature on the immutable digest has
+  `genTime < cutoff`. Promotion does not call the cutoff checker; deploy gates
+  call it during compromise recovery only.
 - **Per-line key selection and independent claim checks in `release-line.mjs`.**
   `release-line.mjs` adds `cosign-key <source-ref>` (maps `refs/heads/main` to
   `.github/keys/cosign-main.pub` and `refs/heads/release/vX.Y.x` to
   `.github/keys/cosign-release.pub`, refusing any other ref before cosign is
   downloaded) and `verify-cosign-claims <digest> <release-sha> <source-ref>`.
-  `promote` runs `cosign verify --key "$pub_key" --insecure-ignore-tlog -a "commit=$RELEASE_SHA" -a "ref=$SOURCE_REF" "$image@$digest"`
+  `promote` runs `cosign verify --key "$pub_key" --trusted-root "$trusted_root" --use-signed-timestamps --insecure-ignore-tlog -a "commit=$RELEASE_SHA" -a "ref=$SOURCE_REF" "$image@$digest"`
   and then pipes stdout JSON into `verify-cosign-claims`, which requires at
   least one verified payload and requires every returned payload to match
   `critical.image["docker-manifest-digest"]`, `optional.commit` and
-  `optional.ref` (Policy A). Checking the JSON claims independently protects
+  `optional.ref` (Policy A). Because `cosign verify --use-signed-timestamps`
+  filters out untimestamped bundles before printing JSON stdout, Policy A stays
+  unchanged when one digest carries both an untimestamped and a timestamped
+  signature. Checking the JSON claims independently protects
   against `cosign verify` exiting 0 when `-a` flags are absent, and refusing on
   exit code and claims avoids relying on cosign error text. Accepting at least
   one payload (with every payload matching) supports a re-run of `publish`
@@ -971,18 +995,21 @@ happens in one step with no multi-release overlap period. Per the maintainer's
   runbook now state plainly that promotion refuses unsigned images until
   `publish` is re-run with the key present.
 - **Cross-workflow cosign pin guard.** `cosign_version` and `cosign_sha256`
-  stay inline in `ci.yml` and `release-please.yml` so `ci.yml`'s `publish` job
-  keeps zero git checkout surface while holding private keys.
-  `.github/scripts/promote-verify.test.mjs` (run by `ci-scripts-tests.yml`,
-  which now also triggers on `.github/keys/**`) asserts that both workflows
-  declare the exact same version and SHA-256, checks the sparse checkout and
-  public key files, and executes the extracted `promote` script through shared
-  `promote-harness.mjs` against stubbed `curl`, `sha256sum`, `cosign`, `gh` and
-  `docker`.
+  stay inline in `ci.yml` and `release-please.yml` (so `ci.yml`'s `publish` job
+  checks out only `.github/keys/cosign-trusted-root.json`).
+  `.github/scripts/promote-verify.test.mjs` and `.github/scripts/cosign-cutoff.test.mjs`
+  (run by `ci-scripts-tests.yml`, which triggers on `.github/keys/**`) assert
+  that both workflows declare the exact same version and SHA-256, check the
+  sparse checkout, public keys and trusted root file, test the cutoff checker
+  against a runtime `openssl ts` authority, and execute the extracted `promote`
+  script through shared `promote-harness.mjs` against stubbed `curl`,
+  `sha256sum`, `cosign`, `gh` and `docker`.
 - **Known limits.**
   - Versions whose images were published before cosign signing existed (before
-    commit `0dbe578d`, #1570) carry no cosign signature. The new promotion gate
-    refuses to promote or re-promote them, and the deploy `cosign verify`
-    recipe refuses them.
+    commit `0dbe578d`, [#1570](https://github.com/mforce/cluckwork/pull/1570))
+    carry no cosign signature, and images signed before RFC 3161 timestamping
+    landed ([#1580](https://github.com/mforce/cluckwork/pull/1580)) carry no
+    trusted timestamp. The promotion gate and deploy `cosign verify` recipe
+    refuse both.
   - `cosign-release.pub` remains unproven against a real hotfix-line build
-    until the first `release/v*.*.x` branch publishes (#1568).
+    until the first `release/v*.*.x` branch publishes ([#1568](https://github.com/mforce/cluckwork/issues/1568)).
