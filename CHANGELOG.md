@@ -1,5 +1,88 @@
 # Changelog
 
+## [1.3.0](https://github.com/mforce/cluckwork/compare/v1.2.1...v1.3.0) (2026-12-12)
+
+
+### Features
+
+* **auth:** count a passkey toward the Owner two-factor requirement ([#1486](https://github.com/mforce/cluckwork/issues/1486)) ([f99e1e5](https://github.com/mforce/cluckwork/commit/f99e1e5dc3a0c4d59a70840b68252a255d5174f4))
+* **auth:** register, list, rename and remove passkeys as a second factor (backend) ([#1465](https://github.com/mforce/cluckwork/issues/1465)) ([f80c10a](https://github.com/mforce/cluckwork/commit/f80c10a9ad3fb2d75b755b78e52e8ca77e3867d2))
+* **auth:** sign in with a passkey, and answer the second step with one ([#1474](https://github.com/mforce/cluckwork/issues/1474)) ([254f7dc](https://github.com/mforce/cluckwork/commit/254f7dcf4745958b922d634d89fc381c9a7ca33c))
+* **auth:** step up and change the password with a passkey ([#1485](https://github.com/mforce/cluckwork/issues/1485)) ([71aaafb](https://github.com/mforce/cluckwork/commit/71aaafbd64cd4f72b5be95daf890a9e31a6910c9))
+* **web:** passkeys in Account → Security and the Owner's Remove passkeys ([#1466](https://github.com/mforce/cluckwork/issues/1466)) ([7804207](https://github.com/mforce/cluckwork/commit/78042070119ce3cce48a7a613d4fde0e876c72ae))
+* **web:** sign in with a passkey, and answer the second step with one ([#1475](https://github.com/mforce/cluckwork/issues/1475)) ([9266d33](https://github.com/mforce/cluckwork/commit/9266d339032b7ad4ef951583585866f21aa35005))
+* **web:** suggest a passkey once after password sign-in ([#1501](https://github.com/mforce/cluckwork/issues/1501)) ([34395a4](https://github.com/mforce/cluckwork/commit/34395a4bb3413b680d86b9740bef3d0b67d88e01))
+* **web:** use passkeys as a second factor and fix Users table overflow ([#1496](https://github.com/mforce/cluckwork/issues/1496)) ([c0e07db](https://github.com/mforce/cluckwork/commit/c0e07dbcf5b2218c167026e8e2199ab1f27e4f91))
+
+
+### Bug fixes
+
+* **api:** exclude password fields from idempotency request hashes ([#1560](https://github.com/mforce/cluckwork/issues/1560)) ([11b4f5f](https://github.com/mforce/cluckwork/commit/11b4f5f44e2f83b77d1757b82527640dc1666436))
+* **auth:** close the passkey review's guard, tenant and origin gaps ([#1480](https://github.com/mforce/cluckwork/issues/1480)) ([d643961](https://github.com/mforce/cluckwork/commit/d643961a2e822ae92724c441bd00c4b9c237de0e))
+* **ci:** accept promote digest artifacts only from trusted CI runs of the release commit ([#1564](https://github.com/mforce/cluckwork/issues/1564)) ([3619a70](https://github.com/mforce/cluckwork/commit/3619a7051a760f4084b366a9d8185ab43825e22a))
+* **deps:** move to patched 10.0.16 packages and keep null-transport passkeys readable ([#1570](https://github.com/mforce/cluckwork/issues/1570)) ([0dbe578](https://github.com/mforce/cluckwork/commit/0dbe578de05eb8894623c6a675d8567c2a9941f0))
+* **sales:** refuse an order total that cannot be stored ([#1561](https://github.com/mforce/cluckwork/issues/1561)) ([da49ff2](https://github.com/mforce/cluckwork/commit/da49ff22ddad37f6d296b1131cc27cde92567e89))
+* **web:** close the passkey SPA review's session, step-up and guard gaps ([#1482](https://github.com/mforce/cluckwork/issues/1482)) ([6182f52](https://github.com/mforce/cluckwork/commit/6182f524bb7b3e2132760007e9f583172373d242))
+* **web:** guard shell sign-out and clean up two-factor frontend ([#1510](https://github.com/mforce/cluckwork/issues/1510)) ([e20d1e6](https://github.com/mforce/cluckwork/commit/e20d1e625bfc38074aef0774cd1db6cd7fccb4be))
+* **web:** renew expired passkeys after sleep and fix passkey tooling follow-ups ([#1507](https://github.com/mforce/cluckwork/issues/1507)) ([8aaae25](https://github.com/mforce/cluckwork/commit/8aaae25bd1dd78935daef375f4e84f6fdaf1a7e7))
+* **web:** reset token claims, restore enrolment email, and decouple session refresh ([#1508](https://github.com/mforce/cluckwork/issues/1508)) ([072d978](https://github.com/mforce/cluckwork/commit/072d978393fe9d90ca036143c539a51ba35b0336))
+* **web:** send one passkey renewal request, and steady two E2E tests ([#1495](https://github.com/mforce/cluckwork/issues/1495)) ([b9a86ca](https://github.com/mforce/cluckwork/commit/b9a86caeaf04c772a8ff04b6d364ce8549d1d6f7))
+
+
+### Refactoring
+
+* **access:** decompose identity services, centralize step-up grants, and split factor tests ([#1518](https://github.com/mforce/cluckwork/issues/1518)) ([c275cf1](https://github.com/mforce/cluckwork/commit/c275cf152d1f237209ece763fc1b8f300a490554))
+* **arch:** hold class shape, constraint names and farm checks at build time ([#1483](https://github.com/mforce/cluckwork/issues/1483)) ([d9e79b7](https://github.com/mforce/cluckwork/commit/d9e79b7ce451045d8461cdb46997df7a16bbef6c))
+* **auth:** consolidate two-factor locking, helpers, and ownership guards ([#1516](https://github.com/mforce/cluckwork/issues/1516)) ([32e711c](https://github.com/mforce/cluckwork/commit/32e711cc37154e3393d0cc80eabd1c4dcd8973a0))
+* **auth:** move passkey management off the identity provider ([#1481](https://github.com/mforce/cluckwork/issues/1481)) ([fe6b306](https://github.com/mforce/cluckwork/commit/fe6b306844bbc25f40861fda8164443e8ac73c7d))
+* **eggs:** split IEggOperationsModule into focused sub-contracts ([#1523](https://github.com/mforce/cluckwork/issues/1523)) ([7735287](https://github.com/mforce/cluckwork/commit/7735287146bf669a2e20fc70a89a27e44368575a))
+* **farm:** register currency probes in their owning modules ([#1519](https://github.com/mforce/cluckwork/issues/1519)) ([ee9d2b4](https://github.com/mforce/cluckwork/commit/ee9d2b45804f0768da7aebd70355d02b2de01c31))
+* **jobs,sales:** unify recurring sweeps and extract sale confirmation policies ([#1517](https://github.com/mforce/cluckwork/issues/1517)) ([eb0e2f2](https://github.com/mforce/cluckwork/commit/eb0e2f284a66c199bc7cb87f8f80a78fc4023b90))
+* **modules:** split Commerce and Access facades into sub-contracts ([#1520](https://github.com/mforce/cluckwork/issues/1520)) ([bf4eb8b](https://github.com/mforce/cluckwork/commit/bf4eb8b516e103f585aa56027bd7c1424acec9d2))
+* **web:** hold the API facade, translation and file-size rules at lint time ([#1484](https://github.com/mforce/cluckwork/issues/1484)) ([c12b810](https://github.com/mforce/cluckwork/commit/c12b810f129682b701175fe992857574cbf0382d))
+
+
+### Documentation
+
+* **agents:** shorten CI and persistence guides ([#1536](https://github.com/mforce/cluckwork/issues/1536)) ([b0239c6](https://github.com/mforce/cluckwork/commit/b0239c601715f112472711d1ece37cacf17db054))
+* **agents:** shorten the root guide's enforcement index ([#1535](https://github.com/mforce/cluckwork/issues/1535)) ([d882e84](https://github.com/mforce/cluckwork/commit/d882e84f92a1d4004951a566298ffd3291fe2d02))
+* **architecture:** shorten pipeline and egg loop guidance ([#1537](https://github.com/mforce/cluckwork/issues/1537)) ([737a16f](https://github.com/mforce/cluckwork/commit/737a16f1d17c1e21bcb52a6f297b46d375eaa201))
+* **auth:** record the passkey design, a second factor at sign-in and step-up ([#1449](https://github.com/mforce/cluckwork/issues/1449)) ([94596fc](https://github.com/mforce/cluckwork/commit/94596fc0fc1cc41169904a4d1344595df9d28492))
+* **backend:** shorten auth and operations guidance ([#1534](https://github.com/mforce/cluckwork/issues/1534)) ([76b4197](https://github.com/mforce/cluckwork/commit/76b4197965afea721d6bae324aba967111d3cdf6))
+* **backend:** trim duplicate architecture guidance ([#1533](https://github.com/mforce/cluckwork/issues/1533)) ([290dd7e](https://github.com/mforce/cluckwork/commit/290dd7ee14a3ef85ccd360939248f2460630725f))
+* correct product model and remaining reference guidance ([#1576](https://github.com/mforce/cluckwork/issues/1576)) ([e38c79f](https://github.com/mforce/cluckwork/commit/e38c79ff451e5046f502e3a5ae8c1624dc8c0d23))
+* **designs:** add passkey screens to the two-factor lab ([#1447](https://github.com/mforce/cluckwork/issues/1447)) ([81b806a](https://github.com/mforce/cluckwork/commit/81b806a22910a836a830027bc10ce8fd39bc6bdf))
+* **dev:** correct setup and verification guidance ([#1559](https://github.com/mforce/cluckwork/issues/1559)) ([046759d](https://github.com/mforce/cluckwork/commit/046759daa5c3921c0a3adbd20871b3000b3393b0))
+* **guides:** correct remaining active guidance ([#1567](https://github.com/mforce/cluckwork/issues/1567)) ([2408f51](https://github.com/mforce/cluckwork/commit/2408f51dff8a61dbfd6cf970786eed37d8231e4a))
+* **spec:** align authentication and session guidance ([#1540](https://github.com/mforce/cluckwork/issues/1540)) ([cde3cc4](https://github.com/mforce/cluckwork/commit/cde3cc4be37b5e056b53d6b81f5e21ef9463c34e))
+* **spec:** align background jobs with the leader lease ([#1542](https://github.com/mforce/cluckwork/issues/1542)) ([40bdd4c](https://github.com/mforce/cluckwork/commit/40bdd4c101d91ee2307cad7f5665be28bd89a06c))
+* **spec:** clarify observability and readiness ([#1543](https://github.com/mforce/cluckwork/issues/1543)) ([48ab053](https://github.com/mforce/cluckwork/commit/48ab053c4228eafb51fc6f36b10969b1eed650ca))
+* **spec:** clarify planned offline sync and security requirements ([#1547](https://github.com/mforce/cluckwork/issues/1547)) ([3037fad](https://github.com/mforce/cluckwork/commit/3037fad6f6311cbcef1ff18f6c9778be4f63379e))
+* **spec:** clarify tenant isolation and Postgres support ([#1539](https://github.com/mforce/cluckwork/issues/1539)) ([a9b27c4](https://github.com/mforce/cluckwork/commit/a9b27c480e95f525d19e9a7b11ea3d06c489fcd4))
+* **spec:** replace stale architecture and backend descriptions ([#1544](https://github.com/mforce/cluckwork/issues/1544)) ([1834d53](https://github.com/mforce/cluckwork/commit/1834d537cbc2f45a8f3f2f59a5821e49de2da547))
+* **spec:** update web, testing and deployment guidance ([#1538](https://github.com/mforce/cluckwork/issues/1538)) ([80a7194](https://github.com/mforce/cluckwork/commit/80a7194a4d8570d193c2dc1e1f6f672f54ab6099))
+* **verify:** correct Dashboard paging guidance ([#1553](https://github.com/mforce/cluckwork/issues/1553)) ([e2441fa](https://github.com/mforce/cluckwork/commit/e2441fa580bcec7f7cc8f96e55bda619195b5b89))
+* **verify:** correct feature routes and proof steps ([#1551](https://github.com/mforce/cluckwork/issues/1551)) ([b30493e](https://github.com/mforce/cluckwork/commit/b30493ebe0bf7ddc134438bd379132da062c56ef))
+* **verify:** correct stack coordination and teardown guidance ([#1549](https://github.com/mforce/cluckwork/issues/1549)) ([a0073ef](https://github.com/mforce/cluckwork/commit/a0073ef9f61e5f24160aa7d3f08d5ec2f0afb94e))
+* **web:** correct setup and retry guidance ([#1548](https://github.com/mforce/cluckwork/issues/1548)) ([6990351](https://github.com/mforce/cluckwork/commit/69903517e43f6f11255af5e6fa7fc7bed00c03ec))
+* **web:** trim duplicate glossary guidance ([#1532](https://github.com/mforce/cluckwork/issues/1532)) ([b6de2c0](https://github.com/mforce/cluckwork/commit/b6de2c0bb960f25fd7e261144c71abdb6ea6361c))
+
+
+### Dependencies
+
+* Bump dotnet-ef from 10.0.15 to 10.0.16 ([#1574](https://github.com/mforce/cluckwork/issues/1574)) ([8810e06](https://github.com/mforce/cluckwork/commit/8810e06e973bbaf08d4a3554ef8578ed79c30069))
+* Bump the nuget-minor-patch group with 1 update ([#1468](https://github.com/mforce/cluckwork/issues/1468)) ([06e9169](https://github.com/mforce/cluckwork/commit/06e9169bb53444fbaddcb10f4ebe3373b58c1768))
+* Bump the nuget-minor-patch group with 1 update ([#1558](https://github.com/mforce/cluckwork/issues/1558)) ([2377caf](https://github.com/mforce/cluckwork/commit/2377caf410a5aaa1c590649c33f4d430759719a1))
+* Bump the nuget-minor-patch group with 16 updates ([#1513](https://github.com/mforce/cluckwork/issues/1513)) ([166432e](https://github.com/mforce/cluckwork/commit/166432ee05b2395b8f27e0f5a79f0831689aaf34))
+* **docker:** bump node from `0b8e30c` to `454d0b0` in /src/Cluckwork.Api in the docker-base-images group ([#1554](https://github.com/mforce/cluckwork/issues/1554)) ([d8cac42](https://github.com/mforce/cluckwork/commit/d8cac4291259eb23ccdb33bb24a8282e08f9e70d))
+* **docker:** bump the .NET sdk and aspnet base images to the patched 10.0.16 runtime ([#1575](https://github.com/mforce/cluckwork/issues/1575)) ([f1dd9fc](https://github.com/mforce/cluckwork/commit/f1dd9fc433df16d1696de19bcf632297faed341c))
+* **docker:** bump the docker-base-images group in /src/Cluckwork.Api with 2 updates ([#1470](https://github.com/mforce/cluckwork/issues/1470)) ([31c3cc5](https://github.com/mforce/cluckwork/commit/31c3cc5abb1882d9b753920e9e9483865f43c02f))
+* **docker:** bump the docker-base-images group in /src/Cluckwork.Api with 3 updates ([#1514](https://github.com/mforce/cluckwork/issues/1514)) ([fcbe22a](https://github.com/mforce/cluckwork/commit/fcbe22ad5656e04f69d151bb3889b74cecb0f5f9))
+* **web:** bump @fontsource-variable/inter from 5.3.0 to 5.3.1 in /web in the production-minor-patch group across 1 directory ([#1573](https://github.com/mforce/cluckwork/issues/1573)) ([f52940f](https://github.com/mforce/cluckwork/commit/f52940f07a53038f17b0f4bcc03111d0b3f169ea))
+* **web:** bump lucide-react from 1.83.0 to 1.85.0 in /web in the production-minor-patch group across 1 directory ([#1512](https://github.com/mforce/cluckwork/issues/1512)) ([47fdfb8](https://github.com/mforce/cluckwork/commit/47fdfb898641a4ae4a440d5fba69fb21b61db129))
+* **web:** bump the production-minor-patch group across 1 directory with 5 updates ([#1471](https://github.com/mforce/cluckwork/issues/1471)) ([d22bd84](https://github.com/mforce/cluckwork/commit/d22bd843499db67ba473affdd21746b1736418a1))
+* **web:** bump the production-minor-patch group in /web with 2 updates ([#1557](https://github.com/mforce/cluckwork/issues/1557)) ([fffdcf4](https://github.com/mforce/cluckwork/commit/fffdcf469bcc18a76938f2a3e6ceb68092b69be4))
+
 ## [1.2.1](https://github.com/mforce/cluckwork/compare/v1.2.0...v1.2.1) (2026-11-23)
 
 
