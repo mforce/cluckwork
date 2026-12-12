@@ -669,10 +669,14 @@ before it ships.
      from that run's results without comparing it to attempt 1's digest. After
      that window, while the run can still be re-run (available for 30 days),
      use **Re-run all jobs** on the original run to rebuild the image, then
-     continue at step 2. When the original run can no longer be re-run,
-     dispatch a fresh **CI** run as the `[skip ci]` bullet above describes if
-     the release commit is still the tip of its branch, then continue at step
-     2; if the branch has moved on, the late-repair known limit below applies.
+     continue at step 2. When the original run can no longer be re-run, use
+     **Re-run all jobs** on another CI run for the release commit on its line
+     that can still be re-run, if one exists, then continue at step 2;
+     otherwise, if the release commit is still the tip of its branch, dispatch
+     a fresh **CI** run as the `[skip ci]` bullet above describes, then
+     continue at step 2; the late-repair known limit below applies only once
+     another commit has landed on that branch and no CI run for the release
+     commit can be re-run.
   2. Confirm that the `Sign the published image with cosign` step ran and
      signed (without the `COSIGN_PRIVATE_KEY is not configured` skip warning),
      then read the signed digest from that attempt's `Publish the commit image`
