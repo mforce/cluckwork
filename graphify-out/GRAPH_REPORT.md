@@ -1,43 +1,43 @@
-# Graph Report - cluckwork  (2026-11-20)
+# Graph Report - cluckwork  (2026-12-12)
 
 ## Corpus Check
-- 2581 files · ~2,348,228 words
+- 2757 files · ~2,535,890 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 43 file(s) not represented in the graph (top: .css 19, (none) 16, .props 3)
+- Unclassified: 27 file(s) not represented in the graph (top: (none) 16, .props 3, .pub 2)
 
 ## Summary
-- 24660 nodes · 79884 edges · 1145 communities (764 shown, 381 thin omitted)
-- Extraction: 89% EXTRACTED · 11% INFERRED · 0% AMBIGUOUS · INFERRED: 8746 edges (avg confidence: 0.87)
+- 26421 nodes · 87549 edges · 1139 communities (781 shown, 358 thin omitted)
+- Extraction: 88% EXTRACTED · 12% INFERRED · 0% AMBIGUOUS · INFERRED: 10368 edges (avg confidence: 0.87)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `204585d5`
+- Built from commit: `31e7ae0d`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- Sales and Catalog Handlers
+- Cluckwork.Application.Modules.Commerce.Contracts
 - SeamSurfaceTests.cs
-- ExpensesPage.tsx
+- InventoryPage.test.tsx
 - api/client.ts
-- SecondFactorLoginTests
+- SecondFactorTestScope.SeedEnrolledAsync
 - OAuthFailClosedTests
 - Cluckwork.Application.Modules.EggOperations.Contracts
 - User Disable Race Tests
-- Product
+- EggGrade
 - SettingsPage.test.tsx
 - Integration Test Infrastructure
-- IIdentityProvider
+- UserRoleAssignment
 - Farm Settings Tests
 - Farm Logo Tests
-- IEnumerable
+- TwoFactorOwnershipTests
 - ValidatorErrorCodeCoverageTests.CollectLeafComponents
 - DailyEntryAdjustTests
-- IAsyncLifetime
+- MultiInstanceIdempotencyTests
 - Audit Provenance Tests
-- InventoryMovement
+- How it is enforced
 - Named Entity Discovery Tests
-- UsersPage.test.tsx
+- SalesPage.test.tsx
 - Customers Screen Wireframe
 - Per-Farm Refresh Cookies
 - ClientErrorEndpoints.Report
@@ -46,117 +46,116 @@
 - User Password Admin Tests
 - index.ts
 - TwoFactorCredentials
-- DailyEntry
+- SecondFactorTestScope
 - Adapter Reach Report
-- Cluckwork.Api.Hosting
-- TestHarness.CreateAuthedClient
+- TestHarness.ResolveTenantAndActor
 - Disable User Tests
 - Adapter Reach Tests
 - Entity Discovery HTTP Contract
 - User Role Change Tests
-- McpServerTool
+- McpToolSurfaceTests
 - CountingReadStream
-- IDisposable
+- RedactingLoggerPipelineTests
 - OtlpOptions
 - IWebHostBuilder
 - Payments and Role Matrix Tests
-- system_security_cryptography
+- Cluckwork.Api.Hosting
 - Table Owner Tests
 - EggLedgerTests
 - PaymentsTests
 - ClientErrorReportTests
-- TestHarness.PostWithKeyAsync
-- EggGrade
+- CustomerAndOrderTests
+- AppDbContext
 - Theory
-- InventoryTools.RecordFeedUsageAsync
+- McpServerTool
 - Fact
-- Accounts Table Schema
+- ExpensesPage.test.tsx
 - i18n Hardcoded String Scanner
 - JsonElement
 - Module Ledger Tests
 - Business Record Chronology
 - FeedUsageTests
-- Production Day Strip
+- Dashboard.test.tsx
 - Vulnerability Gate Script
 - FlockScopeTests
 - Product Spec and Glossary
-- Exception
+- FakeOtlpCollector
 - Cluckwork.Application.Modules.FlockManagement.Contracts
 - FarmLocalBoundaryBehindUtcTests
 - Daily Entry Domain Tests
-- Inventory Domain Tests
-- RecordDailyEntryToolTests
+- ILogger
+- McpConnection.IssueAsync
 - Type
-- RedactedCredentialTypesTests
+- #1278: login, and enrolment without routes
 - CatalogTests
 - OwnerTwoFactorGateTests
-- HttpClient
+- AdminGatingTests
 - TwoFactorEnrolmentTests
 - McpSecondaryScopeTests
-- AuditTests
+- ProductAuditPayloadTests
 - Read Endpoint DTOs
 - k6 Manager Load Script
 - RedactedToStringTests
-- OTLP Secure Endpoint Guard
+- IEnumerable
 - git_guard.py
-- InventoryItem
+- Error.Domain
 - Response Cache Control Tests
 - SPA TypeScript Config
 - mcp/client.ts
-- Domain surface
+- promote-verify.test.mjs
 - Sales & finance
 - Sales Product Tests
-- StealLossConnectionReleaseTests
+- DetachedTenantWriteTests
 - AuthBodyLimitTests
 - AuditWriter
-- ExpenseTools.RecordExpenseAsync
+- SeamSurfaceTests
 - with
-- microsoft_entityframeworkcore_migrations
+- NumberField
 - SyntaxNode
 - environment
-- AbstractValidator
-- SalesOrder
+- SecondFactorTestScope.PostCodeAsync
+- SalesOrderItem
 - steps
-- OAuthServerRegistration.AddAccessOAuthServer
+- ClientMetadataDocuments
 - vitest
-- cssTokens.ts
+- ref_node_fs
 - Flock Domain Tests
 - ChangeUserEmailTests
 - Legacy Import Wizard
-- CancellationToken
+- IResult
 - Sales Discount Ceiling Tests
-- Expense
+- CompatibilityExceptionScanner.Scan
 - StubAccounts
-- OAuthClientRegistrationTests
-- Idempotency and Me Endpoints
-- Validation Response Errors
-- enums.ts
+- Two-factor authentication: TOTP at login and as a step-up factor (#1274)
+- tEn
+- How it is enforced
+- Status: Entity-scoped audit history (#493)
 - SPA Runtime Dependencies
 - TypeScript Node Config
-- AuditConnectedAppTests
+- AuditEvent
 - Simulation Seed Owner Tests
-- DurableJobWorkerResilienceTests.Worker
+- farm.ts
 - Fixture
 - Expenses Integration Tests
-- Created
+- TestHarness.PostWithKeyAsync
 - DataProtectionKeyRewrapTests
-- Water Usage Repository
+- RefreshTokenRotation.RefreshAsync
 - Agent Brief Conventions
-- Expense.Create
+- SalesOrder
 - updates
-- ClientMetadataTests
+- Uri
 - ExportTests
 - AdapterTierScanner.Scan
 - run
 - GuardScanner
-- AccountProvisioner
-- analyze
+- passkey-step-up.spec.ts
+- McpRouteParityTests
 - Adapter Tier Tests
 - CI Security Gates
 - Sales Order Discount Reasons
-- NamedEntityPicker.tsx
+- IdempotencyPasswordHashTests
 - Step-Up Auth Tests
-- Account
+- IFarmModule
 - Converts
 - API Project Dependencies
 - IClassFixture
@@ -165,18 +164,18 @@
 - GitGuardTest
 - Alerts and Tasks Wireframe
 - Health and Welfare Wireframe
-- steps
+- passkey.spec.ts
 - Integration Collection Measurement
 - Image Scan Issue Automation
 - KeyRingRewrap
-- @mui/material
-- DurableJobWorkerHealthCheck
+- ConnectPage.tsx
+- RedundantForeignKeyModelTests
 - ApplicationUser
 - Egg Lots Traceability Wireframe
 - Flock Setup Wireframe
 - Flocks Screen Wireframe
-- Audit Provenance Tests
-- Daily Entry Validation
+- HandlerLoggingTests
+- DailyEntryLockSweep
 - Stock Page SPA
 - SaleAllocationPolicyTests
 - Lockfix and Refresh Tokens
@@ -191,11 +190,11 @@
 - Distributed Rate Limiting
 - stepUpCallers.ts
 - Solution Package Dependencies
-- AppDbContext.OnModelCreating
+- AccountIdShapeFailClosedTests
 - Cluckwork.Domain.Modules.GeneralInventory.Inventory
 - DataProtectionCertificateExpiryTests
 - k6 Auth Load Scripts
-- check-suppressions.mjs
+- structure-rules.test.mjs
 - Beak Treatment Wireframe
 - Daily Entry Wireframe
 - Flock Detail Wireframe
@@ -208,7 +207,7 @@
 - docs-impact.mjs
 - Daily Entry Submit Tests
 - verify-sw.mjs
-- Recover Admin Command Tests
+- changed-paths.test.mjs
 - Audit Log Wireframe
 - Live Bird Ledger Wireframe
 - Egg Sales Allocation Wireframe
@@ -217,16 +216,17 @@
 - with
 - Migration Security Review Guard
 - User Role Change Races
-- Integration Test Packages
+- PasskeyOptions
+- e2e-nightly-issue.test.mjs
 - Expenses Screen Wireframe
 - Inventory Reconciliation Wireframe
 - Users and Roles Wireframe
 - FarmBannerTests
-- Cluster
+- OtlpSubprocessExporterTests
 - OwnerTwoFactorGateUnitTests
 - Durable Job Model
 - IAuditWriter
-- Lock File Noise Finding
+- Dependabot lockfix workflow (workflow_run auto-heal)
 - SensitiveDataRedactionEnricher
 - Daily Entry and Offline Sync
 - Mobile Daily Entry Wireframe
@@ -234,80 +234,80 @@
 - Water & Additives Screen
 - DurableJobWorker
 - Guid
-- steps
+- docs-impact.yml
 - harness-login-body.test.mjs
 - submit
 - Verification Feature Map
-- SanitizedImage
-- 788-mcp-oauth/00-README.md
-- Suspension Service Runbook
+- ImageKind
+- Runbook: the OAuth authorization server for connected apps (#788)
+- HashSet
 - OTLP Payload Decoding
-- Account Rename Service Tests
+- release-line.mjs
 - FIFO Egg Allocation Rules
 - Egg and Meat Lots
 - steps
-- 3. Decisions, and the facts behind them
-- Bootstrap Admin Command Tests
+- ExpandedLayRate.test.tsx
+- How it is enforced
 - ImageSanitizer
 - LogEvent
 - Single-Container Deployment Topology
 - OTLP Payload Assertion Tests
 - db
-- Enforced rules and their records
+- TypeShapeRatchetTests
 - Decision Records Index
 - EggGradeFloorRaceTests.Two_floor_updates_off_one_version_leave_exactly_one_winner
-- FailOnceStream
+- Action
 - Capacity Findings Template
 - Runbook — #508: order same-instant audit events by a durable monotonic key, not a random Guid
 - AppHostModelTests
-- Customer Command Validators
+- PemKey.Normalize
 - image
 - EggGradeLowStockFloorTests
 - Date Range Filter Plan
 - with
-- RedisFixture
+- RedisLease
 - WaterPage.tsx
 - TwoFactorPrimitivesTests
 - Account Suspension
 - Regex
-- UpdateCustomerHandler.HandleAsync
-- A write-contract change must update its non-CI callers (#394)
+- SalesOrder.UpdateItem
+- bundles.js
 - Egg Quality Condition Tests
 - IAccessLookup
 - DistributedIpFixedWindowRateLimiter
 - system_text_regularexpressions
 - Account Rename Docs Guards
 - CredentialEpochRaceTests
-- Disable a user, and change a user's email address
+- FirstRunAdminService
 - public.OpenIddictApplications
-- UsersPage.resetTwoFactor.test.tsx
+- InventoryTests
 - Farm Locale Settings
 - Cluckwork.Infrastructure.csproj
 - UserTokenTenantWriteTests
-- Func
+- Exception
 - Runbook — #357: let Owners change a user's login email
 - jobs
 - publish
-- InProcessLease
-- ReadsRequestBodyAttribute
+- FakeTimeProvider
+- OAuthScopeRequirement
 - ValueTask
 - Production Log Format
 - Cluckwork.Infrastructure.Persistence
 - with
-- SimulationSeedCommandTests
+- TheoryData
 - TimeSpan
-- ProductUnit
-- name
-- Refresh Tokens Table Schema
+- ci-scripts-tests.yml
+- EggLotWriteOffTests
+- DataProtectionKeyRewrapTests.Every_stored_key_is_rewrapped_to_the_current_certificate_and_stays_readable
 - PlaintextDataProtectionKeyClassifierTests
 - UI Tests TypeScript Config
 - ProcessRoleGuardTests
 - Release Rehearsal Sim Harness
 - PostgresLeaderLease
-- Actor
-- InventoryCategory
+- StockByGrade
+- dependabot-lockfix.yml
 - AspNetRoles Table Schema
-- Fixture
+- IClaimOnceStore.TryClaim
 - Maskable App Icon Branding
 - PWA Icon 192 Branding
 - Maskable PWA Icon 192
@@ -323,7 +323,7 @@
 - CDN Static Asset Caching
 - Lockfile Fix Script
 - Auth Lockout Rate Limiting
-- IReadOnlyDictionary
+- Customer
 - CI Security Gate Decisions
 - AspNetUsers Table Schema
 - Two-Layer Backup Strategy
@@ -337,21 +337,22 @@
 - Pill Buttons
 - env
 - Table Owner Test Fixtures
-- AuthEndpoints.ChangePassword
+- EggGradeManagementTests
 - Module Seam Surface Scanner
 - BirdMovements Table Schema
 - EffectiveAccountRole
 - Sales Order Settlement Scope
 - Customers Table Schema
-- Design-Time Migration Connection
+- Design-time migration connection, fail-closed (#318)
+- schema/README.md
 - DailyEntryGrades Table Schema
 - .tbls.yml
 - EF Migrations History Table
 - Repo
 - EggGrades Table Schema
-- AuthEndpoints
-- McpCallContext
-- Refresh Token Purge Sweep
+- FlockManagementTests
+- IdempotencyMiddleware
+- UserPasskeyTenantWriteTests
 - FakeCoverageTrackers.cs
 - services
 - #798, #799, #800: OAuth screen directions
@@ -368,32 +369,32 @@
 - public.InventoryLots
 - RequestLoggingTests
 - Aspire AppHost Design
-- AccessFixtureTests
-- Currency Catalog and Brands
+- TenantWriteGuardTests
+- Account
 - Docker Stats Sampler
 - Sim Stack Reset Script
-- Baseline Run Script
+- k6-baseline.yml
 - Idempotency Record Purge Tests
 - DocsImpactWarningTest
-- LoginCounterKeyProbeTests
+- RedisFixture
 - Payments Table Schema
 - Products Table Schema
-- SalesOrderAllocations Table Schema
+- WaterUsageTests
 - IFixedWindowCounter
 - DistributedRateLimiterWiringTests
-- TwoFactorStatus
+- The nine items
 - RetryBoundaryTests
 - SalesOrderItems Table Schema
-- MigrationBuilder
-- SalesOrders Table Schema
+- microsoft_entityframeworkcore_migrations
+- Let OAuth clients register themselves, and sweep dead OAuth rows (#797)
 - WaterUsages Table Schema
 - Flock Scope Step-up Plan
 - Farm Logo Upload Options
-- Speckit Prerequisite Scripts
+- SalesOrderAuditPayloadTests
 - Feature Task List
-- styles.bare-elements.test.ts
+- passkey.py
 - Sales Discount Reason Tests
-- Command Validators
+- Amendment, 2026-10-07: hotfix release lines and one digit per release
 - Insights Module Namespaces
 - Fix increment 2 — #562 / PR #671, round-2 findings (comments and one assertion message only)
 - plans/README.md
@@ -402,114 +403,115 @@
 - SimulationDataSeeder.ComputeCountsAsync
 - Procedure
 - GlobalUserLookupGuardTests
-- sha
-- Schema Docs Generator Script
+- ci.yml
+- capacity_duration
 - e2e-smoke.yml
 - Binding Failure Response
 - CodeSet
 - Write Denial Implementation Runbook
-- Fixture
-- SeedCommandRunner.RunToCompletionAsync
+- canary.spec.ts
+- BirdMovementTests
 - SchemaDocsTests
 - simulation-fixture-on-a-dev-database.md
-- Exception Handler Re-Execution Tests
-- RedisFixedWindowCounter
+- IdempotencyRecord
+- FarmLocalBoundarySweepTests
 - SimulationDataSeeder
-- Threat model and design — #606: step-up for durable flock scope
+- UsersPage.test.tsx
 - ClientMetadataFetcher.FetchAsync
 - TOC Verification Script
 - src/fixtures.ts
-- Account-Scoped Identity Migration
-- FakeTimeProvider
+- SharedPostgresDatabase
+- dashboard-flock-scope.spec.ts
 - env
 - canary
 - Module Compatibility Exceptions
 - e2e
-- AuthEndpoints.Refresh
+- lockfix.test.mjs
 - with
-- RecordEggLotMovementCommand
+- opticalSize.test.ts
 - with
 - SharedStateOptions
-- Error.Domain
+- Money
 - groom
-- Farm Timezone Availability
+- usePagedList.test.tsx
 - ProblemDetails
 - Auth Rate Limiting Tests
 - Playwright UI Package Config
 - Entity
 - sha
-- totp.js
+- FixturePortProbe
 - RateLimitingOptions
-- Fixture
+- Consent with step-up, and the OAuth server in Production (#798)
 - Namespace Move Script
-- Account Rename Domain Runbook
-- SPA E2E Suite Docs
-- AdapterReachRealTreeTests
+- AccountRenameServiceTests
+- a11y-live-regions.spec.ts
+- Move the architecture and tenant-bypass rules from data files to typed C# registries (#859)
 - Break-Glass Admin Recovery
-- SalesPage.test.tsx
+- useFormat
 - Screen Reader Verification Runbook
 - Business Record Contributions
 - UpdateEggUnitConversionValidator
 - HttpContext
 - Non-Seekable Stream Helper
-- Commerce Test Fixture
+- ReportConcurrencyPermit
 - plan.md
 - Fake IndexedDB Test Double
 - Fake OTLP Collector Runbook
-- UI Component Library Docs
+- Mid-point review — slices 1-3 (2026-08-12)
 - ConfirmSaleCommand
 - TransactionDelegateShapeTests.FindViolations
+- #723 + #724 — Discount visibility on the sales order screen and in history
 - Flock Scope Filter Discovery
 - Page Adoption Contract
-- User Index Model Tests
-- CountingPasswordHasher
+- IDisposable
+- AuthRateLimitLoggingTests
 - InitialCreate
-- IFlockStore
+- RepositoryEnvelope
 - EggMovementType
-- First-Run Provisioning Status
-- canary.spec.ts
+- FirstRunLoginNoticeTests.OnceLatched_AnswersWithoutTouchingTheDatabase
+- @playwright/test
 - List Screens Implementer Runbook
-- UserName
+- AccountProvisioner
 - services
-- TestDataProtectionCertificate
+- StepUpGrantRegistryTests
 - environment
-- #1278: login, and enrolment without routes
-- Export Row Types
-- 674 — Adopt a UI component library, and which one
-- ExportQueries.GetDataset
+- CredentialEpochFloorTests
+- NamedRowProjectionTests.SeedAsync
+- scripts
+- Expense
 - Payment
 - Runbook Template
-- IConfiguration
+- CluckworkIdentityServiceCollectionExtensions.AddCluckworkIdentity
 - Fix increment 2 — review findings on head `a1966740`
-- TransientFaultFactory.ConfigureWebHost
+- FarmLocalRestrictionTests
 - Releasing & container images
 - web
 - dry_run
 - env
 - McpToolErrors
-- Tasks Template
+- ShapeProbe.Arm
 - scan
 - QueryShapeWarningTests
 - release-please.yml
 - Backend Coverage Decision
-- EggLotLockOrderTests
+- Contract
 - release-please
 - States
-- The stock port
+- IReadOnlySet
 - app
 - healthcheck
-- Serving Guard Coverage Tests
+- ServingGuardCoverageTests
 - OAuth screens: selected directions
 - Web Style and i18n Rules
-- #863: splitting the shared integration collection
-- Architecture Enforcement Decisions
+- The decision (#788)
+- Runbook: passkeys (`Passkeys:Origins`, `clear-passkeys`)
 - SPA Shell CSP Nonce
 - Screenshot Capture Script
 - steps
-- Arena Synthesis Record
+- Preparing this database for k6
 - AspNetUserLogins Table Schema
 - ProductEggGradeMappings Table Schema
-- InventoryItems Table Schema
+- public.InventoryItems
 - Aspire AppHost Packages
 - resolve
 - CluckworkWebApplicationFactory
@@ -519,22 +521,20 @@
 - States
 - Farm Logo and Banner
 - HealthCheckCliCommand
-- Egg Lot Domain Tests
+- DataProtectionKeyRingTests
 - SpaShellTests
-- CreateUserCommand
 - Runtime Verification Skill
 - ModuleEdgeAnalyzer
-- SetUserPasswordCommand
+- ForwardedHeadersIgnoredLoggingTests.Host
 - Window
 - Tenant Bypass Allow-List
-- SetConnectedAppsCommand
-- AspNetUserClaims Table Schema
+- RefreshTokenPurgeBatchTests
 - AspNetUserRoles Table Schema
-- ICliCommand
+- IAccessOperations
 - User Roles Tenant Column
 - Cluckwork.Domain.Modules.Farm.Accounts
 - AspNetUserTokens Table Schema
-- PaymentMethod
+- Fix increment 1 — #660 is not met yet
 - mcp/mutation-check.sh
 - SPA Elevation and Caps Runbook
 - oauth/mutation-check.sh
@@ -549,8 +549,8 @@
 - Product: seeded records name a real person (#500)
 - public.DailyEntries
 - public.Expenses
-- public.InventoryMovements
-- Audit Actor Implementation Runbook
+- commit
+- PasskeyCeremony
 - changes
 - image-scan.yml
 - CurrentUserContext
@@ -561,13 +561,13 @@
 - Submit a fully graded day
 - States
 - Farm Provisioning Runbook
-- AuthEndpoints.ConfirmTwoFactorEnrolment
-- Payment.Void
-- WrongGrant
-- HostPinningTests
+- AtomicIdempotencyProtocolTests
+- KestrelResponseWriteTests
+- Adversarial review of the synthesized design (#770)
+- Aspire local development
 - viewpoint-4.md
-- DailyEntryKind
-- DetachedTenantWriteTests
+- Runbook: break-glass account recovery (`recover-admin`)
+- public.UserRoleAssignments
 - Outcome
 - app
 - depends_on
@@ -578,26 +578,26 @@
 - Changelog
 - Entity Picker Data Model
 - [1.1.2](https://github.com/mforce/cluckwork/compare/v1.1.1...v1.1.2) (2026-10-19)
-- Design review disposition — #606
+- preflight
 - [1.2.0](https://github.com/mforce/cluckwork/compare/v1.1.3...v1.2.0) (2026-11-14)
 - Combined Design Direction
-- Architecture: Entity-scoped audit history
+- SecurityEventLoggingFactory
 - IDbSetReturnFixture.Query
 - public.DataProtectionKeys
 - public.OpenIddictScopes
 - Expanded Lay Rate Chart
-- image-summary
-- Feature Spec Template
+- KestrelBackedFactory
+- environment
 - Attribute
 - Entity Picker Specification
-- ref_node_fs
+- ref_node_url
 - #508 — diagnosis: same-instant audit events order by a random Guid
-- steps
+- env
 - Confirm as a Worker with assigned flocks
 - Egg grade
 - Aspire Config
 - Expense category
-- EntityTypeBuilder
+- AppHostConfigurationTests
 - Farm
 - Entity Picker Research
 - Inventory item
@@ -605,14 +605,14 @@
 - Payment
 - Product
 - States
-- Trusted Forwarded Header Tests
+- SPA E2E lives in `tools/simulation/ui/` (#277/#385)
 - scenarioKinds
 - SeedStatus
 - TenantWriteRefusalLoggingTests
-- Project Constitution
+- Conventions (follow these)
 - RegistryEnvelope
-- AuthCookieContractTests
-- Constitution Template
+- TestHarness.ReadTokensAsync
+- Aspire is local orchestration, and it is a second database (#565)
 - Entity Picker UI Contract
 - CredentialEpochMiddleware
 - OTLP Collector Fix Runbook
@@ -621,22 +621,22 @@
 - Screenshot Capture Script
 - PropertyEnvelope
 - FarmBrand.styles.test.ts
-- Coverage Collect Script
+- aspire-bundle-fingerprint.sh script
 - Entity Picker Implementation Plan
 - Page Adoption Contract Docs
 - Entity Picker Requirements
 - [0.0.4](https://github.com/mforce/cluckwork/compare/v0.0.3...v0.0.4) (2026-08-13)
-- InsightsReadOnlyTests
+- INCREMENT 1 — a durable monotonic tiebreak for `AuditEvents`
 - [0.1.2](https://github.com/mforce/cluckwork/compare/v0.1.1...v0.1.2) (2026-09-16)
 - Module Peer Contract Tests
 - [1.1.1](https://github.com/mforce/cluckwork/compare/v1.1.0...v1.1.1) (2026-10-15)
-- Plan Template
+- #587: revocable remembered farms, with stable login-field identifiers
 - [1.1.3](https://github.com/mforce/cluckwork/compare/v1.1.2...v1.1.3) (2026-10-27)
 - depends_on
 - Module Map Rules
 - Two-factor authentication screen directions
-- env
-- TestHarness.ResolveTenantAndActor
+- public.durable_jobs
+- ChangeUserEmailRaceTests
 - issues
 - plugin.yaml
 - Add a line
@@ -649,33 +649,33 @@
 - Browse customers and what they owe
 - List customers through a connected app
 - Browse History
-- McpRouteParityTests
+- McpEndpointTests
 - Customer Update Tests
-- Farm Code Rename Enforcement
+- public.simulation_seed_state
 - Mutation Check Script
 - Browse orders as a Worker
 - ExportSnapshotSourceTests.FindViolations
 - Change a farm's code
 - Module Edge Analyzer Tests
 - ReloadableFilteredConfiguration
-- FirstRunAdminUnlockCleanupFactory
-- Checklist Template
+- GenuineProvisioningFailureStillFailsTests.GenuineFailureInsideTheCriticalSection_StillPropagates_AndCreatesNoOwner
+- ValueObject
 - Refuse a currency change once amounts exist
 - SPA Elevation and Caps Design
-- LockDueDailyEntriesHandler.HandleAsync
+- IReadOnlyDictionary
 - Save farm settings
-- McpConnection.IssueAsync
+- DataProtectionPreviousCertificateTests
 - Release-Please Configuration
-- OperatorVerbContractTests
+- AccountScopedUserValidatorTests
 - Refuse a wrong current password
 - Change language and counting unit
 - ContractFixtureResolution
 - Change a login email
 - Fake OTLP Collector Fixes
-- FlockNameResolutionTests.ResolveAsync
+- CredentialEpochMiddlewareOrderTests
 - Change a person's role
-- UpdateEggGradeCommand
-- AppDbContext
+- RawPathKestrelFactory
+- TenantContext
 - Drop-Shadow Fix Runbooks
 - Confirm an order sold below list price
 - Runbook Fence Fix Plan
@@ -706,7 +706,7 @@
 - Edit a flock
 - Edit a line
 - Edit a packed unit
-- Verify Harness Script
+- bootstrap.sh
 - Lock submitted entries after seven farm days
 - Record an expense
 - Record an expense through a connected app
@@ -729,12 +729,12 @@
 - Dependency Graph
 - Refuse an unsafe or oversized image
 - Refuse wrong credentials
-- react
+- cluckwork.ts
 - Sign in to a farm
 - Refuse a day whose grading does not add up
 - Submit a draft through a connected app
 - Suspend an active farm
-- AuditEvents Partitioning Question
+- SPA E2E suite (#277) — Playwright over the #243 simulation fixture
 - Switch connected apps off
 - Decision Record Template
 - Remove an assignment
@@ -752,18 +752,18 @@
 - EF Query Shape Warnings
 - Dependencies & Execution Order
 - IOAuthPurge.PurgeAsync
-- Fault
+- CredentialEpochFreshReadTests
 - FieldEnvelope
 - LookupEnvelope
 - Node
 - MockIO
 - [0.0.2](https://github.com/mforce/cluckwork/compare/v0.0.1...v0.0.2) (2026-08-03)
 - [0.1.3](https://github.com/mforce/cluckwork/compare/v0.1.2...v0.1.3) (2026-09-26)
-- DeclaresBind.BindAsync
+- public.AspNetUserPasskeys
 - db
 - Flocks & egg production
-- Feed & supply inventory
-- pull_request_template.md
+- public.passkey_ceremonies
+- ReportConcurrencyLimitFilter
 - Activate a grade
 - Activate an item
 - Activate a product
@@ -861,25 +861,24 @@
 - Sell eggs to a customer
 - Sell eggs as a Worker
 - Sell eggs as a Sales user
-- StepUpResponse
-- RequireUserIdentityColumns
-- AddCustomerVersion
-- AccountIdConcurrencyToken
-- AddSalesOrderItemListPriceBasis
-- AddSalesOrderDiscountReason
-- AddCredentialEpochFloor
-- AddAuditEventConnectedApp
-- coupling-matrix.md
+- ClaimKind
+- NamedRowProjectionTests.ExpenseListAndDetail_CarryNullableFlockName
+- SecurityHeadersForwardedProxyTests
+- Source
+- CsvExport
+- [0.0.3](https://github.com/mforce/cluckwork/compare/v0.0.2...v0.0.3) (2026-08-08)
+- NamedRowProjectionTests.RowNames_ResolveForReferencesOutsideTheFirstDiscoveryPage
+- SecurityHeadersDevelopmentTests
+- createKeyStore
 - InheritedStaticFieldEnvelope
-- DtoWithQueryableProperty
+- IDtoWithQueryablePropertyFixture
 - QueryFactory
-- InheritsBind
+- build-sha.sh
 - [0.1.1](https://github.com/mforce/cluckwork/compare/v0.1.0...v0.1.1) (2026-09-12)
 - [0.1.4](https://github.com/mforce/cluckwork/compare/v0.1.3...v0.1.4) (2026-09-28)
-- Why not the obvious alternative
 - IQueryableImplementationFixture.Query
 - self-hosted-runner
-- Changing who can sign in or what they may do requires re-entering one's current password
+- Changing who can sign in or what they may do requires fresh step-up confirmation
 - The farm currency cannot change once any amount is recorded in it
 - Every date rule reads the farm's own today
 - Grading must equal the sellable count exactly to submit or adjust a day
@@ -919,13 +918,11 @@
 - Farm MCP address
 - Farm web app
 - Cluckwork
-- ChangeOwnPasswordRequest
-- SecondFactorLoginRequest
-- ParameterText
+- AuthEndpoints.cs
 - FlockCarryingResult
 - StaticFieldEnvelope
-- IInheritedGenericBaseFixture
-- INestedQueryFixture.Get
+- IReader
+- NestedContracts
 - IInheritedExternalMemberFixture
 - a-draft-never-grades-more-than-is-sellable.md
 - below-list-orders-carry-a-discount-reason.md
@@ -1132,47 +1129,44 @@
 - screens/users.md
 - operator-cli.md
 - worker-sale-allocation.md
-- FlockNamedRow
+- NamedRowProjectionTests
 - IAppDbContextParameterFixture
 - IReader
-- IFunctionPointerFixture.Callback
 - IGenericConstraintFixture
 - IIndexerParameterFixture
 - IMoneyReturnFixture.Total
-- IQueryableReturnFixture.Query
 - IStaticAbstractOperatorFixture
 - IUnusedGenericConstraintFixture
-- in-playwright-image.sh
 - LANGUAGE_PACK_CACHE
 - LANGUAGE_PACK_MAX_ENTRIES
 - CURRENCY_UNICODE_RANGE
 
 ## God Nodes (most connected - your core abstractions)
-1. `AppDbContext` - 491 edges
-2. `TenantContext` - 327 edges
-3. `Cluckwork.Infrastructure.Persistence` - 319 edges
-4. `Cluckwork.Api.IntegrationTests.Infrastructure` - 277 edges
-5. `Cluckwork.Api.IntegrationTests` - 276 edges
-6. `CluckworkWebApplicationFactory` - 275 edges
-7. `SecondFactorLoginTests` - 249 edges
-8. `Cluckwork.Application.Common` - 205 edges
-9. `Cluckwork.Application.Modules.Access.Contracts` - 191 edges
-10. `vitest` - 190 edges
+1. `AppDbContext` - 540 edges
+2. `Cluckwork.Infrastructure.Persistence` - 354 edges
+3. `TenantContext` - 336 edges
+4. `Cluckwork.Api.IntegrationTests.Infrastructure` - 307 edges
+5. `Cluckwork.Api.IntegrationTests` - 305 edges
+6. `CluckworkWebApplicationFactory` - 285 edges
+7. `Cluckwork.Application.Modules.Access.Contracts` - 237 edges
+8. `Cluckwork.Application.Common` - 224 edges
+9. `vitest` - 213 edges
+10. `react` - 194 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `ConcurrencyStamp compare-and-swap on token consumption` --semantically_similar_to--> `commit job — trusted push with GitHub App token`  [INFERRED] [semantically similar]
   docs/superpowers/specs/2026-07-23-idempotent-refresh-design.md → .github/workflows/dependabot-lockfix.yml
-- `Why not the obvious alternative` --references--> `isDocsOnly()`  [INFERRED]
-  docs/decisions/782-ci-job-gating.md → .github/scripts/changed-paths.mjs
+- `What changed` --references--> `maintenanceSourceRef()`  [INFERRED]
+  docs/decisions/351-releases.md → .github/scripts/release-line.mjs
 - `Local OTLP metrics sink` --references--> `OtlpOptions`  [INFERRED]
   tools/simulation/README.md → src/Cluckwork.Api/Configuration/OtlpOptions.cs
-- `Accepted costs` --references--> `CredentialEpochMiddleware`  [INFERRED]
-  docs/decisions/1146-connected-apps-switch.md → src/Cluckwork.Api/Middleware/CredentialEpochMiddleware.cs
-- `What this does NOT cover` --references--> `CredentialEpochMiddleware`  [INFERRED]
-  docs/decisions/579-suspension-issuance-window.md → src/Cluckwork.Api/Middleware/CredentialEpochMiddleware.cs
+- `Restore` --references--> `DatabaseReadyHealthCheck`  [INFERRED]
+  docs/runbooks/backup-and-restore.md → src/Cluckwork.Api/HealthChecks/DatabaseReadyHealthCheck.cs
+- `Next implementation step` --references--> `McpCallContext`  [INFERRED]
+  docs/plans/770-mcp-server/01-design.md → src/Cluckwork.Api/Mcp/McpCallContext.cs
 
 ## Import Cycles
-- 2-file cycle: `web/src/api/refresh.ts -> web/src/api/session.ts -> web/src/api/refresh.ts`
+- None detected.
 
 ## Hyperedges (group relationships)
 - **Alerts Center Tab Sections** — specs_product_wireframes_alerts_tasks_alerts_tab, specs_product_wireframes_alerts_tasks_tasks_tab, specs_product_wireframes_alerts_tasks_rules_tab, specs_product_wireframes_alerts_tasks_email_digest_tab [EXTRACTED 1.00]
@@ -1230,131 +1224,127 @@
 - **Sales Order Creation Flow (Order + Product Lines + Draft/Allocate/Confirm)** — specs_product_wireframes_sales_order_order_panel, specs_product_wireframes_sales_order_product_lines, specs_product_wireframes_sales_order_order_lifecycle_actions [INFERRED 0.85]
 - **Water Tracking Flow** — specs_product_wireframes_water_additives_water_usage_panel, specs_product_wireframes_water_additives_hydration_kpis_panel, specs_product_wireframes_water_additives_water_trend_chart [INFERRED 0.85]
 
-## Communities (1145 total, 381 thin omitted)
+## Communities (1139 total, 358 thin omitted)
 
-### Community 0 - "Sales and Catalog Handlers"
-Cohesion: 0.03
-Nodes (35): Cluckwork.Application.Modules.Commerce.Sales.RemoveOrderItem, Cluckwork.Application.Modules.Commerce.Sales.VoidPayment, Cluckwork.Application.Tests.Catalog, Cluckwork.Application.Modules.Commerce.Sales.CreateSalesOrder, Cluckwork.Domain.Modules.Commerce.Catalog, Cluckwork.Application.Tests.Sales, Cluckwork.Domain.Tests.Sales, Cluckwork.Application.Modules.Commerce.Catalog.SetProductActive (+27 more)
+### Community 0 - "Cluckwork.Application.Modules.Commerce.Contracts"
+Cohesion: 0.02
+Nodes (73): Cluckwork.Application.Modules.Access.Users.DisableUser, Cluckwork.Application.Modules.Commerce.Sales.RemoveOrderItem, Cluckwork.Application.Modules.Finance.Expenses.CreateExpense, Cluckwork.Application.Tests.Expenses, Cluckwork.Application.Modules.Commerce.Sales.VoidPayment, Cluckwork.Application.Tests.Catalog, Cluckwork.Api.Modules.GeneralInventory.Inventory, Cluckwork.Application.Modules.Commerce.Sales.CreateSalesOrder (+65 more)
 
 ### Community 1 - "SeamSurfaceTests.cs"
 Cohesion: 0.03
-Nodes (33): Cluckwork.Application.Tests.Architecture.SeamFixtures.ContractDerivedCase, Cluckwork.Application.Tests.Architecture.SeamFixtures.EntityParameter, Cluckwork.Application.Tests.Architecture.SeamFixtures.EfMetadataNested, Cluckwork.Application.Tests.Architecture.SeamFixtures.StaticAbstractOperator, Cluckwork.Application.Tests.Architecture.SeamFixtures.InheritedGenericBase, Cluckwork.Application.Tests.Architecture.SeamFixtures.InterfaceConstraint, Cluckwork.Application.Tests.Architecture.SeamFixtures.ContractCrossAssemblyCase, Cluckwork.Application.Tests.Architecture.SeamFixtures.FunctionPointer (+25 more)
+Nodes (35): Cluckwork.Application.Tests.Architecture.SeamFixtures.ContractDerivedCase, Cluckwork.Application.Tests.Architecture.SeamFixtures.EntityParameter, Cluckwork.Application.Tests.Architecture.SeamFixtures.EfMetadataNested, Cluckwork.Application.Tests.Architecture.SeamFixtures.StaticAbstractOperator, Cluckwork.Application.Tests.Architecture.SeamFixtures.InheritedGenericBase, Cluckwork.Application.Tests.Architecture.SeamFixtures.InterfaceConstraint, Cluckwork.Application.Tests.Architecture.SeamFixtures.ContractCrossAssemblyCase, Cluckwork.Application.Tests.Architecture.SeamFixtures.FunctionPointer (+27 more)
 
-### Community 3 - "ExpensesPage.tsx"
-Cohesion: 0.02
-Nodes (146): Why there was a decision to make at all, Accepted limits, Decision, Type dialog session helpers and retain the runtime default (#703), Verification, Why no development assertion, 5. The hook to extract, Data loading (+138 more)
+### Community 3 - "InventoryPage.test.tsx"
+Cohesion: 0.04
+Nodes (62): Accepted limits, Decision, Type dialog session helpers and retain the runtime default (#703), Verification, Why no development assertion, 5. The hook to extract, Screens, InventoryLot (+54 more)
 
 ### Community 4 - "api/client.ts"
 Cohesion: 0.02
-Nodes (231): RFC-7807, 10. The pending response is 401 with a distinct title, Round 4 — and where the loop was stopped, abortInFlightAuthCookieOperation, authCookieTail, HeldAuthCookieLock, REFRESH_TIMEOUT_MS, withAuthCookieLock() (+223 more)
+Nodes (228): RFC-7807, Events, PART 2 — RETRO, What cost, What to carry, What worked, Invariants and enforcement sites, File map (+220 more)
 
-### Community 5 - "SecondFactorLoginTests"
-Cohesion: 0.05
-Nodes (11): RetryLaterError, SecondFactorErrors, EnrolledFactor, PendingLogin, SecondFactorLoginTests, FaultsBeforeTheCommit, PasswordSession, PasswordState (+3 more)
+### Community 5 - "SecondFactorTestScope.SeedEnrolledAsync"
+Cohesion: 0.03
+Nodes (29): RetryLaterError, Code, IPasswordChangeService, ProofBinding, SecondFactorErrors, FactorKind, Authenticator, Passkey (+21 more)
 
 ### Community 6 - "OAuthFailClosedTests"
-Cohesion: 0.06
-Nodes (6): OAuthFailClosedTests, HeldWork, Gate, RefusingCounter, Keys, SeededUser
+Cohesion: 0.05
+Nodes (14): Program, ClientMetadataOptions, TestScopes, OAuthFailClosedTests, MetadataHost, Host, Network, Server (+6 more)
 
 ### Community 7 - "Cluckwork.Application.Modules.EggOperations.Contracts"
-Cohesion: 0.03
-Nodes (59): Cluckwork.Domain.Tests.Eggs, Cluckwork.Api.Modules.GeneralInventory.Inventory, Cluckwork.Application.Modules.EggOperations.Eggs, Cluckwork.Api.Modules.EggOperations.EggGrades, Cluckwork.Api.Validation, Cluckwork.Application.Tests.DailyEntries, Cluckwork.Application.Modules.EggOperations.DailyEntries.LockDueDailyEntries, Cluckwork.Application.Modules.EggOperations.DailyEntries.RecordDailyEntry (+51 more)
+Cohesion: 0.05
+Nodes (24): Cluckwork.Domain.Tests.Eggs, Cluckwork.Application.Modules.EggOperations.Eggs, Cluckwork.Application.Tests.DailyEntries, Cluckwork.Application.Modules.EggOperations.DailyEntries.LockDueDailyEntries, Cluckwork.Application.Modules.EggOperations.DailyEntries.RecordDailyEntry, Cluckwork.Application.Modules.EggOperations.EggGrades.CreateEggGrade, Cluckwork.Application.Modules.EggOperations.EggLots.RecordEggLotMovement, Cluckwork.Application.Modules.EggOperations.EggGrades.UpdateEggGrade (+16 more)
 
 ### Community 8 - "User Disable Race Tests"
-Cohesion: 0.25
+Cohesion: 0.27
 Nodes (3): DisableUserRaceTests, StepUpDto, TokenPairDto
 
-### Community 9 - "Product"
-Cohesion: 0.05
-Nodes (27): Product, Active, CreatedAtUtc, CurrencyCode, CurrencyMinorUnit, DefaultPriceMinorUnits, DefaultUnit, FarmId (+19 more)
+### Community 9 - "EggGrade"
+Cohesion: 0.02
+Nodes (108): RecordWaterUsageValidator, UpdateWaterUsageValidator, Product, Active, CreatedAtUtc, CurrencyCode, CurrencyMinorUnit, DefaultPriceMinorUnits (+100 more)
 
 ### Community 10 - "SettingsPage.test.tsx"
-Cohesion: 0.03
-Nodes (140): The return path after sign-in, Events, PART 2 — RETRO, What cost, What to carry, What worked, #587: revocable remembered farms, with stable login-field identifiers, Conflict table (+132 more)
+Cohesion: 0.04
+Nodes (101): BANNER_ACCEPT, FarmLogo, FarmSettings, getAccount(), getFarmBanner(), getFarmLogo(), getFarmSettings(), getMe() (+93 more)
 
 ### Community 11 - "Integration Test Infrastructure"
 Cohesion: 0.03
-Nodes (15): Cluckwork.Api.Logging, Cluckwork.Infrastructure.Providers, Cluckwork.Api.IntegrationTests, Cluckwork.Infrastructure.Modules.Insights.Repositories, Cluckwork.Infrastructure.Providers.Postgres, Cluckwork.Api.Modules.Access.Auth, Cluckwork.Api.IntegrationTests.Infrastructure, Cluckwork.Infrastructure.Persistence.Interceptors (+7 more)
+Nodes (8): Cluckwork.Infrastructure.OAuth, Cluckwork.Api.Logging, Cluckwork.Api.IntegrationTests, Cluckwork.Api.Modules.Access.Auth, Cluckwork.Api.IntegrationTests.Infrastructure, FastIdempotencyLeaseFactory, IdempotencyBoundedWaitTests, CredentialEpochFreshReadCollection
 
-### Community 12 - "IIdentityProvider"
-Cohesion: 0.03
-Nodes (57): Access claims in #857 E2, Access: the claim waits for #857, Why not the obvious alternative, 9. Provisioning: two verbs, one Owner-creation core, #857 — Access contract, Amendment, 2026-10-06: the contract folder and the login records (#1087, #1103), Authorization and construction, Boundary (+49 more)
+### Community 12 - "UserRoleAssignment"
+Cohesion: 0.06
+Nodes (24): Consent, Boundary, Task 2.2: Remove the trusted caller from the interactive handler, FlockAssignmentResponse, ChangeUserRoleCommand, DisableUserCommand, IFlockAssignmentsContract, UserFlockAssignment (+16 more)
 
 ### Community 13 - "Farm Settings Tests"
 Cohesion: 0.09
-Nodes (8): BaselineSeedCurrencyTests, SettingsDto, TokenDto, FarmSettingsTests, AccountDto, IdDto, ProblemDto, SettingsDto
+Nodes (14): How it is enforced, Keep farm configuration and identity Owner-only (#729), The rule, What happened, What this does not cover, Why not keep the `AdminOnly` policy, FarmSettingsTests, AccountDto (+6 more)
 
 ### Community 14 - "Farm Logo Tests"
-Cohesion: 0.09
+Cohesion: 0.11
 Nodes (4): FarmLogoTests, AccountDto, LogoDto, ProblemDto
 
-### Community 15 - "IEnumerable"
-Cohesion: 0.04
-Nodes (10): ValueObject, ReferenceDataComparison, CompatibilityExceptionReport, CompatibilityExceptionScanner, DbSetRead, SpellingScannerRatchetTests, TableOwnerScanner, TwoFactorOwnershipTests (+2 more)
+### Community 15 - "TwoFactorOwnershipTests"
+Cohesion: 0.07
+Nodes (6): StepUpGrantCoverageTests, Entry, Production, TwoFactorOwnershipTests, Hit, OutsideReader
 
 ### Community 17 - "DailyEntryAdjustTests"
-Cohesion: 0.19
-Nodes (5): DailyEntryAdjustTests, AdjustDto, Created, FlockDto, GradeLine
-
-### Community 18 - "IAsyncLifetime"
-Cohesion: 0.07
-Nodes (15): BreakGlassRecoveryFixture, AdminEmail, AdminPassword, Database, ConnectionString, MultiInstanceIdempotencyTests, OtlpSubprocessDatabaseFixture, ConnectionString (+7 more)
+Cohesion: 0.20
+Nodes (6): DailyEntryAdjustTests, AdjustDto, Created, EntryDto, FlockDto, GradeLine
 
 ### Community 19 - "Audit Provenance Tests"
-Cohesion: 0.15
-Nodes (3): MUTATION CHECKS — prove the guards bite, AuditProvenanceTests, CreatedDto
+Cohesion: 0.10
+Nodes (5): MUTATION CHECKS — prove the guards bite, AuditProvenanceTests, CreatedDto, ExpenseListDto, ProvenanceRowDto
 
-### Community 20 - "InventoryMovement"
-Cohesion: 0.04
-Nodes (50): MortalityLedger, BirdMovementType, Adjustment, Cull, Mortality, BirdMovement, CreatedAtUtc, DailyEntryId (+42 more)
+### Community 20 - "How it is enforced"
+Cohesion: 0.08
+Nodes (17): How it is enforced, VoidDailyEntryCommand, VoidDailyEntryResponse, VoidDailyEntryValidator, DailyEntryStatus, Draft, Locked, ManagerAdjusted (+9 more)
 
 ### Community 21 - "Named Entity Discovery Tests"
-Cohesion: 0.14
-Nodes (3): NamedEntityDiscoveryTests, CustomerRow, UserRow
+Cohesion: 0.09
+Nodes (17): Why not the obvious alternative, NamedEntityDiscoveryTests, CustomerRow, Fixture, ActiveIds, AllCount, AllFlockIds, ArchivedIds (+9 more)
 
-### Community 22 - "UsersPage.test.tsx"
+### Community 22 - "SalesPage.test.tsx"
 Cohesion: 0.01
-Nodes (172): Account, getAccount(), getMe(), Me, onSessionChangeElsewhere(), FarmBrand(), mockGetFarmLogo, renderBrand() (+164 more)
+Nodes (304): Account, Me, putMeLanguage(), listPasskeys(), Passkey, confirmTwoFactor(), EnrolmentStart, getTwoFactorStatus() (+296 more)
 
 ### Community 23 - "Customers Screen Wireframe"
 Cohesion: 0.06
 Nodes (48): Customers Navigation Gap Finding, Restricted Lots KPI Drill-Through Finding, Manual Withdrawal Alert Finding, Alerts Badge, Balance Due Filter, Customer Entity, Customer Records Table, Customers Screen Wireframe (+40 more)
 
 ### Community 24 - "Per-Farm Refresh Cookies"
-Cohesion: 0.11
-Nodes (5): Enrolling and replacing a key, AuthSessionContractTests, PerFarmRefreshCookieTests, TestBrowser, RefreshAccountBindingTests
+Cohesion: 0.07
+Nodes (8): AuthCookieContractTests, AuthSessionContractTests, OwnerEnrolmentChainFactory, OwnerEnrolmentChainTests, PerFarmRefreshCookieTests, TestBrowser, RefreshAccountBindingTests, SecondFactorLogoutTests
 
 ### Community 26 - "EggUnitConversion"
-Cohesion: 0.08
-Nodes (24): EggUnitConversionLookup, IEggUnitConversionRepository, EggUnitConversionDetails, IEggUnitConversionLookup, EggUnitConversion, Active, CreatedAtUtc, EggsPerUnit (+16 more)
+Cohesion: 0.07
+Nodes (27): EggUnitConversionLookup, EggUnitConversionDetails, IEggUnitConversionLookup, EggUnitConversion, Active, CreatedAtUtc, EggsPerUnit, UnitCode (+19 more)
 
 ### Community 28 - "User Password Admin Tests"
-Cohesion: 0.22
+Cohesion: 0.23
 Nodes (3): UserPasswordTests, StepUpDto, UserRow
 
 ### Community 29 - "index.ts"
 Cohesion: 0.02
-Nodes (105): putMeLanguage(), archiveFlock(), BirdMovement, depleteFlock(), FlockEligibility, listBirdMovements(), reactivateFlock(), CustomerBalances (+97 more)
+Nodes (146): Behaviour, Files, Slice A — Audit (#666), The delicate part, 4c. GREEN — the Audit UI offers it, AuditEvent, STATUS_VALUES, bootWithHint() (+138 more)
 
 ### Community 30 - "TwoFactorCredentials"
-Cohesion: 0.04
-Nodes (50): 11. An enrolled user steps up with the password and a code, 12. A wrong code returns 400, never 401, 13. The authenticator key is encrypted with the #794 ring; recovery codes are digests outside it, 14. Code replay is closed by the watermark in Postgres, 15. `AspNetUserTokens` gets the `AspNetUserRoles` tenant treatment before any write, 21. The SPA draws the QR code with `uqr`, 23. Login keeps its hand-written shape instead of `SignInManager`, Decisions (+42 more)
+Cohesion: 0.02
+Nodes (56): What a caller sees, Checking a passkey, Sign-in state machine, The rule, The shape, The state it owns, Types, What a caller sees (+48 more)
 
-### Community 31 - "DailyEntry"
-Cohesion: 0.06
-Nodes (29): DailyEntryStatus, Draft, Locked, ManagerAdjusted, Submitted, Voided, DailyEntry, AdjustedFromJson (+21 more)
+### Community 31 - "SecondFactorTestScope"
+Cohesion: 0.04
+Nodes (24): Passkey, SoftwareAuthenticator, Cbor, Counter, Counts, CredentialId, Id, PublicKey (+16 more)
 
 ### Community 32 - "Adapter Reach Report"
-Cohesion: 0.06
-Nodes (35): Derived owners (#1074), AdapterReach, AdapterReachReport, AliasErrors, BindingErrors, ContractBypasses, RouteErrors, TopLevelProgramAdapterCount (+27 more)
-
-### Community 33 - "Cluckwork.Api.Hosting"
 Cohesion: 0.04
-Nodes (10): Cluckwork.Api.Modules.Farm.Accounts, Cluckwork.Api.Hosting, Cluckwork.Api.Configuration, Cluckwork.Api.RateLimiting, Cluckwork.Api.Security, Cluckwork.Api.Modules.Farm, Cluckwork.Api.Middleware, StaticAssetCaching (+2 more)
+Nodes (43): Generate the coupling matrix from live evidence (#848), How it is enforced, The rule, What happened, What this does NOT cover, Why not the obvious alternative, What happened, AdapterReachReport (+35 more)
 
-### Community 34 - "TestHarness.CreateAuthedClient"
-Cohesion: 0.08
-Nodes (3): Donor, StartedEnrolment, FactorState
+### Community 34 - "TestHarness.ResolveTenantAndActor"
+Cohesion: 0.05
+Nodes (18): ConnectedAppToken, SecondFactorEnrolmentTests, BindsInBase, Donor, ImplementsBindable, InheritsBind, PlainBody, WrongGrant (+10 more)
+
+### Community 35 - "Disable User Tests"
+Cohesion: 0.19
+Nodes (3): DisableUserTests, StepUpDto, UserRow
 
 ### Community 37 - "Entity Discovery HTTP Contract"
 Cohesion: 0.22
@@ -1364,381 +1354,405 @@ Nodes (8): Additive Row Responses, Customer Discovery, Error and Paging Semantic
 Cohesion: 0.19
 Nodes (3): ChangeUserRoleTests, StepUpDto, UserRow
 
-### Community 39 - "McpServerTool"
+### Community 39 - "McpToolSurfaceTests"
 Cohesion: 0.03
-Nodes (30): CustomerRow, GradeCount, McpPage, EggLotMovementRow, ProbeTools, ConstructionFaultTools, FaultTools, HangingTools (+22 more)
+Nodes (36): McpCallContext, AccountId, AssignedFlockIds, ConnectedApp, Email, IsFlockRestricted, User, UserId (+28 more)
 
 ### Community 40 - "CountingReadStream"
 Cohesion: 0.13
 Nodes (10): FarmLogoRequestBodyCapTests, CountingReadStream, BytesRead, CanRead, CanSeek, CanWrite, Length, Position (+2 more)
 
-### Community 41 - "IDisposable"
-Cohesion: 0.08
-Nodes (7): ExceptionRedactingSink, RedactingLoggerPipelineTests, DisposableTrackingSink, Disposed, RedactPasswordPropertyEnricher, BoundedTransientRetryTests, TransientDbResilienceTests
+### Community 41 - "RedactingLoggerPipelineTests"
+Cohesion: 0.16
+Nodes (5): ExceptionRedactingSink, RedactingLoggerPipelineTests, DisposableTrackingSink, Disposed, RedactPasswordPropertyEnricher
 
 ### Community 42 - "OtlpOptions"
-Cohesion: 0.10
-Nodes (15): Task 1: Resolve canonical and standard OTLP transport profiles, OtlpOptions, AllowInsecureEndpoint, Enabled, Endpoint, Headers, Protocol, CluckworkTelemetryRegistration (+7 more)
+Cohesion: 0.11
+Nodes (14): Task 1: Resolve canonical and standard OTLP transport profiles, OtlpOptions, AllowInsecureEndpoint, Enabled, Endpoint, Headers, Protocol, OtlpConfigurationResolver (+6 more)
 
 ### Community 43 - "IWebHostBuilder"
-Cohesion: 0.03
-Nodes (31): DefaultResponseCaching, AcceptsOAuthTokensMarker, AccessSeedAuditFailureFactory, AssignmentActor, Roles, UserId, AuditProbe, ClaimsProbe (+23 more)
+Cohesion: 0.04
+Nodes (29): AccessSeedAssignmentAtomicityTests, AccessSeedAuditFailureFactory, AssignmentActor, Roles, UserId, AssignmentAuditFailure, AccessSeedOwnerFailureFactory, OwnerReadFailure (+21 more)
 
 ### Community 44 - "Payments and Role Matrix Tests"
-Cohesion: 0.09
+Cohesion: 0.11
 Nodes (11): Task 1.3: Adapt the endpoint and every raw integration caller, RoleMatrixTests, AssignmentRow, AuditRow, Created, CustomerDto, PaymentCreated, PaymentItem (+3 more)
 
-### Community 45 - "system_security_cryptography"
-Cohesion: 0.06
-Nodes (9): Cluckwork.Api.Mcp, Cluckwork.Api.Modules.Access.OAuth, Cluckwork.Infrastructure.OAuth, Cluckwork.Api.IntegrationTests.Mcp, McpNames, McpPage, Complete, Items (+1 more)
+### Community 45 - "Cluckwork.Api.Hosting"
+Cohesion: 0.03
+Nodes (22): Cluckwork.Api.Mcp, Cluckwork.Api.Modules.Access.OAuth, Cluckwork.Api.Hosting, Cluckwork.Api.RateLimiting, Cluckwork.Api.IntegrationTests.Mcp, Cluckwork.Domain.Auditing, Cluckwork.Api.Security, Cluckwork.Api.Endpoints.ClientErrors (+14 more)
 
 ### Community 46 - "Table Owner Tests"
 Cohesion: 0.12
 Nodes (3): CrossOwnerForeignKey, TableOwnerTests, FixtureContext
 
 ### Community 47 - "EggLedgerTests"
-Cohesion: 0.22
-Nodes (4): EggLedgerTests, Created, EntryDto, SubmitDto
+Cohesion: 0.23
+Nodes (6): EggLedgerTests, Created, EntryDto, LotRow, MovementRow, SubmitDto
 
 ### Community 48 - "PaymentsTests"
-Cohesion: 0.17
-Nodes (5): PaymentsTests, BalanceRow, BalancesDto, Created, OrderPaymentsDto
+Cohesion: 0.22
+Nodes (6): PaymentsTests, BalanceRow, BalancesDto, Created, OrderPaymentsDto, PaymentDto
 
-### Community 50 - "TestHarness.PostWithKeyAsync"
-Cohesion: 0.06
-Nodes (12): CustomerAndOrderTests, CustomerDto, IdDto, ItemCreatedDto, OrderItemDto, StockDto, DailyEntryGradeTests, EggGradeDto (+4 more)
+### Community 50 - "CustomerAndOrderTests"
+Cohesion: 0.10
+Nodes (8): CustomerAndOrderTests, CustomerDto, IdDto, ItemCreatedDto, OrderDto, OrderItemDto, ProblemDto, StockDto
 
-### Community 51 - "EggGrade"
-Cohesion: 0.06
-Nodes (19): EggGradeLookup, EggGrade, Active, CreatedAtUtc, DailyEntryKind, FarmId, GradeType, IsSaleable (+11 more)
+### Community 51 - "AppDbContext"
+Cohesion: 0.03
+Nodes (39): Declare each adapter's module reach (#846), The rule, What this does NOT cover, Why not the obvious alternative, Task 3: Raw-SQL flock-scope predicates, AuditEventRepository, AppDbContext, BirdMovements (+31 more)
 
 ### Community 52 - "Theory"
-Cohesion: 0.04
-Nodes (12): CluckworkSharedStateServiceCollectionExtensions, CurrencyCatalog, CurrencyInfo, AccessLifecycleDependencyTests, AccessSeedDependencyTests, FixturePortRegistrationTests, McpPageTests, SecretCliLoggingGuardTests (+4 more)
+Cohesion: 0.03
+Nodes (15): Farm -> Commerce stays a declared edge, SaleConfirmationPolicy, UpdateFarmSettingsValidator, DiscountReason, CurrencyCatalog, CurrencyInfo, Proof, BatchedPurgeTests (+7 more)
 
-### Community 53 - "InventoryTools.RecordFeedUsageAsync"
-Cohesion: 0.08
-Nodes (12): DailyEntryTools, GradeLine, RecordedDailyEntry, SubmittedDailyEntry, FlockTools, RecordedFeedUsage, RecordedWaterUsage, RecordDailyEntryCommand (+4 more)
+### Community 53 - "McpServerTool"
+Cohesion: 0.04
+Nodes (29): CommerceTools, CustomerRow, PaymentRow, SalesOrderLine, SalesOrderRow, DailyEntryTools, GradeLine, RecordedDailyEntry (+21 more)
 
 ### Community 54 - "Fact"
 Cohesion: 0.02
-Nodes (19): AccountLockoutTests, AmbientPrincipalOnLoginTests, LogRedactionTests, OtlpExporterHostValidationTests, ProcessRoleRegistryTests, SimulationOptionsBindingTests, SimulationSeederTests, ExpenseCategoryTotalDto (+11 more)
+Nodes (19): Cluckwork.Domain.Tests.Expenses, HealthCheckCliCommandTests, LogRedactionTests, MeEndpointsTests, MeRow, OtlpExporterHostValidationTests, PostgresConnectionStringTests, ProcessRoleRegistryTests (+11 more)
 
-### Community 55 - "Accounts Table Schema"
-Cohesion: 0.25
-Nodes (7): Columns, Constraints, Indexes, public.Accounts, Relations, Triggers, Viewpoints
+### Community 55 - "ExpensesPage.test.tsx"
+Cohesion: 0.02
+Nodes (115): Flow, voidDailyEntry(), activateEggGrade(), createEggGrade(), deactivateEggGrade(), updateEggGrade(), createExpenseCategory(), ExpenseList (+107 more)
 
 ### Community 56 - "i18n Hardcoded String Scanner"
 Cohesion: 0.13
 Nodes (10): ALLOWLIST_PATH, args, ATTR_NAMES, CWD, DEFAULT_PATHS, files, maskAll(), maskLengthPreserving() (+2 more)
 
 ### Community 57 - "JsonElement"
-Cohesion: 0.11
-Nodes (5): How it is enforced, ValidationProblemDto, OpaqueRow, OAuthConsentTests, OAuthServerTests
+Cohesion: 0.07
+Nodes (11): How it is enforced, RegisterPasskeyRequest, PasskeyLoginRequest, OAuthClientRegistrationTests, Names, WiderGrants, OAuthConsentTests, OAuthProductionFactory (+3 more)
 
 ### Community 59 - "Business Record Chronology"
-Cohesion: 0.16
+Cohesion: 0.18
 Nodes (11): Business dates, row timestamps, and list sequences are separate facts (#819), Existing rows, Migration and enforcement, Sales line display order (#906), The rule, What happened, Why PostgreSQL owns the timestamps, ICreatedRecord (+3 more)
 
 ### Community 60 - "FeedUsageTests"
-Cohesion: 0.06
-Nodes (12): FeedUsageTests, Created, EntryVersionDto, ItemDto, LotCreated, MovementWithRef, UsageResponse, InventoryTests (+4 more)
+Cohesion: 0.12
+Nodes (10): FeedUsageTests, Created, EntryVersionDto, ItemDto, LotCreated, MovementDto, MovementWithRef, UsageResponse (+2 more)
 
-### Community 61 - "Production Day Strip"
-Cohesion: 0.02
-Nodes (161): ExpenseSummaryReport, getExpenseSummary(), getProductionReport(), getProfitReport(), getSalesSummary(), ProductionDay, ProductionReport, ProfitReport (+153 more)
+### Community 61 - "Dashboard.test.tsx"
+Cohesion: 0.03
+Nodes (105): ExpenseSummaryReport, getExpenseSummary(), getProductionReport(), getProfitReport(), getSalesSummary(), ProfitReport, rangeQuery(), SalesSummary (+97 more)
 
 ### Community 62 - "Vulnerability Gate Script"
 Cohesion: 0.12
 Nodes (34): advisoryId(), badInput(), canonicalGhsa(), dedupe(), describe(), ECOSYSTEMS, emitAllowlist(), exceptionProblem() (+26 more)
 
 ### Community 63 - "FlockScopeTests"
-Cohesion: 0.05
-Nodes (18): 9. Tests, Global Constraints, Mutation checks (run after all tasks, on the final commit), Task 1: `FlockScope` service + middleware (no filters yet), Task 2: 8 query filters on `AppDbContext`, Task 4: Docs + E2E, FlockScopeReassignmentException, FlockScopeMiddlewareTests (+10 more)
+Cohesion: 0.10
+Nodes (13): #388 Worker Flock Read-Scoping — Implementation Plan, Global Constraints, Task 1: `FlockScope` service + middleware (no filters yet), Task 4: Docs + E2E, FlockScopeTests, DailyEntryRow, Fixture, FlockDiscoveryRow (+5 more)
 
 ### Community 64 - "Product Spec and Glossary"
-Cohesion: 0.06
-Nodes (27): How it is enforced, Scale a sales line's list price to its unit, rounded up (#1160), The rule, What happened, What this does NOT cover, Why not the obvious alternative, Product Spec Changelog (v4.3 rename / v4.4 corrections), Cluckwork Glossary (+19 more)
-
-### Community 65 - "Exception"
 Cohesion: 0.07
-Nodes (17): INCREMENT 7 — the test header names the shipped hook (Mechanical, comment only), 2a. RED — add both regression tests first — PROTECTED, Caller ledger, Task 2: Override SDK-parsed transport fields and preserve process-role behavior, BootstrapBackendLossFailsClosedTests, CapturedOtlpRequest, FakeOtlpCollector, AbortedExportCountForTest (+9 more)
+Nodes (24): How it is enforced, Scale a sales line's list price to its unit, rounded up (#1160), The rule, What happened, What this does NOT cover, Why not the obvious alternative, Product Spec Changelog (v4.3 rename / v4.4 corrections), Cluckwork Glossary (+16 more)
+
+### Community 65 - "FakeOtlpCollector"
+Cohesion: 0.10
+Nodes (11): INCREMENT 7 — the test header names the shipped hook (Mechanical, comment only), 2a. RED — add both regression tests first — PROTECTED, CapturedOtlpRequest, FakeOtlpCollector, AbortedExportCountForTest, BeforeResponseCloseForTest, Endpoint, ExportsInFlightForTest (+3 more)
 
 ### Community 66 - "Cluckwork.Application.Modules.FlockManagement.Contracts"
-Cohesion: 0.09
-Nodes (15): Cluckwork.Application.Modules.FlockManagement.Flocks.UpdateFlock, Cluckwork.Domain.Tests.Flocks, Cluckwork.Application.Modules.FlockManagement.Flocks, Cluckwork.Infrastructure.Modules.FlockManagement.Repositories, Cluckwork.Application.Modules.FlockManagement.Flocks.RecordBirdMovement, Cluckwork.Application.Modules.FlockManagement.Flocks.ReactivateFlock, Cluckwork.Domain.Modules.FlockManagement.Flocks, Cluckwork.Domain.Modules.FlockManagement.Contracts (+7 more)
+Cohesion: 0.06
+Nodes (19): Cluckwork.Application.Modules.FlockManagement.Flocks.UpdateFlock, Cluckwork.Domain.Tests.Flocks, Cluckwork.Application.Modules.FlockManagement.Flocks, Cluckwork.Infrastructure.Modules.FlockManagement.Repositories, Cluckwork.Application.Modules.FlockManagement.Flocks.RecordBirdMovement, Cluckwork.Application.Modules.FlockManagement.Flocks.ReactivateFlock, Cluckwork.Domain.Modules.FlockManagement.Flocks, Cluckwork.Domain.Modules.FlockManagement.Contracts (+11 more)
 
 ### Community 67 - "FarmLocalBoundaryBehindUtcTests"
-Cohesion: 0.12
-Nodes (4): FarmLocalBoundaryBehindUtcTests, IdDto, ProblemDto, ProductionDayDto
+Cohesion: 0.15
+Nodes (9): FarmLocalBoundaryBehindUtcTests, FrozenClock, TodayUtc, UtcNow, IdDto, ProblemDto, ProductionDayDto, ProductionReportDto (+1 more)
 
-### Community 70 - "RecordDailyEntryToolTests"
-Cohesion: 0.09
-Nodes (6): How it is enforced, User, McpWriteToolsTests, RecordDailyEntryToolFaultTests, RecordDailyEntryToolTests, Farm
+### Community 68 - "Daily Entry Domain Tests"
+Cohesion: 0.11
+Nodes (11): Answer: no, and not merely "not yet", `AuditEvents` is not time-partitioned (#505), Current size, for the record, If it ever does bite, in order, Question, Separate, and real, GradeQuantity, EggLotLockOrderTests (+3 more)
+
+### Community 69 - "ILogger"
+Cohesion: 0.04
+Nodes (54): ResultLogging, IStepUpCeremonies, ISessionAuthenticationService, IdempotencyRecordPurgeSweep, BatchSizeForTests, IRecurringSweep, OAuthPurgeSweep, PasskeyCeremonyPurgeSweep (+46 more)
+
+### Community 70 - "McpConnection.IssueAsync"
+Cohesion: 0.05
+Nodes (19): How it is enforced, Domain surface, CustomerBalanceRow, DailyEntryRow, GradeCount, FlockRow, StockRow, McpAuthorizationTests (+11 more)
 
 ### Community 71 - "Type"
-Cohesion: 0.07
-Nodes (6): Excuse, McpToolSurface, McpToolSurfaceTests, IgnoredRow, RawAmountRow, SecondaryScopeWalk
+Cohesion: 0.10
+Nodes (7): CurrencyBoundRowSourceModelTests, CredentialTypes, Excuse, OpenApiResponseComment, ReviewedRequestReader, SecondaryScopeReport, SecondaryScopeWalk
 
-### Community 72 - "RedactedCredentialTypesTests"
-Cohesion: 0.04
-Nodes (26): CredentialTypes, OpenApiResponseComment, RedactedCredentialTypesTests, AcronymKey, AllCaps, CapturesAKey, Envelope, InheritsAPrinter (+18 more)
+### Community 72 - "#1278: login, and enrolment without routes"
+Cohesion: 0.03
+Nodes (31): #1278: login, and enrolment without routes, StepUpResponse, PasskeySignInResponse, CreateUserRequest, SetUserPasswordRequest, RedactedCredentialTypesTests, AcronymKey, AllCaps (+23 more)
 
 ### Community 73 - "CatalogTests"
-Cohesion: 0.16
+Cohesion: 0.21
 Nodes (5): CatalogTests, AuditRow, ConversionRow, Created, ProductRow
 
 ### Community 74 - "OwnerTwoFactorGateTests"
-Cohesion: 0.08
-Nodes (17): IOwnerGraceStart, EnrolledSessionCapTests, SecondFactorFactory, BeforeCommand, Clock, CommandFault, CommitFault, Sink (+9 more)
+Cohesion: 0.15
+Nodes (7): IOwnerGraceStart, SettableClock, OwnerTwoFactorGateTests, FailingSwitch, Failing, Seeded, SwitchableGraceStart
 
-### Community 75 - "HttpClient"
-Cohesion: 0.08
-Nodes (10): AdminGatingTests, Created, StepUpDto, UserRow, KestrelResponseWriteTests, IdDto, SalesOrderAuditPayloadTests, AddedItemDto (+2 more)
+### Community 75 - "AdminGatingTests"
+Cohesion: 0.17
+Nodes (4): AdminGatingTests, Created, StepUpDto, UserRow
+
+### Community 76 - "TwoFactorEnrolmentTests"
+Cohesion: 0.12
+Nodes (6): Totp, TotpMatch, TotpMatcher, FactorWriteSqlTests, TwoFactorEnrolmentTests, Seeded
 
 ### Community 77 - "McpSecondaryScopeTests"
-Cohesion: 0.06
-Nodes (16): Deliberately not guarded, with reasons, Guards — synthesized design, #770, Transport and blast radius, Where these guards stop, stated plainly, McpSecondaryScopeTests, BridgeOnlyTool, DelegateHelper, DelegateHelperTool (+8 more)
+Cohesion: 0.08
+Nodes (15): Where these guards stop, stated plainly, McpSecondaryScopeTests, BridgeOnlyTool, DelegateHelper, DelegateHelperTool, Reader, RequestServicesHelper, RequestServicesHelperTool (+7 more)
 
-### Community 78 - "AuditTests"
-Cohesion: 0.10
-Nodes (8): AuditTests, Created, EntryDto, PaymentRow, PaymentsPage, ProductAuditPayloadTests, AuditRow, IdDto
+### Community 78 - "ProductAuditPayloadTests"
+Cohesion: 0.33
+Nodes (3): ProductAuditPayloadTests, AuditRow, IdDto
 
 ### Community 79 - "Read Endpoint DTOs"
 Cohesion: 0.07
-Nodes (11): ReadEndpointTests, EntryDto, GradeLineDto, IdDto, OrderBasisDto, OrderBasisLineDto, OrderItemDto, OrderMoneyDto (+3 more)
+Nodes (20): AuditTests, AuditRow, Created, EntryDto, PaymentRow, PaymentsPage, ReadEndpointTests, EntryDto (+12 more)
 
 ### Community 80 - "k6 Manager Load Script"
-Cohesion: 0.17
-Nodes (37): maybeRefresh(), warmupFn(), auditBundle(), authedGet(), customerBalances(), customersBundle(), dashboard(), DEEP_LINK_TARGETS (+29 more)
+Cohesion: 0.23
+Nodes (23): maybeRefresh(), warmupFn(), dashboard(), deepLinkProbe(), history(), makeIdemKeyFactory(), reports(), stock() (+15 more)
 
 ### Community 81 - "RedactedToStringTests"
-Cohesion: 0.06
+Cohesion: 0.08
 Nodes (9): RedactedToString, RedactedToStringTests, Accepted, Concat, FieldLoad, HelperCall, OtherTracker, StateDependent (+1 more)
+
+### Community 82 - "IEnumerable"
+Cohesion: 0.05
+Nodes (5): McpToolSurface, PasskeyOwnershipTests, Hit, OutsideMember, SpellingScannerRatchetTests
 
 ### Community 83 - "git_guard.py"
 Cohesion: 0.07
 Nodes (29): block(), Blocked, cd_dir(), changes_shallow_state(), check(), check_gh(), check_gh_api(), check_git() (+21 more)
 
-### Community 84 - "InventoryItem"
-Cohesion: 0.03
-Nodes (36): InventoryItemDetails, InventoryItem, Active, Category, CreatedAtUtc, DefaultUnitCost, FarmId, Name (+28 more)
+### Community 84 - "Error.Domain"
+Cohesion: 0.04
+Nodes (31): VoidSaleCommand, VoidSaleResponse, InventoryItemDetails, CreateInventoryItemValidator, InventoryCategory, Additive, Bedding, EquipmentPart (+23 more)
 
 ### Community 86 - "SPA TypeScript Config"
 Cohesion: 0.11
 Nodes (18): compilerOptions, allowImportingTsExtensions, jsx, lib, module, moduleDetection, moduleResolution, noEmit (+10 more)
 
 ### Community 87 - "mcp/client.ts"
-Cohesion: 0.06
-Nodes (40): RFC-8707, Approval, and what "unapproved" means, @modelcontextprotocol/sdk, playwright, Clock, CODE_STEP_HINT, codeSteps(), decodeBase32() (+32 more)
-
-### Community 88 - "Domain surface"
 Cohesion: 0.10
-Nodes (11): Domain surface, CustomerBalanceRow, SalesOrderLine, SalesOrderRow, DailyEntryRow, FlockRow, McpMoney, StockRow (+3 more)
+Nodes (26): RFC-8707, @modelcontextprotocol/sdk, playwright, CAST, chooseCode(), [cmd, ...rest], connect(), consent() (+18 more)
+
+### Community 88 - "promote-verify.test.mjs"
+Cohesion: 0.07
+Nodes (60): installStubWrappers(), PINNED_COSIGN_SHA256, PINNED_COSIGN_VERSION, writeCosignDownloadStubs(), assertNoForbiddenToolCalls(), assertVerifyAndRetag(), baseArtifact(), baseRun() (+52 more)
 
 ### Community 89 - "Sales & finance"
 Cohesion: 0.50
 Nodes (4): Description, Relations, Sales & finance, Tables
 
 ### Community 90 - "Sales Product Tests"
-Cohesion: 0.13
-Nodes (7): SalesProductTests, AccountView, ConversionRow, Created, ItemCreated, ItemDto, SettingsView
+Cohesion: 0.15
+Nodes (8): SalesProductTests, AccountView, ConversionRow, Created, ItemCreated, ItemDto, OrderDto, SettingsView
 
-### Community 91 - "StealLossConnectionReleaseTests"
-Cohesion: 0.17
-Nodes (7): #840 findings — four remaining integration flakes, Lane C — `StealLossConnectionReleaseTests` (Npgsql `Authenticate` timeout), Lane D — harness current state, What follows from this, S3: database boundaries and resource checks, DmlOnlyRole, StealLossConnectionReleaseTests
+### Community 91 - "DetachedTenantWriteTests"
+Cohesion: 0.11
+Nodes (12): Change, #840 findings — four remaining integration flakes, Lane C — `StealLossConnectionReleaseTests` (Npgsql `Authenticate` timeout), Lane D — harness current state, What follows from this, D6: correctness boundary for a future split, S3: database boundaries and resource checks, DetachedTenantWriteTests (+4 more)
 
 ### Community 92 - "AuthBodyLimitTests"
-Cohesion: 0.08
-Nodes (9): AuthBodyLimitTests, NonSeekableStream, CanRead, CanSeek, CanWrite, Length, Position, KestrelRequestBodyLimitTests (+1 more)
+Cohesion: 0.07
+Nodes (11): AuthBodyLimitFactory, Hasher, AuthBodyLimitTests, NonSeekableStream, CanRead, CanSeek, CanWrite, Length (+3 more)
 
 ### Community 93 - "AuditWriter"
-Cohesion: 0.02
-Nodes (95): Nothing writes an audit event without an actor (#500), The rule, The trap: an actor is an authorization input, not a label, What happened, 10. Documentation surfaces, 1. Goal, 4. Conflict table (Phase 3), 5. Invariants and enforcement sites (Phase 3) (+87 more)
-
-### Community 94 - "ExpenseTools.RecordExpenseAsync"
-Cohesion: 0.23
-Nodes (3): RecordedExpense, RecordedPurchase, CreateExpenseCommand
+Cohesion: 0.03
+Nodes (65): 19. Audit vocabulary, 10. Recovery (item 8), Nothing writes an audit event without an actor (#500), The rule, What happened, Architecture: seeded records name a real person (#500), Blast radius of the fail-closed guard (measured, not estimated), Data (+57 more)
 
 ### Community 95 - "with"
-Cohesion: 0.05
-Nodes (47): environment, name, needs, permissions, runs-on, steps, if, name (+39 more)
+Cohesion: 0.08
+Nodes (28): steps, steps, ARTIFACT_DIR, HEAD_BRANCH, NUGET_PACKAGES, continue-on-error, env, id (+20 more)
+
+### Community 96 - "NumberField"
+Cohesion: 0.07
+Nodes (41): adjustDailyEntry(), getDailyEntry(), GradingChip(), GradingChipProps, REMAINDER_DRAG, remainderDropProps(), TakeRemainderButton(), NumberField() (+33 more)
 
 ### Community 97 - "SyntaxNode"
-Cohesion: 0.06
-Nodes (9): What this does NOT cover, AdapterReachScanner, ProgramRoute, CrossOwnerEdge, GlobalModuleImport, ModuleLedgerScanner, Attribution, Claim (+1 more)
+Cohesion: 0.05
+Nodes (10): What this does NOT cover, AdapterReach, AdapterReachScanner, ProgramRoute, CrossOwnerEdge, GlobalModuleImport, ModuleLedgerScanner, Attribution (+2 more)
 
 ### Community 98 - "environment"
 Cohesion: 0.04
-Nodes (45): environment, AllowedHosts, ASPNETCORE_URLS, ConnectionStrings__Default, Database__AllowInsecureConnection, Database__MigrateOnStartup, Database__Provider, Database__ThrowQueryShapeWarnings (+37 more)
+Nodes (47): environment, AllowedHosts, ASPNETCORE_URLS, ConnectionStrings__Default, Database__AllowInsecureConnection, Database__MigrateOnStartup, Database__Provider, Database__ThrowQueryShapeWarnings (+39 more)
 
-### Community 99 - "AbstractValidator"
-Cohesion: 0.07
-Nodes (15): 3.1 `AddOrderItemHandler` — the Add path carries the real line id, AddOrderItemValidator, UpdateOrderItemValidator, VoidPaymentValidator, AdjustDailyEntryValidator, VoidDailyEntryValidator, RecordEggLotMovementValidator, CreateExpenseCategoryValidator (+7 more)
+### Community 99 - "SecondFactorTestScope.PostCodeAsync"
+Cohesion: 0.11
+Nodes (3): SecondFactorPasskeyRefusalsTests, SecondFactorPasskeySecondStepTests, SecondFactorPasskeySignInTests
 
-### Community 100 - "SalesOrder"
-Cohesion: 0.03
-Nodes (68): 3.2 `UpdateOrderItemHandler.cs:30`, 3.3 The enum is written as a NAME, not a number, 3. The design, 4. Invariants, 5. Ownership map (epic #719), 6. Conflict table, #722 — Price change in the sales-line audit payload · design, 7. What this design hedges about, and the predictions to test (+60 more)
+### Community 100 - "SalesOrderItem"
+Cohesion: 0.05
+Nodes (37): ProductType, Chick, Egg, LiveBird, Manure, Meat, Other, Pullet (+29 more)
 
 ### Community 101 - "steps"
-Cohesion: 0.05
-Nodes (41): name, runs-on, steps, timeout-minutes, default, description, type, env (+33 more)
+Cohesion: 0.13
+Nodes (15): steps, CAPACITY_DURATION, REPS, WARMUP_DURATION, env, if, name, run (+7 more)
 
-### Community 102 - "OAuthServerRegistration.AddAccessOAuthServer"
-Cohesion: 0.08
-Nodes (16): A farm switch for app connections, DCR in today's clients, How it is enforced, Let OAuth clients register themselves, and sweep dead OAuth rows (#797), Registration mechanisms, checked against the MCP specification, The sweep, What happened, What the validator accepts (+8 more)
+### Community 102 - "ClientMetadataDocuments"
+Cohesion: 0.09
+Nodes (8): How it is enforced, The sweep, IOAuthPurge, OAuthPurge, ClientMetadataDocuments, Descriptor, NoHostWorkerFactory, OAuthPurgeTests
 
 ### Community 103 - "vitest"
 Cohesion: 0.02
-Nodes (134): 2.2 `styles.css` rule families, 2.3 The ten bare element selectors, at six sites, 2.4 Every drop shadow and every uppercase, today, 2.5 The navigation model, 2.6 The theme bridge, 2.7 Layout census per route, 2. Inventories. Walked, not recalled, D5. The IA. Keep the model, change the renderers (+126 more)
+Nodes (165): D5. The IA. Keep the model, change the renderers, D8. The slice cut, the order, and what each slice's screenshots must show, Global Constraints, Route-Based SPA Code Splitting Implementation Plan, Task 1: Keep the shell mounted through pending and rejected route modules, Task 2: Split every authenticated content route without changing route identity, Task 3: Make generated PWA verification exhaustive over emitted JavaScript, Task 4: Document the brief page-loading state everywhere the repository requires (+157 more)
 
-### Community 104 - "cssTokens.ts"
-Cohesion: 0.06
-Nodes (42): css, MODES, blocks, css, CAPS_ALLOWED, clean(), css, declarationsFor() (+34 more)
+### Community 104 - "ref_node_fs"
+Cohesion: 0.03
+Nodes (84): [listen, upstream, cert, key], css, MODES, blocks, css, LOCALES, EMPTY_STATE_SITES, TWO_VARIANT_FILES (+76 more)
+
+### Community 105 - "Flock Domain Tests"
+Cohesion: 0.12
+Nodes (3): FlockNameResolutionTests, SimulationDuplicateFlockNameTests, FlockTests
 
 ### Community 106 - "ChangeUserEmailTests"
-Cohesion: 0.18
-Nodes (5): ChangeUserEmailCommand, ChangeUserEmailValidator, ChangeUserEmailTests, IdentitySnapshot, StepUpDto
+Cohesion: 0.09
+Nodes (9): Application and HTTP shape, ValidationResponse, ChangeUserEmailCommand, ChangeUserEmailValidator, ChangeUserEmailTests, IdentitySnapshot, StepUpDto, RecoverAdminCommandTests (+1 more)
 
 ### Community 107 - "Legacy Import Wizard"
 Cohesion: 0.13
 Nodes (20): Sales History Import Type Confirmed Finding, Backdated Flag, Column Mapping, CSV/Excel Upload, Customers Import Type, Customers Import Type, Download Template Action, Existing Flocks Import Type (+12 more)
 
-### Community 108 - "CancellationToken"
-Cohesion: 0.01
-Nodes (93): Consent, What happened, How it is enforced, How it is enforced, How it is enforced, How it is enforced, The currency probe waits for Commerce, Application and HTTP shape (+85 more)
+### Community 108 - "IResult"
+Cohesion: 0.02
+Nodes (75): How it is enforced, Put General Inventory behind a contract and keep the feed-usage lock order (#855), The currency probe waits for Commerce, The rule, What happened, Auth and credentials, OwnerGraceOptions, OwnerGraceDays (+67 more)
 
 ### Community 109 - "Sales Discount Ceiling Tests"
 Cohesion: 0.18
-Nodes (6): SalesDiscountCeilingTests, AccountDto, Fixture, IdDto, OrderItemDto, ProblemDto
+Nodes (7): SalesDiscountCeilingTests, AccountDto, Fixture, IdDto, OrderDto, OrderItemDto, ProblemDto
 
-### Community 110 - "Expense"
-Cohesion: 0.03
-Nodes (37): How it is enforced, Amendment, 2026-10-06: no `Implementations` allowance (#1087), How it is enforced, Register every read of a contracted module's tables from outside it (#850), The rule, What this does NOT cover, Why not the obvious alternative, CreateExpenseCategoryCommand (+29 more)
+### Community 110 - "CompatibilityExceptionScanner.Scan"
+Cohesion: 0.10
+Nodes (4): CompatibilityExceptionReport, CompatibilityExceptionScanner, DbSetRead, FlockHandlerCallerTests
 
 ### Community 111 - "StubAccounts"
-Cohesion: 0.28
-Nodes (8): FarmClock, FarmTimeZoneException, FarmClockTests, FrozenClock, TodayUtc, UtcNow, StubAccounts, Calls
+Cohesion: 0.20
+Nodes (11): Farm timezone, and the tzdata/ICU image constraint (#264), How it is enforced, The rule, Why the image constraint follows, FarmTimeZoneException, FarmClockTests, FrozenClock, TodayUtc (+3 more)
 
-### Community 112 - "OAuthClientRegistrationTests"
-Cohesion: 0.09
-Nodes (6): Amendment, 2026-10-14: only `none` is advertised, and a document's list is read (#1294), ClientMetadataDocuments, Descriptor, OAuthClientRegistrationTests, Names, WiderGrants
+### Community 112 - "Two-factor authentication: TOTP at login and as a step-up factor (#1274)"
+Cohesion: 0.04
+Nodes (48): 10. The pending response is 401 with a distinct title, 11. An enrolled user steps up with the password and a code, #1277: enrolment routes and the Security section, #1279: step-up, #1280: turn off and reset, #1281: Owners must enrol, 12. A wrong code returns 400, never 401, 13. The authenticator key is encrypted with the #794 ring; recovery codes are digests outside it (+40 more)
 
-### Community 113 - "Idempotency and Me Endpoints"
-Cohesion: 0.12
-Nodes (4): IdempotencyUserScopeTests, MeRow, MeEndpointsTests, MeRow
+### Community 113 - "tEn"
+Cohesion: 0.06
+Nodes (29): open(), assertContrast(), BRANDS, channelOf(), contrastOf(), expensesManageCategories(), historyAdjust(), inventoryChooseAnother() (+21 more)
 
-### Community 115 - "enums.ts"
-Cohesion: 0.03
-Nodes (112): Behaviour, Files, Slice A — Audit (#666), The delicate part, 4c. GREEN — the Audit UI offers it, Feature complete — all 6 slices shipped, Gate 2 corrections to Gate 1 (factual, from reading the actual code), Notes for a fresh session (+104 more)
+### Community 114 - "How it is enforced"
+Cohesion: 0.05
+Nodes (34): The trap: an actor is an authorization input, not a label, How it is enforced, How it is enforced, Logs, Run OpenIddict outside Production only, on the shared Data Protection ring (#795), The key story, The rule, Two walls between an OAuth token and a business endpoint (+26 more)
+
+### Community 115 - "Status: Entity-scoped audit history (#493)"
+Cohesion: 0.08
+Nodes (29): Feature complete — all 6 slices shipped, Gate 2 corrections to Gate 1 (factual, from reading the actual code), Notes for a fresh session, Pi review of Gate 2, and what changed, Pi review of Gate 3, and what changed, Pi review of Gate 4 slice plan, and what changed, Pi round 2 on Gate 3 (user asked for one more), and what changed, Post-ship: codex review of PR #516 (+21 more)
 
 ### Community 116 - "SPA Runtime Dependencies"
 Cohesion: 0.03
-Nodes (73): @babel/parser, @emotion/cache, @emotion/react, @emotion/styled, @fontsource-variable/inter, jsdom, postcss-selector-parser, react-dom (+65 more)
+Nodes (75): @babel/parser, @emotion/cache, @emotion/react, @emotion/styled, @fontsource-variable/inter, jsdom, postcss-selector-parser, react-dom (+67 more)
 
 ### Community 117 - "TypeScript Node Config"
 Cohesion: 0.12
 Nodes (15): compilerOptions, allowImportingTsExtensions, lib, module, moduleDetection, moduleResolution, noEmit, noUnusedLocals (+7 more)
 
-### Community 118 - "AuditConnectedAppTests"
-Cohesion: 0.11
-Nodes (7): OAuthScopeRequirement, AnyOf, ConnectedApp, AuditConnectedAppTests, AuditRow, Created, TestScopes
+### Community 118 - "AuditEvent"
+Cohesion: 0.09
+Nodes (18): AuditEvent, Action, ActorEmail, ActorUserId, ConnectedAppClientId, ConnectedAppName, DetailsJson, EntityId (+10 more)
 
 ### Community 119 - "Simulation Seed Owner Tests"
-Cohesion: 0.05
-Nodes (24): Results, Row 12: the mutation the test was written for, and survived, Row 16: a load-bearing line no test covers, stated rather than assumed, Rows added by the final review (2026-08-12), The recorded mutation run (2026-08-12), 1b. GREEN — the seam (PROTECTED) and the generated migration, DemoSeedOnlyDisabledOwnerFactory, DemoSeedOnlyDisabledOwnerTests (+16 more)
+Cohesion: 0.06
+Nodes (20): 1b. GREEN — the seam (PROTECTED) and the generated migration, SimulationBaseDataAndOwnerBothMissingTests, SimulationDisabledCastMemberTests, SimulationDisabledCoOwnerTests, SimulationDisabledOwnerTests, SimulationDurableSeedStateTests, SimulationMissingOwnerRoleTests, SimulationMutableClockFactory (+12 more)
 
-### Community 120 - "DurableJobWorkerResilienceTests.Worker"
-Cohesion: 0.42
-Nodes (3): AlwaysLeaderLease, DurableJobWorkerResilienceTests, ThrowingScopeFactory
+### Community 120 - "farm.ts"
+Cohesion: 0.11
+Nodes (28): chooseDays(), open(), GRADES, apiGet(), ApiProbeError, apiPut(), isReady(), problemTitle() (+20 more)
 
 ### Community 121 - "Fixture"
 Cohesion: 0.05
 Nodes (34): Fixture, AccountId, ActiveFlock, ActiveName, ArchivedFlock, ArchivedName, CategoryId, CustomerA (+26 more)
 
 ### Community 122 - "Expenses Integration Tests"
-Cohesion: 0.19
-Nodes (4): ExpensesTests, CategoryDto, Created, ListDto
+Cohesion: 0.23
+Nodes (5): ExpensesTests, CategoryDto, Created, ExpenseDto, ListDto
 
-### Community 123 - "Created"
-Cohesion: 0.06
-Nodes (11): ReportsTests, Created, DayRow, EntryVersion, GradeRow, ProductionDto, ProfitDto, SalesDto (+3 more)
+### Community 123 - "TestHarness.PostWithKeyAsync"
+Cohesion: 0.05
+Nodes (17): DailyEntryGradeTests, EggGradeDto, EntryWithGrades, GradeLine, ReportsTests, Created, DayRow, EntryVersion (+9 more)
 
 ### Community 124 - "DataProtectionKeyRewrapTests"
-Cohesion: 0.10
-Nodes (7): DataProtectionKeyRewrapTests, C, MemoryRepository, Rows, Pair, Sha256, Row
+Cohesion: 0.17
+Nodes (3): DataProtectionKeyRewrapTests, C, Pair
 
-### Community 125 - "Water Usage Repository"
+### Community 125 - "RefreshTokenRotation.RefreshAsync"
 Cohesion: 0.07
-Nodes (24): RecordWaterUsageValidator, UpdateWaterUsageValidator, WaterSource, Municipal, Other, Tank, Well, WaterUsage (+16 more)
+Nodes (12): #857 — Access contract, Amendment, 2026-10-06: the contract folder and the login records (#1087, #1103), Amendment · split adapter contracts (#1489), Limits, FarmSignIn, RefreshOutcome, Issued, Refused (+4 more)
 
 ### Community 126 - "Agent Brief Conventions"
 Cohesion: 0.11
 Nodes (22): Asymmetric JWT Auth, AGENTS.md — Cluckwork Agent Brief, Documentation-in-Sync Directive, FluentValidation Validation, Git / PR Workflow, Graphify Usage Rules, Handler per Feature (No MediatR), Integration Tests via Testcontainers (+14 more)
 
+### Community 127 - "SalesOrder"
+Cohesion: 0.06
+Nodes (29): DiscountReasonCode, DamagedStock, LongStandingCustomer, ManagerApproved, Other, Volume, SalesOrderStatus, Cancelled (+21 more)
+
 ### Community 128 - "updates"
 Cohesion: 0.06
-Nodes (35): prefix, prefix-development, dependency-type, patterns, update-types, patterns, exclude-patterns, patterns (+27 more)
+Nodes (32): prefix, prefix-development, dependency-type, patterns, update-types, patterns, exclude-patterns, patterns (+24 more)
 
-### Community 129 - "ClientMetadataTests"
-Cohesion: 0.12
-Nodes (6): Why the code is in a Platform namespace, ClientMetadata, OfferedAuthMethods, ClientRegistrationRequest, ClientMetadataTests, DocumentsNotOfferingNone
+### Community 129 - "Uri"
+Cohesion: 0.10
+Nodes (9): The rule, Why the code is in a Platform namespace, RequiredOrigin, Parsed, ClientMetadata, OfferedAuthMethods, ClientRegistrationRequest, ClientMetadataTests (+1 more)
 
 ### Community 130 - "ExportTests"
-Cohesion: 0.21
+Cohesion: 0.22
 Nodes (3): ExportTests, AuditRow, Created
 
 ### Community 131 - "AdapterTierScanner.Scan"
-Cohesion: 0.11
-Nodes (7): TrackedMutationReadTests, AdapterTierReport, AdapterTierScanner, AliasDirective, SurfaceCallSite, ToolType, UndeclaredDefineConstant
+Cohesion: 0.09
+Nodes (14): Declare adapter tiers before the surfaces that need them exist (#843), How it is enforced, The rule, What happened, Why not the obvious alternative, How it is enforced, TrackedMutationReadTests, AdapterTierRealTreeTests (+6 more)
 
 ### Community 132 - "run"
-Cohesion: 0.14
+Cohesion: 0.15
 Nodes (7): head(), KnownLimitTest, PreCommitTest, PrePushTest, refs_of(), Repo, run()
 
 ### Community 133 - "GuardScanner"
 Cohesion: 0.03
-Nodes (32): Global Constraints, Self-review (post invariants-review, round 1), T8 #536 Implementation Plan, Task 0: Baseline ledger (BEFORE any guard test exists), Task 1: Guard scaffold — discovery floor + Roslyn walk skeleton, Task 2: Allow-list semantics (unlisted red, stale red, predicate red, wrapper red), Task 4: Raw-SQL `FOR UPDATE` predicate walk, Task 5: Mutation matrix (M8) — recorded run (+24 more)
+Nodes (32): Existing tests the design touches, Global Constraints, Self-review (post invariants-review, round 1), T8 #536 Implementation Plan, Task 0: Baseline ledger (BEFORE any guard test exists), Task 1: Guard scaffold — discovery floor + Roslyn walk skeleton, Task 2: Allow-list semantics (unlisted red, stale red, predicate red, wrapper red), Task 4: Raw-SQL `FOR UPDATE` predicate walk (+24 more)
 
-### Community 134 - "AccountProvisioner"
+### Community 134 - "passkey-step-up.spec.ts"
 Cohesion: 0.09
-Nodes (16): The rule, Caller ledger — one row per increment, Documentation surfaces — filled now, RUN at Phase 11, Gate commands — every command COPIED from its source, Rules, Runbook — #732: `rename-account`, a one-shot verb that changes a farm code, Step 0 — confirm where you are, Step 0 — verify the base (or a descendant whose (+8 more)
+Nodes (26): proxy, [bannerBefore, bannerAfter], deadlineBanner(), escape(), PASSKEY_BASE_URL, signedIn(), signInWithPasskey(), StoredCredential (+18 more)
 
-### Community 135 - "analyze"
-Cohesion: 0.06
-Nodes (31): name, permissions, runs-on, steps, strategy, timeout-minutes, language, jobs (+23 more)
+### Community 135 - "McpRouteParityTests"
+Cohesion: 0.08
+Nodes (18): How it is enforced, MCP write tools: one scope per permission, no drafts, a correction hint (#1311, #1313), The rule, What happened, What this does NOT cover, Why not the obvious alternative, RBAC, MirrorsRouteAttribute (+10 more)
 
 ### Community 137 - "CI Security Gates"
-Cohesion: 0.14
-Nodes (17): Dependabot version-update configuration, vuln-gate.mjs shared vulnerability gate script, CI workflow (build-and-test, web, dependency-review), Dependency review job (PR diff-scoped gate), --locked-mode deterministic restore (NU1004 on drift), npm production audit gate (high+, blocking), NuGet vulnerability audit gate (high+, blocking), CodeQL SAST workflow (csharp + javascript-typescript) (+9 more)
+Cohesion: 0.25
+Nodes (10): Dependabot version-update configuration, vuln-gate.mjs shared vulnerability gate script, CI workflow (build-and-test, web, dependency-review), Dependency review job (PR diff-scoped gate), --locked-mode deterministic restore (NU1004 on drift), npm production audit gate (high+, blocking), NuGet vulnerability audit gate (high+, blocking), NuGet dependency submission workflow (+2 more)
 
-### Community 138 - "Sales Order Discount Reasons"
-Cohesion: 0.09
-Nodes (10): DiscountReasonCode, DamagedStock, LongStandingCustomer, ManagerApproved, Other, Volume, DiscountReason, SalesOrderConfirmedEvent (+2 more)
-
-### Community 139 - "NamedEntityPicker.tsx"
-Cohesion: 0.18
-Nodes (23): i18next, EngineProps, EngineState, initialState(), NamedEntity, NamedEntityPickerEngine(), PickerClosedState(), PickerClosedStateProps (+15 more)
+### Community 139 - "IdempotencyPasswordHashTests"
+Cohesion: 0.17
+Nodes (6): IdempotencyPasswordHashTests, CreatedUserDto, StepUpDto, UserRow, ClaimCounter, Count
 
 ### Community 140 - "Step-Up Auth Tests"
-Cohesion: 0.05
-Nodes (19): OrderDto, EntryWithGrades, ProductionReportDto, ProductionReportDto, OrderDto, OrderDto, OrderDto, ExpenseSummaryDto (+11 more)
+Cohesion: 0.08
+Nodes (9): StepUpAuthTests, AuditRow, FlockAssignmentRow, ManualTimeProvider, Now, SpaLikeClient, Tokens, StepUpDto (+1 more)
 
-### Community 141 - "Account"
-Cohesion: 0.04
-Nodes (43): Farm -> Commerce stays a declared edge, Put farm settings behind a Farm contract; keep identity and the account seam outside it (#851), The rule, Three things stay outside the contract, What happened, What this does NOT cover, Compose every module through its contract, its fixture port and its own registration file (#858), End state (+35 more)
+### Community 141 - "IFarmModule"
+Cohesion: 0.03
+Nodes (54): What this does NOT cover, Amendment, 2026-10-06: no `Implementations` allowance (#1087), How it is enforced, Register every read of a contracted module's tables from outside it (#850), What happened, Why not the obvious alternative, How it is enforced, Put farm settings behind a Farm contract; keep identity and the account seam outside it (#851) (+46 more)
 
 ### Community 142 - "Converts"
 Cohesion: 0.10
 Nodes (4): FormatsItsPassword, Password, Converts, Formats
 
 ### Community 143 - "API Project Dependencies"
-Cohesion: 0.13
-Nodes (14): Microsoft.AspNetCore.Authentication.JwtBearer, Microsoft.AspNetCore.OpenApi, Microsoft.OpenApi, ModelContextProtocol.AspNetCore, OpenTelemetry.Exporter.OpenTelemetryProtocol, OpenTelemetry.Extensions.Hosting, OpenTelemetry.Instrumentation.AspNetCore, OpenTelemetry.Instrumentation.EntityFrameworkCore (+6 more)
+Cohesion: 0.09
+Nodes (20): Google.Protobuf, Microsoft.AspNetCore.Authentication.JwtBearer, Microsoft.AspNetCore.Mvc.Testing, Microsoft.AspNetCore.OpenApi, Microsoft.OpenApi, ModelContextProtocol.AspNetCore, OpenTelemetry.Exporter.OpenTelemetryProtocol, OpenTelemetry.Extensions.Hosting (+12 more)
 
 ### Community 144 - "IClassFixture"
-Cohesion: 0.06
-Nodes (22): AccessSeedOwnerFailureFactory, OwnerReadFailure, Throw, AccessSeedOwnerFailureTests, AuthCookieSecureTests, BootstrapLockContinuityFactory, Interceptor, BootstrapLockHeldAtCreateTests (+14 more)
+Cohesion: 0.03
+Nodes (38): AccessSeedOwnerFailureTests, BaselineSeedCurrencyTests, SettingsDto, TokenDto, BootstrapLockContinuityFactory, Interceptor, BootstrapLockHeldAtCreateTests, BootstrapLockHeldByAnotherSessionTests (+30 more)
 
 ### Community 145 - "Egg Production Wireframe"
 Cohesion: 0.20
@@ -1749,7 +1763,7 @@ Cohesion: 0.20
 Nodes (14): Audit UTC Timestamps Card (stable log), Display Defaults Panel (first day of week, date/time format overrides, number formatting, unit system), Farm Currency (code USD, symbol $, minor unit 2), Farm Locale (en-US), Farm Localization Settings Screen, Farm Timezone (America/Los_Angeles), Farm Today Preview Card (06/26/2026 from farm timezone), Financial Rules Panel (sales/expenses currency copied from farm, payments use order currency, cross-farm aggregation warning) (+6 more)
 
 ### Community 147 - "GitGuardTest"
-Cohesion: 0.12
+Cohesion: 0.11
 Nodes (4): git(), GitGuardTest, payload(), run_guard()
 
 ### Community 148 - "Alerts and Tasks Wireframe"
@@ -1760,33 +1774,33 @@ Nodes (13): Alerts Badge (count 5, red pill in header), Alerts Tab (active), Ale
 Cohesion: 0.23
 Nodes (13): Cluckwork App, Event Severity, Farm Context Selector, Flock, Follow-up, Health Event, Health & Welfare Screen, Lab Tests (+5 more)
 
-### Community 150 - "steps"
-Cohesion: 0.06
-Nodes (30): args, inputs, integration, spec, default, prompt, type, any (+22 more)
+### Community 150 - "passkey.spec.ts"
+Cohesion: 0.08
+Nodes (20): advanceSignCount(), Authenticator, authenticator(), OUT_DIR, PASSKEY_BASE_URL, passkeyButton(), readPersistedSignCount(), SIGN_COUNT_FILE (+12 more)
 
 ### Community 151 - "Integration Collection Measurement"
-Cohesion: 0.05
-Nodes (40): Two independent blast radii — measure both, Final pre-PR review (2026-08-12), Recorded, not fixed, Refuted, Where the loop was stopped, #863: measure the integration collection and repair its false pass, D1: pre-repair baseline, D3: a false pass the serialization already hides (+32 more)
+Cohesion: 0.03
+Nodes (61): Then stop enumerating: assert the property, Final pre-PR review (2026-08-12), Recorded, not fixed, Refuted, Where the loop was stopped, Baseline findings, Checkout and method, Correction: the 25.8% figure is not a speedup (+53 more)
 
 ### Community 152 - "Image Scan Issue Automation"
 Cohesion: 0.09
 Nodes (38): allIssues(), apply(), ARCHS, archsOf(), buildTitle(), clearedComment(), collect(), commentsOf() (+30 more)
 
 ### Community 153 - "KeyRingRewrap"
+Cohesion: 0.12
+Nodes (10): KeyRingRewrap, CurrentSha256, PreviousSha256s, RowOutcome, Current, Refused, Revocation, Rewrapped (+2 more)
+
+### Community 154 - "ConnectPage.tsx"
+Cohesion: 0.03
+Nodes (110): The return path after sign-in, startStepUpPasskey(), approveConsent(), askConsent(), AuthorizeAnswer, authorizePath(), ConsentPreview, ConsentRequest (+102 more)
+
+### Community 155 - "RedundantForeignKeyModelTests"
 Cohesion: 0.10
-Nodes (11): KeyRingRewrap, CurrentSha256, PreviousSha256s, RowOutcome, Current, Refused, Revocation, Rewrapped (+3 more)
-
-### Community 154 - "@mui/material"
-Cohesion: 0.02
-Nodes (225): 2. The one hard rule — the superseded-safe question, The ordering that must survive, Confirm-dialog handoff model, lucide-react, @mui/material, react-i18next, react-router, Sub-features (+217 more)
-
-### Community 155 - "DurableJobWorkerHealthCheck"
-Cohesion: 0.11
-Nodes (13): Migrate command + prod migration split (#263), Backup, Drill, Handling dumps, Restore, Runbook: backup & restore (self-hosted), Verify the dump before trusting it, DatabaseReadyHealthCheck (+5 more)
+Nodes (19): AGENTS.md: `src/Cluckwork.Infrastructure/Persistence/`, Enforced rules and their records, Migrations and schema, RedundantForeignKeyModelTests, Fixture, Line, BuyerId, Id (+11 more)
 
 ### Community 156 - "ApplicationUser"
-Cohesion: 0.03
-Nodes (55): ResultLogging, AccountScopedUserValidator, AccountScopedUserValidatorRegistration, AccountUserDirectory, AccountUserDirectoryRegistration, ApplicationRole, ApplicationUser, AccountId (+47 more)
+Cohesion: 0.04
+Nodes (34): `recover-admin` re-enables, and gains a lookup that does not need the email, AccountScopedUserValidator, AccountScopedUserValidatorRegistration, AdminRecoveryService, ApplicationUser, AccountId, CreatedAtUtc, CredentialEpoch (+26 more)
 
 ### Community 157 - "Egg Lots Traceability Wireframe"
 Cohesion: 0.24
@@ -1800,16 +1814,16 @@ Nodes (12): Bird Ledger, Create Placement Movement Action, Dates & Counts Panel 
 Cohesion: 0.21
 Nodes (12): Alerts Badge, Farm Context Selector, Flock Filter Toolbar (Search, Filter: Active, Filter: Stage, + New Flock), Flock List Table (Flock, House, Breed, Age, Live Birds, Stage, HD %, Withdrawal, Status), Flock Stage (Growing / Laying), Flocks Screen Wireframe, Hen-Day Percentage (HD %), Layer Batch (+4 more)
 
-### Community 160 - "Audit Provenance Tests"
-Cohesion: 0.12
-Nodes (4): What happened, ExpenseListDto, HandlerLoggingTests, CreatedDto
+### Community 161 - "DailyEntryLockSweep"
+Cohesion: 0.10
+Nodes (15): Exactly one serving API instance (#271, #338), The four blockers, all of which must close before scaling, The rule, What an operator would actually see, What does NOT license scaling, What is exposed today, Confirmed by review, and NOT a defect, IPasskeyCeremonyPurge (+7 more)
 
 ### Community 162 - "Stock Page SPA"
 Cohesion: 0.08
-Nodes (41): Screens, EggLotMovementResult, EggLotRow, EggMovementRow, getStock(), listEggLotMovements(), listEggLots(), recordEggLotMovement() (+33 more)
+Nodes (36): EggLotMovementResult, EggLotRow, EggMovementRow, getStock(), listEggLotMovements(), listEggLots(), auth, LOTS (+28 more)
 
 ### Community 163 - "SaleAllocationPolicyTests"
-Cohesion: 0.21
+Cohesion: 0.23
 Nodes (5): SaleAllocationPolicyTests, Created, ProblemDto, StepUpDto, UserRow
 
 ### Community 164 - "Lockfix and Refresh Tokens"
@@ -1845,36 +1859,36 @@ Cohesion: 0.07
 Nodes (29): 1. Back up, 1. Confirm the situation, 1. Issue a new certificate on a new key pair, 1. Issue an RSA certificate and private key, 1. Issue the new certificate, 2. Move the current certificate to the previous list, 2. Re-encrypt, 2. Stop every serving instance (+21 more)
 
 ### Community 173 - "Distributed Rate Limiting"
-Cohesion: 0.07
-Nodes (5): Cluckwork.Api.HealthChecks, Cluckwork.Api.IntegrationTests.SharedState, Cluckwork.Infrastructure.RateLimiting, Cluckwork.Infrastructure.Jobs, Cluckwork.Infrastructure.SharedState
+Cohesion: 0.05
+Nodes (8): Cluckwork.Api.HealthChecks, Cluckwork.Infrastructure.Time, Cluckwork.Api.IntegrationTests.SharedState, Cluckwork.Infrastructure.RateLimiting, Cluckwork.Infrastructure.Jobs, Cluckwork.Infrastructure.SharedState, BatchedPurge, DurableJobModelBuilderExtensions
 
 ### Community 174 - "stepUpCallers.ts"
-Cohesion: 0.12
-Nodes (24): API_MODULES, CALLS, identifiersIn(), isApiModule(), isNode(), isNotAReference(), isProductionSource(), MEMBERS (+16 more)
+Cohesion: 0.06
+Nodes (66): headerUses(), namesHeader(), dependency(), importsBabel(), line(), openReferences(), canonical(), references() (+58 more)
 
 ### Community 175 - "Solution Package Dependencies"
 Cohesion: 0.15
 Nodes (13): netstandard2.0, Microsoft.CodeAnalysis.CSharp.Analyzer.Testing, Microsoft.CodeAnalysis.CSharp.Workspaces, Microsoft.Extensions.Logging.Abstractions, Riok.Mapperly, Microsoft.CodeAnalysis.CSharp, Microsoft.NET.Sdk, FluentValidation (+5 more)
 
-### Community 176 - "AppDbContext.OnModelCreating"
-Cohesion: 0.04
-Nodes (41): 5. Isolation is single-assignment, and write-side mismatches throw, Rules, AuditEvent, Action, ActorEmail, ActorUserId, ConnectedAppClientId, ConnectedAppName (+33 more)
+### Community 176 - "AccountIdShapeFailClosedTests"
+Cohesion: 0.08
+Nodes (20): TenantAccountIdShapeException, EntityType, AccountIdShapeFailClosedTests, AccountKey, ConvertedAccountIdEntity, AccountId, Id, ConvertedKeyEntity (+12 more)
 
 ### Community 177 - "Cluckwork.Domain.Modules.GeneralInventory.Inventory"
-Cohesion: 0.04
-Nodes (33): Cluckwork.Application.Modules.Finance.Expenses.CreateExpense, Cluckwork.Application.Tests.Expenses, Cluckwork.Api.Modules.EggOperations, Cluckwork.Application.Modules.GeneralInventory.Inventory.RecordAdjustment, Cluckwork.Domain.Tests.Inventory, Cluckwork.Application.Modules.GeneralInventory.Inventory.CreateInventoryItem, Cluckwork.Infrastructure.Time, Cluckwork.Api.Modules.GeneralInventory (+25 more)
+Cohesion: 0.08
+Nodes (15): Cluckwork.Application.Modules.GeneralInventory.Inventory.RecordAdjustment, Cluckwork.Domain.Tests.Inventory, Cluckwork.Application.Modules.GeneralInventory.Inventory.CreateInventoryItem, Cluckwork.Application.Modules.GeneralInventory.Inventory.RecordFeedUsage, Cluckwork.Application.Tests.Inventory, Cluckwork.Application.Modules.GeneralInventory.Inventory.RecordPurchase, Cluckwork.Domain.Modules.GeneralInventory.Inventory, Cluckwork.Application.Modules.GeneralInventory.Contracts (+7 more)
 
 ### Community 178 - "DataProtectionCertificateExpiryTests"
-Cohesion: 0.09
-Nodes (14): Certificate lifetime and replacement, Fixing a refused start, Persist the Data Protection key ring in Postgres, encrypted in Production (#794), Previous certificates (#1338), Re-wrapping stored keys (#1420), Revoking the ring when the private key leaks, The rule, What counts as plaintext (+6 more)
+Cohesion: 0.08
+Nodes (18): Certificate lifetime and replacement, Fixing a refused start, Persist the Data Protection key ring in Postgres, encrypted in Production (#794), Previous certificates (#1338), Re-wrapping stored keys (#1420), Revoking the ring when the private key leaks, The rule, What counts as plaintext (+10 more)
 
 ### Community 179 - "k6 Auth Load Scripts"
-Cohesion: 0.11
-Nodes (28): assignUser(), extractSetCookie(), login(), preflightCredentials(), refresh(), safeJson(), options, setup() (+20 more)
+Cohesion: 0.08
+Nodes (38): k5. Run k6, assignUser(), extractSetCookie(), login(), preflightCredentials(), refresh(), safeJson(), getMe() (+30 more)
 
-### Community 180 - "check-suppressions.mjs"
-Cohesion: 0.10
-Nodes (23): eslint, @eslint/js, eslint-plugin-react-hooks, globals, typescript-eslint, args, atCommit(), errors (+15 more)
+### Community 180 - "structure-rules.test.mjs"
+Cohesion: 0.05
+Nodes (41): eslint, @eslint/js, eslint-plugin-react-hooks, globals, typescript-eslint, ../../api/session.js, args, atCommit() (+33 more)
 
 ### Community 181 - "Beak Treatment Wireframe"
 Cohesion: 0.29
@@ -1893,28 +1907,32 @@ Cohesion: 0.33
 Nodes (10): Allocation Source, Bird Ledger, Egg Lots, Mapped Grade, Meat Lots, Product Catalog Table, v4: Product-generic Sales, Product Types (egg, live_bird, meat, pullet) (+2 more)
 
 ### Community 185 - "ByteCappedRequestStream"
-Cohesion: 0.09
-Nodes (10): FarmBannerRequestBodyCap, FarmLogoRequestBodyCap, ByteCappedRequestStream, CanRead, CanSeek, CanWrite, Length, Position (+2 more)
+Cohesion: 0.08
+Nodes (12): FarmBannerRequestBodyCap, FarmBannerUploadCapMetadata, FarmLogoRequestBodyCap, FarmLogoUploadCapMetadata, ByteCappedRequestStream, CanRead, CanSeek, CanWrite (+4 more)
 
 ### Community 186 - "viewpoint-3.md"
-Cohesion: 0.10
-Nodes (17): Columns, Constraints, Indexes, public.AspNetRoleClaims, Relations, Viewpoints, Columns, Constraints (+9 more)
+Cohesion: 0.08
+Nodes (22): Columns, Constraints, Indexes, public.AspNetRoleClaims, Relations, Viewpoints, Columns, Constraints (+14 more)
 
 ### Community 188 - "ChangeOwnPasswordCommand"
-Cohesion: 0.23
-Nodes (7): ChangeOwnPasswordCommand, ChangeOwnPasswordValidator, ThrowingChangeOwnPasswordValidator, ThrowingChangeOwnPasswordValidatorForRequestLogging, PasswordMaxLengthValidatorTests, AtCap, OverCap
+Cohesion: 0.13
+Nodes (10): ChangeOwnPasswordCommand, CreateUserCommand, SetUserPasswordCommand, ChangeOwnPasswordValidator, CreateUserValidator, SetUserPasswordValidator, ThrowingChangeOwnPasswordValidatorForRequestLogging, PasswordMaxLengthValidatorTests (+2 more)
 
 ### Community 190 - "docs-impact.mjs"
 Cohesion: 0.14
 Nodes (22): deferralFindings(), driftFindings(), ESCAPE, flatten(), git(), loadCatalog(), loadModule(), main() (+14 more)
 
 ### Community 191 - "Daily Entry Submit Tests"
-Cohesion: 0.19
+Cohesion: 0.22
 Nodes (4): SubmitDailyEntryTests, EntryStatusDto, RecordedDto, SubmitDto
 
 ### Community 192 - "verify-sw.mjs"
-Cohesion: 0.06
-Nodes (46): Task 5: Make Vite honor Aspire's dynamic endpoint, workbox-expiration, workbox-expiration@^7.4.1, LANGUAGE_PACK_CACHE, LANGUAGE_PACK_MAX_ENTRIES, matchesInterExtendedSubsetFont(), matchesLanguagePack(), apiish (+38 more)
+Cohesion: 0.04
+Nodes (50): Task 5: Make Vite honor Aspire's dynamic endpoint, ./es-deadbeef.js, LANGUAGE_PACK_CACHE, LANGUAGE_PACK_MAX_ENTRIES, matchesInterExtendedSubsetFont(), matchesLanguagePack(), apiish, denylist (+42 more)
+
+### Community 193 - "changed-paths.test.mjs"
+Cohesion: 0.12
+Nodes (24): Amendment: `image_skip`, a second and wider predicate, How it is enforced, Skip the web and image jobs on documentation-only pull requests (#782), The rule, What happened, What this does NOT cover, Why not the obvious alternative, DOCUMENTATION_FILES (+16 more)
 
 ### Community 194 - "Audit Log Wireframe"
 Cohesion: 0.31
@@ -1937,16 +1955,24 @@ Cohesion: 0.33
 Nodes (9): Account / Farm Setup Screen, Account Panel, Farm Panel, House & First Flock Panel, Invite Users Action, First-Run Onboarding Flow, Save Setup Action, Sidebar Navigation (+1 more)
 
 ### Community 199 - "with"
-Cohesion: 0.07
-Nodes (26): name, runs-on, steps, timeout-minutes, jobs, coverage, name, on (+18 more)
+Cohesion: 0.11
+Nodes (18): name, runs-on, steps, timeout-minutes, jobs, coverage, id, name (+10 more)
 
 ### Community 200 - "Migration Security Review Guard"
-Cohesion: 0.15
+Cohesion: 0.17
 Nodes (3): Migrations: `InitialCreate` frozen, one migration per change (#407), Writing a guard (a test that asserts an invariant), MigrationSecurityReviewTests
 
-### Community 203 - "Integration Test Packages"
-Cohesion: 0.29
-Nodes (6): Google.Protobuf, Microsoft.AspNetCore.Mvc.Testing, Testcontainers.PostgreSql, Testcontainers.Redis, Microsoft.CodeAnalysis.CSharp, Microsoft.NET.Sdk
+### Community 201 - "User Role Change Races"
+Cohesion: 0.22
+Nodes (3): ChangeUserRoleRaceTests, StepUpDto, Holder
+
+### Community 202 - "PasskeyOptions"
+Cohesion: 0.21
+Nodes (3): PasskeysOffWarning, PasskeyOptions, Origins
+
+### Community 203 - "e2e-nightly-issue.test.mjs"
+Cohesion: 0.15
+Nodes (23): ALLOWED_EVENTS, applyAction(), ASSIGNEE, DEFAULT_REF, failureBody(), failureComment(), ghJson(), isBotAuthor() (+15 more)
 
 ### Community 204 - "Expenses Screen Wireframe"
 Cohesion: 0.39
@@ -1961,20 +1987,20 @@ Cohesion: 0.36
 Nodes (8): Farm Context Selector, Financial Access Permission Dimension, User Role Records Table, Role-Based Data Scoping (Farm/House/Flock), Global Sidebar Navigation (Settings Active), Users/Roles/Assignments/Permissions Tab Bar, Top Bar (Farm Selector, Alerts Badge, User Menu), Users & Roles Settings Screen Wireframe
 
 ### Community 207 - "FarmBannerTests"
-Cohesion: 0.10
-Nodes (11): How it is enforced, Keep farm configuration and identity Owner-only (#729), The rule, What happened, What this does not cover, Why not keep the `AdminOnly` policy, AccountSlugRaceTests, FarmBannerTests (+3 more)
+Cohesion: 0.14
+Nodes (5): AccountSlugRaceTests, FarmBannerTests, AccountDto, BannerDto, ProblemDto
 
 ### Community 210 - "Durable Job Model"
-Cohesion: 0.11
-Nodes (17): DurableJob, Attempts, CompletedAt, Id, JobType, LastError, PayloadJson, RunAfter (+9 more)
+Cohesion: 0.12
+Nodes (16): DurableJob, Attempts, CompletedAt, Id, JobType, LastError, PayloadJson, RunAfter (+8 more)
 
 ### Community 211 - "IAuditWriter"
-Cohesion: 0.02
-Nodes (172): Daily entry, Sale, The egg loop, Amendment, 2026-10-06: no type claims (#1087), Reach a contracted peer module only through its contract or seam (#1023), The rule, What happened, What this does NOT cover (+164 more)
+Cohesion: 0.01
+Nodes (211): Daily entry, Sale, The egg loop, How it is enforced, What happened, What this does NOT cover, How it is enforced, What this does NOT cover (+203 more)
 
-### Community 212 - "Lock File Noise Finding"
-Cohesion: 0.47
-Nodes (6): Dependency Submission Workflow, NuGet Lock Files Convention, Project reference chain Domain<-Application<-Infrastructure<-Api<-tests, Lock File Noise Finding, net10.0 Dependency Group (Api lock), net10.0 Dependency Group (Api.IntegrationTests lock)
+### Community 212 - "Dependabot lockfix workflow (workflow_run auto-heal)"
+Cohesion: 0.21
+Nodes (12): Dependabot lockfix workflow (workflow_run auto-heal), CI Security Gates (#146), Dependabot Configuration, Dependabot Lock-File Healing Workflow, Dependency Submission Workflow, NuGet Lock Files Convention, Dependabot lockfix implementation plan (#203), Project reference chain Domain<-Application<-Infrastructure<-Api<-tests (+4 more)
 
 ### Community 213 - "SensitiveDataRedactionEnricher"
 Cohesion: 0.09
@@ -1997,14 +2023,14 @@ Cohesion: 0.48
 Nodes (7): Additive Application Panel, Hydration KPIs Panel, Recent Additives Panel, App Sidebar Navigation, Water & Additives Wireframe, Water Trend Chart, Water Usage Panel
 
 ### Community 218 - "DurableJobWorker"
-Cohesion: 0.08
-Nodes (28): Exactly one serving API instance (#271, #338), The four blockers, all of which must close before scaling, The rule, What an operator would actually see, What does NOT license scaling, What is exposed today, The rule, Confirmed by review, and NOT a defect (+20 more)
+Cohesion: 0.05
+Nodes (32): Migrate command + prod migration split (#263), The rule, Lane A — `DurableJobWorkerLeaderGateTests` (Leader_Polls :77, Follower_NeverPolls :67), 1. Storage, Rollback fails open unless it is done deliberately, DatabaseReadyHealthCheck, DurableJobWorkerHealthCheck, CluckworkHealthServiceCollectionExtensions (+24 more)
 
 ### Community 219 - "Guid"
 Cohesion: 0.01
-Nodes (130): 17. An Owner resets another user's two-factor as its own step-up action, The rule, What both issues were actually asking, Exact Resolution, EggLotRow, StockTools, UserResponse, CustomerResponse (+122 more)
+Nodes (190): 17. An Owner resets another user's two-factor as its own step-up action, How it is enforced, What both issues were actually asking, Task 2: 8 query filters on `AppDbContext`, Task 3: Extend the API contract and align Daily Entry and adjustment UI, Data model, Exact Resolution, SubmittedDailyEntry (+182 more)
 
-### Community 220 - "steps"
+### Community 220 - "docs-impact.yml"
 Cohesion: 0.08
 Nodes (25): concurrency, cancel-in-progress, group, name, runs-on, steps, timeout-minutes, BASE_SHA (+17 more)
 
@@ -2017,28 +2043,28 @@ Cohesion: 0.08
 Nodes (24): jobs, submit, name, on, push, schedule, workflow_dispatch, permissions (+16 more)
 
 ### Community 223 - "Verification Feature Map"
+Cohesion: 0.05
+Nodes (30): Audit, Driving it with Playwright, How to get to it (user POV), Sub-features, Daily entry, Driving it with Playwright, Gotchas, How to get to it (user POV) (+22 more)
+
+### Community 224 - "ImageKind"
+Cohesion: 0.40
+Nodes (4): ImageKind, Jpeg, Png, Webp
+
+### Community 225 - "Runbook: the OAuth authorization server for connected apps (#788)"
+Cohesion: 0.17
+Nodes (12): 1. Set `OAuth:Issuer`, 2. Make `AllowedHosts` include the issuer's host, 3. Trust the proxy that terminates TLS, 4. Nothing else to provision, A. Configure the public address, B. Verify discovery, C. The farm switch and disconnecting apps, D. After the key ring is replaced or lost (+4 more)
+
+### Community 226 - "HashSet"
 Cohesion: 0.04
-Nodes (41): Audit, Driving it with Playwright, Gotchas, How to get to it (user POV), Sub-features, Daily entry, Driving it with Playwright, Gotchas (+33 more)
-
-### Community 224 - "SanitizedImage"
-Cohesion: 0.20
-Nodes (8): ImageKind, Jpeg, Png, Webp, SanitizedImage, ContentType, FileExtension, FarmLogoTests
-
-### Community 225 - "788-mcp-oauth/00-README.md"
-Cohesion: 0.06
-Nodes (29): How it is enforced, OAuth tokens run the session chain, on opted-in endpoints only (#796), What happened, What this does NOT cover, Amendment, 2026-10-18: exact reuse (#1326), Connected apps: listing, Disconnect, last used and audit (#799), How it is enforced, What happened (+21 more)
-
-### Community 226 - "Suspension Service Runbook"
-Cohesion: 0.14
-Nodes (9): 1. What actually shipped, versus what the issue says, 2a. RED — the service's behaviour, through the service, 2b. GREEN — the two inert constants first (so the service compiles against them), 2c. GREEN — the service, 2d. Register it, 2e. Build and run — DO NOT COMMIT until increment 5, INCREMENT 2 — the service, its audit row, and the two inert constants, AuditVocabularyCoverageTests (+1 more)
+Nodes (39): 1. What actually shipped, versus what the issue says, 2a. RED — the service's behaviour, through the service, 2b. GREEN — the two inert constants first (so the service compiles against them), 2c. GREEN — the service, 2d. Register it, 2e. Build and run — DO NOT COMMIT until increment 5, 4a. RED — pin the new action's label in every locale, 4b. GREEN — the three maps and three catalogs (+31 more)
 
 ### Community 227 - "OTLP Payload Decoding"
-Cohesion: 0.11
+Cohesion: 0.18
 Nodes (8): OtlpPayloadAssertions, DecodedMetric, DecodedMetricPayload, DecodedResourceMetrics, DecodedResourceSpans, DecodedScopeMetrics, DecodedSpan, DecodedTracePayload
 
-### Community 228 - "Account Rename Service Tests"
-Cohesion: 0.28
-Nodes (5): MUTATION CHECKS — prove the guards bite, Report back — every value here is produced by a step above, Stop-and-report limit, AccountRenameServiceTests, RenameOutcome
+### Community 228 - "release-line.mjs"
+Cohesion: 0.19
+Nodes (22): ALLOWED_EVENTS, candidateRunIds(), checkProposal(), checkRunValidated(), cosignPublicKeyPath(), flattenArtifactPages(), forceAdvice(), formatRejections() (+14 more)
 
 ### Community 229 - "FIFO Egg Allocation Rules"
 Cohesion: 0.33
@@ -2052,17 +2078,21 @@ Nodes (6): Egg Lots, Future Meat Module, Harvest Record, Meat Lot, Product-Gener
 Cohesion: 0.08
 Nodes (23): name, runs-on, steps, timeout-minutes, jobs, audit, name, on (+15 more)
 
-### Community 232 - "3. Decisions, and the facts behind them"
-Cohesion: 0.09
-Nodes (20): Copy terms, Step-up uses the password and a code, Two-factor authentication screens: selected directions, 1. What the issues claim, and what the code says. The fact base, 3. Decisions, and the facts behind them, 4. Guards. Walk everything, exclude deliberately, 5. Callers (#394), 6. Documentation (+12 more)
+### Community 232 - "ExpandedLayRate.test.tsx"
+Cohesion: 0.03
+Nodes (87): Copy terms, Passkeys (#1283), Step-up uses the password and a code, Two-factor authentication screens: selected directions, 1. What the issues claim, and what the code says. The fact base, 2.2 `styles.css` rule families, 2.3 The ten bare element selectors, at six sites, 2.4 Every drop shadow and every uppercase, today (+79 more)
+
+### Community 233 - "How it is enforced"
+Cohesion: 0.17
+Nodes (8): How it is enforced, ClearPasskeysCommandTests, Member, PasskeyOptionsRateLimitFactory, Sink, PasskeyOptionsRateLimitTests, SecondFactorRateLimitFactory, Sink
 
 ### Community 234 - "ImageSanitizer"
-Cohesion: 0.12
-Nodes (3): AppError, ImageAssetKind, ImageSanitizer
+Cohesion: 0.11
+Nodes (6): AppError, ImageAssetKind, ImageSanitizer, SanitizedImage, ContentType, FileExtension
 
 ### Community 235 - "LogEvent"
-Cohesion: 0.05
-Nodes (33): CluckworkTelemetryServiceCollectionExtensions, CollectingSink, Events, CollectingSink, Events, ForwardedHeadersIgnoredLoggingTests, Sink, Events (+25 more)
+Cohesion: 0.08
+Nodes (22): CluckworkTelemetryServiceCollectionExtensions, CollectingSink, Events, ConfirmCommands, Sequence, CollectingSink, Events, LogSink (+14 more)
 
 ### Community 236 - "Single-Container Deployment Topology"
 Cohesion: 0.40
@@ -2072,64 +2102,64 @@ Nodes (5): app service (API + SPA bundle), prod Postgres service, traefik revers
 Cohesion: 0.11
 Nodes (21): environment, healthcheck, image, ports, volumes, POSTGRES_DB, POSTGRES_PASSWORD, POSTGRES_USER (+13 more)
 
-### Community 239 - "Enforced rules and their records"
-Cohesion: 0.11
-Nodes (7): Enforced rules and their records, ConnectionTlsFloorWiringTests, ProductionInsecureDbFactory, HealthCheckCliCommandTests, TrustedProxyGuardTests, TrustedProxyOptOutFactory, AccessOwnershipClaimTests
+### Community 239 - "TypeShapeRatchetTests"
+Cohesion: 0.16
+Nodes (9): Amendment, 2026-11-29: a frozen contract grows beside itself, not in place, Amendment, 2026-12-04: split Egg Operations adapter contracts, Amendment · split adapter contracts (#1489), Reach a contracted module only through its contract (#849), The rule, Enforced rules and their records, AccessOwnershipClaimTests, TypeShapeRatchetTests (+1 more)
 
 ### Community 240 - "Decision Records Index"
-Cohesion: 0.07
-Nodes (5): Production Postgres TLS floor + libpq mapping (#261/#262), Base reference data via guarded raw-SQL migrations, not `HasData` (#283), A new Production boot guard must be taught to the sim harness (#370), Amendment, 2026-09-25: the harness is in CI, the k6 sibling is not (#956), Generated PostgreSQL schema documentation (#417)
+Cohesion: 0.06
+Nodes (13): Production Postgres TLS floor + libpq mapping (#261/#262), Base reference data via guarded raw-SQL migrations, not `HasData` (#283), A new Production boot guard must be taught to the sim harness (#370), Amendment, 2026-09-25: the harness is in CI, the k6 sibling is not (#956), MCP authentication — OAuth 2.1 via OpenIddict (#788), Slices, Why this is not in `docs/decisions/`, Audit Log (#93) (+5 more)
 
 ### Community 241 - "EggGradeFloorRaceTests.Two_floor_updates_off_one_version_leave_exactly_one_winner"
-Cohesion: 0.22
-Nodes (5): EggGradeFloorRaceFactory, Rendezvous, EggGradeFloorRaceTests, GradeDto, IdDto
+Cohesion: 0.20
+Nodes (6): EggGradeFloorRaceFactory, Rendezvous, EggGradeFloorRaceTests, GradeDto, IdDto, GradeReadRendezvousInterceptor
 
-### Community 242 - "FailOnceStream"
-Cohesion: 0.11
-Nodes (10): What changed for HTTP, IdempotencyResponseWriteFailureTests, FailFirstWrite, FailOnceStream, CanRead, CanSeek, CanWrite, Length (+2 more)
+### Community 242 - "Action"
+Cohesion: 0.06
+Nodes (18): GSS/Kerberos negotiation off by default (#332), What changed for HTTP, DefaultResponseCaching, PostgresConnectionString, ClaimsProbe, IdempotencyResponseWriteFailureTests, FailFirstWrite, FailOnceStream (+10 more)
 
 ### Community 243 - "Capacity Findings Template"
 Cohesion: 0.10
 Nodes (20): 1. Header, #243 Release-Rehearsal Sim Harness — Capacity Baseline Findings, 2.1 Capacity-phase latency shape (`phase:capacity` only; warmup discarded), 2.2 By persona (relative comparison, not absolute), 2.3 By flow (relative comparison, not absolute), 2.4 Request-rate mix, 2.5 Correctness signals (status codes / checks / unexpected_status), 2.6 Resource utilization trend (`docker stats`, app/db/otel-collector) (+12 more)
 
 ### Community 244 - "Runbook — #508: order same-instant audit events by a durable monotonic key, not a random Guid"
-Cohesion: 0.07
-Nodes (26): 4. The sales-confirmation `ActAs` is covered by no test (codex, P2), 5. "The partial-rerun test cannot observe the bug it names" (pi, claimed SEVERE), 6. "The test's day index disagrees with the seeder's, and depends on the parity of `HistoryDays`" (pi, claimed HIGH), Confirmed, NOT fixed — recorded instead, Mid-point review — slices 1-3 (2026-08-12), One thing the panel could not have found, Out of scope — pre-existing, not introduced here, Refuted (+18 more)
+Cohesion: 0.17
+Nodes (11): Documentation surfaces, Driver-observed expectations, FINAL VERIFICATION — run every gate unfiltered, in this order, FINISH — push + PR, Gate commands, INCREMENT 2 — generated schema docs, INCREMENT 3 — commit the planning documents, Rules (+3 more)
 
 ### Community 245 - "AppHostModelTests"
-Cohesion: 0.06
-Nodes (13): Cluckwork.AppHost.Tests, AppHost host endpoints, Aspire local development, Compose fallback, Drill, Host ports, Persistence and reset, Prerequisites (+5 more)
+Cohesion: 0.18
+Nodes (3): AppHostModelTests, EndpointExpectation, WaitExpectation
 
-### Community 246 - "Customer Command Validators"
-Cohesion: 0.19
-Nodes (5): CreateCustomerCommand, UpdateCustomerCommand, CreateCustomerValidator, UpdateCustomerValidator, CustomerValidatorParityTests
+### Community 246 - "PemKey.Normalize"
+Cohesion: 0.12
+Nodes (6): InternalJwt, PemKey, ChallengeClaims, SecondFactorChallenge, GrantClaims, Sha256
 
 ### Community 247 - "image"
 Cohesion: 0.10
 Nodes (21): if, name, needs, runs-on, strategy, timeout-minutes, arch, cache_prefix (+13 more)
 
 ### Community 248 - "EggGradeLowStockFloorTests"
-Cohesion: 0.09
-Nodes (8): EggGradeLowStockFloorTests, GradeDto, IdDto, StockRow, FarmLocalBoundarySweepTests, IdDto, FarmLocalRestrictionTests, StockRow
+Cohesion: 0.24
+Nodes (4): EggGradeLowStockFloorTests, GradeDto, IdDto, StockRow
 
 ### Community 249 - "Date Range Filter Plan"
-Cohesion: 0.09
-Nodes (23): 666 / 667 — date-range filters on Audit and Expenses, An inverted range (`from` later than `to`) is allowed through, Behaviour, Coverage ratchet, Decisions taken (owner, 2026-09-03), Documentation (mandatory, same PR), `expenses.monthTotalLabel` — the key is renamed, not just reworded, `ExpensesPage.test.tsx` drives the month picker by label, at seven call sites (+15 more)
+Cohesion: 0.08
+Nodes (25): 666 / 667 — date-range filters on Audit and Expenses, An inverted range (`from` later than `to`) is allowed through, Behaviour, Coverage ratchet, Decisions taken (owner, 2026-09-03), Documentation (mandatory, same PR), `expenses.monthTotalLabel` — the key is renamed, not just reworded, `ExpensesPage.test.tsx` drives the month picker by label, at seven call sites (+17 more)
 
 ### Community 250 - "with"
-Cohesion: 0.10
-Nodes (21): with, allow-ghsas, cache, cache-dependency-path, compression-level, dotnet-version, fail-on-severity, fetch-depth (+13 more)
+Cohesion: 0.12
+Nodes (33): steps, steps, steps, steps, steps, steps, steps, id (+25 more)
 
-### Community 251 - "RedisFixture"
-Cohesion: 0.09
-Nodes (13): How this list was derived, because it was twice derived wrongly, ReportConcurrencyCapRegistration, RedisClaimOnceStore, RedisLease, RedisCapabilityIsolationTests, RedisClaimOnceContractTests, RedisFixture, ConnectionString (+5 more)
+### Community 251 - "RedisLease"
+Cohesion: 0.16
+Nodes (7): How this list was derived, because it was twice derived wrongly, ReportConcurrencyCapRegistration, RedisClaimOnceStore, RedisLease, RedisCapabilityIsolationTests, RedisLeaseContractTests, RedisReportConcurrencyCapContractTests
 
 ### Community 252 - "WaterPage.tsx"
 Cohesion: 0.02
-Nodes (180): Flow, Implementation for User Story 1, Phase 1: Setup (Shared Baseline), adjustDailyEntry(), getDailyEntry(), GradeLine, listDailyEntries(), recordDailyEntry() (+172 more)
+Nodes (151): i18next, Implementation for User Story 1, Phase 1: Setup (Shared Baseline), listDailyEntries(), recordDailyEntry(), submitDailyEntry(), createFlock(), Flock (+143 more)
 
 ### Community 253 - "TwoFactorPrimitivesTests"
-Cohesion: 0.24
+Cohesion: 0.26
 Nodes (3): OtpauthUri, TwoFactorPrimitivesTests, ParsedUri
 
 ### Community 254 - "Account Suspension"
@@ -2137,52 +2167,52 @@ Cohesion: 0.13
 Nodes (10): How it is enforced, Suspension is immediate for use, not for issuance — the check-then-mint window stays open (#579), The rule, What happened, What this does NOT cover, Why not the obvious alternative, AccountSuspensionService, AccountSuspensionTests (+2 more)
 
 ### Community 255 - "Regex"
-Cohesion: 0.04
-Nodes (47): How it is enforced, Skip the web and image jobs on documentation-only pull requests (#782), The rule, What happened, What this does NOT cover, Why not the obvious alternative, The lock order, 1b. GREEN — the model walk (PROTECTED) (+39 more)
+Cohesion: 0.06
+Nodes (18): The lock order, 4a. The decision record, §5, 4b. The decision record, "How this record is enforced", 4c. The tsv rationale, 4d. Build, the narrowed runs, commit, push, INCREMENT 4 — the record (F-3-r2, F-4-r2) and the rationale (F-5-r2), Report back, Rules (unchanged) (+10 more)
 
-### Community 256 - "UpdateCustomerHandler.HandleAsync"
-Cohesion: 0.35
-Nodes (7): UpdateCustomerHandler, UpdateCustomerHandlerTests, FakeAuditWriter, Calls, FakeCustomerRepository, FakeUnitOfWork, SaveChangesCallCount
+### Community 256 - "SalesOrder.UpdateItem"
+Cohesion: 0.12
+Nodes (18): 5. Ownership map (epic #719), 6. Conflict table, #722 — Price change in the sales-line audit payload · design, 7. What this design hedges about, and the predictions to test, 8. What remains unowned, and what it costs later, Close, Increment 1 — the Update path, Increment 2 — the Add path (PROTECTED) (+10 more)
 
-### Community 257 - "A write-contract change must update its non-CI callers (#394)"
-Cohesion: 0.31
-Nodes (9): A write-contract change must update its non-CI callers (#394), Amendment, 2026-09-11: the Playwright half stopped being true, authHeaders(), getMe(), safeJson(), authedGetExpect403(), authedPost(), dailyEntryScreen() (+1 more)
+### Community 257 - "bundles.js"
+Cohesion: 0.19
+Nodes (23): A write-contract change must update its non-CI callers (#394), Amendment, 2026-09-11: the Playwright half stopped being true, Known gap: the `staticAssets` flow 404s, authHeaders(), auditBundle(), authedGet(), authedGetExpect403(), authedPost() (+15 more)
 
 ### Community 259 - "IAccessLookup"
-Cohesion: 0.14
-Nodes (6): IAccessLookup, AccessLookupTests, FlockRow, SeededFarm, AccessSeedLookupTests, PrefixedEmailNormalizer
+Cohesion: 0.26
+Nodes (4): IAccessLookup, AccessLookupTests, FlockRow, SeededFarm
 
 ### Community 260 - "DistributedIpFixedWindowRateLimiter"
-Cohesion: 0.20
-Nodes (5): DistributedIpFixedWindowRateLimiter, DistributedLease, IsAcquired, MetadataNames, IdleDuration
+Cohesion: 0.12
+Nodes (10): DistributedIpFixedWindowRateLimiter, DistributedLease, IsAcquired, MetadataNames, IdleDuration, DistributedIpFixedWindowRateLimiterTests, FakeCounter, AsyncCalls (+2 more)
 
 ### Community 261 - "system_text_regularexpressions"
 Cohesion: 0.13
-Nodes (4): Cluckwork.Application.Tests.Documentation, SecurityDevelopmentFactory, SecurityHeadersDevelopmentTests, EnvironmentMutatingCollection
+Nodes (10): Cluckwork.Api.Modules.EggOperations, Cluckwork.Application.Modules.Access.Users.SetLanguage, Cluckwork.Api.Modules.GeneralInventory, Cluckwork.Api.Hosting.Modules, Cluckwork.Api.Modules.Commerce, Cluckwork.Api.Modules.Farm, Cluckwork.Application.Tests.Documentation, Cluckwork.Api.Modules.Finance (+2 more)
 
 ### Community 263 - "CredentialEpochRaceTests"
-Cohesion: 0.13
-Nodes (10): CredentialEpochRaceFactory, Barrier, BeforeCommand, CredentialResetBarrier, Hasher, CredentialEpochRaceTests, CredentialResetBarrierInterceptor, BeforeCommandHook (+2 more)
+Cohesion: 0.07
+Nodes (15): P4: CPU versus database wait, TemporaryPassword, CredentialEpochRaceFactory, Barrier, BeforeCommand, CredentialResetBarrier, Hasher, CredentialEpochRaceTests (+7 more)
 
-### Community 264 - "Disable a user, and change a user's email address"
-Cohesion: 0.09
-Nodes (22): Decisions, Delivery, Disable a user, and change a user's email address, Disable is one flag serving both offboarding and suspension, Problem, `recover-admin` re-enables, and gains a lookup that does not need the email, Revoking refresh tokens is not enough on its own, Scope (+14 more)
+### Community 264 - "FirstRunAdminService"
+Cohesion: 0.04
+Nodes (44): 7. The code step comes before MustChangePassword, 19. Forced password change, events and audit, First-run admin provisioning: the `bootstrap-admin` verb (#283), The verb's own audit row names a system actor (#500), The mechanism's first consumer: #510, S1: advisory-lock gate, 3. API surface, 4. Enforcement (+36 more)
 
 ### Community 265 - "public.OpenIddictApplications"
 Cohesion: 0.11
 Nodes (16): Columns, Constraints, Indexes, public.OpenIddictApplications, Relations, Triggers, Columns, Constraints (+8 more)
 
-### Community 266 - "UsersPage.resetTwoFactor.test.tsx"
-Cohesion: 0.14
-Nodes (14): ADMIN, dialog(), ENROLLED, inspector(), mockListUsers, mockReset, mockStepUp, openAndSubmit() (+6 more)
+### Community 266 - "InventoryTests"
+Cohesion: 0.20
+Nodes (5): InventoryTests, Created, ItemDto, LotDto, MovementDto
 
 ### Community 268 - "Cluckwork.Infrastructure.csproj"
-Cohesion: 0.12
-Nodes (16): Microsoft.AspNetCore.DataProtection.EntityFrameworkCore, Microsoft.AspNetCore.Identity.EntityFrameworkCore, Microsoft.EntityFrameworkCore, Npgsql.EntityFrameworkCore.PostgreSQL, OpenIddict.EntityFrameworkCore, OpenIddict.Server.AspNetCore, OpenIddict.Server.DataProtection, OpenIddict.Validation.AspNetCore (+8 more)
-
-### Community 270 - "Func"
 Cohesion: 0.11
-Nodes (8): Armed, RecordingLogger, Entries, ReportsConcurrencyLimitFactory, ReportsConcurrencyLimitTests, ActorExpectation, ThrowingLogger, Calls
+Nodes (17): Microsoft.AspNetCore.DataProtection.EntityFrameworkCore, Microsoft.AspNetCore.Identity.EntityFrameworkCore, Microsoft.Bcl.Cryptography, Microsoft.EntityFrameworkCore, Npgsql.EntityFrameworkCore.PostgreSQL, OpenIddict.EntityFrameworkCore, OpenIddict.Server.AspNetCore, OpenIddict.Server.DataProtection (+9 more)
+
+### Community 270 - "Exception"
+Cohesion: 0.12
+Nodes (8): BootstrapBackendLossFailsClosedTests, RecordingGraceStart, Calls, Throw, RecordingLogger, Entries, RecordingLogger, Entries
 
 ### Community 271 - "Runbook — #357: let Owners change a user's login email"
 Cohesion: 0.13
@@ -2190,82 +2220,78 @@ Nodes (14): Closed file scope, Documentation/runtime surfaces, Full foreground g
 
 ### Community 272 - "jobs"
 Cohesion: 0.13
-Nodes (14): name, runs-on, timeout-minutes, name, runs-on, timeout-minutes, if, name (+6 more)
+Nodes (15): name, runs-on, timeout-minutes, if, name, runs-on, if, name (+7 more)
 
 ### Community 273 - "publish"
-Cohesion: 0.13
-Nodes (15): publish, digest, image, permissions, attestations, contents, id-token, packages (+7 more)
+Cohesion: 0.09
+Nodes (22): if, name, permissions, runs-on, timeout-minutes, deployment, name, aspire-fingerprint (+14 more)
 
-### Community 274 - "InProcessLease"
+### Community 274 - "FakeTimeProvider"
 Cohesion: 0.07
-Nodes (18): DistributedReportConcurrencyLimiter, SlotGrant, RenewOutcome, Faulted, Lost, Renewed, ReportConcurrencyPermit, ILease (+10 more)
+Nodes (20): DistributedReportConcurrencyLimiter, SlotGrant, ILease, InProcessLease, Entry, ReportConcurrencyCapContractTests, DisposedLease, RecordingLogger (+12 more)
 
-### Community 275 - "ReadsRequestBodyAttribute"
-Cohesion: 0.17
-Nodes (5): An existing guard that starts applying on day one, 4. No bounded-result contract, and two mechanisms were conflated (major), ReadsRequestBodyAttribute, MaxRequestBodyBytesMetadata, IgnoresAmbientPrincipalAttribute
+### Community 275 - "OAuthScopeRequirement"
+Cohesion: 0.08
+Nodes (11): 4. The code step re-checks the farm, the user, the epoch and lockout under the user-row lock, How it is enforced, The MCP endpoint: OAuth only, bound to /mcp, stateless (#806), The rule, What happened, What this does NOT cover, AmbientPrincipalMiddleware, IgnoresAmbientPrincipalAttribute (+3 more)
 
 ### Community 276 - "ValueTask"
 Cohesion: 0.05
-Nodes (32): AsyncDisposableAction, BootstrapLockContinuityInterceptor, CreateAttempts, KilledPid, LockHeldByCreateBackend, ProofQueries, StateAtCreateTransactionStart, UserTableCommandsAfterFault (+24 more)
-
-### Community 277 - "Production Log Format"
-Cohesion: 0.12
-Nodes (3): Production logs: compact JSON on stdout; base layer argument-free (#404), CredentialEpochMiddlewareOrderTests, ProductionLogFormatTests
+Nodes (26): BootstrapLockContinuityInterceptor, CreateAttempts, KilledPid, LockHeldByCreateBackend, ProofQueries, StateAtCreateTransactionStart, UserTableCommandsAfterFault, ChangeUserEmailFinalSaveInterceptor (+18 more)
 
 ### Community 278 - "Cluckwork.Infrastructure.Persistence"
 Cohesion: 0.02
-Nodes (37): Cluckwork.Application.Modules.Access.Users.DisableUser, Cluckwork.Application.Modules.Access.Users.ChangeOwnPassword, Cluckwork.Application.Modules.Access.Users.AssignFlock, Cluckwork.Infrastructure.Persistence, Cluckwork.Application.Modules.Access.Users.SetUserPassword, Cluckwork.Infrastructure.Modules.Access.OAuth, Cluckwork.Domain.Modules.Farm.Contracts, Cluckwork.Application.Modules.Access.Users.SetLanguage (+29 more)
+Nodes (36): Cluckwork.Application.Modules.Access.Users.ChangeOwnPassword, Cluckwork.Application.Modules.Access.Users.AssignFlock, Cluckwork.Api.Modules.Farm.Accounts, Cluckwork.Infrastructure.Persistence, Cluckwork.Application.Modules.Access.Users.SetUserPassword, Cluckwork.Infrastructure.Modules.Access.OAuth, Cluckwork.Domain.Modules.Farm.Contracts, Cluckwork.Api.Configuration (+28 more)
 
 ### Community 279 - "with"
 Cohesion: 0.13
 Nodes (15): with, client-id, config-file, manifest-file, permission-contents, permission-issues, permission-pull-requests, persist-credentials (+7 more)
 
+### Community 280 - "TheoryData"
+Cohesion: 0.11
+Nodes (11): FactorGrantRefusalTests, Grant, AnotherUser, Malformed, Missing, Spent, Route, RegisterPasskey (+3 more)
+
 ### Community 281 - "TimeSpan"
+Cohesion: 0.10
+Nodes (8): FixedWindowResult, RedisFixedWindowCounter, RecordingCounter, Keys, RefusingCounter, Keys, SpentFailureBudgetCounter, RedisFixedWindowCounterContractTests
+
+### Community 282 - "ci-scripts-tests.yml"
+Cohesion: 0.11
+Nodes (18): jobs, scripts-tests, name, on, pull_request, push, permissions, contents (+10 more)
+
+### Community 284 - "DataProtectionKeyRewrapTests.Every_stored_key_is_rewrapped_to_the_current_certificate_and_stays_readable"
 Cohesion: 0.14
-Nodes (4): FixedWindowResult, RecordingCounter, Keys, SpentFailureBudgetCounter
-
-### Community 282 - "ProductUnit"
-Cohesion: 0.13
-Nodes (13): CreateProductValidator, ProductUnit, Bird, Carton, Case, Dozen, Egg, Flat (+5 more)
-
-### Community 283 - "name"
-Cohesion: 0.36
-Nodes (14): steps, steps, steps, steps, steps, steps, steps, id (+6 more)
-
-### Community 284 - "Refresh Tokens Table Schema"
-Cohesion: 0.29
-Nodes (6): Columns, Constraints, Indexes, public.refresh_tokens, Relations, Viewpoints
+Nodes (3): MemoryRepository, Rows, Row
 
 ### Community 286 - "UI Tests TypeScript Config"
 Cohesion: 0.11
 Nodes (18): compilerOptions, esModuleInterop, exactOptionalPropertyTypes, isolatedModules, lib, module, moduleResolution, noEmit (+10 more)
 
 ### Community 287 - "ProcessRoleGuardTests"
-Cohesion: 0.08
-Nodes (8): ServingSubprocess, BaseUrl, ChildExitedBeforeReadyException, LostItsPort, MultiInstanceRateLimitTests, ProcessRoleGuardTests, CoveredGuardTokens, ServingGuard
+Cohesion: 0.10
+Nodes (7): ServingSubprocess, BaseUrl, ChildExitedBeforeReadyException, LostItsPort, ProcessRoleGuardTests, CoveredGuardTokens, ServingGuard
 
 ### Community 288 - "Release Rehearsal Sim Harness"
-Cohesion: 0.12
-Nodes (17): #243 Release-Rehearsal Sim Harness, Baseline orchestrator (`run-baseline.sh`, #243 Task 9), Files, KEEPING THIS HARNESS ALIVE (read before changing a boot guard) — #370, Local OTLP metrics sink, `monitor/docker-stats-sampler.sh`, `monitor/pg-snapshot.sh`, Monitoring (#243 Task 8) (+9 more)
+Cohesion: 0.10
+Nodes (20): #243 Release-Rehearsal Sim Harness, Baseline orchestrator (`run-baseline.sh`, #243 Task 9), Files, KEEPING THIS HARNESS ALIVE (read before changing a boot guard) — #370, Local OTLP metrics sink, `monitor/docker-stats-sampler.sh`, `monitor/pg-snapshot.sh`, Monitoring (#243 Task 8) (+12 more)
 
 ### Community 289 - "PostgresLeaderLease"
-Cohesion: 0.14
-Nodes (9): S1: advisory-lock gate, LeaseStatus, Faulted, Follower, Leader, PostgresLeaderLease, BackendProcessId, HappyPathStillReleasesTheLockTests (+1 more)
+Cohesion: 0.23
+Nodes (3): PostgresLeaderLease, BackendProcessId, PostgresLeaderLeaseTests
 
-### Community 290 - "Actor"
-Cohesion: 0.22
-Nodes (6): EggGradeFloorPolicy, LowStockFloorTests, Actor, ConnectedApp, Email, UserId
+### Community 290 - "StockByGrade"
+Cohesion: 0.08
+Nodes (20): CreateEggGradeCommand, StockByGrade, BelowFloor, UpdateEggGradeCommand, CreateEggGradeValidator, UpdateEggGradeValidator, DailyEntryKind, Cracked (+12 more)
 
-### Community 291 - "InventoryCategory"
-Cohesion: 0.14
-Nodes (12): CreateInventoryItemValidator, InventoryCategory, Additive, Bedding, EquipmentPart, Feed, Medication, Other (+4 more)
+### Community 291 - "dependabot-lockfix.yml"
+Cohesion: 0.12
+Nodes (16): if, name, permissions, runs-on, concurrency, cancel-in-progress, group, jobs (+8 more)
 
 ### Community 292 - "AspNetRoles Table Schema"
 Cohesion: 0.33
 Nodes (6): Columns, Constraints, Indexes, public.AspNetRoles, Relations, Viewpoints
 
-### Community 293 - "Fixture"
-Cohesion: 0.40
+### Community 293 - "IClaimOnceStore.TryClaim"
+Cohesion: 0.29
 Nodes (4): ClaimOnceContractTests, Fixture, Clock, Store
 
 ### Community 294 - "Maskable App Icon Branding"
@@ -2305,64 +2331,72 @@ Cohesion: 0.67
 Nodes (3): Cluckwork Egg Branding Motif, PWA Icon 512, PWA Manifest Icon Integration
 
 ### Community 305 - "HSTS Over TLS Tests"
-Cohesion: 0.12
-Nodes (7): HstsOverRealTlsTests, TlsKestrelFactory, HttpPort, HttpsPort, RawPathKestrelFactory, Port, SpaShellRawPathTests
+Cohesion: 0.23
+Nodes (4): HstsOverRealTlsTests, TlsKestrelFactory, HttpPort, HttpsPort
 
-### Community 310 - "IReadOnlyDictionary"
-Cohesion: 0.03
-Nodes (45): The rule, 3. Invariants, D2 — root cause, Invariants, Why it is reachable rather than theoretical, 1a. RED — add the two failing tests, Caller ledger, CommerceTools (+37 more)
+### Community 310 - "Customer"
+Cohesion: 0.04
+Nodes (37): The rule, 1. Where else does this pattern occur?, ProductResponse, ProductDetails, CustomerDetails, SalesOrderDetails, SalesOrderItemDetails, SalesOrderListItem (+29 more)
 
 ### Community 311 - "CI Security Gate Decisions"
-Cohesion: 0.05
-Nodes (42): How it is enforced, Require seven CI checks on `main`, tested against the latest `main` (#1182), The rule, What happened, What this does NOT cover, Why not the obvious alternative, CI security gates, lock-file healing, Dependabot, action pinning (#146), Dependabot NuGet PRs: automatic lock-file healing (+34 more)
+Cohesion: 0.07
+Nodes (29): How it is enforced, Require seven CI checks on `main`, tested against the latest `main` (#1182), The rule, What happened, What this does NOT cover, Why not the obvious alternative, Amendment, 2026-12-07: CodeQL removed, CI security gates, lock-file healing, Dependabot, action pinning (#146) (+21 more)
 
 ### Community 313 - "AspNetUsers Table Schema"
 Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.AspNetUsers, Relations, Triggers, Viewpoints
 
 ### Community 319 - "User Display Name Tests"
-Cohesion: 0.26
+Cohesion: 0.27
 Nodes (3): UserNameTests, StepUpDto, UserRow
 
 ### Community 320 - "Sales Order Ceiling Tests"
-Cohesion: 0.15
-Nodes (9): DiscountCeiling, BasisPoints, Percent, CeilingBreach, LineCeilingStatus, Exceeds, Unmeasurable, Within (+1 more)
+Cohesion: 0.13
+Nodes (10): DiscountCeiling, BasisPoints, Percent, CeilingBreach, LineCeilingStatus, Exceeds, Unmeasurable, Within (+2 more)
 
 ### Community 321 - "k6 Capacity Baseline Script"
 Cohesion: 0.10
 Nodes (19): ALL_USERS, CAPACITY_DURATION_SECONDS, CAPACITY_LOGIN_JITTER_SECONDS, CAPACITY_VUS, capacityUserOwner, countOf(), extractTrend(), FLOW_ORDER (+11 more)
 
 ### Community 326 - "env"
-Cohesion: 0.15
-Nodes (13): DIGEST, GH_TOKEN, GHCR_TOKEN, IMAGE, INPUT_SHA, INPUT_TAG, PUSH_SHA, PUSH_TAG (+5 more)
+Cohesion: 0.13
+Nodes (15): DIGEST, GH_TOKEN, GHCR_TOKEN, IMAGE, INPUT_SHA, INPUT_TAG, PUSH_SHA, PUSH_TAG (+7 more)
 
 ### Community 328 - "Table Owner Test Fixtures"
 Cohesion: 0.09
 Nodes (19): Cluckwork.Application.Tests.Architecture.TableOwnerFixtures, Cluckwork.Application.Tests.Architecture.TableOwnerFixtures.Blue.Models, Cluckwork.Application.Tests.Architecture.TableOwnerFixtures.Blue, Child, Id, Name, ParentId, Other (+11 more)
 
+### Community 329 - "EggGradeManagementTests"
+Cohesion: 0.26
+Nodes (4): EggGradeManagementTests, FlockDto, GradeDto, IdDto
+
 ### Community 330 - "Module Seam Surface Scanner"
-Cohesion: 0.13
-Nodes (7): SeamSurfaceRealAssemblyTests, ApplicationAssembly, SeamSurfaceReport, SeamSurfaceScanner, ScanRules, IsContract, SeamSurfaceViolation
+Cohesion: 0.17
+Nodes (9): How it is enforced, ModuleContractRealAssemblyTests, SeamSurfaceRealAssemblyTests, ApplicationAssembly, SeamSurfaceReport, SeamSurfaceScanner, ScanRules, IsContract (+1 more)
 
 ### Community 331 - "BirdMovements Table Schema"
 Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.BirdMovements, Relations, Triggers, Viewpoints
 
 ### Community 332 - "EffectiveAccountRole"
-Cohesion: 0.13
-Nodes (14): Arena synthesis note — #770 MCP server design, Base: candidate 2 (fable), Dropouts, Grafted from candidate 1 (opus), Grafted from candidate 3 (sonnet), Rejected, EffectiveAccountRole, Denied (+6 more)
+Cohesion: 0.11
+Nodes (15): Arena synthesis note — #770 MCP server design, Base: candidate 2 (fable), Dropouts, Grafted from candidate 1 (opus), Grafted from candidate 3 (sonnet), Rejected, Verification performed by the orchestrator (primary sources, not candidate summaries), EffectiveAccountRole (+7 more)
 
 ### Community 333 - "Sales Order Settlement Scope"
-Cohesion: 0.19
-Nodes (6): Tools are domain questions, not route mirrors, SettlementScope, Hidden, UnpaidOnly, Visible, SalesOrderListQueryTests
+Cohesion: 0.20
+Nodes (5): SettlementScope, Hidden, UnpaidOnly, Visible, SalesOrderListQueryTests
 
 ### Community 334 - "Customers Table Schema"
 Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.Customers, Relations, Triggers, Viewpoints
 
-### Community 335 - "Design-Time Migration Connection"
-Cohesion: 0.07
-Nodes (7): Design-time migration connection, fail-closed (#318), The rule, The TLS floor applies here too, Why not a localhost default, GSS/Kerberos negotiation off by default (#332), PostgresConnectionString, PostgresConnectionStringTests
+### Community 335 - "Design-time migration connection, fail-closed (#318)"
+Cohesion: 0.50
+Nodes (4): Design-time migration connection, fail-closed (#318), The rule, The TLS floor applies here too, Why not a localhost default
+
+### Community 336 - "schema/README.md"
+Cohesion: 0.12
+Nodes (14): Columns, Constraints, Indexes, public.SalesOrderAllocations, Relations, Triggers, Viewpoints, Columns (+6 more)
 
 ### Community 337 - "DailyEntryGrades Table Schema"
 Cohesion: 0.29
@@ -2380,13 +2414,13 @@ Nodes (5): Columns, Constraints, Indexes, public.__EFMigrationsHistory, Relation
 Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.EggGrades, Relations, Triggers, Viewpoints
 
-### Community 342 - "AuthEndpoints"
+### Community 342 - "FlockManagementTests"
 Cohesion: 0.29
-Nodes (3): AuthEndpoints, EnrolmentStartResponse, RecoveryCodesResponse
+Nodes (3): FlockManagementTests, FlockDto, IdDto
 
-### Community 343 - "McpCallContext"
-Cohesion: 0.03
-Nodes (83): MCP writes share #307's idempotency unit, not the REST route (#809), The rule, What happened, What this does NOT cover, Why not the obvious alternative, Alternatives considered, Connecting, Discovery is role-filtered, not merely enforced (+75 more)
+### Community 343 - "IdempotencyMiddleware"
+Cohesion: 0.07
+Nodes (23): MCP writes share #307's idempotency unit, not the REST route (#809), The rule, What happened, What this does NOT cover, Why not the obvious alternative, Decisions still open, Decisions the owner made before this design, MCP server support — design record (#770) (+15 more)
 
 ### Community 345 - "FakeCoverageTrackers.cs"
 Cohesion: 0.17
@@ -2413,24 +2447,24 @@ Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.EggLots, Relations, Triggers, Viewpoints
 
 ### Community 351 - "#277 — session report"
-Cohesion: 0.17
-Nodes (11): #277 — session report, Deferred, with reasons, Findings filed rather than absorbed, Honest notes, If this is picked up again, Round 2 — ran, and it mattered, Round 3 — and a result of mine that had to be withdrawn, The blocker I caused, and its remediation (+3 more)
+Cohesion: 0.15
+Nodes (12): #277 — session report, Deferred, with reasons, Findings filed rather than absorbed, Honest notes, If this is picked up again, Round 2 — ran, and it mattered, Round 3 — and a result of mine that had to be withdrawn, Round 4 — and where the loop was stopped (+4 more)
 
 ### Community 352 - "Egg Unit Conversions Schema"
 Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.EggUnitConversions, Relations, Triggers, Viewpoints
 
 ### Community 353 - "ExportPage.test.tsx"
-Cohesion: 0.18
-Nodes (9): downloadExportCsv(), downloadFullBackup(), EXPORT_DATASETS, saveBlob(), errText(), ExportPage(), anchorClicks, mockBackup (+1 more)
+Cohesion: 0.16
+Nodes (11): downloadExportCsv(), downloadFullBackup(), EXPORT_DATASETS, download(), saveBlob(), errText(), ExportPage(), download() (+3 more)
 
 ### Community 354 - "public.ExpenseCategories"
 Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.ExpenseCategories, Relations, Triggers, Viewpoints
 
 ### Community 355 - "CluckworkEndpointGroups.MapCluckworkEndpointGroups"
-Cohesion: 0.11
-Nodes (6): Out of scope, CluckworkIdentityRegistration, FarmBannerUploadCapMetadata, FarmLogoUploadCapMetadata, ConfirmSaleRequest, AuditEndpoints
+Cohesion: 0.09
+Nodes (8): An existing guard that starts applying on day one, 4. No bounded-result contract, and two mechanisms were conflated (major), ReadsRequestBodyAttribute, CluckworkIdentityRegistration, MaxRequestBodyBytesMetadata, IdempotencyHashExcludeFieldsAttribute, Fields, StepUpPasskeyEndpoints
 
 ### Community 356 - "FeedUsages Table Schema"
 Cohesion: 0.29
@@ -2452,25 +2486,29 @@ Nodes (9): LoginRequest, LoginRequestValidator, LoginRequestValidatorTests, Hang
 Cohesion: 0.10
 Nodes (20): A. Minimal AppHost plus a small telemetry resolver — selected, Aspire AppHost design for issue #565, B. Generic configuration-overlay abstraction, C. ServiceDefaults/client-integration adoption, Configuration tests, Constraints and non-goals, Deliberate security clarification to the issue wording, Documentation (+12 more)
 
-### Community 362 - "Currency Catalog and Brands"
+### Community 361 - "TenantWriteGuardTests"
 Cohesion: 0.08
-Nodes (12): Accepted costs, Proof, The farm's connected-apps switch refuses; it never revokes (#1146), The rule, What happened, 4.2 `Account` — one nullable column, FarmBrands, All (+4 more)
+Nodes (10): 1. Topology: one shared database, row-level `AccountId`, MUTATION CHECKS — the two new tests bite (the proof that replaces a RED phase), TrackedEntrySnapshot, TenantWriteMismatchException, ActualAccountId, EntityType, ExpectedAccountId, AccessFixtureTests (+2 more)
+
+### Community 362 - "Account"
+Cohesion: 0.04
+Nodes (41): The rule, 3.2 `UpdateOrderItemHandler.cs:30`, 3.3 The enum is written as a NAME, not a number, 3. The design, 4.2 `Account` — one nullable column, 4.9 Settings write — the plain optimistic path, 9. What the design got wrong, found while implementing it, Account (+33 more)
 
 ### Community 363 - "Docker Stats Sampler"
 Cohesion: 0.83
 Nodes (3): compose(), docker-stats-sampler.sh script, usage()
 
 ### Community 364 - "Sim Stack Reset Script"
-Cohesion: 0.52
-Nodes (6): add_enrolled_owner(), compose(), read_env_value(), rotate_owner_password(), reset.sh script, verify_owner_farm()
+Cohesion: 0.50
+Nodes (7): add_enrolled_owner(), compose(), passkey_origin(), read_env_value(), rotate_owner_password(), reset.sh script, verify_owner_farm()
 
-### Community 366 - "Idempotency Record Purge Tests"
-Cohesion: 0.31
-Nodes (4): IdempotencyStatus, Completed, InProgress, IdempotencyRecordPurgeSweepTests
+### Community 365 - "k6-baseline.yml"
+Cohesion: 0.14
+Nodes (13): name, runs-on, timeout-minutes, env, K6_SHA256, K6_VERSION, jobs, baseline (+5 more)
 
-### Community 368 - "LoginCounterKeyProbeTests"
-Cohesion: 0.29
-Nodes (3): IsolatedLoginBucket, LoginCounterKeyProbeTests, BurstKeyPattern
+### Community 368 - "RedisFixture"
+Cohesion: 0.11
+Nodes (8): IsolatedLoginBucket, LoginCounterKeyProbeTests, BurstKeyPattern, RedisFixture, ConnectionString, Redis, SharedStateNamespaceWiringTests, NamespaceFactory
 
 ### Community 369 - "Payments Table Schema"
 Cohesion: 0.29
@@ -2480,33 +2518,37 @@ Nodes (7): Columns, Constraints, Indexes, public.Payments, Relations, Triggers, 
 Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.Products, Relations, Triggers, Viewpoints
 
-### Community 371 - "SalesOrderAllocations Table Schema"
-Cohesion: 0.29
-Nodes (7): Columns, Constraints, Indexes, public.SalesOrderAllocations, Relations, Triggers, Viewpoints
+### Community 371 - "WaterUsageTests"
+Cohesion: 0.25
+Nodes (4): WaterUsageTests, Created, Row, RowWithEntry
 
 ### Community 372 - "IFixedWindowCounter"
-Cohesion: 0.07
-Nodes (27): Accepted risks (declined on purpose), AGENTS.md: `src/`, Conventions (follow these), Data and correctness, Deploy invariant: exactly ONE serving API instance (#271), Operations and callers, IClaimOnceStore, IFixedWindowCounter (+19 more)
+Cohesion: 0.10
+Nodes (19): IClaimOnceStore, IFixedWindowCounter, InProcessFixedWindowCounter, ResilientClaimOnceStore, ResilientFixedWindowCounter, SharedStateRegistration, ResilientFallbackTests, AppliesThenTimesOutCounter (+11 more)
 
 ### Community 373 - "DistributedRateLimiterWiringTests"
-Cohesion: 0.18
-Nodes (10): Lane B — `MultiInstanceRateLimitTests` / `DistributedRateLimiterWiringTests` (expected 429, got 401), New finding: the login bucket key is shared across concurrently running test classes, The probe ran — and its first result was a bug in the probe, DistributedRateLimiterWiringFactory, Primary, Sink, ToggleablePrimary, IsDown (+2 more)
+Cohesion: 0.19
+Nodes (10): Lane B — `MultiInstanceRateLimitTests` / `DistributedRateLimiterWiringTests` (expected 429, got 401), The probe ran — and its first result was a bug in the probe, DistributedRateLimiterWiringCollection, DistributedRateLimiterWiringFactory, Primary, Sink, ToggleablePrimary, IsDown (+2 more)
+
+### Community 374 - "The nine items"
+Cohesion: 0.14
+Nodes (14): 11. The farm comes from the passkey (item 9), 1. What a passkey sign-in proves (item 1), 2. No `SignInManager`; `PasskeyHandler<TUser>` is called directly (item 2), 3. The ceremony state lives in Postgres and is consumed once (item 2), 4. Attestation "none"; no Fido2.NET (items 3 and 4), 5. The relying party ID is the address the user is on, from the allow-list (item 6), 6. Storage: Identity's version 3 table with the #1276 tenant guard (item 5), 8. A failed assertion is not charged; lockout still refuses (+6 more)
 
 ### Community 375 - "RetryBoundaryTests"
-Cohesion: 0.06
-Nodes (17): TransientCommitFaultInterceptor, Commits, TransientFault, ClaimCounter, Count, McpIdempotencyFaultFactory, Claims, CommitFault (+9 more)
+Cohesion: 0.07
+Nodes (16): EnrolledSessionCapTests, TransientCommitFaultInterceptor, Commits, TransientFault, McpIdempotencyFaultFactory, Claims, CommitFault, Thief (+8 more)
 
 ### Community 376 - "SalesOrderItems Table Schema"
 Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.SalesOrderItems, Relations, Triggers, Viewpoints
 
-### Community 377 - "MigrationBuilder"
-Cohesion: 0.04
-Nodes (20): What has to line up, AddDailyEntryStepperUnitPreferences, AddFarmBannerColumns, AddUserStepUpLogoutEpoch, AddAccountSlug, AccountScopedIdentityIndexes, AddAccountIdToUserRoles, AddAuditEventSequence (+12 more)
+### Community 377 - "microsoft_entityframeworkcore_migrations"
+Cohesion: 0.03
+Nodes (39): Cluckwork.Infrastructure.Providers, Cluckwork.Infrastructure.Persistence.Migrations, Cluckwork.Infrastructure.Providers.Postgres, Cluckwork.Infrastructure.Persistence.Interceptors, Task 1: Persist and expose the setting, What has to line up, CluckworkPersistenceServiceCollectionExtensions, AddDailyEntryStepperUnitPreferences (+31 more)
 
-### Community 378 - "SalesOrders Table Schema"
-Cohesion: 0.29
-Nodes (7): Columns, Constraints, Indexes, public.SalesOrders, Relations, Triggers, Viewpoints
+### Community 378 - "Let OAuth clients register themselves, and sweep dead OAuth rows (#797)"
+Cohesion: 0.12
+Nodes (15): A farm switch for app connections, Approval, and what "unapproved" means, DCR in today's clients, Let OAuth clients register themselves, and sweep dead OAuth rows (#797), Registration mechanisms, checked against the MCP specification, What happened, What the validator accepts, Why leaving registration open is safe (+7 more)
 
 ### Community 379 - "WaterUsages Table Schema"
 Cohesion: 0.29
@@ -2517,32 +2559,32 @@ Cohesion: 0.13
 Nodes (14): Final verification and handoff, Fixed contracts, Implementation plan — #606 step-up for durable flock scope, Increment 1 — fail-closed application and HTTP boundary, Increment 2 — explicit trusted simulation provisioning, Increment 4 — user-visible boundary and canonical documentation, Task 1.1: Add red integration guards for both mutation routes, Task 1.2: Put proof validation first in both application handlers (+6 more)
 
 ### Community 381 - "Farm Logo Upload Options"
-Cohesion: 0.20
+Cohesion: 0.23
 Nodes (7): FarmBannerOptions, MaxUploadBytes, FarmBannerOptionsValidator, FarmLogoOptions, MaxUploadBytes, FarmLogoOptionsValidator, FarmLogoOptionsTests
 
-### Community 382 - "Speckit Prerequisite Scripts"
-Cohesion: 0.13
-Nodes (29): check-prerequisites.sh script, check_dir(), check_file(), find_specify_root(), format_speckit_command(), get_current_branch(), get_feature_paths(), get_invoke_separator() (+21 more)
+### Community 382 - "SalesOrderAuditPayloadTests"
+Cohesion: 0.26
+Nodes (4): SalesOrderAuditPayloadTests, AddedItemDto, AuditRow, IdDto
 
 ### Community 383 - "Feature Task List"
 Cohesion: 0.09
 Nodes (22): Format: `[ID] [P?] [Story] Description`, Implementation for User Story 2, Implementation for User Story 4, Implementation for User Story 5, Implementation Strategy, Incremental Delivery, Notes, Parallel Examples (+14 more)
 
-### Community 384 - "styles.bare-elements.test.ts"
+### Community 384 - "passkey.py"
 Cohesion: 0.24
-Nodes (11): bareElementRules(), BareRule, chainReadings(), compoundGroups(), compoundReadings(), css, DELIBERATE, DEMOTED (+3 more)
+Nodes (5): attest(), _b64url(), _cbor(), _head(), code()
 
 ### Community 385 - "Sales Discount Reason Tests"
-Cohesion: 0.17
-Nodes (4): SalesDiscountReasonTests, AuditRow, IdDto, OrderItemDto
+Cohesion: 0.18
+Nodes (5): SalesDiscountReasonTests, AuditRow, IdDto, OrderDto, OrderItemDto
 
-### Community 386 - "Command Validators"
-Cohesion: 0.17
-Nodes (6): CreateSalesOrderValidator, RecordPaymentValidator, AdjustExpenseValidator, CreateExpenseValidator, UpdateFlockValidator, FarmLocalDateRuleTests
+### Community 386 - "Amendment, 2026-10-07: hotfix release lines and one digit per release"
+Cohesion: 0.13
+Nodes (15): Amendment, 2026-10-07: hotfix release lines and one digit per release, Amendment, 2026-10-08: the App secrets live in the `app-token` environment (#1131), Amendment, 2026-12-09: artifact-origin filtering and `--source-digest` (#1531), Amendment, 2026-12-09: cosign image signing in CI (#1562, slice 1), Amendment, 2026-12-11: cosign verification in promotion and attestation removal (#1562, slice 2), Considered and rejected, Known limit, pre-existing and not widened here, Releases and image publishing — internals (#351) (+7 more)
 
 ### Community 387 - "Insights Module Namespaces"
-Cohesion: 0.05
-Nodes (9): Cluckwork.Api.Modules.Insights.Audit, Cluckwork.Api.Modules.Insights.Reports, Cluckwork.Application.Modules.Insights.Export, Cluckwork.Api.Modules.Insights.Export, Cluckwork.Application.Modules.Insights.Reports, Cluckwork.Application.Modules.Insights.Contracts, Cluckwork.Application.Modules.Insights.Audit, ReportConcurrencyLimitFilter (+1 more)
+Cohesion: 0.06
+Nodes (11): Cluckwork.Api.Modules.Insights.Audit, Cluckwork.Api.Modules.Insights.Reports, Cluckwork.Application.Modules.Insights.Export, Cluckwork.Api.Modules.Insights.Export, Cluckwork.Application.Modules.Insights.Reports, Cluckwork.Infrastructure.Modules.Insights.Repositories, Cluckwork.Application.Modules.Insights.Contracts, Cluckwork.Api.Modules.Insights (+3 more)
 
 ### Community 388 - "Fix increment 2 — #562 / PR #671, round-2 findings (comments and one assertion message only)"
 Cohesion: 0.18
@@ -2550,127 +2592,139 @@ Nodes (10): 8a. `tests/Cluckwork.Api.IntegrationTests/AccountIdConcurrencyTokenM
 
 ### Community 389 - "plans/README.md"
 Cohesion: 0.03
-Nodes (54): Gate 3 review round 2 — findings and dispositions, Recorded as accepted limitations, not defects, The method defect — this one matters more than any single finding, Gates 1 and 2 — the documents approved unreviewed, Review of Gates 1, 2 and 4 — findings and dispositions, Facts that decay, Lessons — #585 + #587: farm-qualified credentials and revocable remembered farms, PART 1 — CAPTURE (+46 more)
+Nodes (60): Gate 3 review round 1 — findings and dispositions, Confirmed, nothing new, Gate 3 review round 2b — the two re-run reviewers, Facts that decay, Lessons — #585 + #587: farm-qualified credentials and revocable remembered farms, PART 1 — CAPTURE, #587 remembered-farm removal Implementation Plan, Global constraints (+52 more)
 
 ### Community 391 - "Flock"
 Cohesion: 0.04
-Nodes (42): How it is enforced, Name resolution, and the one behaviour change, Allow-list rows carry a token hash (#1072), Phase 2: Foundational (Blocking Prerequisites), VoidDailyEntryCommand, VoidDailyEntryResponse, FlockEligibility, Active (+34 more)
+Nodes (41): Name resolution, and the one behaviour change, Allow-list rows carry a token hash (#1072), Phase 2: Foundational (Blocking Prerequisites), FlockEligibility, Active, ActiveAndDepleted, All, FlockReference (+33 more)
 
 ### Community 392 - "SimulationDataSeeder.ComputeCountsAsync"
-Cohesion: 0.39
-Nodes (7): SimulationDailyEntryStates, SimulationExpectedCounts, SimulationFlockStates, SimulationInventoryMovementStates, SimulationLifecycleStates, SimulationManifestCounts, SimulationSalesOrderStates
+Cohesion: 0.31
+Nodes (8): SimulationDailyEntryStates, SimulationExpectedCounts, SimulationFlockStates, SimulationInventoryMovementStates, SimulationLifecycleStates, SimulationManifest, SimulationManifestCounts, SimulationSalesOrderStates
 
 ### Community 393 - "Procedure"
 Cohesion: 0.18
 Nodes (11): 1. Raise the setting, 2. After a rollback, raise it before you redeploy, 3. Lower it again, 4. Switch the requirement off, 5. Switch the requirement back on, Drill, How the grace period works, If it fails (+3 more)
 
 ### Community 394 - "GlobalUserLookupGuardTests"
-Cohesion: 0.22
-Nodes (3): GlobalUserLookupGuardTests, ScanResult, TwoFactorTokens
+Cohesion: 0.19
+Nodes (6): Evidence, What Cluckwork does today, What Identity 10.0.15 does, item by item, GlobalUserLookupGuardTests, ScanResult, TwoFactorTokens
 
-### Community 395 - "sha"
-Cohesion: 0.18
-Nodes (11): sha, on, pull_request, push, workflow_dispatch, branches, branches, description (+3 more)
+### Community 395 - "ci.yml"
+Cohesion: 0.10
+Nodes (18): aspire-bundle-fetch.sh script, concurrency, cancel-in-progress, group, sha, name, on, pull_request (+10 more)
+
+### Community 396 - "capacity_duration"
+Cohesion: 0.13
+Nodes (15): default, description, type, capacity_duration, reps, warmup_duration, on, workflow_dispatch (+7 more)
 
 ### Community 397 - "e2e-smoke.yml"
-Cohesion: 0.18
-Nodes (10): concurrency, cancel-in-progress, group, jobs, name, on, pull_request, permissions (+2 more)
+Cohesion: 0.11
+Nodes (17): concurrency, cancel-in-progress, group, jobs, report, name, permissions, contents (+9 more)
 
 ### Community 399 - "CodeSet"
 Cohesion: 0.25
 Nodes (3): CodeSet, RecoveryCodes, RedactedCodeSet
 
 ### Community 400 - "Write Denial Implementation Runbook"
-Cohesion: 0.13
-Nodes (14): 0. Read, preflight, and stop conditions, 1.1 Write the integration guards first, 1.2 Implement the application gate, 1.3 Implement the HTTP adapter and adapt all seven raw writes, 1.4 Run and record backend mutations, 1. Backend denial guards, commands, handlers, and endpoints, 2.1 Add the focused real-Postgres characterization guard, 2.3 Run and record simulation mutations (+6 more)
+Cohesion: 0.09
+Nodes (22): Access claims in #857 E2, Access: the claim waits for #857, Amendment, 2026-10-06: no type claims (#1087), Reach a contracted peer module only through its contract or seam (#1023), The rule, Why not the obvious alternative, 0. Read, preflight, and stop conditions, 1.1 Write the integration guards first (+14 more)
 
-### Community 401 - "Fixture"
-Cohesion: 0.18
-Nodes (11): Fixture, ActiveIds, AllCount, AllFlockIds, ArchivedIds, CustomerIds, DepletedIds, EligibleCount (+3 more)
+### Community 401 - "canary.spec.ts"
+Cohesion: 0.17
+Nodes (10): assertScreenIsCorrect(), CanaryLocator, CanaryPage, CanaryScreen, SCREENS, installVitals(), readVitals(), ScreenSample (+2 more)
 
-### Community 402 - "SeedCommandRunner.RunToCompletionAsync"
-Cohesion: 0.08
-Nodes (16): Then stop enumerating: assert the property, Baseline findings, Checkout and method, Correction: the 25.8% figure is not a speedup, Diagnostic repeat before optimization, Files changed, Final validation and comparison, Integration suite wall clock, issue #839 (+8 more)
-
-### Community 403 - "SchemaDocsTests"
-Cohesion: 0.13
-Nodes (8): Amendment, 2026-09-25: `AppHost.Tests` is in CI; the required-key set is not (#956), Aspire is local orchestration, and it is a second database (#565), How it is enforced, The rule, What happened, What this does NOT cover, Why not the obvious alternative, SchemaDocsTests
+### Community 402 - "BirdMovementTests"
+Cohesion: 0.30
+Nodes (4): BirdMovementTests, FlockDto, IdDto, MovementDto
 
 ### Community 404 - "simulation-fixture-on-a-dev-database.md"
-Cohesion: 0.07
-Nodes (26): Documentation map, Which file does a rule go in?, Expected output (exit code `0`), Failure (exit code `1`), Post-recovery verification (drill this on staging before you need it), Preventing the lockout in the first place, Procedure, Runbook: break-glass account recovery (`recover-admin`) (+18 more)
+Cohesion: 0.05
+Nodes (33): Cluckwork.AppHost.Tests, Documentation map, Which file does a rule go in?, Backup, Drill, Handling dumps, Restore, Runbook: backup & restore (self-hosted) (+25 more)
+
+### Community 405 - "IdempotencyRecord"
+Cohesion: 0.10
+Nodes (19): IdempotencyRecords, IdempotencyRecord, AccountId, CompletedAt, ContentType, CreatedAt, EndpointHash, Id (+11 more)
+
+### Community 406 - "FarmLocalBoundarySweepTests"
+Cohesion: 0.23
+Nodes (5): FarmLocalBoundarySweepTests, FrozenClock, TodayUtc, UtcNow, IdDto
 
 ### Community 407 - "SimulationDataSeeder"
 Cohesion: 0.02
-Nodes (66): Both profiles require an Owner, and sign what they seed (#500), Seed command and simulation profile (#280, #284, #279), Seed composition, The rule, Post-PR review rounds (codex on #517), Slices, Status: seeded audit events carry a real actor (#500), Flow (+58 more)
+Nodes (84): Seed command and simulation profile (#280, #284, #279), What happened, What happened, Seed composition, The rule, Notes for a fresh session, Post-PR review rounds (codex on #517), Slices (+76 more)
 
-### Community 408 - "Threat model and design — #606: step-up for durable flock scope"
-Cohesion: 0.20
-Nodes (9): Assets and trust boundaries, Design options, Design-review claims to attack, Evidence and exposure, Intent, scope, and non-goals, Scope-ownership map, State-transition conflict table, Threat model and design — #606: step-up for durable flock scope (+1 more)
+### Community 408 - "UsersPage.test.tsx"
+Cohesion: 0.02
+Nodes (161): Assets and trust boundaries, Design options, Design-review claims to attack, Evidence and exposure, Intent, scope, and non-goals, Mechanically enumerated entry points and callers, Named invariants and enforcement sites, Scope-ownership map (+153 more)
 
 ### Community 409 - "ClientMetadataFetcher.FetchAsync"
 Cohesion: 0.04
-Nodes (36): Accept client ID metadata documents beside registration (#1148), Configuration, How a metadata client is stored, How it is enforced, The consent screen, The disconnect route, The fetch budget, The fetcher (+28 more)
+Nodes (33): Accept client ID metadata documents beside registration (#1148), Amendment, 2026-10-14: only `none` is advertised, and a document's list is read (#1294), Configuration, How a metadata client is stored, How it is enforced, The consent screen, The disconnect route, The fetch budget (+25 more)
 
 ### Community 410 - "TOC Verification Script"
-Cohesion: 0.11
-Nodes (11): _on_pre_tool_call(), register(), _terminal_place(), main(), code(), collapse_seam(), convert(), main() (+3 more)
+Cohesion: 0.13
+Nodes (11): _on_pre_tool_call(), register(), _terminal_place(), main(), ide0005(), collapse_seam(), convert(), main() (+3 more)
 
 ### Community 411 - "src/fixtures.ts"
-Cohesion: 0.03
-Nodes (124): The two-factor Owner (#1281), barHeights(), layRateCard(), openPicker(), pickAllFlocks(), pickerDialog(), pinnedAllFlocksChoice(), ReportDay (+116 more)
+Cohesion: 0.06
+Nodes (47): expectOverItsDay(), Placement, placementIn(), runSequence(), FieldScan, LANGUAGE_OPTION, WITNESS_KEYS, darkPalettes (+39 more)
 
-### Community 412 - "Account-Scoped Identity Migration"
-Cohesion: 0.14
-Nodes (10): AccountMaxDiscountMigrationTests, AccountScopedIdentityMigrationTests, AccountSlugMigrationTests, BaseReferenceDataMigrationTests, BusinessRecordChronologyMigrationTests, CredentialEpochFloorConstraintTests, FarmBannerMigrationDowngradeTests, ConnectionString (+2 more)
+### Community 412 - "SharedPostgresDatabase"
+Cohesion: 0.05
+Nodes (28): New finding: the login bucket key is shared across concurrently running test classes, TenantStampInterceptor, DatabaseResilienceOptions, MaxRetryCount, MaxRetryDelaySeconds, IDbProviderConfigurator, MigrationsAssembly, PostgresDbContextConfigurator (+20 more)
 
-### Community 413 - "FakeTimeProvider"
-Cohesion: 0.12
-Nodes (9): DistributedIpFixedWindowRateLimiterTests, FakeCounter, AsyncCalls, NextCount, SyncCalls, FakeTimeProvider, UtcNow, FixedWindowCounterContractTests (+1 more)
+### Community 413 - "dashboard-flock-scope.spec.ts"
+Cohesion: 0.22
+Nodes (12): barHeights(), layRateCard(), openPicker(), pickAllFlocks(), pickerDialog(), pinnedAllFlocksChoice(), ReportDay, resultsList() (+4 more)
 
 ### Community 414 - "env"
-Cohesion: 0.20
-Nodes (10): BASE_REF, BASE_SHA, DOCS_ONLY, GH_TOKEN, GHCR_TOKEN, IMAGE_RESULT, INPUT_SHA, REPO (+2 more)
+Cohesion: 0.11
+Nodes (19): BASE_REF, BASE_SHA, COMMIT_SHA, COSIGN_PASSWORD, COSIGN_PRIVATE_KEY, DIGEST, DOCS_ONLY, GH_TOKEN (+11 more)
 
 ### Community 415 - "canary"
-Cohesion: 0.20
-Nodes (10): default, description, type, canary, slow, workflow_dispatch, default, description (+2 more)
+Cohesion: 0.15
+Nodes (13): default, description, type, canary, slow, on, schedule, workflow_dispatch (+5 more)
 
 ### Community 416 - "Module Compatibility Exceptions"
-Cohesion: 0.09
-Nodes (11): CompatibilityExceptionTests, MappedOrder, Due, Id, Paid, MappingDb, SpecialOrder, Note (+3 more)
+Cohesion: 0.11
+Nodes (10): CompatibilityExceptionTests, MappedOrder, Due, Id, Paid, MappingDb, SpecialOrder, Note (+2 more)
 
 ### Community 417 - "e2e"
 Cohesion: 0.20
-Nodes (10): env, name, runs-on, strategy, timeout-minutes, PLAYWRIGHT_IMAGE, e2e, shard (+2 more)
+Nodes (10): env, if, name, needs, runs-on, timeout-minutes, PASSKEY_BASE_URL, PLAYWRIGHT_IMAGE (+2 more)
+
+### Community 418 - "lockfix.test.mjs"
+Cohesion: 0.22
+Nodes (10): ALLOW, changedPaths(), classify(), EXIT, LOCK_FILES, main(), PINNED_FILES, readStdin() (+2 more)
 
 ### Community 419 - "with"
-Cohesion: 0.20
-Nodes (10): with, cache, cache-dependency-path, if-no-files-found, key, name, node-version, path (+2 more)
+Cohesion: 0.17
+Nodes (12): with, cache, cache-dependency-path, if-no-files-found, key, name, node-version, path (+4 more)
+
+### Community 420 - "opticalSize.test.ts"
+Cohesion: 0.16
+Nodes (11): CURRENCY_FACE, CURRENCY_UNICODE_RANGE, SOURCE_FACE, web, entry, entryCss, faceFiles, loadedFontEntry() (+3 more)
 
 ### Community 421 - "with"
 Cohesion: 0.20
 Nodes (10): with, category, merge-multiple, name, path, pattern, persist-credentials, retention-days (+2 more)
 
 ### Community 422 - "SharedStateOptions"
-Cohesion: 0.29
+Cohesion: 0.33
 Nodes (5): SharedStateOptions, Redis, RedisOptions, ConnectionString, KeyNamespace
 
-### Community 423 - "Error.Domain"
-Cohesion: 0.06
+### Community 423 - "Money"
+Cohesion: 0.08
 Nodes (9): Cluckwork.Domain.Tests.Common, Test plan, The audited action set — derived, not assumed, Money, IsNegative, ExpectedItem, ExpectedOrder, MoneyTests (+1 more)
 
 ### Community 424 - "groom"
 Cohesion: 0.22
 Nodes (10): deployment, name, environment, if, name, needs, runs-on, timeout-minutes (+2 more)
 
-### Community 425 - "Farm Timezone Availability"
-Cohesion: 0.24
-Nodes (5): Farm timezone, and the tzdata/ICU image constraint (#264), How it is enforced, Why the image constraint follows, TimeZoneAvailability, TimeZoneAvailabilityTests
-
-### Community 426 - "ProblemDetails"
-Cohesion: 0.09
-Nodes (3): CredentialEpochFreshReadTests, ActiveBearer, CredentialEpochTests
+### Community 425 - "usePagedList.test.tsx"
+Cohesion: 0.15
+Nodes (7): LoadMoreResult, FixedMessageHost(), Host(), MetaHost(), Row, rows(), WriteHost()
 
 ### Community 428 - "Playwright UI Package Config"
 Cohesion: 0.09
@@ -2684,173 +2738,169 @@ Nodes (14): How it is enforced, No persistence type crosses an Application seam 
 Cohesion: 0.20
 Nodes (10): sha, tag, workflow_dispatch, description, required, type, description, required (+2 more)
 
-### Community 431 - "totp.js"
-Cohesion: 0.29
-Nodes (8): code(), CODE_STEP_HINT, decodeBase32(), RFC-6238, MAX_CODE_ATTEMPTS, nextCode(), stepNow(), withCodes()
+### Community 431 - "FixturePortProbe"
+Cohesion: 0.19
+Nodes (3): FixturePortProbe, Report, StartupHook
 
 ### Community 432 - "RateLimitingOptions"
-Cohesion: 0.06
-Nodes (26): 6. The code step has its own per-address policy and a durable daily budget of wrong authenticator codes, CluckworkRateLimitingServiceCollectionExtensions, RateLimitingOptions, AllowNoTrustedProxies, ClientErrors, ConcurrencyPolicy, PermitLimit, QueueLimit (+18 more)
+Cohesion: 0.08
+Nodes (21): RateLimitingOptions, AllowNoTrustedProxies, ClientErrors, ConcurrencyPolicy, PermitLimit, QueueLimit, FixedWindow, PermitLimit (+13 more)
 
-### Community 433 - "Fixture"
-Cohesion: 0.36
-Nodes (4): LeaseContractTests, Fixture, Clock, Lease
+### Community 433 - "Consent with step-up, and the OAuth server in Production (#798)"
+Cohesion: 0.18
+Nodes (9): A reconnect skips the permissions, never the password (replaced 2026-10-18, see the amendment), Amendment, 2026-10-18: partial consent (#1326), Consent with step-up, and the OAuth server in Production (#798), Production, The flow, What happened, What this does NOT cover, ConsentSelection (+1 more)
 
 ### Community 434 - "Namespace Move Script"
-Cohesion: 0.12
-Nodes (20): add_using(), block_start(), block_usings(), code_files(), declarations(), folder_namespace(), ide0005(), index() (+12 more)
+Cohesion: 0.13
+Nodes (19): add_using(), block_start(), block_usings(), code_files(), declarations(), folder_namespace(), index(), load() (+11 more)
 
-### Community 435 - "Account Rename Domain Runbook"
-Cohesion: 0.14
-Nodes (7): 1a. RED — add the failing domain tests, 1b. GREEN — the domain method, 1c. RED/GREEN — pin the Version token with two tracked snapshots, 1d. Build and re-run, 1e. Commit Increment 1, INCREMENT 1 — `Account.Rename` (domain): validate, no-op, bump Version, AccountSlugTests
+### Community 435 - "AccountRenameServiceTests"
+Cohesion: 0.06
+Nodes (30): A farm code changes only through `rename-account` (#732), How it is enforced, The rule, What happened, What this does NOT cover, Why not the obvious alternative, 1a. RED — add the failing domain tests, 1b. GREEN — the domain method (+22 more)
 
-### Community 436 - "SPA E2E Suite Docs"
-Cohesion: 0.07
-Nodes (19): Accessibility assertions must go through CDP (#501), SPA E2E lives in `tools/simulation/ui/` (#277/#385), The PR run is three shards, one stack each (#966), The suite runs at two widths (#814), Browsers — the NixOS split, Conventions that are load-bearing, Known gaps, stated rather than implied, Layout (+11 more)
+### Community 436 - "a11y-live-regions.spec.ts"
+Cohesion: 0.15
+Nodes (7): LIVE_ROLES, attachAx(), backendIdFor(), read(), AxNode, AxRawNode, AxReader
 
-### Community 437 - "AdapterReachRealTreeTests"
-Cohesion: 0.05
-Nodes (31): Amendment, 2026-10-06: module folders replace the namespace lists (#1087), Cross-module references are declared in the module ledger (#514, #842), How it is enforced, The rule, What happened, What this does NOT cover, Why not the obvious alternative, Declare adapter tiers before the surfaces that need them exist (#843) (+23 more)
+### Community 437 - "Move the architecture and tenant-bypass rules from data files to typed C# registries (#859)"
+Cohesion: 0.06
+Nodes (28): Amendment, 2026-10-06: module folders replace the namespace lists (#1087), Cross-module references are declared in the module ledger (#514, #842), How it is enforced, The rule, What happened, What this does NOT cover, Why not the obvious alternative, How it is enforced, and what is NOT enforced (+20 more)
 
 ### Community 438 - "Break-Glass Admin Recovery"
 Cohesion: 0.40
 Nodes (5): Break-glass recovery: `recover-admin` (#265), The rule, Where the code lives, Why it is not environment-gated, Why not accept a password on the command line
 
-### Community 439 - "SalesPage.test.tsx"
-Cohesion: 0.03
-Nodes (173): 1. Simplicity ceiling, 0. What already shipped, read from the code at `cffed5e`, 1. Simplicity ceiling, 2. Scope-ownership map, 3. Conflict table, 4. Invariants, 5.1 `orderDiscount()` — one new pure helper beside `lineDiscount()`, 5.2 Order screen (#723) — `Main.png` (+165 more)
+### Community 439 - "useFormat"
+Cohesion: 0.02
+Nodes (345): 1. Simplicity ceiling, 1. Simplicity ceiling, 4. Invariants, 5.1 `orderDiscount()` — one new pure helper beside `lineDiscount()`, lucide-react, react-router, Sub-features, Data loading (+337 more)
 
 ### Community 440 - "Screen Reader Verification Runbook"
-Cohesion: 0.20
+Cohesion: 0.25
 Nodes (8): 1. Set up, 2. Reaching the two triggers, 3. Scenarios, 4. What the result decides, 5. Constraints — do not "fix" a finding by breaking these, 6. Reporting, Getting a message to arrive WHILE a dialog is open, Runbook: verifying an announcement with a real screen reader
-
-### Community 441 - "Business Record Contributions"
-Cohesion: 0.20
-Nodes (5): CommerceBusinessRecords, EggOperationsBusinessRecords, BusinessRecordContribution, BusinessRecordModel, PlatformBusinessRecords
 
 ### Community 442 - "UpdateEggUnitConversionValidator"
 Cohesion: 0.36
 Nodes (3): UpdateEggUnitConversionValidator, UpdateProductValidator, CatalogUpdateVersionValidatorTests
 
 ### Community 443 - "HttpContext"
-Cohesion: 0.04
-Nodes (19): The rule, OwnerGraceOptions, OwnerGraceDays, RequireForOwners, CluckworkMcp, RequiredOrigin, OAuthApiAddressLimits, InFlightAuthentication (+11 more)
+Cohesion: 0.09
+Nodes (9): OAuthApiAddressLimits, InFlightAuthentication, LogoutPath, OwnerTwoFactorGateMiddleware, ProblemJson, FailedAuthenticationBudget, RateLimitKey, RateLimitKeyTests (+1 more)
 
 ### Community 444 - "Non-Seekable Stream Helper"
 Cohesion: 0.11
 Nodes (6): NonSeekableStream, CanRead, CanSeek, CanWrite, Length, Position
 
-### Community 445 - "Commerce Test Fixture"
-Cohesion: 0.12
-Nodes (3): CommerceFixtureCounts, ICommerceFixture, CommerceFixture
+### Community 445 - "ReportConcurrencyPermit"
+Cohesion: 0.24
+Nodes (5): RenewOutcome, Faulted, Lost, Renewed, ReportConcurrencyPermit
 
 ### Community 446 - "plan.md"
 Cohesion: 0.22
 Nodes (5): Content Quality, Feature Readiness, Notes, Requirement Completeness, Specification Quality Checklist: Searchable Paged Entity Picker
 
 ### Community 447 - "Fake IndexedDB Test Double"
-Cohesion: 0.19
-Nodes (5): createFakeIndexedDb(), FakeDatabase, FakeRequest, FakeTransaction, Listener
+Cohesion: 0.16
+Nodes (6): createFakeIndexedDb(), FakeDatabase, FakeRequest, FakeTransaction, track(), Listener
 
 ### Community 448 - "Fake OTLP Collector Runbook"
 Cohesion: 0.10
-Nodes (19): 1a. Apply the code — PROTECTED, 1b. Add the regression test — PROTECTED, 1c. Build and run, 1d. Commit, 2b. GREEN — apply the code — PROTECTED, 2c. Build and re-run, 2d. Commit, Documentation surfaces (+11 more)
+Nodes (20): 1a. Apply the code — PROTECTED, 1b. Add the regression test — PROTECTED, 1c. Build and run, 1d. Commit, 2b. GREEN — apply the code — PROTECTED, 2c. Build and re-run, 2d. Commit, Caller ledger (+12 more)
 
-### Community 449 - "UI Component Library Docs"
-Cohesion: 0.15
-Nodes (10): Farm Palette (curated accent set), SPA i18n Conventions Guide, Hardcoded-String Scan (count ratchet), PWA App Icon Sources README (#142), Maskable PWA Icon Variant, SPA index.html shell, theme-init.js (external pre-paint theme script), Cluckwork Web SPA README (+2 more)
+### Community 449 - "Mid-point review — slices 1-3 (2026-08-12)"
+Cohesion: 0.17
+Nodes (12): 1. `Pick`'s nested fallback warned when nothing had been substituted (codex, P3), 2. The Owner was looked up twice (local agent, product, P3), 3. `ResolveTenantAndActor` hardcoded `Roles.Owner` (local agent, tests, low), 4. The sales-confirmation `ActAs` is covered by no test (codex, P2), 5. "The partial-rerun test cannot observe the bug it names" (pi, claimed SEVERE), 6. "The test's day index disagrees with the seeder's, and depends on the parity of `HistoryDays`" (pi, claimed HIGH), Confirmed and fixed, Confirmed, NOT fixed — recorded instead (+4 more)
 
 ### Community 450 - "ConfirmSaleCommand"
-Cohesion: 0.14
+Cohesion: 0.13
 Nodes (16): 0. What already shipped, read from the code at `ea84801`, 2.1 The data shape: two nullable columns, paired by the domain, 2.2 The rule lives on the aggregate, because the data does, 2.3 The wire: an optional body on the existing endpoint, 2.4 The dialog: a third shape on `useConfirm`, not a second primitive, 2. Design decisions, 3. The epic's open questions, answered, 4. Guards this change must satisfy (+8 more)
+
+### Community 452 - "#723 + #724 — Discount visibility on the sales order screen and in history"
+Cohesion: 0.17
+Nodes (11): 0. What already shipped, read from the code at `cffed5e`, 2. Scope-ownership map, 3. Conflict table, 5.2 Order screen (#723) — `Main.png`, 5.3 Orders table (#724) — `HistoryBadge.png`, 5.4 Call-site counts before styling (#662), 5.5 Screenshots (#662), 5. Design (+3 more)
+
+### Community 453 - "Flock Scope Filter Discovery"
+Cohesion: 0.15
+Nodes (3): ApplicationUserIndexModelTests, ReferenceDataComparison, FlockScopeDiscoveryTests
 
 ### Community 454 - "Page Adoption Contract"
 Cohesion: 0.20
 Nodes (10): Customer Links, Documentation Contract, Page Adoption Contract, Preserved Native Selectors and Out-of-Scope Surfaces, Sales URL Rules, 9. Page-Owned Lifecycle and Sales URL State, Implementation for User Story 3, Phase 5: User Story 3 - Recover From Loading and Availability Changes (Priority: P2) (+2 more)
 
-### Community 456 - "CountingPasswordHasher"
-Cohesion: 0.09
-Nodes (17): AuthBodyLimitFactory, Hasher, CountingPasswordHasher, HashCount, VerifyCount, AuthRateLimitLoggingCollection, AuthRateLimitLoggingFactory, Sink (+9 more)
+### Community 455 - "IDisposable"
+Cohesion: 0.17
+Nodes (3): NullScope, NullScope, BoundedTransientRetryTests
+
+### Community 456 - "AuthRateLimitLoggingTests"
+Cohesion: 0.27
+Nodes (5): AuthRateLimitLoggingCollection, AuthRateLimitLoggingFactory, OAuthApiProbe, Sink, AuthRateLimitLoggingTests
 
 ### Community 457 - "InitialCreate"
-Cohesion: 0.04
-Nodes (41): Branches and PRs, Changing the database schema, Commit messages, Contributing, Dependencies, Local development, Once per clone, Resetting the dev database (+33 more)
-
-### Community 458 - "IFlockStore"
-Cohesion: 0.20
-Nodes (5): HandlerContractFixture, IFlockStore, IRepositoryContractFixture, IStore, RepositoryEnvelope
+Cohesion: 0.03
+Nodes (60): Branches and PRs, Changing the database schema, Commit messages, Contributing, Dependencies, Local development, Once per clone, Resetting the dev database (+52 more)
 
 ### Community 459 - "EggMovementType"
 Cohesion: 0.20
 Nodes (9): EggMovementType, Adjustment, Discard, InternalUse, Production, Reconciliation, Sale, Transfer (+1 more)
 
-### Community 460 - "First-Run Provisioning Status"
-Cohesion: 0.17
-Nodes (6): FirstRunProvisioningLatch, IsProvisioned, FirstRunStatusService, TemporaryPassword, FirstRunLoginNoticeTests, TemporaryPasswordTests
+### Community 460 - "FirstRunLoginNoticeTests.OnceLatched_AnswersWithoutTouchingTheDatabase"
+Cohesion: 0.12
+Nodes (8): Task 3: Populate the real allow-list (the enumeration), Allow-list, AccountUserDirectory, FirstRunProvisioningLatch, IsProvisioned, FirstRunStatusService, AccessSeedLookupTests, PrefixedEmailNormalizer
 
-### Community 461 - "canary.spec.ts"
-Cohesion: 0.06
-Nodes (29): @playwright/test, { executablePath }, requested, { executablePath }, { executablePath }, { executablePath }, assertScreenIsCorrect(), CanaryLocator (+21 more)
+### Community 461 - "@playwright/test"
+Cohesion: 0.08
+Nodes (22): @playwright/test, { executablePath }, requested, { executablePath }, { executablePath }, { executablePath }, BrowserResolution, BUNDLED_ONLY_ENV (+14 more)
 
 ### Community 462 - "List Screens Implementer Runbook"
 Cohesion: 0.10
 Nodes (20): 1a. RED — the helper's tests first, 1b. GREEN — the helper, 1c. Commit, 2a., 2b. Callers, 2c. Tests, then commit, 4a. Which sites are empty states, 4b. The component (+12 more)
 
-### Community 463 - "UserName"
-Cohesion: 0.06
-Nodes (30): #1276: tenant guard and storage, #1277: enrolment routes and the Security section, #1279: step-up, #1280: turn off and reset, #1281: Owners must enrol, Evidence, Guard tests each slice adds, What Identity 10.0.13 does, item by item (+22 more)
+### Community 463 - "AccountProvisioner"
+Cohesion: 0.03
+Nodes (45): #1276: tenant guard and storage, Evidence, What Identity 10.0.13 does, item by item, 1. Dispatch contract (owner-approved 2026-08-25), 2. Review loop, 3. Locked design (owner-approved 2026-08-25), 4. Increment plan, 5. Standing repo rules that bite here (+37 more)
 
 ### Community 464 - "services"
 Cohesion: 0.20
 Nodes (9): name, command, image, ports, volumes, services, otel-collector, volumes (+1 more)
 
-### Community 465 - "TestDataProtectionCertificate"
-Cohesion: 0.22
-Nodes (7): TestDataProtectionCertificate, CertificatePem, EcdsaCertificatePem, EcdsaPrivateKeyPem, PreviousCertificatePem, PreviousPrivateKeyPem, PrivateKeyPem
-
 ### Community 466 - "environment"
 Cohesion: 0.28
 Nodes (9): environment, AllowedHosts, ASPNETCORE_URLS, ConnectionStrings__Default, Database__AllowInsecureConnection, Database__Provider, RateLimiting__TrustedProxies__0, SharedState__Redis__ConnectionString (+1 more)
 
-### Community 467 - "#1278: login, and enrolment without routes"
-Cohesion: 0.06
-Nodes (13): #1278: login, and enrolment without routes, StepUpRequest, StepUpRequestValidator, CreateUserRequest, SetUserPasswordRequest, Totp, TotpMatch, TotpMatcher (+5 more)
+### Community 468 - "NamedRowProjectionTests.SeedAsync"
+Cohesion: 0.21
+Nodes (3): AssignmentRow, FeedRow, WaterRow
 
-### Community 468 - "Export Row Types"
-Cohesion: 0.07
-Nodes (11): NamedRowProjectionTests, AssignmentRow, DailyEntryRow, ExpenseList, ExpenseRow, FeedRow, FlockRow, NameRow (+3 more)
+### Community 469 - "scripts"
+Cohesion: 0.17
+Nodes (12): scripts, build, dev, fonts:subset, i18n:scan, lint, preview, test (+4 more)
 
-### Community 469 - "674 — Adopt a UI component library, and which one"
-Cohesion: 0.22
-Nodes (9): 674 — Adopt a UI component library, and which one, Amendment (2026-09-14), Consequences, The constraint everyone expected to be decisive, and why it was not, The cost, measured rather than predicted, The decision, What is NOT decided here, What the spike proved about migration cost (+1 more)
-
-### Community 470 - "ExportQueries.GetDataset"
-Cohesion: 0.04
-Nodes (35): What happened, Amendment, 2026-10-06: the Contracts folder is the contract (#1087), Reach a contracted module only through its contract (#849), The rule, What happened, What this does NOT cover, Amendment, 2026-10-06: CW1004 is an error (#1116), Fixture (+27 more)
+### Community 470 - "Expense"
+Cohesion: 0.02
+Nodes (59): Amendment, 2026-10-06: the Contracts folder is the contract (#1087), The rule, What this does NOT cover, ExpenseCategoryResponse, ExpenseCategoryDetails, ExpenseCategoryTotal, ExpenseSummary, ExportDataset (+51 more)
 
 ### Community 471 - "Payment"
-Cohesion: 0.03
-Nodes (33): Bounded results, and a budget for the one route that carries everything, CustomerBalance, RecordPaymentCommand, SalesOrderListFilter, VoidSaleCommand, VoidSaleResponse, SalesOrderListRow, Payment (+25 more)
+Cohesion: 0.04
+Nodes (35): Bounded results, and a budget for the one route that carries everything, RecordPaymentRequest, CustomerBalance, RecordPaymentCommand, PaymentsContract, PaymentMethod, BankTransfer, Card (+27 more)
 
 ### Community 472 - "Runbook Template"
 Cohesion: 0.25
 Nodes (7): 1. Confirm you are in the right situation, 2. <Step>, Drill, If it fails, Procedure, Runbook: <what this recovers or performs>, Verify
 
-### Community 473 - "IConfiguration"
-Cohesion: 0.06
-Nodes (32): How it is pinned, Process role, not statement order (#347), The mechanism's first consumer: #510, What shipped, What was rejected, What was wrong, Both JWT keys are checked at boot, and the check is serving-only (#510), How it is enforced (+24 more)
+### Community 473 - "CluckworkIdentityServiceCollectionExtensions.AddCluckworkIdentity"
+Cohesion: 0.04
+Nodes (34): 18. A new Owner goes from the generated password to the forced change, then to enrolment, #1284: storage, registration, removal and recovery, How it is pinned, Process role, not statement order (#347), What shipped, What was rejected, What was wrong, Both JWT keys are checked at boot, and the check is serving-only (#510) (+26 more)
 
 ### Community 474 - "Fix increment 2 — review findings on head `a1966740`"
 Cohesion: 0.22
 Nodes (8): 1. `git checkout -- docs/images/` is too broad (Major — real), 2. Markdown lint (real), 3. Unchecked checkbox (real, cosmetic), 4. NOT a defect — the alt text finding is stale. Do not change it., Commit and push, Fix increment 2 — review findings on head `a1966740`, Gates, Report back
 
-### Community 475 - "TransientFaultFactory.ConfigureWebHost"
+### Community 475 - "FarmLocalRestrictionTests"
 Cohesion: 0.27
-Nodes (7): UnitOfWork, BoundedRetryFactory, FaultInjectingUnitOfWork, TransientFaultFactory, CommandFault, FaultState, TransientFaultState
+Nodes (5): FarmLocalRestrictionTests, FrozenClock, TodayUtc, UtcNow, StockRow
 
 ### Community 476 - "Releasing & container images"
-Cohesion: 0.22
-Nodes (9): 1. Merging a PR into `main`, 2. Merging the Release PR, Deploying, Forcing a version, Hotfix releases, Notes, Releasing & container images, What decides the version (+1 more)
+Cohesion: 0.20
+Nodes (10): 1. Merging a PR into `main`, 2. Merging the Release PR, Cosign signing keys: setup and rotation, Deploying, Forcing a version, Hotfix releases, Notes, Releasing & container images (+2 more)
 
 ### Community 477 - "web"
 Cohesion: 0.22
@@ -2865,19 +2915,15 @@ Cohesion: 0.22
 Nodes (9): ARCH, DRY_RUN, GH_TOKEN, GHCR_TOKEN, IMAGE, INDEX, RUN_URL, SHA (+1 more)
 
 ### Community 480 - "McpToolErrors"
-Cohesion: 0.11
-Nodes (5): CluckworkEdgeSecurityServiceCollectionExtensions, ForwardedHeadersTrust, McpToolErrors, Node, Refusal
-
-### Community 481 - "Tasks Template"
-Cohesion: 0.07
-Nodes (26): Dependencies & Execution Order, Format: `[ID] [P?] [Story] Description`, Implementation for User Story 1, Implementation for User Story 2, Implementation for User Story 3, Implementation Strategy, Incremental Delivery, MVP First (User Story 1 Only) (+18 more)
+Cohesion: 0.20
+Nodes (3): McpToolErrors, Node, Refusal
 
 ### Community 482 - "scan"
 Cohesion: 0.22
 Nodes (9): scan, arch, name, needs, runs-on, strategy, timeout-minutes, fail-fast (+1 more)
 
 ### Community 483 - "QueryShapeWarningTests"
-Cohesion: 0.11
+Cohesion: 0.15
 Nodes (13): QueryShapeWarningTests, IncludeAllocation, Id, SalesOrderId, IncludeItem, Id, SalesOrderId, IncludeOrder (+5 more)
 
 ### Community 484 - "release-please.yml"
@@ -2885,12 +2931,12 @@ Cohesion: 0.22
 Nodes (8): concurrency, cancel-in-progress, group, jobs, name, on, push, branches
 
 ### Community 485 - "Backend Coverage Decision"
-Cohesion: 0.29
-Nodes (7): Backend test coverage measurement, report only (#776), How it is enforced, The rule, Verified: the migrations exclusion took effect, What happened, What this does NOT cover, Why not the obvious alternative
+Cohesion: 0.25
+Nodes (8): Amendment, 2026-12-08: PR path filter narrowed, Backend test coverage measurement, report only (#776), How it is enforced, The rule, Verified: the migrations exclusion took effect, What happened, What this does NOT cover, Why not the obvious alternative
 
-### Community 486 - "EggLotLockOrderTests"
-Cohesion: 0.23
-Nodes (3): EggLotLockOrderTests, Created, EntryVersion
+### Community 486 - "Contract"
+Cohesion: 0.20
+Nodes (9): Accepted cost and non-goals, Confirmation, Contract, Design — #612 Worker sale-allocation policy, Goal, Privacy and UI, Required proof, Roles and assignments (+1 more)
 
 ### Community 487 - "release-please"
 Cohesion: 0.22
@@ -2900,9 +2946,9 @@ Nodes (9): release-please, release_created, sha, tag_name, if, name, outputs, ru
 Cohesion: 0.22
 Nodes (8): Adjusted, Daily entry, Draft, Information kept, Locked, States, Submitted, Voided
 
-### Community 489 - "The stock port"
-Cohesion: 0.08
-Nodes (14): The stock port, ConsentSelection, Scopes, IEggStockReservation, PlannedEggLotDraw, SaleAllocationPlan, SaleDemandLine, Reservation (+6 more)
+### Community 489 - "IReadOnlySet"
+Cohesion: 0.12
+Nodes (10): SaleStockPlanSelection, PlannedEggLotDraw, SaleAllocationPlan, SaleDemandLine, SaleAllocationPlanner, EggStockTransactionTests, SaleAllocationPlannerTests, SaleStockPlanSelectionTests (+2 more)
 
 ### Community 490 - "app"
 Cohesion: 0.29
@@ -2912,25 +2958,29 @@ Nodes (8): build, env_file, labels, ports, context, dockerfile, build, app
 Cohesion: 0.46
 Nodes (8): healthcheck, healthcheck, interval, retries, start_period, test, timeout, healthcheck
 
+### Community 492 - "ServingGuardCoverageTests"
+Cohesion: 0.06
+Nodes (26): #1285: sign-in, 12. One refusal body, 13. Rate limits, #1443: step-up, the Owner requirement and the session cap, #1444: the one-time suggestion, 14. A passkey's address and name, 15. Registration needs a step-up grant, spent at the finish, 16. Factor changes end the other sessions, as #1274 decision 8 says (+18 more)
+
 ### Community 493 - "OAuth screens: selected directions"
 Cohesion: 0.25
 Nodes (7): Connected apps on Account: C, Consent D, with the maintainer's change, Login B, OAuth screens: selected directions, Reconnect, Terms, The Owner's farm-wide view: C
 
 ### Community 494 - "Web Style and i18n Rules"
-Cohesion: 0.14
-Nodes (11): Help prose naming a control: checked by review, not by a guard (#688), How it is enforced, Retire style guards with a named successor (#824), The rule, What happened, What this does NOT cover, Why not the obvious alternative, AGENTS.md: `web/` (+3 more)
+Cohesion: 0.13
+Nodes (12): Help prose naming a control: checked by review, not by a guard (#688), How it is enforced, Retire style guards with a named successor (#824), The rule, What happened, What this does NOT cover, Why not the obvious alternative, AGENTS.md: `web/` (+4 more)
 
-### Community 495 - "#863: splitting the shared integration collection"
-Cohesion: 0.25
-Nodes (7): #863: splitting the shared integration collection, Recommendation, U1: why now, and what changed, U3: correctness — each half alone, U5: proving each run measured the intended code, U6: local measurement, U7: CI measurement
+### Community 495 - "The decision (#788)"
+Cohesion: 0.20
+Nodes (8): Accepted risks, The decision (#788), The question, What was rejected, and it was rejected late, Why OpenIddict specifically, Libraries evaluated (#788), The rejected PAT design, kept for reference, What ASP.NET Core 10 gives for free
 
-### Community 496 - "Architecture Enforcement Decisions"
-Cohesion: 0.12
-Nodes (12): App architecture and components, Code layers, Deployment, Feature modules, Generate the coupling matrix from live evidence (#848), How it is enforced, The rule, What happened (+4 more)
+### Community 496 - "Runbook: passkeys (`Passkeys:Origins`, `clear-passkeys`)"
+Cohesion: 0.20
+Nodes (10): 1. Before you turn passkeys off or move the site: clear them, 2. Then change `Passkeys:Origins` and restart, 3. One user lost every passkey, Drill, How `Passkeys:Origins` works, If it fails, Procedure, Runbook: passkeys (`Passkeys:Origins`, `clear-passkeys`) (+2 more)
 
 ### Community 497 - "SPA Shell CSP Nonce"
-Cohesion: 0.15
-Nodes (8): Amendment (2026-09-14): CSP — MUI's styles need a nonce, and the policy stays strict, The finding, The invariant, The three options, and why the third won, Two consequences worth knowing before you touch this, SpaShell, SpaShellExtensions, SecurityHeaders
+Cohesion: 0.09
+Nodes (18): 674 — Adopt a UI component library, and which one, Amendment (2026-09-14), Amendment (2026-09-14): CSP — MUI's styles need a nonce, and the policy stays strict, Consequences, The constraint everyone expected to be decisive, and why it was not, The cost, measured rather than predicted, The decision, The finding (+10 more)
 
 ### Community 498 - "Screenshot Capture Script"
 Cohesion: 0.29
@@ -2940,9 +2990,9 @@ Nodes (4): DESK, errs, PHONE, SHOTS
 Cohesion: 0.36
 Nodes (8): steps, steps, steps, id, if, name, run, uses
 
-### Community 500 - "Arena Synthesis Record"
-Cohesion: 0.22
-Nodes (8): #822 design doc: arena synthesis record, Base, Disagreements, and which the code supported, Dropouts, Grafts, Grill (interrogate pass), Rejected, Verification
+### Community 500 - "Preparing this database for k6"
+Cohesion: 0.20
+Nodes (10): Drill, If it fails, k1. Generate the cast — `bootstrap.sh`, k2. Owner: create and rotate, k3. Seed with those values, k4. Raise the rate limits, Preparing this database for k6, Runbook: loading the simulation fixture into a local debug database (+2 more)
 
 ### Community 501 - "AspNetUserLogins Table Schema"
 Cohesion: 0.33
@@ -2952,13 +3002,13 @@ Nodes (6): Columns, Constraints, Indexes, public.AspNetUserLogins, Relations, Vi
 Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.ProductEggGradeMappings, Relations, Triggers, Viewpoints
 
-### Community 503 - "InventoryItems Table Schema"
-Cohesion: 0.29
-Nodes (7): Columns, Constraints, Indexes, public.InventoryItems, Relations, Triggers, Viewpoints
+### Community 503 - "public.InventoryItems"
+Cohesion: 0.10
+Nodes (18): Columns, Constraints, Indexes, public.InventoryItems, Relations, Triggers, Viewpoints, Columns (+10 more)
 
 ### Community 504 - "Aspire AppHost Packages"
-Cohesion: 0.25
-Nodes (6): Aspire.Hosting.JavaScript, Aspire.Hosting.PostgreSQL, Aspire.Hosting.Redis, Aspire.Hosting.Testing, Aspire.AppHost.Sdk, Microsoft.NET.Sdk
+Cohesion: 0.20
+Nodes (8): Aspire.Hosting.AppHost, Aspire.Hosting.Dotnet, Aspire.Hosting.JavaScript, Aspire.Hosting.PostgreSQL, Aspire.Hosting.Redis, Aspire.Hosting.Testing, Microsoft.NET.Sdk, Microsoft.NET.Sdk
 
 ### Community 505 - "resolve"
 Cohesion: 0.25
@@ -2966,7 +3016,7 @@ Nodes (8): resolve, image, index, sha, name, outputs, runs-on, timeout-minutes
 
 ### Community 506 - "CluckworkWebApplicationFactory"
 Cohesion: 0.02
-Nodes (48): 22. Which login callers change, and how, D2: what the collection shared before repair, D6: correctness boundary for a future split, U2: the change, Task 6: Two-farm E2E matrix, FOR UPDATE depth (Q1, as reviewed), Negative isolation (the load-bearing half), Part 2 — Two-farm E2E matrix (+40 more)
+Nodes (52): 22. Which login callers change, and how, D2: what the collection shared before repair, D7: repair and post-repair measurement, #863: demo seed profile, P1: method and scope, P3: statements, rows, and audit, P6: reproduction and boundary, Recommendation (+44 more)
 
 ### Community 507 - "Round 3 — attacking the round-2 fixes"
 Cohesion: 0.33
@@ -2985,12 +3035,12 @@ Cohesion: 0.25
 Nodes (7): Cancelled, Confirmed, Draft, Information kept, Sales order, States, Voided
 
 ### Community 511 - "Farm Logo and Banner"
-Cohesion: 0.07
-Nodes (23): FarmLogo, BannerByteLength, BannerContent, BannerContentHash, BannerContentType, BannerHeight, BannerUpdatedAt, BannerWidth (+15 more)
+Cohesion: 0.08
+Nodes (24): FarmLogo, BannerByteLength, BannerContent, BannerContentHash, BannerContentType, BannerHeight, BannerUpdatedAt, BannerWidth (+16 more)
 
-### Community 513 - "Egg Lot Domain Tests"
-Cohesion: 0.15
-Nodes (5): Global constraints, Task 2: Make assignments plain-Worker-only, Task 3: Apply the policy during confirmation, Task 4: Finish UI, callers, docs, and verification, EggLotTests
+### Community 513 - "DataProtectionKeyRingTests"
+Cohesion: 0.29
+Nodes (3): DataProtectionKeyRingTests, FixedDiscriminator, Discriminator
 
 ### Community 514 - "SpaShellTests"
 Cohesion: 0.12
@@ -3001,44 +3051,44 @@ Cohesion: 0.29
 Nodes (6): Cleanup, Doctor, Evidence, Launch, The dev-server path (debugging, not evidence), Verifying Cluckwork at runtime
 
 ### Community 517 - "ModuleEdgeAnalyzer"
-Cohesion: 0.06
-Nodes (13): AdapterScope, ModuleContracts, ModuleEdgeAnalyzer, Attribution, Namespace, Owner, Scope, Symbol (+5 more)
+Cohesion: 0.05
+Nodes (16): AdapterScope, ModuleContracts, ModuleEdgeAnalyzer, Attribution, Namespace, Owner, Scope, Symbol (+8 more)
+
+### Community 518 - "ForwardedHeadersIgnoredLoggingTests.Host"
+Cohesion: 0.51
+Nodes (3): ForwardedHeadersIgnoredLoggingTests, Sink, Events
 
 ### Community 519 - "Window"
-Cohesion: 0.18
-Nodes (5): Window, Marked, MarkedParameterCounts, MarkedParameters, Statements
+Cohesion: 0.13
+Nodes (9): ParameterText, ParameterValues, ShapeProbe, Entry, Window, Marked, MarkedParameterCounts, MarkedParameters (+1 more)
 
-### Community 521 - "SetConnectedAppsCommand"
-Cohesion: 0.39
-Nodes (3): SetConnectedAppsValidator, SetConnectedAppsCommand, SetConnectedAppsValidatorTests
-
-### Community 522 - "AspNetUserClaims Table Schema"
-Cohesion: 0.33
-Nodes (6): Columns, Constraints, Indexes, public.AspNetUserClaims, Relations, Viewpoints
+### Community 522 - "RefreshTokenPurgeBatchTests"
+Cohesion: 0.28
+Nodes (5): RefreshTokenPurgeBatchTests, CountingFactory, Counter, PurgeDeleteCounter, RowsDeleted
 
 ### Community 523 - "AspNetUserRoles Table Schema"
 Cohesion: 0.33
 Nodes (6): Columns, Constraints, Indexes, public.AspNetUserRoles, Relations, Viewpoints
 
-### Community 524 - "ICliCommand"
-Cohesion: 0.07
-Nodes (28): Container health probe: the `healthcheck` verb (#266), How it is enforced, Escalated to the owner — Gate 1 backtrack, Gate 3 review round 1 — findings and dispositions, BootstrapAdminCliCommand, Name, CliDispatcher, ICliCommand (+20 more)
+### Community 524 - "IAccessOperations"
+Cohesion: 0.05
+Nodes (37): App architecture and components, Code layers, Deployment, Feature modules, The request pipeline, Container health probe: the `healthcheck` verb (#266), Authorization and construction, Escalated to the owner — Gate 1 backtrack (+29 more)
 
 ### Community 525 - "User Roles Tenant Column"
-Cohesion: 0.06
-Nodes (35): 1a. RED — add the regression tests and the model guards, 1c. Build and observe: the seam is GREEN, the backfill is still RED, 1d. GREEN — the two hand-inserted SQL steps (PROTECTED), 1e. Generated artifact — regenerate the schema docs, 1f. Commit Increment 1, 2a. The scanner's split rule, stated as it now is, 2b. AGENTS.md — the rule gains one sentence, 2c. The decision record (+27 more)
+Cohesion: 0.05
+Nodes (41): 5. Isolation is single-assignment, and write-side mismatches throw, 1a. RED — add the regression tests and the model guard, 1a. RED — add the regression tests and the model guards, 1c. Build and observe: the seam is GREEN, the backfill is still RED, 1d. GREEN — the two hand-inserted SQL steps (PROTECTED), 1e. Generated artifact — regenerate the schema docs, 1f. Commit Increment 1, 2a. The scanner's split rule, stated as it now is (+33 more)
 
 ### Community 526 - "Cluckwork.Domain.Modules.Farm.Accounts"
 Cohesion: 0.03
-Nodes (27): Cluckwork.Infrastructure.Modules.Farm.Repositories, Cluckwork.Application.Modules.Farm.Accounts.SetConnectedApps, Cluckwork.Application.Tests.Accounts, Cluckwork.Application.Modules.Farm.Accounts.UpdateFarmSettings, Cluckwork.Infrastructure.Modules.Access.Configurations, Cluckwork.Application.Modules.Farm.Accounts.RemoveFarmLogo, Cluckwork.Application.Modules.Farm.Accounts.SetFarmLogo, Cluckwork.Api.Cli (+19 more)
+Nodes (28): Cluckwork.Infrastructure.Modules.Farm.Repositories, Cluckwork.Application.Modules.Farm.Accounts.SetConnectedApps, Cluckwork.Application.Tests.Accounts, Cluckwork.Infrastructure.Modules.Access.Configurations, Cluckwork.Application.Modules.Farm.Accounts.RemoveFarmLogo, Cluckwork.Application.Modules.Farm.Accounts.SetFarmLogo, Cluckwork.Api.Cli, Cluckwork.Domain.Tests.Media (+20 more)
 
 ### Community 527 - "AspNetUserTokens Table Schema"
 Cohesion: 0.33
 Nodes (6): Columns, Constraints, Indexes, public.AspNetUserTokens, Relations, Viewpoints
 
-### Community 529 - "PaymentMethod"
-Cohesion: 0.25
-Nodes (7): PaymentMethod, BankTransfer, Card, Cash, Check, MobilePayment, Other
+### Community 529 - "Fix increment 1 — #660 is not met yet"
+Cohesion: 0.22
+Nodes (8): Commit, Files, Fix increment 1 — #660 is not met yet, If it is still not right, Report back, Steps, The fix, What #660 actually requires
 
 ### Community 530 - "mcp/mutation-check.sh"
 Cohesion: 0.54
@@ -3053,16 +3103,16 @@ Cohesion: 0.50
 Nodes (7): build(), mutate(), restore(), run_tests(), mutation-check.sh script, suite_green(), verdict()
 
 ### Community 533 - "Cluckwork.Application.Tests.Architecture"
-Cohesion: 0.09
-Nodes (10): Cluckwork.Application.Tests.Eggs, Cluckwork.Analyzers, Cluckwork.Application.Tests.Architecture, Cluckwork.Application.Tests.TenantBypass, Change, IntegrationCollectionOrderer, FilterFreeSetSite, Key (+2 more)
+Cohesion: 0.11
+Nodes (6): Cluckwork.Application.Modules.ContractFixture.Contracts, Cluckwork.Application.Tests.Eggs, Cluckwork.Analyzers, Cluckwork.Application.Tests.Architecture, Cluckwork.Application.Tests.TenantBypass, ContractDerivationTests
 
 ### Community 534 - "Task"
 Cohesion: 0.01
-Nodes (49): Transient-DB retry, and where it stops (#269), First-run admin provisioning: the `bootstrap-admin` verb (#283), The verb's own audit row names a system actor (#500), Part 2 implementation resolution (2026-08-22), AccountLifecycleOutcome, AccountProvisionOutcome, AccountRenameOutcome, AdminRecoveryResult (+41 more)
+Nodes (59): The state it owns, 18. Every place that reads "enrolled" becomes "has the app or a passkey", 9. Provisioning: two verbs, one Owner-creation core, 4. Invariants, 2. Application layer, Fixture, Part 2 implementation resolution (2026-08-22), PlaintextDataProtectionKeyGuard (+51 more)
 
 ### Community 535 - "TaskCompletionSource"
-Cohesion: 0.06
-Nodes (20): GradeReadRendezvousInterceptor, GraceInspectionBarrierInterceptor, Hits, LogoutAncestorSeverBarrierInterceptor, Hits, LogoutRefreshLineageRaceFactory, GraceInspection, LogoutAncestorSever (+12 more)
+Cohesion: 0.07
+Nodes (19): GraceInspectionBarrierInterceptor, Hits, LogoutAncestorSeverBarrierInterceptor, Hits, LogoutRefreshLineageRaceFactory, GraceInspection, LogoutAncestorSever, LogoutTipUpdate (+11 more)
 
 ### Community 536 - "db"
 Cohesion: 0.25
@@ -3096,33 +3146,33 @@ Nodes (7): Columns, Constraints, Indexes, public.DailyEntries, Relations, Trigge
 Cohesion: 0.29
 Nodes (7): Columns, Constraints, Indexes, public.Expenses, Relations, Triggers, Viewpoints
 
-### Community 544 - "public.InventoryMovements"
-Cohesion: 0.29
-Nodes (7): Columns, Constraints, Indexes, public.InventoryMovements, Relations, Triggers, Viewpoints
+### Community 544 - "commit"
+Cohesion: 0.22
+Nodes (9): environment, name, needs, permissions, runs-on, deployment, name, commit (+1 more)
 
-### Community 545 - "Audit Actor Implementation Runbook"
-Cohesion: 0.14
-Nodes (13): 4a. RED — pin the new action's label in every locale, 4b. GREEN — the three maps and three catalogs, 4d. Run — DO NOT COMMIT until increment 5, 5a. Find out what the guard actually wants — do not guess the key, 5b. Add the rows it printed, 5c. Run and commit, 7a. RED — the help page must name the new system actor, 7b. GREEN — three catalogs, two strings each (+5 more)
+### Community 545 - "PasskeyCeremony"
+Cohesion: 0.25
+Nodes (8): PasskeyCeremony, ExpiresAt, Id, Purpose, State, UserId, PasskeyCeremonyConfiguration, PasskeyCeremonies
 
 ### Community 546 - "changes"
-Cohesion: 0.29
-Nodes (7): continue-on-error, name, outputs, runs-on, timeout-minutes, changes, docs_only
+Cohesion: 0.25
+Nodes (8): continue-on-error, name, outputs, runs-on, timeout-minutes, changes, docs_only, image_skip
 
 ### Community 547 - "image-scan.yml"
 Cohesion: 0.29
 Nodes (6): concurrency, cancel-in-progress, group, jobs, name, permissions
 
 ### Community 548 - "CurrentUserContext"
-Cohesion: 0.06
-Nodes (25): Notes for a fresh session, FlockScopeResolutionMiddleware, TenantResolutionMiddleware, AccessLookup, CurrentUserContext, ConnectedApp, Email, IsResolved (+17 more)
+Cohesion: 0.03
+Nodes (70): Both profiles require an Owner, and sign what they seed (#500), 10. Documentation surfaces, 1. Goal, 3. Scope-ownership map (Phase 3), 4. Conflict table (Phase 3), 5. Invariants and enforcement sites (Phase 3), 6. Seam and interface, 7. File allow-list (derived from the enumeration above) (+62 more)
 
 ### Community 549 - "FeedUsageLockOrderTests"
-Cohesion: 0.26
-Nodes (3): FeedUsageLockOrderTests, Created, LotCreated
+Cohesion: 0.24
+Nodes (4): FeedUsageLockOrderTests, Created, Holder, LotCreated
 
 ### Community 550 - "DeepSimulationSeedFactory"
-Cohesion: 0.08
-Nodes (23): 1. Confirm the target database is clean, and is the one you mean, 2. Choose your depth, 3a. Form A — Compose dev database, API run from the IDE / CLI, 3b. Form B — Aspire AppHost stack, 4. The knobs, Drill, If it fails, k1. Generate the cast — `bootstrap.sh` (+15 more)
+Cohesion: 0.13
+Nodes (11): 1. Confirm the target database is clean, and is the one you mean, 2. Choose your depth, 3a. Form A — Compose dev database, API run from the IDE / CLI, 3b. Form B — Aspire AppHost stack, 4. The knobs, Procedure, DeepSimulationSeedFactory, AdminEmail (+3 more)
 
 ### Community 551 - "permissions"
 Cohesion: 0.33
@@ -3141,28 +3191,36 @@ Cohesion: 0.29
 Nodes (6): Active, Archived, Depleted, Flock, Information kept, States
 
 ### Community 555 - "Farm Provisioning Runbook"
-Cohesion: 0.15
-Nodes (13): 1. Choose and verify the farm code, 2. Provision the farm, Crash after commit, If it fails, If it fails, If you lost the output, Procedure, Procedure (+5 more)
+Cohesion: 0.25
+Nodes (8): 1. Choose and verify the farm code, 2. Provision the farm, Crash after commit, If it fails, Procedure, Provisioning drill, Runbook: provisioning a new farm (`provision-account`), Verify
 
-### Community 558 - "WrongGrant"
-Cohesion: 0.29
-Nodes (7): WrongGrant, AccessToken, Malformed, Missing, OtherFarmGrant, RefreshToken, SameFarmGrant
+### Community 558 - "Adversarial review of the synthesized design (#770)"
+Cohesion: 0.25
+Nodes (8): 1. The identity bridge screened parameters, not the dependency graph (major), 2. The extracted idempotency port had no success/failure contract (major), 3. Name-addressed writes had no ambiguity contract (major), 5. Two guards could not go red on their stated mutations (minor), Adversarial review of the synthesized design (#770), Claims the reviewer checked and found sound, Not covered, One suggestion it refuted
+
+### Community 559 - "Aspire local development"
+Cohesion: 0.25
+Nodes (8): AppHost host endpoints, Aspire local development, Compose fallback, Drill, Host ports, Persistence and reset, Prerequisites, Start and observe
 
 ### Community 560 - "viewpoint-4.md"
-Cohesion: 0.05
-Nodes (35): Columns, Constraints, Indexes, public.AuditEvents, Relations, Viewpoints, Columns, Constraints (+27 more)
+Cohesion: 0.06
+Nodes (30): Columns, Constraints, Indexes, public.Accounts, Relations, Triggers, Viewpoints, Columns (+22 more)
 
-### Community 561 - "DailyEntryKind"
-Cohesion: 0.08
-Nodes (19): Task 3: Extend the API contract and align Daily Entry and adjustment UI, Daily Entry Reconciliation and Saleable Quality Eggs, Data model, Decisions, Goal, Out of scope, UI and pricing, Write path (+11 more)
+### Community 561 - "Runbook: break-glass account recovery (`recover-admin`)"
+Cohesion: 0.25
+Nodes (8): Expected output (exit code `0`), Failure (exit code `1`), Post-recovery verification (drill this on staging before you need it), Preventing the lockout in the first place, Procedure, Runbook: break-glass account recovery (`recover-admin`), What it does (atomically, in one transaction), When to use this
+
+### Community 562 - "public.UserRoleAssignments"
+Cohesion: 0.25
+Nodes (7): Columns, Constraints, Indexes, public.UserRoleAssignments, Relations, Triggers, Viewpoints
 
 ### Community 563 - "Outcome"
 Cohesion: 0.29
 Nodes (4): IOutcomeContractFixture, Outcome, Clean, Leaky
 
 ### Community 564 - "app"
-Cohesion: 0.29
-Nodes (7): build, labels, ports, volumes, context, dockerfile, app
+Cohesion: 0.22
+Nodes (9): build, labels, ports, volumes, VITE_BUILD_SHA, args, context, dockerfile (+1 more)
 
 ### Community 565 - "depends_on"
 Cohesion: 0.29
@@ -3186,7 +3244,7 @@ Nodes (6): [1.1.0](https://github.com/mforce/cluckwork/compare/v1.0.0...v1.1.0) 
 
 ### Community 570 - "Changelog"
 Cohesion: 0.18
-Nodes (10): 0.0.1 (2026-08-02), [0.0.3](https://github.com/mforce/cluckwork/compare/v0.0.2...v0.0.3) (2026-08-08), [1.0.0](https://github.com/mforce/cluckwork/compare/v0.1.5...v1.0.0) (2026-10-08), Bug fixes, Bug fixes, Changelog, CI, Documentation (+2 more)
+Nodes (10): 0.0.1 (2026-08-02), [1.0.0](https://github.com/mforce/cluckwork/compare/v0.1.5...v1.0.0) (2026-10-08), [1.2.1](https://github.com/mforce/cluckwork/compare/v1.2.0...v1.2.1) (2026-11-23), Bug fixes, Changelog, Chores, CI, Dependencies (+2 more)
 
 ### Community 571 - "Entity Picker Data Model"
 Cohesion: 0.12
@@ -3196,9 +3254,9 @@ Nodes (16): Additive Row Response Fields, Admission Rules, Backend Read Concepts
 Cohesion: 0.33
 Nodes (6): [1.1.2](https://github.com/mforce/cluckwork/compare/v1.1.1...v1.1.2) (2026-10-19), Bug fixes, Chores, Documentation, Features, Performance
 
-### Community 573 - "Design review disposition — #606"
-Cohesion: 0.29
-Nodes (6): Claude Sonnet — architect, Design review disposition — #606, Owner decision, Pi DeepSeek v4 Flash 0731 — contrarian, Pi Qwen3.8 27B Q5 XL — repository/test specialist, Reconciliation result
+### Community 573 - "preflight"
+Cohesion: 0.25
+Nodes (8): preflight, should_run, actions, name, outputs, permissions, runs-on, timeout-minutes
 
 ### Community 574 - "[1.2.0](https://github.com/mforce/cluckwork/compare/v1.1.3...v1.2.0) (2026-11-14)"
 Cohesion: 0.33
@@ -3208,9 +3266,9 @@ Nodes (6): [1.2.0](https://github.com/mforce/cluckwork/compare/v1.1.3...v1.2.0) 
 Cohesion: 0.40
 Nodes (4): Combined direction: candidate 1's dashboard bones in candidate 2's colour and type, From candidate 1 (structure, controls), From candidate 2 (colour, type, rules, daily entry, phone shell), Rejected
 
-### Community 576 - "Architecture: Entity-scoped audit history"
-Cohesion: 0.33
-Nodes (5): Architecture: Entity-scoped audit history, Data, Endpoints, External, Fit
+### Community 576 - "SecurityEventLoggingFactory"
+Cohesion: 0.25
+Nodes (7): ExceptionReExecutionCollection, ExceptionReExecutionFactory, SecondFactorCollection, RequestLoggingCollection, SecurityEventLoggingCollection, SecurityEventLoggingFactory, Sink
 
 ### Community 578 - "public.DataProtectionKeys"
 Cohesion: 0.33
@@ -3224,33 +3282,33 @@ Nodes (5): Columns, Constraints, Indexes, public.OpenIddictScopes, Relations
 Cohesion: 0.40
 Nodes (4): #941 — the expanded Lay rate chart: concept C, Regenerating the renders, What the owner decided, Where the lab and the shipped chart deliberately differ
 
-### Community 582 - "image-summary"
-Cohesion: 0.33
-Nodes (6): if, name, needs, runs-on, timeout-minutes, image-summary
+### Community 582 - "KestrelBackedFactory"
+Cohesion: 0.36
+Nodes (3): KestrelLogAssertions, KestrelBackedFactory, Sink
 
-### Community 583 - "Feature Spec Template"
-Cohesion: 0.15
-Nodes (12): Assumptions, Edge Cases, Feature Specification: [FEATURE NAME], Functional Requirements, Key Entities *(include if feature involves data)*, Measurable Outcomes, Requirements *(mandatory)*, Success Criteria *(mandatory)* (+4 more)
+### Community 583 - "environment"
+Cohesion: 0.25
+Nodes (7): environment, AllowedHosts, OAuth__Issuer, Passkeys__Origins__0, RateLimiting__TrustedProxies__0, services, app
 
 ### Community 584 - "Attribute"
-Cohesion: 0.05
-Nodes (34): Amendment, 2026-10-06: what the attributes carry after #1087, MirrorsRouteAttribute, RouteNames, CredentialAttribute, AdapterRootsAttribute, Namespaces, PersistenceForbiddenNamespaces, TopLevelPrograms (+26 more)
+Cohesion: 0.06
+Nodes (33): Amendment, 2026-10-06: what the attributes carry after #1087, SkipIdempotencyAttribute, CredentialAttribute, AdapterRootsAttribute, Namespaces, PersistenceForbiddenNamespaces, TopLevelPrograms, Types (+25 more)
 
 ### Community 585 - "Entity Picker Specification"
 Cohesion: 0.17
 Nodes (12): Assumptions, Dependencies, Edge Cases, Feature Specification: Searchable Paged Entity Picker, Measurable Outcomes, Success Criteria *(mandatory)*, User Scenarios & Testing *(mandatory)*, User Story 1 - Find and Select Any Eligible Name (Priority: P1) (+4 more)
 
-### Community 586 - "ref_node_fs"
-Cohesion: 0.02
-Nodes (102): What changed, cache, checkout, errors, here, out, results, shell (+94 more)
+### Community 586 - "ref_node_url"
+Cohesion: 0.05
+Nodes (31): cache, checkout, errors, here, out, results, shell, cache (+23 more)
 
 ### Community 587 - "#508 — diagnosis: same-instant audit events order by a random Guid"
 Cohesion: 0.17
 Nodes (10): 2. Why did the suite not catch this?, #508 — diagnosis: same-instant audit events order by a random Guid, Blast radius, D1 — reproduced, Rejected alternatives (do not re-propose), The seam, Two deliverables a feature does not have, Verified by running it, not asserted (+2 more)
 
-### Community 588 - "steps"
-Cohesion: 0.33
-Nodes (6): steps, if, name, run, uses, working-directory
+### Community 588 - "env"
+Cohesion: 0.12
+Nodes (21): steps, CLUCKWORK_E2E_BUNDLED_BROWSER, CLUCKWORK_E2E_SLOW, CLUCKWORK_SIM_REUSE_IMAGE, E2E_RESULT, EVENT_NAME, GH_TOKEN, Jwt__AccessTokenMinutes (+13 more)
 
 ### Community 589 - "Confirm as a Worker with assigned flocks"
 Cohesion: 0.33
@@ -3267,10 +3325,6 @@ Nodes (3): appHost, path, $schema
 ### Community 592 - "Expense category"
 Cohesion: 0.33
 Nodes (5): Active, Expense category, Inactive, Information kept, States
-
-### Community 593 - "EntityTypeBuilder"
-Cohesion: 0.04
-Nodes (33): Cluckwork.Infrastructure.Modules.GeneralInventory.Configurations, DailyEntryGrade, CreatedAtUtc, DailyEntryId, EggGradeId, Quantity, UpdatedAtUtc, ApplicationUserConfiguration (+25 more)
 
 ### Community 594 - "Farm"
 Cohesion: 0.33
@@ -3300,9 +3354,9 @@ Nodes (5): Active, Inactive, Information kept, Product, States
 Cohesion: 0.33
 Nodes (5): Disabled, Enabled, Information kept, States, User
 
-### Community 601 - "Trusted Forwarded Header Tests"
-Cohesion: 0.12
-Nodes (7): ForwardedRequests, TrustedMultiHopForwardedHeaderTests, TrustedPeerForwardedHeaderTests, TrustedPeerKestrelFactory, TrustedTwoHopKestrelFactory, UntrustedPeerForwardedHeaderTests, UntrustedPeerKestrelFactory
+### Community 601 - "SPA E2E lives in `tools/simulation/ui/` (#277/#385)"
+Cohesion: 0.29
+Nodes (6): Accessibility assertions must go through CDP (#501), Amendment, 2026-12-07: the PR trigger is reversed — nightly on `main`, SPA E2E lives in `tools/simulation/ui/` (#277/#385), The PR run was three shards, one stack each (#966, superseded), The suite runs at two widths (#814), MoreSheet
 
 ### Community 602 - "scenarioKinds"
 Cohesion: 0.33
@@ -3313,32 +3367,32 @@ Cohesion: 0.33
 Nodes (5): SeedStatus, AlreadySeeded, Failed, PrerequisitesMissing, Seeded
 
 ### Community 604 - "TenantWriteRefusalLoggingTests"
-Cohesion: 0.09
-Nodes (23): 1a. RED — add the regression tests and the model guard, 2a. RED — the vocabulary entry and the logging tests, MUTATION CHECKS — prove the guards bite, 5a. RED — the fault-injected logger test (PROTECTED), 5b. GREEN — the guarded logging path (PROTECTED), 5c. Commit, Files you may edit (complete allow-list), FINISH — push (no new PR) (+15 more)
+Cohesion: 0.05
+Nodes (41): 1b. GREEN — the model walk (PROTECTED), 1c. Build and re-run, 1d. Commit Increment 1, 2a. RED — the vocabulary entry and the logging tests, 2b. GREEN — the interceptor (PROTECTED, whole file), 2c. Build and re-run, 2d. Commit Increment 2, 4a. `AGENTS.md` — the multi-tenancy bullet names the token (+33 more)
 
-### Community 605 - "Project Constitution"
-Cohesion: 0.15
-Nodes (12): Additional Constraints, Cluckwork Constitution, Core Principles, Development Workflow and Quality Gates, Governance, I. Domain Integrity and Layered Boundaries, II. Tenant Isolation and Credential Safety, III. Fail-Closed Data and Operations (+4 more)
+### Community 605 - "Conventions (follow these)"
+Cohesion: 0.25
+Nodes (8): Accepted risks (declined on purpose), AGENTS.md: `src/`, Boot guards and process roles, Conventions (follow these), Data and correctness, Deploy invariant: exactly ONE serving API instance (#271), Operations and callers, ProcessRoles
 
 ### Community 606 - "RegistryEnvelope"
 Cohesion: 0.33
 Nodes (3): IFlockRegistry, IRegistryContractFixture, RegistryEnvelope
 
-### Community 607 - "AuthCookieContractTests"
+### Community 607 - "TestHarness.ReadTokensAsync"
 Cohesion: 0.07
-Nodes (7): AuthCookieContractTests, RefreshClockAnomalyGraceDisabledFactory, RefreshClockAnomalyGraceDisabledTests, RefreshGraceClockRaceTests, RefreshGraceDisabledFactory, RefreshGraceDisabledTests, RefreshTokenFlowTests
+Nodes (10): RefreshClockAnomalyGraceDisabledFactory, RefreshClockAnomalyGraceDisabledTests, RefreshGraceClockRaceFactory, Barrier, RefreshGraceClockRaceTests, RefreshGraceDisabledFactory, RefreshGraceDisabledTests, RefreshTokenFlowTests (+2 more)
 
-### Community 608 - "Constitution Template"
-Cohesion: 0.18
-Nodes (10): Core Principles, Governance, [PRINCIPLE_1_NAME], [PRINCIPLE_2_NAME], [PRINCIPLE_3_NAME], [PRINCIPLE_4_NAME], [PRINCIPLE_5_NAME], [PROJECT_NAME] Constitution (+2 more)
+### Community 608 - "Aspire is local orchestration, and it is a second database (#565)"
+Cohesion: 0.29
+Nodes (7): Amendment, 2026-09-25: `AppHost.Tests` is in CI; the required-key set is not (#956), Aspire is local orchestration, and it is a second database (#565), How it is enforced, The rule, What happened, What this does NOT cover, Why not the obvious alternative
 
 ### Community 609 - "Entity Picker UI Contract"
 Cohesion: 0.18
 Nodes (10): Accessibility Contract, CustomerPicker, Discovery Contract, FlockPicker, Keyboard Contract, Public Surface, Selection and Exploration Contract, Shared Snapshot (+2 more)
 
 ### Community 610 - "CredentialEpochMiddleware"
-Cohesion: 0.03
-Nodes (80): The request pipeline, 16. `recover-admin` clears two-factor in its own transaction and forces a password change, 18. A new Owner goes from the generated password to the forced change, then to enrolment, 19. Audit vocabulary, 1. The pending credential is a signed JWT with its own audience, 20. Security events, 2. The challenge lives 5 minutes and completes one sign-in, 3. The challenge binds account, user, epoch and stamp, not the logout epoch (+72 more)
+Cohesion: 0.07
+Nodes (33): Accepted costs, Proof, The farm's connected-apps switch refuses; it never revokes (#1146), What happened, Credential epoch revocation (#364), The stored-epoch floor (#1031), Where the read lives (#857), 10. An unattributable value cannot be rescued by any rule about when to read it (#586) (+25 more)
 
 ### Community 611 - "OTLP Collector Fix Runbook"
 Cohesion: 0.15
@@ -3349,8 +3403,8 @@ Cohesion: 0.33
 Nodes (4): IFlockTag, IMarker, ITagContractFixture, TagEnvelope
 
 ### Community 613 - "ListPriceBasis"
-Cohesion: 0.05
-Nodes (36): Accepted cost and non-goals, Confirmation, Contract, Design — #612 Worker sale-allocation policy, Goal, Privacy and UI, Required proof, Roles and assignments (+28 more)
+Cohesion: 0.09
+Nodes (22): 0. What already shipped, read from the code at `e6b37d0`, 2. Simplicity ceiling, 3. `ListPriceBasis`: the fork the issue and the code disagreed on, 4.1 `DiscountCeiling` — the arithmetic, in one value type, 4.3 `SalesOrder` — one pure query, and `CheckCanConfirm` is not touched, 4.4 `ConfirmSaleHandler` — four lines, no new query, no new lock, 4.5 The refusal message — three audiences, no new plumbing, 4.6 `GET /account` — a derived, per-caller field (+14 more)
 
 ### Community 615 - "PropertyEnvelope"
 Cohesion: 0.33
@@ -3359,6 +3413,10 @@ Nodes (4): IPropertyContractFixture, PropertyEnvelope, PropertyPayload, Entity
 ### Community 616 - "FarmBrand.styles.test.ts"
 Cohesion: 0.40
 Nodes (5): allRules(), block(), brandLogoRules, css, parseDeclarations()
+
+### Community 617 - "aspire-bundle-fingerprint.sh script"
+Cohesion: 0.13
+Nodes (17): committed(), fingerprint(), manifest(), not_regenerated(), aspire-bundle-fingerprint.sh script, valid_file(), name, on (+9 more)
 
 ### Community 618 - "Entity Picker Implementation Plan"
 Cohesion: 0.20
@@ -3376,9 +3434,9 @@ Nodes (10): Customer Links and Sales URL State, Discovery, Search, and Compatibi
 Cohesion: 0.40
 Nodes (5): [0.0.4](https://github.com/mforce/cluckwork/compare/v0.0.3...v0.0.4) (2026-08-13), Bug fixes, Documentation, Features, Refactoring
 
-### Community 622 - "InsightsReadOnlyTests"
-Cohesion: 0.13
-Nodes (5): InsightsReadOnlyTests, ExternalWriteProbe, RepoRoot, FarmDirectoryCallerTests, FindBySlugCallerTests
+### Community 622 - "INCREMENT 1 — a durable monotonic tiebreak for `AuditEvents`"
+Cohesion: 0.29
+Nodes (7): 1b. GREEN — map the shadow property, 1c. GREEN — generate the migration, then replace its body, 1d. GREEN — use the new key in all five order clauses, 1e. GREEN — replace the residual comment with what shipped, 1f. Build and re-run, 1g. Commit Increment 1, INCREMENT 1 — a durable monotonic tiebreak for `AuditEvents`
 
 ### Community 623 - "[0.1.2](https://github.com/mforce/cluckwork/compare/v0.1.1...v0.1.2) (2026-09-16)"
 Cohesion: 0.40
@@ -3388,9 +3446,9 @@ Nodes (5): [0.1.2](https://github.com/mforce/cluckwork/compare/v0.1.1...v0.1.2) 
 Cohesion: 0.40
 Nodes (5): [1.1.1](https://github.com/mforce/cluckwork/compare/v1.1.0...v1.1.1) (2026-10-15), Bug fixes, Chores, Documentation, Features
 
-### Community 626 - "Plan Template"
-Cohesion: 0.22
-Nodes (8): Complexity Tracking, Constitution Check, Documentation (this feature), Implementation Plan: [FEATURE], Project Structure, Source Code (repository root), Summary, Technical Context
+### Community 626 - "#587: revocable remembered farms, with stable login-field identifiers"
+Cohesion: 0.29
+Nodes (6): #587: revocable remembered farms, with stable login-field identifiers, Conflict table, Design, Goal, Scope and ownership, Verification shape
 
 ### Community 627 - "[1.1.3](https://github.com/mforce/cluckwork/compare/v1.1.2...v1.1.3) (2026-10-27)"
 Cohesion: 0.40
@@ -3401,20 +3459,20 @@ Cohesion: 0.40
 Nodes (5): depends_on, migrate, redis, condition, condition
 
 ### Community 629 - "Module Map Rules"
-Cohesion: 0.11
-Nodes (9): Cluckwork.Domain.Common.Architecture, AccessModuleRules, CommerceModuleRules, EggOperationsModuleRules, FinanceModuleRules, FlockManagementModuleRules, GeneralInventoryModuleRules, InsightsModuleRules (+1 more)
+Cohesion: 0.10
+Nodes (10): Cluckwork.Domain.Common.Architecture, AccessModuleRules, CommerceModuleRules, EggOperationsModuleRules, FarmModuleRules, FinanceModuleRules, FlockManagementModuleRules, GeneralInventoryModuleRules (+2 more)
 
 ### Community 630 - "Two-factor authentication screen directions"
-Cohesion: 0.40
-Nodes (5): Existing behaviour to preserve, Render and inspect, Selected directions and alternatives, State coverage, Two-factor authentication screen directions
+Cohesion: 0.25
+Nodes (8): Current behaviour and tests, Existing behaviour to preserve, Passkeys ([#1283](https://github.com/mforce/cluckwork/issues/1283)), Render and inspect, Render passkeys, Selected directions and alternatives, State coverage, Two-factor authentication screen directions
 
-### Community 631 - "env"
-Cohesion: 0.40
-Nodes (5): CLUCKWORK_E2E_BUNDLED_BROWSER, CLUCKWORK_E2E_SLOW, CLUCKWORK_SIM_REUSE_IMAGE, Jwt__AccessTokenMinutes, env
+### Community 631 - "public.durable_jobs"
+Cohesion: 0.29
+Nodes (6): Columns, Constraints, Indexes, public.durable_jobs, Relations, Viewpoints
 
-### Community 632 - "TestHarness.ResolveTenantAndActor"
-Cohesion: 0.09
-Nodes (5): TrackedEntrySnapshot, ChangeUserEmailRaceTests, StepUpDto, TrackedEntryState, WrapperConsumer
+### Community 632 - "ChangeUserEmailRaceTests"
+Cohesion: 0.23
+Nodes (5): ChangeUserEmailFinalSaveFactory, Interceptor, ChangeUserEmailRaceTests, StepUpDto, TrackedEntryState
 
 ### Community 633 - "issues"
 Cohesion: 0.40
@@ -3464,13 +3522,13 @@ Nodes (4): Edge cases, List customers through a connected app, Outcome, Trigger
 Cohesion: 0.40
 Nodes (4): Browse History, Edge cases, Outcome, Trigger
 
-### Community 645 - "McpRouteParityTests"
-Cohesion: 0.04
-Nodes (26): How it is enforced, MCP write tools: one scope per permission, no drafts, a correction hint (#1311, #1313), The rule, What happened, What this does NOT cover, Why not the obvious alternative, How it is enforced, The MCP endpoint: OAuth only, bound to /mcp, stateless (#806) (+18 more)
+### Community 645 - "McpEndpointTests"
+Cohesion: 0.09
+Nodes (7): Idempotency: exempt `/mcp`, extract #307, do not re-implement it, Idempotency, HandlesOwnIdempotencyAttribute, AcceptsOAuthTokensMarker, BodyReadingEndpointTests, Candidate, McpEndpointTests
 
-### Community 647 - "Farm Code Rename Enforcement"
-Cohesion: 0.11
-Nodes (16): A farm code changes only through `rename-account` (#732), How it is enforced, The rule, What happened, What this does NOT cover, Why not the obvious alternative, 3a. RED — the CLI contract, through the real binary, 3b. GREEN — the verb (+8 more)
+### Community 647 - "public.simulation_seed_state"
+Cohesion: 0.29
+Nodes (6): Columns, Constraints, Indexes, public.simulation_seed_state, Relations, Viewpoints
 
 ### Community 648 - "Mutation Check Script"
 Cohesion: 0.25
@@ -3488,17 +3546,13 @@ Nodes (3): ExportSnapshotSourceTests, ExportQueriesPath, SourcePreprocessorTests
 Cohesion: 0.40
 Nodes (4): Change a farm's code, Edge cases, Outcome, Trigger
 
+### Community 652 - "Module Edge Analyzer Tests"
+Cohesion: 0.08
+Nodes (12): TestDataProtectionCertificate, CertificatePem, EcdsaCertificatePem, EcdsaPrivateKeyPem, PreviousCertificatePem, PreviousPrivateKeyPem, PrivateKeyPem, TestJwtKeys (+4 more)
+
 ### Community 653 - "ReloadableFilteredConfiguration"
-Cohesion: 0.09
-Nodes (7): RedactingLoggerPipeline, ReloadableFilteredConfiguration, Providers, this[], FixturePortProbe, Report, StartupHook
-
-### Community 654 - "FirstRunAdminUnlockCleanupFactory"
-Cohesion: 0.25
-Nodes (4): FirstRunAdminUnlockCleanupFactory, Interceptor, GenuineProvisioningFailureStillFailsTests, SimulatedProvisioningFaultException
-
-### Community 655 - "Checklist Template"
-Cohesion: 0.40
-Nodes (4): [Category 1], [Category 2], [CHECKLIST TYPE] Checklist: [FEATURE NAME], Notes
+Cohesion: 0.16
+Nodes (4): RedactingLoggerPipeline, ReloadableFilteredConfiguration, Providers, this[]
 
 ### Community 656 - "Refuse a currency change once amounts exist"
 Cohesion: 0.40
@@ -3508,17 +3562,13 @@ Nodes (4): Edge cases, Outcome, Refuse a currency change once amounts exist, Tri
 Cohesion: 0.17
 Nodes (11): 10. Out of scope, 1. What already shipped — the fact base, 2. Live inventory — every `box-shadow` in the stylesheet, 3. Live inventory — every `text-transform: uppercase`, 4. Decisions, and the facts behind them, 5. Guards — walk everything, exclude deliberately, #651 + #652 — Elevation hierarchy and the end of tracked all-caps, 6. Callers — what #394 says to read rather than run (+3 more)
 
-### Community 658 - "LockDueDailyEntriesHandler.HandleAsync"
-Cohesion: 0.39
-Nodes (3): DailyEntryLockPass, LockedDailyEntry, RefusedDailyEntryLock
+### Community 658 - "IReadOnlyDictionary"
+Cohesion: 0.04
+Nodes (33): Two claims checked and refuted, 3. Invariants, D2 — root cause, Invariants, Why it is reachable rather than theoretical, 1a. RED — add the two failing tests, Caller ledger, ExpenseTools (+25 more)
 
 ### Community 659 - "Save farm settings"
 Cohesion: 0.40
 Nodes (4): Edge cases, Outcome, Save farm settings, Trigger
-
-### Community 660 - "McpConnection.IssueAsync"
-Cohesion: 0.07
-Nodes (7): Program, DataProtectionPreviousCertificateTests, ConnectedAppToken, McpAuthorizationTests, McpConnection, Page, McpPartialConsentTests
 
 ### Community 661 - "Release-Please Configuration"
 Cohesion: 0.40
@@ -3533,8 +3583,8 @@ Cohesion: 0.40
 Nodes (4): Change language and counting unit, Edge cases, Outcome, Trigger
 
 ### Community 665 - "ContractFixtureResolution"
-Cohesion: 0.12
-Nodes (11): Cluckwork.Application.Modules.ContractFixture.Contracts, ContractFixtureCommand, ContractFixtureInternalRoot, Child, ContractFixtureResolution, Found, Hidden, Internals (+3 more)
+Cohesion: 0.14
+Nodes (10): ContractFixtureCommand, ContractFixtureInternalRoot, Child, ContractFixtureResolution, Found, Hidden, Internals, Reachable (+2 more)
 
 ### Community 666 - "Change a login email"
 Cohesion: 0.40
@@ -3548,13 +3598,9 @@ Nodes (11): 4a. RED — add the guard test first — PROTECTED, 4b. GREEN — ap
 Cohesion: 0.40
 Nodes (4): Change a person's role, Edge cases, Outcome, Trigger
 
-### Community 670 - "UpdateEggGradeCommand"
-Cohesion: 0.41
-Nodes (4): CreateEggGradeCommand, UpdateEggGradeCommand, CreateEggGradeValidator, UpdateEggGradeValidator
-
-### Community 671 - "AppDbContext"
-Cohesion: 0.03
-Nodes (70): 1. Topology: one shared database, row-level `AccountId`, How it is enforced, How it is enforced, How it is enforced, The rule, Walk table ownership from the EF model (#845), What happened, What this does NOT cover (+62 more)
+### Community 671 - "TenantContext"
+Cohesion: 0.04
+Nodes (31): How it is enforced, FlockScope, AssignedFlockIds, IsResolved, IsUnrestricted, FlockScopeReassignmentException, TenantContext, AccountId (+23 more)
 
 ### Community 672 - "Drop-Shadow Fix Runbooks"
 Cohesion: 0.06
@@ -3637,8 +3683,8 @@ Cohesion: 0.40
 Nodes (4): Edge cases, Outcome, Refuse an email already on the farm, Trigger
 
 ### Community 695 - "Simulation Date Helpers"
-Cohesion: 0.38
-Nodes (6): daysAgo(), isoDate(), REPORT_RANGE_DAYS, reportRangeEnd(), reportRangeStart(), OFFSETS_MINUTES
+Cohesion: 0.36
+Nodes (7): daysAgo(), isoDate(), REPORT_RANGE_DAYS, reportRangeEnd(), reportRangeStart(), OFFSETS_MINUTES, today()
 
 ### Community 696 - "Disconnect one's own app"
 Cohesion: 0.40
@@ -3653,8 +3699,8 @@ Cohesion: 0.40
 Nodes (4): Edge cases, Edit a grade, Outcome, Trigger
 
 ### Community 699 - "Screenshot Pipeline Fixes"
-Cohesion: 0.16
-Nodes (27): STATUS_BADGE_CLASSES, DAY_SLOT_KINDS, AstNode, cartesian(), combinations(), consultedDynamicValues, containerName(), declaredClasses() (+19 more)
+Cohesion: 0.14
+Nodes (29): STATUS_BADGE_CLASSES, DAY_SLOT_KINDS, GRADING_TONES, DASHBOARD_DELTA_CLASSES, AstNode, cartesian(), combinations(), consultedDynamicValues (+21 more)
 
 ### Community 700 - "Edit a flock"
 Cohesion: 0.40
@@ -3667,6 +3713,10 @@ Nodes (4): Edge cases, Edit a line, Outcome, Trigger
 ### Community 702 - "Edit a packed unit"
 Cohesion: 0.40
 Nodes (4): Edge cases, Edit a packed unit, Outcome, Trigger
+
+### Community 703 - "bootstrap.sh"
+Cohesion: 0.52
+Nodes (5): gen_db_password(), gen_password(), pem_to_escaped(), rand_chars(), bootstrap.sh script
 
 ### Community 704 - "Lock submitted entries after seven farm days"
 Cohesion: 0.40
@@ -3685,12 +3735,12 @@ Cohesion: 0.40
 Nodes (4): Edge cases, Log feed for a flock, Outcome, Trigger
 
 ### Community 708 - "InvalidOperationException"
-Cohesion: 0.27
-Nodes (3): Enforced rules and their records, AppDbContextDesignTimeFactory, AppDbContextDesignTimeFactoryTests
+Cohesion: 0.08
+Nodes (15): AppDbContextDesignTimeFactory, TimeZoneAvailability, AppDbContextDesignTimeFactoryTests, PasskeysOffTests, FakeEnvironment, ApplicationName, ContentRootFileProvider, ContentRootPath (+7 more)
 
 ### Community 709 - "RefreshToken"
-Cohesion: 0.06
-Nodes (29): Libraries evaluated (#788), The rejected PAT design, kept for reference, What ASP.NET Core 10 gives for free, 1. Storage, Rollback fails open unless it is done deliberately, RefreshRevocationReason, CredentialsChanged, FarmSuspended (+21 more)
+Cohesion: 0.10
+Nodes (21): RefreshRevocationReason, CredentialsChanged, FarmSuspended, Logout, ReplayDetected, Rotated, RefreshToken, AccountId (+13 more)
 
 ### Community 710 - "Record feed through a connected app"
 Cohesion: 0.40
@@ -3756,9 +3806,9 @@ Nodes (4): Edge cases, Outcome, Refuse an unsafe or oversized image, Trigger
 Cohesion: 0.40
 Nodes (4): Edge cases, Outcome, Refuse wrong credentials, Trigger
 
-### Community 726 - "react"
+### Community 726 - "cluckwork.ts"
 Cohesion: 0.03
-Nodes (192): 2.1 Components and their call sites, D2. Component mapping, pair by pair, SPA and documentation, SPA interaction and stale-continuation rule, Increment 3 — SPA transport, password lifetime, and stale continuations, Task 3.1: Add red client and dialog tests, Task 3.2: Carry the grant through the typed client, Task 3.3: Make the dialog erase-first and generation-safe (+184 more)
+Nodes (205): 2.1 Components and their call sites, SPA and documentation, 1. The defect in one paragraph, Confirm-dialog handoff model, Save pending states design v3 (#236), @mui/material, react, react-i18next (+197 more)
 
 ### Community 727 - "Sign in to a farm"
 Cohesion: 0.40
@@ -3776,9 +3826,9 @@ Nodes (4): Edge cases, Outcome, Submit a draft through a connected app, Trigger
 Cohesion: 0.40
 Nodes (4): Edge cases, Outcome, Suspend an active farm, Trigger
 
-### Community 731 - "AuditEvents Partitioning Question"
-Cohesion: 0.33
-Nodes (6): Answer: no, and not merely "not yet", `AuditEvents` is not time-partitioned (#505), Current size, for the record, If it ever does bite, in order, Question, Separate, and real
+### Community 731 - "SPA E2E suite (#277) — Playwright over the #243 simulation fixture"
+Cohesion: 0.29
+Nodes (7): Browsers — the NixOS split, Conventions that are load-bearing, Known gaps, stated rather than implied, Layout, Quickstart, SPA E2E suite (#277) — Playwright over the #243 simulation fixture, What runs for you, and what still doesn't
 
 ### Community 732 - "Switch connected apps off"
 Cohesion: 0.40
@@ -3840,9 +3890,9 @@ Nodes (4): How to read it, Keeping it current, Product model, When the model and
 Cohesion: 0.40
 Nodes (5): Dependencies & Execution Order, Parallel Opportunities, Phase Dependencies, User Story Dependency Graph, Within Each User Story
 
-### Community 749 - "Fault"
-Cohesion: 0.40
-Nodes (5): Fault, Cancelled, None, Permanent, TransientOnce
+### Community 749 - "CredentialEpochFreshReadTests"
+Cohesion: 0.16
+Nodes (7): CredentialEpochFreshReadTests, ActiveBearer, Fault, Cancelled, None, Permanent, TransientOnce
 
 ### Community 750 - "FieldEnvelope"
 Cohesion: 0.40
@@ -3864,6 +3914,10 @@ Nodes (4): [0.0.2](https://github.com/mforce/cluckwork/compare/v0.0.1...v0.0.2) 
 Cohesion: 0.50
 Nodes (4): [0.1.3](https://github.com/mforce/cluckwork/compare/v0.1.2...v0.1.3) (2026-09-26), Bug fixes, Documentation, Features
 
+### Community 756 - "public.AspNetUserPasskeys"
+Cohesion: 0.33
+Nodes (5): Columns, Constraints, Indexes, public.AspNetUserPasskeys, Relations
+
 ### Community 757 - "db"
 Cohesion: 0.50
 Nodes (4): env_file, image, volumes, db
@@ -3872,13 +3926,9 @@ Nodes (4): env_file, image, volumes, db
 Cohesion: 0.50
 Nodes (4): Description, Flocks & egg production, Relations, Tables
 
-### Community 759 - "Feed & supply inventory"
-Cohesion: 0.50
-Nodes (4): Description, Feed & supply inventory, Relations, Tables
-
-### Community 760 - "pull_request_template.md"
-Cohesion: 0.50
-Nodes (3): Checklist, How it was verified, What and why
+### Community 759 - "public.passkey_ceremonies"
+Cohesion: 0.33
+Nodes (5): Columns, Constraints, Indexes, public.passkey_ceremonies, Relations
 
 ### Community 761 - "Activate a grade"
 Cohesion: 0.50
@@ -4268,17 +4318,21 @@ Nodes (3): Outcome, Sell eggs as a Worker, Trigger
 Cohesion: 0.50
 Nodes (3): Outcome, Sell eggs as a Sales user, Trigger
 
-### Community 866 - "coupling-matrix.md"
+### Community 858 - "ClaimKind"
+Cohesion: 0.33
+Nodes (6): ClaimKind, Claimed, Completed, HashConflict, LiveLease, Retry
+
+### Community 861 - "Source"
+Cohesion: 0.47
+Nodes (4): CurrencyBoundRowProbeTests, Source, EntityType, ProbeOrder
+
+### Community 863 - "[0.0.3](https://github.com/mforce/cluckwork/compare/v0.0.2...v0.0.3) (2026-08-08)"
 Cohesion: 0.50
-Nodes (3): Cells the generator cannot observe, Cross-owner foreign keys, Observable differences
+Nodes (4): [0.0.3](https://github.com/mforce/cluckwork/compare/v0.0.2...v0.0.3) (2026-08-08), Bug fixes, Documentation, Features
 
 ### Community 867 - "InheritedStaticFieldEnvelope"
 Cohesion: 0.50
 Nodes (3): IInheritedStaticFieldContractFixture, InheritedStaticFieldEnvelope, StaticFieldBase
-
-### Community 868 - "DtoWithQueryableProperty"
-Cohesion: 0.50
-Nodes (3): DtoWithQueryableProperty, Items, IDtoWithQueryablePropertyFixture
 
 ### Community 871 - "[0.1.1](https://github.com/mforce/cluckwork/compare/v0.1.0...v0.1.1) (2026-09-12)"
 Cohesion: 0.67
@@ -4288,11 +4342,21 @@ Nodes (3): [0.1.1](https://github.com/mforce/cluckwork/compare/v0.1.0...v0.1.1) 
 Cohesion: 0.67
 Nodes (3): [0.1.4](https://github.com/mforce/cluckwork/compare/v0.1.3...v0.1.4) (2026-09-28), Bug fixes, Features
 
+### Community 916 - "AuthEndpoints.cs"
+Cohesion: 0.11
+Nodes (6): ChangeOwnPasswordRequest, SecondFactorLoginRequest, StepUpRequest, PasskeyAnswer, SecondFactorPasskeyOptionsRequest, SecondFactorKinds
+
+### Community 1129 - "NamedRowProjectionTests"
+Cohesion: 0.15
+Nodes (6): NamedRowProjectionFactory, Probe, NamedRowProjectionTests, DailyEntryRow, FlockNamedRow, Probe
+
 ## Ambiguous Edges - Review These
 - `Customers Import Type` → `Sales History Import Type`  [AMBIGUOUS]
   specs/product/wireframes/legacy_import.svg · relation: conceptually_related_to
 - `Sales History Import Type` → `Legacy Import Wizard`  [AMBIGUOUS]
   specs/product/wireframes/legacy_import.svg · relation: references
+- `OpenAPI-Generated Typed Client (KD-6)` → `Cluckwork Web SPA README`  [AMBIGUOUS]
+  graphify-out/memory/query_20260729_075455_what_is_the_exact_relationship_between_the_spa_s_h.md · relation: conceptually_related_to
 - `Alerts Badge` → `Withdrawal Period Indicator`  [AMBIGUOUS]
   specs/product/wireframes/flocks.svg · relation: conceptually_related_to
 - `Sales Nav Item` → `Customers Screen Wireframe`  [AMBIGUOUS]
@@ -4303,27 +4367,25 @@ Nodes (3): [0.1.4](https://github.com/mforce/cluckwork/compare/v0.1.3...v0.1.4) 
   specs/product/wireframes/dashboard.svg · relation: conceptually_related_to
 - `Cluckwork Web SPA README` → `OpenAPI-Generated Typed Client (KD-6)`  [AMBIGUOUS]
   web/README.md · relation: conceptually_related_to
-- `OpenAPI-Generated Typed Client (KD-6)` → `Cluckwork Web SPA README`  [AMBIGUOUS]
-  graphify-out/memory/query_20260729_075455_what_is_the_exact_relationship_between_the_spa_s_h.md · relation: conceptually_related_to
 
 ## Knowledge Gaps
-- **1286 isolated node(s):** `netstandard2.0`, `Microsoft.CodeAnalysis.CSharp`, `Microsoft.NET.Sdk`, `SupportedDiagnostics`, `Scope` (+1281 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 7392 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **381 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **1362 isolated node(s):** `netstandard2.0`, `Microsoft.CodeAnalysis.CSharp`, `Microsoft.NET.Sdk`, `SupportedDiagnostics`, `Scope` (+1357 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 7691 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **358 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `22. Which login callers change, and how` connect `CluckworkWebApplicationFactory` to `CredentialEpochMiddleware`, `TestHarness.CreateAuthedClient`, `api/client.ts`, `OAuthFailClosedTests`, `OwnerTwoFactorGateTests`, `ChangeUserEmailTests`, `IWebHostBuilder`, `ReadsRequestBodyAttribute`, `#1278: login, and enrolment without routes`, `src/fixtures.ts`, `Guid`, `ApplicationUser`, `TwoFactorCredentials`?**
-  _High betweenness centrality (0.067) - this node is a cross-community bridge._
-- **Are the 91 inferred relationships involving `AppDbContext` (e.g. with `How a metadata client is stored` and `#1278: login, and enrolment without routes`) actually correct?**
-  _`AppDbContext` has 91 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `22. Which login callers change, and how` connect `CluckworkWebApplicationFactory` to `CredentialEpochMiddleware`, `api/client.ts`, `OAuthFailClosedTests`, `FirstRunAdminService`, `OwnerTwoFactorGateTests`, `ChangeUserEmailTests`, `TwoFactorEnrolmentTests`, `IWebHostBuilder`, `Two-factor authentication: TOTP at login and as a step-up factor (#1274)`, `OAuthScopeRequirement`, `src/fixtures.ts`, `passkey.spec.ts`, `farm.ts`, `Guid`, `TwoFactorCredentials`?**
+  _High betweenness centrality (0.090) - this node is a cross-community bridge._
+- **Are the 120 inferred relationships involving `AppDbContext` (e.g. with `How a metadata client is stored` and `#1278: login, and enrolment without routes`) actually correct?**
+  _`AppDbContext` has 120 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `netstandard2.0`, `Microsoft.CodeAnalysis.CSharp`, `Microsoft.NET.Sdk` to the rest of the system?**
-  _1286 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `Sales and Catalog Handlers` be split into smaller, more focused modules?**
-  _Cohesion score 0.032053316407489686 - nodes in this community are weakly interconnected._
-- **Why does `ApiError` connect `api/client.ts` to `ExportPage.test.tsx`, `ExpensesPage.tsx`, `@mui/material`, `SettingsPage.test.tsx`, `UsersPage.resetTwoFactor.test.tsx`, `Production Day Strip`, `react`, `SalesPage.test.tsx`, `UsersPage.test.tsx`, `CluckworkWebApplicationFactory`, `WaterPage.tsx`, `index.ts`?**
-  _High betweenness centrality (0.049) - this node is a cross-community bridge._
+  _1362 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `Cluckwork.Application.Modules.Commerce.Contracts` be split into smaller, more focused modules?**
+  _Cohesion score 0.019285714285714285 - nodes in this community are weakly interconnected._
+- **Why does `AppDbContext` connect `AppDbContext` to `DataProtectionKeyRingTests`, `SecondFactorTestScope.SeedEnrolledAsync`, `OAuthFailClosedTests`, `User Disable Race Tests`, `EggGrade`, `RefreshTokenPurgeBatchTests`, `UserRoleAssignment`, `User Roles Tenant Column`, `IAccessOperations`, `Task`, `Per-Farm Refresh Cookies`, `EggUnitConversion`, `TwoFactorCredentials`, `SecondFactorTestScope`, `PasskeyCeremony`, `TestHarness.ResolveTenantAndActor`, `CurrentUserContext`, `FeedUsageLockOrderTests`, `DeepSimulationSeedFactory`, `IWebHostBuilder`, `Theory`, `McpServerTool`, `Fact`, `JsonElement`, `FlockScopeTests`, `IDbSetReturnFixture.Query`, `ILogger`, `McpConnection.IssueAsync`, `#1278: login, and enrolment without routes`, `TwoFactorEnrolmentTests`, `Error.Domain`, `TenantWriteRefusalLoggingTests`, `AuditWriter`, `TestHarness.ReadTokensAsync`, `SyntaxNode`, `CredentialEpochMiddleware`, `SecondFactorTestScope.PostCodeAsync`, `SalesOrderItem`, `ClientMetadataDocuments`, `ChangeUserEmailTests`, `IAppDbContextParameterFixture`, `Sales Discount Ceiling Tests`, `How it is enforced`, `AuditEvent`, `Simulation Seed Owner Tests`, `ChangeUserEmailRaceTests`, `SalesOrder`, `AdapterTierScanner.Scan`, `McpEndpointTests`, `GuardScanner`, `IdempotencyPasswordHashTests`, `IFarmModule`, `GenuineProvisioningFailureStillFailsTests.GenuineFailureInsideTheCriticalSection_StillPropagates_AndCreatesNoOwner`, `IReadOnlyDictionary`, `DataProtectionPreviousCertificateTests`, `AccountScopedUserValidatorTests`, `Integration Collection Measurement`, `KeyRingRewrap`, `ApplicationUser`, `TenantContext`, `DailyEntryLockSweep`, `SaleAllocationPolicyTests`, `AccountIdShapeFailClosedTests`, `DataProtectionCertificateExpiryTests`, `ByteCappedRequestStream`, `TwoFactorCredentialsStorageTests`, `InvalidOperationException`, `RefreshToken`, `User Role Change Races`, `Durable Job Model`, `IAuditWriter`, `DurableJobWorker`, `Guid`, `Account Suspension`, `CredentialEpochRaceTests`, `FirstRunAdminService`, `UserTokenTenantWriteTests`, `FakeTimeProvider`, `Cluckwork.Infrastructure.Persistence`, `Customer`, `UserPasskeyTenantWriteTests`, `TenantWriteGuardTests`, `Account`, `Idempotency Record Purge Tests`, `The nine items`, `RetryBoundaryTests`, `Let OAuth clients register themselves, and sweep dead OAuth rows (#797)`, `Flock`, `GlobalUserLookupGuardTests`, `Write Denial Implementation Runbook`, `IdempotencyRecord`, `SimulationDataSeeder`, `UsersPage.test.tsx`, `ClientMetadataFetcher.FetchAsync`, `SharedPostgresDatabase`, `Money`, `AccountRenameServiceTests`, `Move the architecture and tenant-bypass rules from data files to typed C# registries (#859)`, `Flock Scope Filter Discovery`, `FirstRunLoginNoticeTests.OnceLatched_AnswersWithoutTouchingTheDatabase`, `AccountProvisioner`, `StepUpGrantRegistryTests`, `NamedRowProjectionTests.SeedAsync`, `Expense`, `Payment`, `CluckworkIdentityServiceCollectionExtensions.AddCluckworkIdentity`, `QueryShapeWarningTests`, `IReadOnlySet`, `CluckworkWebApplicationFactory`, `Farm Logo and Banner`?**
+  _High betweenness centrality (0.060) - this node is a cross-community bridge._
 
 ### Low-confidence Hints
 _AMBIGUOUS edges — the extractor was unsure. Verify before acting on these._
