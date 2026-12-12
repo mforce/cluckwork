@@ -66,10 +66,13 @@ only then an exception, naming the blocker and linking the PR that removes it.
 
 ## Verifying a release
 
-Released images carry a build-provenance attestation. Deploy **by digest**, and
-verify origin before you do — the exact commands, and a precise statement of what
-they do and do not prove, are in [`docs/releasing.md`](docs/releasing.md#deploying)
-and the deploy bullet of [`.github/AGENTS.md`](.github/AGENTS.md#releases-and-image-publishing-351).
+Releases from the first signed build on carry a cosign signature made by this
+repo's CI, with the public keys in [`.github/keys/`](.github/keys/) (earlier
+releases carry none; see [pre-signing releases](docs/releasing.md#deploying)).
+Deploy **by digest**, and verify origin before you do: the exact commands, and a
+precise statement of what they do and do not prove, are in
+[`docs/releasing.md`](docs/releasing.md#deploying) and the deploy bullet of
+[`.github/AGENTS.md`](.github/AGENTS.md#releases-and-image-publishing-351).
 
 ## What this repo does not hold
 

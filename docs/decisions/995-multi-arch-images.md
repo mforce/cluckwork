@@ -101,6 +101,15 @@ the initial push. They can move on a repair and do not protect retention. The
 index uses digest references, not either tag. Operators use the attested index
 reference from `image.json`.
 
+> **Superseded (2026-12-11, [#1562](https://github.com/mforce/cluckwork/issues/1562)):**
+> The two present-tense attestation statements in this section ("Operators use
+> the attested index reference from `image.json`" above and "The workflow
+> attests the index digest once" below) are superseded by the
+> [cosign promotion amendment in 351-releases.md](351-releases.md#amendment-2026-12-11-cosign-verification-in-promotion-and-attestation-removal-1562-slice-2).
+> CI now signs the index digest with cosign and operators verify the cosign
+> signature on the index reference from `image.json`. The `gh attestation verify`
+> measurements that follow are historical.
+
 Both matrix legs must pass before `publish` runs: `needs: image` causes this
 coupling even without `fail-fast`. An arm64 failure can leave a merge without a
 `:sha-<commit>` image, where the former amd64-only pipeline might have

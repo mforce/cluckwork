@@ -910,3 +910,101 @@ place.
   so no cherry-pick is planned; a release line gets signing only when its branch
   carries this workflow change, so any line cut or revived later needs the
   change on its branch before it ships.
+
+## Amendment, 2026-12-11: cosign verification in promotion and attestation removal (#1562, slice 2)
+
+Promotion now relies on the cosign signature in place of GitHub's artifact
+attestation. Per the maintainer's 2026-12-09 decision on #1562, the switchover
+happens in one step with no multi-release overlap period. Per the maintainer's
+2026-12-11 decision, `actions/attest-build-provenance` is removed from `ci.yml`'s
+`publish` job in the same change.
+
+### What changed
+
+- **Promotion verifies the cosign signature before retagging.**
+  `release-please.yml`'s `promote` job replaces `gh attestation verify` with
+  pinned `cosign` `v3.1.6` (downloaded to `$RUNNER_TEMP/cosign`, checked against
+  its SHA-256 via `sha256sum -c -` before execution, and removed on exit along
+  with its JSON output file). Per the maintainer's 2026-12-11 decision
+  ("Refuse and document"), `promote`'s first step (before registry login and
+  before any checkout) runs an inline bash check on `WORKFLOW_REF`
+  (`${{ github.ref }}`) using no repo files and refuses any dispatch of this
+  workflow file from a ref other than `refs/heads/main` or
+  `refs/heads/release/vX.Y.x`; this does not protect against a branch that
+  changes the workflow file itself, which rests on who may push branches and
+  dispatch workflows. `promote` then widens its existing sparse checkout
+  (which checks out the commit that triggered the workflow run, i.e. the pushed
+  or dispatched branch tip; `RELEASE_SHA` comes from the `target` step, either
+  the draft's commit-valued `targetCommitish`, or, when `targetCommitish` is a
+  branch name, the supplied SHA (`release-please`'s `sha` output on a push, or
+  the operator's `sha` input on a dispatch) with a warning that it cannot be
+  cross-checked against the draft) to include `.github/keys/cosign-main.pub`
+  and `.github/keys/cosign-release.pub`.
+  `promote`'s job permissions stay unchanged (`actions: read`, `contents: write`,
+  `packages: write`; it never held `attestations: read`).
+- **Per-line key selection and independent claim checks in `release-line.mjs`.**
+  `release-line.mjs` adds `cosign-key <source-ref>` (maps `refs/heads/main` to
+  `.github/keys/cosign-main.pub` and `refs/heads/release/vX.Y.x` to
+  `.github/keys/cosign-release.pub`, refusing any other ref before cosign is
+  downloaded) and `verify-cosign-claims <digest> <release-sha> <source-ref>`.
+  `promote` runs `cosign verify --key "$pub_key" --insecure-ignore-tlog -a "commit=$RELEASE_SHA" -a "ref=$SOURCE_REF" "$image@$digest"`
+  and then pipes stdout JSON into `verify-cosign-claims`, which requires at
+  least one verified payload and requires every returned payload to match
+  `critical.image["docker-manifest-digest"]`, `optional.commit` and
+  `optional.ref` (Policy A). Checking the JSON claims independently protects
+  against `cosign verify` exiting 0 when `-a` flags are absent, and refusing on
+  exit code and claims avoids relying on cosign error text. Accepting at least
+  one payload (with every payload matching) supports a re-run of `publish`
+  signing the same index digest a second time: `sigstore/cosign` `v3.1.6`
+  (`cmd/cosign/cli/verify/verify.go`) emits one JSON payload per verified OCI
+  1.1 referrer bundle without deduplicating.
+- **Release notes and deploy recipe.** `Record the digest and publish the
+  release` derives the release's public key with `release-line.mjs cosign-key`
+  and prints the `cosign verify` command in the `### Container image` block,
+  pointing to `docs/releasing.md, "Deploying"`.
+- **Attestation step removed from `ci.yml`, absent-key warning kept.**
+  `publish` removes `actions/attest-build-provenance@v4` together with
+  `id-token: write` and `attestations: write`, leaving `contents: read` and
+  `packages: write`. `publish` pushes the commit-tagged image (`:sha-<commit>`)
+  before the signing step (maintainer, 2026-12-11, "Keep the order, say it
+  plainly"). Per the maintainer's 2026-12-11 decision ("Keep the warning"), an
+  absent `COSIGN_PRIVATE_KEY` still prints a warning and exits 0 (adding no
+  signature) so `Record the published digest` runs, while the warning, step
+  summary and [runbook](../releasing.md#when-a-release-goes-wrong) now state
+  plainly that promotion refuses any digest with no matching signature until a
+  `publish` re-run signs it with the key present.
+- **Cross-workflow cosign pin guard.** `cosign_version` and `cosign_sha256`
+  stay inline in `ci.yml` and `release-please.yml` so `ci.yml`'s `publish` job
+  keeps zero git checkout surface while holding private keys.
+  `.github/scripts/promote-verify.test.mjs` (run by `ci-scripts-tests.yml`,
+  which now also triggers on `.github/keys/**`) asserts that both workflows
+  declare the exact same version and SHA-256, checks the sparse checkout and
+  public key files, and executes the extracted `promote` script through shared
+  `promote-harness.mjs` against stubbed `curl`, `sha256sum`, `cosign`, `gh` and
+  `docker`.
+- **Compromise recovery uses the deploy repo's reviewed retired-key list.**
+  After a compromise, a release signed with the compromised key is unverified
+  unless the deploy repo's reviewed retired-key list names its digest; cosign
+  signatures here carry no timestamp and nothing is uploaded to a public
+  transparency log (maintainer, 2026-12-11). That list is written and reviewed
+  in the deploy repo at rotation and holds only releases approved before a UTC
+  cutoff time that the maintainer sets, which must be earlier than the theft
+  of the key and earlier than the compromise of any credential that can write
+  a release asset in this repository or an approved row in the deploy repo.
+  Anything approved before the cutoff is trusted, so a theft earlier than
+  believed lets an attacker's release pass; see `keys/README.md`, section
+  "Rotation", in the deploy repo for the rotation and list procedure. A
+  production release that is not on the list is unverified (the runbook
+  deliberately gives no instruction for it; maintainer, 2026-12-11). The GitHub
+  release-record and `image.json` check is documented as the optional
+  cross-check in the
+  [runbook's compromise rotation section](../releasing.md#cosign-signing-keys-setup-and-rotation),
+  resting on GitHub's API and release-writer account security, while a
+  signature made with a stolen key is not evidence after the theft.
+- **Known limits.**
+  - Versions whose images were published before cosign signing existed (before
+    commit `0dbe578d`, #1570) carry no cosign signature. The new promotion gate
+    refuses to promote or re-promote them, and the deploy `cosign verify`
+    recipe refuses them.
+  - `cosign-release.pub` remains unproven against a real hotfix-line build
+    until the first `release/v*.*.x` branch publishes (#1568).

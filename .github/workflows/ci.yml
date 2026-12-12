@@ -974,7 +974,7 @@ jobs:
     # the first step below holds the exact vX.Y.x shape. A release branch's
     # creation push is skipped: it carries the tag's commit, which main
     # already published, and republishing would move that commit's `:sha-`
-    # tags onto bytes attested to the new branch.
+    # tags onto bytes signed for the new branch.
     if: |
       (github.event_name == 'push' && (github.ref == 'refs/heads/main'
         || (startsWith(github.ref, 'refs/heads/release/v') && endsWith(github.ref, '.x')
@@ -983,10 +983,7 @@ jobs:
     # Separate signing keys per branch line (#1562): `cosign-main` admits only
     # `main` and `cosign-release` admits only `release/v*.*.x`. `deployment:
     # false` enforces each environment's branch policy without creating a
-    # deployment record, the same pattern `app-token` uses (#1131). Setting an
-    # environment changes the OIDC `sub` claim, not `job_workflow_ref`, `ref`,
-    # `sha` or `repository`, so `actions/attest-build-provenance` and
-    # `gh attestation verify` are unaffected.
+    # deployment record, the same pattern `app-token` uses (#1131).
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'cosign-main' || 'cosign-release' }}
       deployment: false
@@ -994,8 +991,6 @@ jobs:
       # Job-level permissions REPLACE the workflow-level `contents: read`.
       contents: read
       packages: write # push the image to GHCR
-      id-token: write # mint the OIDC token the provenance signer needs (#354)
-      attestations: write # record the attestation against this repo (#354)
     outputs:
       image: ${{ steps.publish.outputs.image }}
       digest: ${{ steps.publish.outputs.digest }}
@@ -1111,7 +1106,7 @@ jobs:
           # --dry-run prints the exact index JSON with one trailing newline.
           # Command substitution removes that newline, leaving the bytes buildx
           # pushes. Compute the digest before publishing; never resolve a tag
-          # to decide what to attest.
+          # to decide what to sign.
           index_json="$(docker buildx imagetools create --dry-run \
             "$image@${child_digest[amd64]}" "$image@${child_digest[arm64]}")"
           digest="sha256:$(printf '%s' "$index_json" | sha256sum | cut -d ' ' -f1)"
@@ -1152,110 +1147,21 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Cryptographically bind the pushed digest to THIS workflow run (#354).
-      #
-      # Everything else in this pipeline establishes "which digest CI published"
-      # by evidence the deploy side has to trust us about: a run artifact, a
-      # release note. None of it is verifiable by a machine that did not watch
-      # the run. Anyone holding `packages: write` — realistically a compromised
-      # collaborator PAT, not a malicious one — can push arbitrary bytes to this
-      # registry, and nothing downstream could tell those apart from ours.
-      #
-      # A provenance attestation is checkable without trusting us:
-      #   gh attestation verify oci://ghcr.io/<owner>/<repo>@sha256:… \
-      #     --repo <owner>/<repo> \
-      #     --signer-workflow <owner>/<repo>/.github/workflows/ci.yml \
-      #     --source-ref refs/heads/<main or the release/ branch> \
-      #     --source-digest <release commit sha> \
-      #     --bundle-from-oci
-      # succeeds only for bytes this workflow signed a provenance claim over.
-      # Say it that precisely: an attestation is a CLAIM BY AN ACTOR, so it
-      # proves the named workflow attested this digest — not, independently,
-      # that it built it. The strength rests on that actor, which is why
-      # `--signer-workflow` is part of the documented command and not optional.
-      #
-      # Repair caveat: on a `workflow_dispatch` this job builds `inputs.sha`,
-      # while GITHUB_SHA is the tip of the dispatched REF and the OIDC
-      # provenance predicate records that ref and sha. See `.github/AGENTS.md`
-      # ("Releases and image publishing") and `docs/releasing.md` ("When a
-      # release goes wrong") for the resulting repair-dispatch limit and known
-      # gaps. `image.json.commit` is the commit PROMOTION SELECTED. Usually
-      # that is the release's own `target_commitish`; when that records a branch
-      # name instead of a sha, promotion falls back to a supplied one —
-      # release-please's own output on a normal push, an operator's input only
-      # on a manual release repair, and release-please.yml says outright it
-      # cannot be cross-checked either way. Do not read it as "the commit the
-      # release was cut from" without that distinction.
-      #
-      # `--source-ref` pins the workflow ref alongside `--signer-workflow`
-      # (path-only) and `--source-digest` (source commit). See
-      # `.github/AGENTS.md` for the canonical boundary and `docs/releasing.md`
-      # for the deploy verification command.
-      #
-      # All four flags are load-bearing and none is the default:
-      #   --bundle-from-oci   without it `gh` fetches the bundle from the GITHUB
-      #                       API, not the registry — so the registry copy this
-      #                       step pushes would go unused.
-      #   --signer-workflow   without it the identity is bound to the REPO, so
-      #                       any workflow here holding `attestations: write`
-      #                       satisfies the check. Since the threat model is a
-      #                       leaked token, pin the workflow, not just the repo.
-      #   --source-ref        without it the identity is not bound to a REF, and
-      #                       `--signer-workflow` pins only the path — see the
-      #                       branch-dispatch note above.
-      #   --source-digest     without it any older commit's attested image on
-      #                       that ref satisfies the check (#1531).
-      #
-      # `push-to-registry: true` stores the attestation as an OCI referrer
-      # beside the image, which is what makes `--bundle-from-oci` possible at
-      # all. Note the consumer still authenticates to the REGISTRY for an
-      # `oci://` subject — the saving is that it needs no GitHub API access to
-      # this repo, not that it needs no credentials.
-      #
-      # Placed BEFORE the digest artifact deliberately, so a failed attestation
-      # in THIS run leaves no artifact behind. That ordering is a within-a-run
-      # property only: an earlier trusted CI run of the same commit could still
-      # satisfy promotion's lookup (see `.github/AGENTS.md`), so release-level
-      # fail-closed still comes from `release-please.yml` verifying the
-      # attestation before it retags. Keep both; do not let ordering stand in
-      # for verification.
-      #
-      # And be clear what that is fail-closed AGAINST. Short version: a
-      # credential that can push to GHCR cannot mint a valid attestation, so
-      # this closes that. Promotion's own check is weaker than the deploy
-      # side's, because promotion runs inside a workflow a branch writer can
-      # edit. And NEITHER survives a change merged to `main` or to a release/
-      # branch.
-      #
-      # .github/AGENTS.md's "Deploy by the index digest" bullet is the canonical statement of that
-      # boundary — go there rather than re-deriving it here. This claim has been
-      # corrected several times and every copy of it drifted; there is one copy
-      # on purpose.
-      #
-      # Also why this is not `continue-on-error`: an attestation nobody checks
-      # is worse than none, because it looks like coverage.
-      #
-      # This action is `actions/*`, so a major-version tag is fine under the
-      # repo's pinning rule (third-party actions still need a commit SHA).
-      - name: Attest the published image's build provenance
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-name: ${{ steps.publish.outputs.image }}
-          subject-digest: ${{ steps.publish.outputs.digest }}
-          push-to-registry: true
-
       # Sign the pushed index digest with the branch line's cosign key (#1562).
-      # Placed after the attestation and before the digest artifact upload so a
-      # signing failure leaves no `published-digest-<sha>` artifact for this run.
-      # `COMMIT_SHA` is `github.sha` (not `steps.target.outputs.sha`) so the
-      # signed `commit` annotation always names the same commit as the
-      # attestation on the same run (#1564).
+      # Placed before the digest artifact upload so a signing failure leaves no
+      # `published-digest-<sha>` artifact from this attempt. `COMMIT_SHA` is
+      # `github.sha` (not `steps.target.outputs.sha`) so the signed `commit`
+      # annotation equals the run's `head_sha` and matches promotion's artifact
+      # origin check and commit check (#1564). On a push or same-tip dispatch
+      # that is the built commit; on a behind-tip `workflow_dispatch` it labels
+      # the older commit's bytes with the branch tip. See `.github/AGENTS.md`
+      # ("Deploy by the index digest") for the canonical trust boundary.
       #
-      # While slice 1 rolls out (before the signing secrets are populated), an
-      # absent `COSIGN_PRIVATE_KEY` skips signing with a visible warning so
-      # releases are not blocked and no unsigned image is made to look signed.
-      # Once a key is present, any validation, download, checksum or signing
-      # error fails closed.
+      # If `COSIGN_PRIVATE_KEY` is absent in the target environment, this step
+      # prints a warning and exits 0 so the digest is still recorded, though
+      # promotion refuses unsigned images until `publish` is re-run with the key
+      # present. Once a key is present, any validation, download, checksum or
+      # signing error fails closed before the digest artifact is uploaded.
       - name: Sign the published image with cosign
         env:
           COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
@@ -1271,8 +1177,8 @@ jobs:
             if [ "$SOURCE_REF" = "refs/heads/main" ]; then
               env_name="cosign-main"
             fi
-            echo "::warning::COSIGN_PRIVATE_KEY is not configured in environment '$env_name' — skipping cosign signing for $IMAGE@$DIGEST"
-            echo "Cosign signing skipped (\`COSIGN_PRIVATE_KEY\` absent in \`$env_name\`)." >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::COSIGN_PRIVATE_KEY is not configured in environment '$env_name'; skipping cosign signing for $IMAGE@$DIGEST. Promotion refuses unsigned images until publish is re-run with the key present."
+            echo "Cosign signing skipped (\`COSIGN_PRIVATE_KEY\` absent in \`$env_name\`). Promotion refuses unsigned images until \`publish\` is re-run with the key present." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -1294,7 +1200,9 @@ jobs:
           fi
 
           # Pinned cosign binary (amd64 runner). To bump, update BOTH the tag and
-          # the SHA-256 from `cosign_checksums.txt` on the matching GitHub release:
+          # the SHA-256 here and in release-please.yml from `cosign_checksums.txt`
+          # on the matching GitHub release (`promote-verify.test.mjs` asserts both
+          # pins match):
           #   https://github.com/sigstore/cosign/releases/tag/<version>
           cosign_version="v3.1.6"
           cosign_sha256="318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"

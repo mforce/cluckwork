@@ -2,11 +2,11 @@
 # put the narrowest rules last.
 #
 # Covers the one gap no gate in this repo can: a merge to `main` that rewrites
-# the workflows themselves. A backdoored `ci.yml` on `main` produces a build
-# attestation that is genuinely valid — right signer workflow, right source ref
-# — because `--source-ref` records which ref built the image, not whether that
-# ref's content is trustworthy. Review of changes to `main` is the only control
-# that closes it. → the "Deploy by the index digest" bullet in .github/AGENTS.md.
+# the workflows or public keys. A backdoored `ci.yml` on `main` runs inside the
+# `cosign-main` environment and produces a valid cosign signature for that ref,
+# because the environment rule bounds which branch holds the key, not whether
+# that branch's content is trustworthy. Review of changes to `main` is the only
+# control that closes it. → the "Deploy by the index digest" bullet in .github/AGENTS.md.
 #
 # SHIPPED INERT, deliberately. Today `main` requires a pull request with
 # `required_approving_review_count: 0` and a single owner with write access, so
