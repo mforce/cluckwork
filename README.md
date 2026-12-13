@@ -5,11 +5,10 @@ can record daily production, track egg lots from collection to sale with full
 traceability, block medication-restricted lots, manage sales and customers, and
 monitor hen-day rate, saleable percentage, and stock on hand.
 
-Recording a day closes the loop: a house the Dashboard flagged as unreported is
-counted, graded and submitted, which creates its egg lots and moves the
-Dashboard's totals.
+When the Dashboard flags a house as unreported, you count, grade, and submit
+the day. That creates its egg lots and updates the Dashboard totals.
 
-![Recording a day of egg production in Cluckwork: a house flagged as not recorded, its eggs counted and graded, submitted into egg lots, and the Dashboard totals updating](https://github.com/user-attachments/assets/1ecd57e8-991c-424e-a330-be315682ba7c)
+![Recording a day of egg production in Cluckwork: a house flagged as not recorded, its eggs counted and graded, submitted into egg lots, and the Dashboard totals updating](docs/images/egg-loop.gif)
 
 The Dashboard brings the morning brief, collection status, stock by grade,
 recent orders, and the Lay rate trend onto one screen.
@@ -21,41 +20,42 @@ shows the sellable target and whether the graded count balances.
 
 ![Daily entry for Sim House A with collection and grading counts, a sellable target, and Save draft and Submit day actions](docs/images/daily-entry.png)
 
-- **Backend:** C# / .NET 10 (ASP.NET Core minimal APIs) · **Database:** PostgreSQL (EF Core)
-- **Frontend:** React 19 + Vite (TypeScript), served by the API in production
+- Backend: C# / .NET 10 (ASP.NET Core minimal APIs), PostgreSQL (EF Core)
+- Frontend: React 19 and Vite (TypeScript), served by the API in production
 
-The API and the built SPA ship in a **single app container**. One origin serves
-both the SPA and the JSON API. There is no CORS and no version skew between a
+The API and the built SPA ship in a single app container. One origin serves
+both the SPA and the JSON API, with no CORS and no version skew between a
 bundle and its API. PostgreSQL and Redis run alongside it as separate services.
 
 ## Run it
 
 ### Local development with Aspire
 
-Aspire is the preferred full-stack development path. Prerequisites: the
-**.NET 10 SDK**, **Node 26+**, **Docker**, and **Aspire CLI 17.0**. On a fresh
-clone, first generate a local JWT RSA keypair and store both keys in
+Aspire is the preferred full-stack development path. Prerequisites: the .NET 10
+SDK, Node 26+, Docker, and Aspire CLI 17.0.
+
+On a fresh clone, generate a local JWT RSA keypair and store both keys in
 `src/Cluckwork.Api` user-secrets (see
-[local development setup](CONTRIBUTING.md#local-development)); the API refuses
-to boot without them. Then, from the repository root:
+[local development setup](CONTRIBUTING.md#local-development)). The API refuses
+to boot without them. Then run from the repository root:
 
 ```bash
 aspire run
 ```
 
-Aspire starts PostgreSQL, Redis, the API, and Vite; waits on their health
-checks; and prints the web (`http://localhost:5173` by default) and secured
-dashboard (`http://localhost:18888`) URLs. Default resource ports are pinned in
-`src/Cluckwork.AppHost/appsettings.json` and can be cleared for dynamic
-assignment. A fresh database has no admin user; create one with
+Aspire starts PostgreSQL, Redis, the API, and Vite, then waits on their health
+checks. It prints the web URL (`http://localhost:5173` by default) and the
+secured dashboard URL (`http://localhost:18888`). Default resource ports are
+pinned in `src/Cluckwork.AppHost/appsettings.json`; clear a key for dynamic
+assignment. A fresh database has no admin user. Create one with
 [form 4 of first admin provisioning](docs/runbooks/first-admin-provisioning.md#4-aspire-apphost-stack).
-The full setup, observation, persistence, and safe-reset procedure is in
+For full setup, observation, persistence, and safe reset, see
 [Aspire local development](docs/runbooks/aspire-local-development.md).
 
 ### Production-like Docker stack
 
-Prerequisite: **Docker**. This builds the combined API and SPA app container
-alongside PostgreSQL and Redis instead of the split development processes:
+Requires Docker. This builds the combined API and SPA app container alongside
+PostgreSQL and Redis instead of the split development processes:
 
 ```bash
 cp deploy/.env.example deploy/.env
@@ -64,10 +64,9 @@ cp deploy/.env.example deploy/.env
 docker compose -f deploy/docker-compose.yml up --build
 ```
 
-The app comes up on **http://localhost:8080**. Base data (the default account,
-roles, default egg grades) ships inside the EF migrations, so it is already
-there. **No credential is ever baked into the repo**, so there is no admin user
-yet:
+The app listens on `http://localhost:8080`. EF migrations include the base data:
+the default account, roles, and default egg grades. No credential is stored in
+the repository, so there is no admin user yet:
 
 ```bash
 docker compose -f deploy/docker-compose.yml run --rm app \
@@ -83,8 +82,8 @@ are in [first admin provisioning](docs/runbooks/first-admin-provisioning.md).
 
 | Path | What |
 |---|---|
-| [`src/`](src/) | .NET solution: `Api` → `Application` / `Infrastructure` → `Domain` (no dependencies) |
-| [`web/`](web/) | React + Vite SPA ([`web/README.md`](web/README.md)) |
+| [`src/`](src/) | .NET solution: `Api` depends on `Application` and `Infrastructure`, which depend on `Domain` (no dependencies) |
+| [`web/`](web/) | React and Vite SPA ([`web/README.md`](web/README.md)) |
 | [`tests/`](tests/) | Domain, application, and API integration tests (Testcontainers) |
 | [`deploy/`](deploy/) | Compose stacks, Traefik, `.env.example` ([`deploy/README.md`](deploy/README.md)) |
 | [`specs/`](specs/) | Product and technical spec, wireframes, phase plan |
@@ -99,7 +98,7 @@ are in [first admin provisioning](docs/runbooks/first-admin-provisioning.md).
 | [`SECURITY.md`](SECURITY.md) | Reporting a vulnerability; what CI enforces |
 | [`docs/releasing.md`](docs/releasing.md) | Cutting a release; deploying by digest |
 | [`docs/architecture.md`](docs/architecture.md) | The request pipeline and the egg-loop state machine, drawn |
-| [`docs/runbooks/`](docs/runbooks/) | Operating it: provisioning, break-glass recovery, backup & restore |
+| [`docs/runbooks/`](docs/runbooks/) | Operating it: provisioning, break-glass recovery, backup and restore |
 | [`specs/product/GLOSSARY.md`](specs/product/GLOSSARY.md) | The domain: flocks, daily entries, egg lots, culls, FIFO allocation |
 
 ## Sales and reports
@@ -120,18 +119,19 @@ Production only.
 
 ![Reports Money tab for a 31-day period with revenue, eggs sold, expenses and basic profit, each with its change vs the previous 31 days, and feed cost per dozen](docs/images/reports-money.png)
 
-The Dashboard and Sales images use the demo-seeded `readme-farm`. Daily entry
-and Reports use the simulation fixture. All five static PNGs come from the
+The Dashboard and Sales screenshots use the demo-seeded `readme-farm`. Daily
+entry and Reports use the simulation fixture. Those five PNGs come from the
 built SPA via [`tools/simulation/ui/specs-screenshots/`](tools/simulation/ui/specs-screenshots/)
 and are refreshed by running `npm run screenshots` in `tools/simulation/ui`
 against a freshly reset simulation fixture, before running the smoke suite
-(see [`tools/simulation/ui/README.md`](tools/simulation/ui/README.md)).
+(see [`tools/simulation/ui/README.md`](tools/simulation/ui/README.md)). The
+animated egg-loop GIF is stored in [`docs/images/egg-loop.gif`](docs/images/egg-loop.gif).
 
 ## Architecture
 
-Multi-tenant from the root, so one deployment can host multiple farms. Today,
-each farm is one account holding its timezone, locale, currency, users, and
-flocks:
+Cluckwork is multi-tenant from the root, so one deployment can host multiple
+farms. Today, each farm is one account holding its timezone, locale, currency,
+users, and flocks:
 
 ```mermaid
 flowchart TD
@@ -145,13 +145,13 @@ plans separate farms and houses tables plus flock classification fields
 (`species`, `production_purpose`, `production_model`), none of which are built
 yet.
 
-Dependencies point inward: `Api` → `Application` / `Infrastructure` → `Domain`,
-and `Domain` depends on nothing. Tenant isolation is enforced in the data layer
-(EF global query filters plus an insert-time tenant stamp), never by remembering
-to add a `WHERE` clause.
+Dependencies point inward: `Api` depends on `Application` and `Infrastructure`,
+and both depend on `Domain`. `Domain` depends on nothing. Tenant isolation is
+enforced in the data layer (EF global query filters plus an insert-time tenant
+stamp), never by remembering to add a `WHERE` clause.
 
-The database as actually built (every column, constraint, and index) is
-generated into [`docs/schema/`](docs/schema/) on every migration.
+The built database schema (every column, constraint, and index) is generated
+into [`docs/schema/`](docs/schema/) on every migration.
 
 ## Specs and roadmap
 
@@ -167,13 +167,13 @@ releases are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Contributing
 
-[`CONTRIBUTING.md`](CONTRIBUTING.md) for humans, [`AGENTS.md`](AGENTS.md) for
-coding agents.
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for human contributor setup and
+[`AGENTS.md`](AGENTS.md) for coding agent rules.
 
 ## License
 
-[MIT](LICENSE). Commercial use allowed; keep the copyright notice with any copy
-you pass on.
+[MIT](LICENSE). Commercial use is allowed; keep the copyright notice with any
+copy you distribute.
 
 If Cluckwork helps your farm or your product, a link back to this repository is
 appreciated. The license does not require it.
