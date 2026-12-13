@@ -1,13 +1,9 @@
 # Cluckwork
 
-Poultry farm management, starting with egg-producing layer operations. It has
-architectural headroom for broilers, pullets, breeders, live bird sales, meat
-products, and hatchery modules.
-
-Cluckwork helps a farm run its daily operation from one system: record
-production, track egg lots from the hen through to the sale with full
+Cluckwork is a poultry egg-farm management system for layer operations. A farm
+can record daily production, track egg lots from collection to sale with full
 traceability, block medication-restricted lots, manage sales and customers, and
-see the numbers that matter (hen-day rate, saleable %, stock on hand).
+monitor hen-day rate, saleable percentage, and stock on hand.
 
 Recording a day closes the loop: a house the Dashboard flagged as unreported is
 counted, graded and submitted, which creates its egg lots and moves the
@@ -28,9 +24,9 @@ shows the sellable target and whether the graded count balances.
 - **Backend:** C# / .NET 10 (ASP.NET Core minimal APIs) · **Database:** PostgreSQL (EF Core)
 - **Frontend:** React 19 + Vite (TypeScript), served by the API in production
 
-The API and the built SPA ship as a **single container**: one origin serves both
-the SPA and the JSON API. No CORS, and no version skew between a bundle and
-its API.
+The API and the built SPA ship in a **single app container**. One origin serves
+both the SPA and the JSON API. There is no CORS and no version skew between a
+bundle and its API. PostgreSQL and Redis run alongside it as separate services.
 
 ## Run it
 
@@ -44,15 +40,19 @@ repository root:
 aspire run
 ```
 
-Aspire starts PostgreSQL, Redis, the API, and Vite; waits on their existing
-health checks; and prints the dynamically assigned web and secured dashboard
-URLs. The complete setup, observation, persistence, and safe-reset procedure is
-in [Aspire local development](docs/runbooks/aspire-local-development.md).
+Aspire starts PostgreSQL, Redis, the API, and Vite; waits on their health
+checks; and prints the web (`http://localhost:5173` by default) and secured
+dashboard (`http://localhost:18888`) URLs. Default resource ports are pinned in
+`src/Cluckwork.AppHost/appsettings.json` and can be cleared for dynamic
+assignment. A fresh database has no admin user; create one with
+[form 4 of first admin provisioning](docs/runbooks/first-admin-provisioning.md#4-aspire-apphost-stack).
+The full setup, observation, persistence, and safe-reset procedure is in
+[Aspire local development](docs/runbooks/aspire-local-development.md).
 
 ### Production-like Docker stack
 
-Prerequisite: **Docker**. This builds the single-container production shape
-instead of the split development processes:
+Prerequisite: **Docker**. This builds the combined API and SPA app container
+alongside PostgreSQL and Redis instead of the split development processes:
 
 ```bash
 cp deploy/.env.example deploy/.env
@@ -71,19 +71,21 @@ docker compose -f deploy/docker-compose.yml run --rm app \
   bootstrap-admin --email admin@example.com
 ```
 
-That prints a one-time password to stdout and nowhere else; first sign-in forces
-you to replace it. Production hosts, the IDE workflow, and what to do when it
-fails: [first admin provisioning](docs/runbooks/first-admin-provisioning.md).
+That prints a one-time password and the farm code (`on farm <slug>`) to stdout
+and nowhere else. You need both to sign in, and first sign-in forces you to
+replace the password. Production hosts, the IDE workflow, and recovery steps
+are in [first admin provisioning](docs/runbooks/first-admin-provisioning.md).
 
 ## Where things are
 
 | Path | What |
 |---|---|
-| [`src/`](src/) | .NET solution: `Domain` (no deps) → `Application` → `Infrastructure` / `Api` |
+| [`src/`](src/) | .NET solution: `Api` → `Application` / `Infrastructure` → `Domain` (no dependencies) |
 | [`web/`](web/) | React + Vite SPA ([`web/README.md`](web/README.md)) |
 | [`tests/`](tests/) | Domain, application, and API integration tests (Testcontainers) |
 | [`deploy/`](deploy/) | Compose stacks, Traefik, `.env.example` ([`deploy/README.md`](deploy/README.md)) |
-| [`specs/`](specs/) | Product & technical spec, wireframes, phase plan |
+| [`specs/`](specs/) | Product and technical spec, wireframes, phase plan |
+| [`product-model/`](product-model/) | Current behavior, capabilities, rules, and refusals ([`product-model/README.md`](product-model/README.md)) |
 | [`tools/`](tools/) | Simulation, k6 load, Playwright E2E, schema-doc generation |
 | [`docs/`](docs/) | Runbooks, decision records, generated schema docs ([map](docs/README.md)) |
 
@@ -97,7 +99,7 @@ fails: [first admin provisioning](docs/runbooks/first-admin-provisioning.md).
 | [`docs/runbooks/`](docs/runbooks/) | Operating it: provisioning, break-glass recovery, backup & restore |
 | [`specs/product/GLOSSARY.md`](specs/product/GLOSSARY.md) | The domain: flocks, daily entries, egg lots, culls, FIFO allocation |
 
-## More of it
+## Sales and reports
 
 Sales orders move from draft to confirmed. Filter by status and customer, or
 show unpaid orders only. Each row shows the total, outstanding amount, and a
@@ -114,50 +116,49 @@ Production only.
 
 ![Reports Money tab for a 31-day period with revenue, eggs sold, expenses and basic profit, each with its change vs the previous 31 days, and feed cost per dozen](docs/images/reports-money.png)
 
-The Dashboard and Sales images use the demo-seeded `readme-farm`; Daily entry
-and Reports use the simulation fixture. All five come from the built SPA via
-[`tools/simulation/ui/specs-screenshots/`](tools/simulation/ui/specs-screenshots/)
-and are refreshed with `npm run screenshots`.
+The Dashboard and Sales images use the demo-seeded `readme-farm`. Daily entry
+and Reports use the simulation fixture. All five static PNGs come from the
+built SPA via [`tools/simulation/ui/specs-screenshots/`](tools/simulation/ui/specs-screenshots/)
+and are refreshed by running `npm run screenshots` in `tools/simulation/ui`
+while the simulation stack is running.
 
 ## Architecture
 
-Multi-tenant from the root, so the system scales past a single farm. The spec's
-hierarchy ([§3.1](specs/product/specs.md#31-tenantaccount-hierarchy)):
+Multi-tenant from the root, so one deployment can host multiple farms. Today,
+each farm is one account holding its timezone, locale, currency, users, and
+flocks:
 
 ```mermaid
 flowchart TD
-    A["Account / Tenant"] --> U["Users"]
-    A --> F["Farms<br/><i>timezone, locale, currency</i>"]
-    F --> H["Houses<br/><i>cage, deep litter, free range, aviary…</i>"]
-    H --> K["Flocks<br/><i>any species / production purpose</i>"]
+    A["Account (farm: timezone, locale, currency)"] --> U["Users"]
+    A --> K["Flocks (farm id, house id)"]
 ```
 
-In the spec, flock classification is extensible: `species` (chicken, duck, quail…),
-`production_purpose` (layer, broiler, pullet, breeder…), and `production_model`
-(egg, meat, raising, breeding, mixed).
+Farms and houses do not have their own tables yet; a flock carries a `FarmId`
+and a `HouseId`. The [spec hierarchy](specs/product/specs.md#31-tenantaccount-hierarchy)
+plans separate farms and houses tables plus flock classification fields
+(`species`, `production_purpose`, `production_model`), none of which are built
+yet.
 
-So far, each farm is built as one account, which holds its timezone, locale and
-currency, its users and its flocks. Farms and houses have no table of their own;
-a flock carries a farm id and a house id. The classification fields above are
-not built.
-
-Dependencies point inward: `Api` → `Application`/`Infrastructure` → `Domain`,
+Dependencies point inward: `Api` → `Application` / `Infrastructure` → `Domain`,
 and `Domain` depends on nothing. Tenant isolation is enforced in the data layer
 (EF global query filters plus an insert-time tenant stamp), never by remembering
 to add a `WHERE` clause.
 
-The database as actually built (every column, constraint and index) is
+The database as actually built (every column, constraint, and index) is
 generated into [`docs/schema/`](docs/schema/) on every migration.
 
-## Specs & roadmap
+## Specs and roadmap
 
 [`specs/product/specs.md`](specs/product/specs.md) is the canonical product and
 technical specification. It covers the data model, business rules, transaction
-boundaries, KPI formulas, and the **phase plan (Phase 1.0 MVP through Phase 5)**.
-New to the domain? Start with the [glossary](specs/product/GLOSSARY.md).
+boundaries, KPI formulas, and the phase plan for later modules (pullets,
+broilers, meat products, breeders, and hatcheries). For domain terms, see the
+[glossary](specs/product/GLOSSARY.md). For shipped behavior, see
+[`product-model/`](product-model/README.md).
 
-Phase 1.0 (MVP) and Phase 1.1 (operational fill) are shipped. Work is tracked as
-GitHub issues (epics + slices).
+Current work is tracked in GitHub issues (epics and slices), and shipped
+releases are in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Contributing
 
