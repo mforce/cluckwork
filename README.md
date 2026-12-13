@@ -1,9 +1,9 @@
 # Cluckwork
 
 Cluckwork is a poultry egg-farm management system for layer operations. A farm
-can record daily production, track egg lots from collection to sale with full
-traceability, block medication-restricted lots, manage sales and customers, and
-monitor hen-day rate, saleable percentage, and stock on hand.
+can record daily production, track egg lots from collection to sale, manage
+sales and customers, and monitor hen-day rate, saleable percentage, and stock
+on hand.
 
 When the Dashboard flags a house as unreported, you count, grade, and submit
 the day. That creates its egg lots and updates the Dashboard totals.
@@ -11,7 +11,8 @@ the day. That creates its egg lots and updates the Dashboard totals.
 ![Recording a day of egg production in Cluckwork: a house flagged as not recorded, its eggs counted and graded, submitted into egg lots, and the Dashboard totals updating](docs/images/egg-loop.gif)
 
 The Dashboard brings the morning brief, collection status, stock by grade,
-recent orders, and the Lay rate trend onto one screen.
+recent orders (for roles with sales access), and the Lay rate trend onto one
+screen.
 
 ![Meadowlark Dashboard with a morning brief, collection status for two houses, stock by grade, recent orders, and a 14-day Lay rate chart](docs/images/dashboard.png)
 
@@ -23,9 +24,9 @@ shows the sellable target and whether the graded count balances.
 - Backend: C# / .NET 10 (ASP.NET Core minimal APIs), PostgreSQL (EF Core)
 - Frontend: React 19 and Vite (TypeScript), served by the API in production
 
-The API and the built SPA ship in a single app container. One origin serves
-both the SPA and the JSON API, with no CORS and no version skew between a
-bundle and its API. PostgreSQL and Redis run alongside it as separate services.
+The API and the built SPA ship together in a single app container on one
+origin, with no CORS. PostgreSQL and Redis run alongside it as separate
+services.
 
 ## Run it
 
@@ -43,11 +44,12 @@ to boot without them. Then run from the repository root:
 aspire run
 ```
 
-Aspire starts PostgreSQL, Redis, the API, and Vite, then waits on their health
-checks. It prints the web URL (`http://localhost:5173` by default) and the
-secured dashboard URL (`http://localhost:18888`). Default resource ports are
-pinned in `src/Cluckwork.AppHost/appsettings.json`; clear a key for dynamic
-assignment. A fresh database has no admin user. Create one with
+Aspire starts PostgreSQL and Redis, waits until both are healthy, then starts
+the API. Vite starts after the API is healthy and its packages finish
+installing. Aspire prints the web URL (`http://localhost:5173` by default) and
+a per-run login link for the dashboard (`http://localhost:18888`). Default
+resource ports are pinned in `src/Cluckwork.AppHost/appsettings.json`; clear a
+key for dynamic assignment. A fresh database has no admin user. Create one with
 [form 4 of first admin provisioning](docs/runbooks/first-admin-provisioning.md#4-aspire-apphost-stack).
 For full setup, observation, persistence, and safe reset, see
 [Aspire local development](docs/runbooks/aspire-local-development.md).
@@ -64,9 +66,9 @@ cp deploy/.env.example deploy/.env
 docker compose -f deploy/docker-compose.yml up --build
 ```
 
-The app listens on `http://localhost:8080`. EF migrations include the base data:
-the default account, roles, and default egg grades. No credential is stored in
-the repository, so there is no admin user yet:
+The app listens on `http://localhost:8080`. EF migrations include the base
+data: the default account, roles, and default egg grades. Migrations create no
+admin user:
 
 ```bash
 docker compose -f deploy/docker-compose.yml run --rm app \
@@ -74,9 +76,11 @@ docker compose -f deploy/docker-compose.yml run --rm app \
 ```
 
 That prints a one-time password and the farm code (`on farm <slug>`) to stdout
-and nowhere else. You need both to sign in, and first sign-in forces you to
-replace the password. Production hosts, the IDE workflow, and recovery steps
-are in [first admin provisioning](docs/runbooks/first-admin-provisioning.md).
+rather than the application logger or telemetry; protect stdout if a host log
+collector captures it. You need both values to sign in, and first sign-in
+forces you to replace the password. Production hosts, the IDE workflow, and
+recovery steps are in
+[first admin provisioning](docs/runbooks/first-admin-provisioning.md).
 
 ## Where things are
 
@@ -147,8 +151,9 @@ yet.
 
 Dependencies point inward: `Api` depends on `Application` and `Infrastructure`,
 and both depend on `Domain`. `Domain` depends on nothing. Tenant isolation is
-enforced in the data layer (EF global query filters plus an insert-time tenant
-stamp), never by remembering to add a `WHERE` clause.
+enforced in the data layer by default through EF global query filters and an
+insert-time tenant stamp, with explicit `AccountId` predicates on raw-SQL
+queries that disable filters.
 
 The built database schema (every column, constraint, and index) is generated
 into [`docs/schema/`](docs/schema/) on every migration.
@@ -172,8 +177,8 @@ Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for human contributor setup and
 
 ## License
 
-[MIT](LICENSE). Commercial use is allowed; keep the copyright notice with any
-copy you distribute.
+[MIT](LICENSE). Commercial use is allowed; keep the copyright and permission
+notices in copies or substantial portions you distribute.
 
 If Cluckwork helps your farm or your product, a link back to this repository is
 appreciated. The license does not require it.
