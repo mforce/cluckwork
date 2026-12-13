@@ -25,18 +25,19 @@ for the staleness contract. The root README's animated egg-loop GIF lives at
 **Run it on a freshly reset fixture.** `npm test` leaves its own rows behind — flocks and customers named `E2E …`, which sort ahead of the seeded `Sim …` ones — so a capture taken after a smoke run photographs test data and the daily-entry capture opens on an empty flock. `bash tools/simulation/reset.sh` first, then `npm run screenshots`, with no smoke run in between.
 
 **The Dashboard and Sales captures drive a DIFFERENT FARM** (`readme-farm`),
-while Daily entry, Reports, and every other spec in this suite use
-`default-farm`. The simulation fixture cannot produce the Dashboard image: its
+while the Daily entry and Reports captures use `default-farm`. Several smoke
+specs also use `readme-farm` when they need the demo farm's chart history or
+seeded draft. The simulation fixture cannot produce the Dashboard image: its
 ~100 catalog flocks (#627) are placed, active and never file, so every day owes
 a count nobody filed, no day is complete, and the trend strip draws fourteen
 identical floor stubs — the spec's own "bars are not all one height" assertion
 is what says so. `reset.sh` therefore provisions a second farm, `readme-farm`,
 and seeds it with the DEMO profile: two houses with ~240 days of submitted
 history, with today unrecorded on House 2. `cast.ts` exposes its Owner as
-`readmeFarmOwner()`, whose `farmCode` the `signIn` fixture reads for the
-Dashboard and Sales captures; every other persona has no `farmCode` and keeps
-signing into `default-farm`. Full reasoning in `tools/simulation/README.md`
-under "Two farms on this stack".
+`readmeFarmOwner()`, whose `farmCode` the `signIn` fixture reads for those
+specs; every other persona has no `farmCode` and keeps signing into
+`default-farm`. Full reasoning in `tools/simulation/README.md` under "Two farms
+on this stack".
 
 **Playwright is never the load generator.** k6 stays the crowd.
 
