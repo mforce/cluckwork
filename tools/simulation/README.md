@@ -70,8 +70,8 @@ everything here is about:
 
 | Farm code | Seeded by | Who uses it |
 | --- | --- | --- |
-| `default-farm` | `seed --profile simulation` | Every k6 persona, every Playwright spec but one, every number in a findings doc. |
-| `readme-farm` | `seed --profile demo --farm-code readme-farm` | The README's dashboard screenshot, and nothing else. |
+| `default-farm` | `seed --profile simulation` | Every k6 persona, every Playwright spec except the README Dashboard and Sales captures, every number in a findings doc. |
+| `readme-farm` | `seed --profile demo --farm-code readme-farm` | The README's Dashboard and Sales screenshots, and nothing else. |
 
 The second farm exists because the simulation fixture **cannot produce that
 screenshot**. It seeds ~100 catalog flocks for the picker (#627) which are

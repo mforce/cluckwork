@@ -5,6 +5,9 @@ daily egg production, track egg lots from collection to sale, manage customers
 and sales orders, and monitor hen-day rate, saleable percentage, and stock on
 hand.
 
+Jump to [Quick start](#quick-start) or
+[Architecture and technical docs](#architecture-and-technical-docs).
+
 ## Inside the app
 
 When the Dashboard flags a house as unreported, you count, grade, and submit
@@ -29,9 +32,9 @@ and audit history links.
 
 ![Sales page with status and customer filters, an Unpaid only checkbox, and draft and confirmed orders with totals, outstanding balances, and audit history links](docs/images/sales.png)
 
-Reports open on the Production tab with daily totals by grade and flock. Owners
-and Managers can switch to the Money tab for revenue, expenses, and basic
-profit.
+Reports open on the Production tab with daily production and separate totals by
+grade and by flock for the selected period. Owners and Managers can switch to
+the Money tab for revenue, expenses, and basic profit.
 
 ![Reports Production tab for a seven-day submitted period with summary metrics showing changes vs the previous 7 days, daily production and by-flock tables, and Large and Medium grade totals](docs/images/reports-production.png)
 
@@ -83,8 +86,8 @@ PostgreSQL and Redis instead of split development processes.
    docker compose -f deploy/docker-compose.yml up --build
    ```
 
-3. Create the first admin user (EF migrations include base data, not an admin
-   account):
+3. In another terminal while the stack is running, create the first admin user
+   (EF migrations include base data, not an admin account):
 
    ```bash
    docker compose -f deploy/docker-compose.yml run --rm app \
