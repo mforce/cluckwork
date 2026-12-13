@@ -33,8 +33,11 @@ bundle and its API. PostgreSQL and Redis run alongside it as separate services.
 ### Local development with Aspire
 
 Aspire is the preferred full-stack development path. Prerequisites: the
-**.NET 10 SDK**, **Node 26+**, **Docker**, and **Aspire CLI 17.0**. From the
-repository root:
+**.NET 10 SDK**, **Node 26+**, **Docker**, and **Aspire CLI 17.0**. On a fresh
+clone, first generate a local JWT RSA keypair and store both keys in
+`src/Cluckwork.Api` user-secrets (see
+[local development setup](CONTRIBUTING.md#local-development)); the API refuses
+to boot without them. Then, from the repository root:
 
 ```bash
 aspire run
@@ -101,9 +104,10 @@ are in [first admin provisioning](docs/runbooks/first-admin-provisioning.md).
 
 ## Sales and reports
 
-Sales orders move from draft to confirmed. Filter by status and customer, or
-show unpaid orders only. Each row shows the total, outstanding amount, and a
-link to its audit history.
+Sales orders move from draft to confirmed, with status and customer filters.
+Each row shows the order total. Owners, Managers, and Sales users can also
+filter by unpaid orders and see outstanding amounts; Owners and Managers see a
+link to each order's audit history.
 
 ![Sales page with status and customer filters, an Unpaid only checkbox, and draft and confirmed orders with totals, outstanding balances, and audit history links](docs/images/sales.png)
 
@@ -120,7 +124,8 @@ The Dashboard and Sales images use the demo-seeded `readme-farm`. Daily entry
 and Reports use the simulation fixture. All five static PNGs come from the
 built SPA via [`tools/simulation/ui/specs-screenshots/`](tools/simulation/ui/specs-screenshots/)
 and are refreshed by running `npm run screenshots` in `tools/simulation/ui`
-while the simulation stack is running.
+against a freshly reset simulation fixture, before running the smoke suite
+(see [`tools/simulation/ui/README.md`](tools/simulation/ui/README.md)).
 
 ## Architecture
 
