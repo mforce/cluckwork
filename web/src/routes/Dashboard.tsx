@@ -5,10 +5,11 @@ import { Alert, Box, Container, Typography, useMediaQuery } from "@mui/material"
 import {
   getProductionReport, getStock, listDailyEntries, listFlocks,
 } from "../api/cluckwork";
-import type { DailyEntry, Flock, ProductionReport, StockRow } from "../api/cluckwork";
+import type { DailyEntry, Flock, StockRow } from "../api/cluckwork";
 import { ApiError } from "../api/client";
 import { useFormat } from "../farm/useFormat";
 import { FarmDate } from "../components/FarmDate";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { useTwoFactorStatus } from "../auth/useTwoFactorStatus";
 import { ExpandedLayRate } from "../components/ExpandedLayRate";
 import { useAuth } from "../auth/useAuth";
@@ -68,22 +69,10 @@ export function Dashboard() {
   const [flocks, setFlocks] = useState<Flock[] | null>(null);
   const [entries, setEntries] = useState<DailyEntry[] | null>(null);
   const [stock, setStock] = useState<StockRow[] | null>(null);
-  // Both windows or nothing: a line drawn from one week and a delta against
-  // a missing one would be a figure nobody can reconcile.
-  const [trend, setTrend] = useState<{ current: ProductionReport; previous: ProductionReport } | null>(null);
   const [loading, setLoading] = useState(true);
-  // Yesterday's farm-wide close, for the Morning collection caption below —
-  // deliberately its OWN fetch, never `flockId`-scoped: SELECTION.md's "Other
-  // dashboard panels do not change" means this must read the same regardless
-  // of the Lay rate card's scope, which `trend` (scoped) cannot give it.
-  const [yesterdayClose, setYesterdayClose] = useState<number | null>(null);
 
-  // #916 — `trendLoading` is separate from `loading`: a scope change refetches
-  // only the two production-report calls and must not blank the whole page
-  // (SELECTION.md). A failed refetch clears `trend` to null, which already
-  // renders `panelError` below; the dialog owns its own state, only `open` lives here.
+  // #916 — the dialog owns its own state, only `open` lives here.
   const [scope, setScope] = useState<FlockScope>({ kind: "all" });
-  const [trendLoading, setTrendLoading] = useState(true);
   const [pickerOpen, setPickerOpen] = useState(false);
   // #914 — the plotted window, remembered per device and per farm. The card
   // never plots today (owner decision A), so `latest` is the farm's yesterday
@@ -116,17 +105,8 @@ export function Dashboard() {
       EXPANDED_RANGE_PRESETS, MAX_EXPANDED_RANGE_DAYS,
     ) ?? DEFAULT_EXPANDED_RANGE,
   );
-  const [expandedReport, setExpandedReport] = useState<ProductionReport | null>(null);
-  const [expandedFailed, setExpandedFailed] = useState(false);
   const expandRef = useRef<HTMLButtonElement>(null);
   const expandedPlotted = trendWindow(expandedRange, today);
-  // Shaped by the same `dayStrip` the card uses, so a day means one thing on
-  // both. Memoised, and declared up here above the loading and failure returns
-  // rather than beside the card's own line: the chart keys its
-  // scroll-to-the-newest-day effect on this identity, and rebuilt every render
-  // that effect would re-run on every render and the window could never move.
-  const expandedLine = useMemo(
-    () => dayStrip({ days: expandedReport?.days ?? [] }), [expandedReport]);
   // #918 — the flock LIST read can fail alone while the other three panels
   // succeed; "failed" must not read as "0 accessible flocks". `flocksRetrying`
   // holds the unavailable state up until the retried read SETTLES — clearing
@@ -139,7 +119,7 @@ export function Dashboard() {
   const [stockFailed, setStockFailed] = useState(false);
   const [entriesTruncated, setEntriesTruncated] = useState(false);
   const [flocksRetrying, setFlocksRetrying] = useState(false);
-  // Bumped by Retry so the panels effect re-runs under its own ownership.
+  // Bumped by Retry so the panels load re-runs under its own ownership.
   const [panelsGeneration, setPanelsGeneration] = useState(0);
 
   // PROTECTED (INV-2, #127) — copied verbatim; do not edit.
@@ -170,27 +150,7 @@ export function Dashboard() {
   // (parity requirement, SELECTION.md).
   const trendFlockId = soleFlockId ?? (scope.kind === "flock" ? scope.flock.id : undefined);
 
-  // #918 — "everything failed" spans BOTH effects (panels + trend). Each
-  // side tracks its OWN outcome directly rather than through a generation
-  // counter: `panelsOutcome` resets to "pending" the instant a new panels
-  // batch starts and `trendOutcome` resets the instant a new trend fetch
-  // starts, so the derived verdict below only ever reads two CURRENT
-  // answers, never a stale one paired with a fresh one. Retry re-runs that
-  // same batch, so it updates `panelsOutcome` too — the prior ref-based
-  // design left a stale "all four failed" outcome in place after a successful
-  // retry, hiding a dashboard that had actually recovered.
-  type PanelsOutcome = { state: "pending" } | { state: "someOk" } | { state: "allFailed"; reason: unknown };
-  const [panelsOutcome, setPanelsOutcome] = useState<PanelsOutcome>({ state: "pending" });
-  const [trendOutcome, setTrendOutcome] = useState<"pending" | "success" | "failure">("pending");
-  // #915 — Recent orders left the parallel batch for the paged list hook, so
-  // its verdict now comes from that hook. A role without the sales panel
-  // contributes nothing either way, exactly as its skipped fetch did before.
-  const ordersFailed = !canSeeSales || recentOrders.orders.error !== null;
-  const errorMessage = panelsOutcome.state === "allFailed" && trendOutcome === "failure" && ordersFailed
-    ? (panelsOutcome.reason instanceof ApiError ? panelsOutcome.reason.message : i18n.t("dashboard:loadFailed"))
-    : null;
-
-  // Retry re-runs the effect below rather than issuing a read of its own: a
+  // Retry re-runs the load below rather than issuing a read of its own: a
   // second request needs a second copy of the cancellation and generation
   // guards, and the copy it had carried neither — it could answer after a
   // newer role's batch and kept draining after the reader left.
@@ -199,68 +159,63 @@ export function Dashboard() {
     setPanelsGeneration((n) => n + 1);
   };
 
-  useEffect(() => {
-    let cancelled = false;
-    const controller = new AbortController();
-    setPanelsOutcome({ state: "pending" }); // a fresh load starts clean, never on a stale verdict
+  // #918 — `canSeeSales` is an input even though none of these three reads is
+  // role-gated: this batch is half the "everything failed" verdict, and a role
+  // change starts a new generation whose verdict must be decided freshly
+  // rather than inherited from the previous role's healthy one. The hook's
+  // own answer is that verdict: the reason when all three failed, else null.
+  const panels = useLatestLoad<{ reason: unknown } | null>([today, canSeeSales, panelsGeneration], (signal) => {
     setEntriesFailed(false);
     setStockFailed(false);
-    const flockRead = drainPages((offset, limit, signal) => listFlocks({ limit, offset }, signal), controller.signal);
-    const entryRead = drainPages((offset, limit, signal) => listDailyEntries({ from: today, to: today, limit, offset }, signal), controller.signal);
+    const flockRead = drainPages((offset, limit, s) => listFlocks({ limit, offset }, s), signal);
+    const entryRead = drainPages((offset, limit, s) => listDailyEntries({ from: today, to: today, limit, offset }, s), signal);
     const stockRead = getStock();
 
     // Each panel commits when its OWN read settles. Behind the batch, a
     // recovered flock list waited on a stock request that may never answer
     // (`fetch` carries no timeout), leaving Retry disabled on a list already
-    // back. One generation and one controller still cover all three.
+    // back. One generation and one signal still cover all three.
     // The first answer ends the full-page gate. One stalled read — `getStock`
     // carries no timeout — used to hold the whole screen, hiding the panels
     // that HAD answered along with their own errors and Retry.
-    const settle = () => { if (!cancelled) setLoading(false); };
+    const settle = () => { if (!signal.aborted) setLoading(false); };
     flockRead.then(({ rows, truncated }) => {
-      if (cancelled) return;
+      if (signal.aborted) return;
       setFlocks(rows); setFlocksTruncated(truncated); setFlocksFailed(false);
       setFlocksRetrying(false); setHousesPage(0);
     }).catch(() => {
-      if (cancelled) return;
+      if (signal.aborted) return;
       setFlocksFailed(true); setFlocksRetrying(false);
     }).finally(settle);
     entryRead.then(({ rows, truncated }) => {
-      if (cancelled) return;
+      if (signal.aborted) return;
       setEntries(rows); setEntriesTruncated(truncated);
-    }).catch(() => { if (!cancelled) setEntriesFailed(true); }).finally(settle);
-    stockRead.then((rows) => { if (!cancelled) setStock(rows); })
+    }).catch(() => { if (!signal.aborted) setEntriesFailed(true); }).finally(settle);
+    stockRead.then((rows) => { if (!signal.aborted) setStock(rows); })
       // Unlike the other two panels, a failed stock read DROPS what it had: a
       // stale count reads as old, but a stale below-floor warning reads as
       // true. The panel shows its error, the brief's fact goes with it, and
       // the house facts stand on their own read.
-      .catch(() => { if (!cancelled) { setStock(null); setStockFailed(true); } }).finally(settle);
+      .catch(() => { if (!signal.aborted) { setStock(null); setStockFailed(true); } }).finally(settle);
 
     // The page-level verdict still needs every answer, because "everything
     // failed" is only true once nothing is outstanding.
-    Promise.allSettled([flockRead, entryRead, stockRead]).then((issued) => {
-      if (cancelled) return;
+    return Promise.allSettled([flockRead, entryRead, stockRead]).then((issued) => {
       const rejected = issued.filter((r): r is PromiseRejectedResult => r.status === "rejected");
-      setPanelsOutcome(rejected.length === issued.length
-        ? { state: "allFailed", reason: rejected[0]?.reason }
-        : { state: "someOk" });
-    }).catch((err: unknown) => console.error("dashboard: panels verdict failed", err));
-    return () => { cancelled = true; controller.abort(); };
-    // #918 — `canSeeSales` is a dep even though none of these three reads is
-    // role-gated: `panelsOutcome` is half the "everything failed" verdict, and
-    // a role change starts a new generation whose verdict must be decided
-    // freshly rather than inherited from the previous role's healthy one.
-  }, [today, canSeeSales, panelsGeneration]);
+      return rejected.length === issued.length ? { reason: rejected[0]?.reason } : null;
+    }).catch((err: unknown) => { console.error("dashboard: panels verdict failed", err); return null; });
+  });
 
   // #916 — the production report alone, re-run on scope/today/soleFlockId,
-  // separate from the effect above so picking a flock never re-fetches the
-  // other four panels (SELECTION.md). `canSeeSales` is in this effect's own
-  // deps too: a role change must re-decide the trend outcome even when
+  // separate from the load above so picking a flock never re-fetches the
+  // other four panels (SELECTION.md), and with its own `loading`, so a scope
+  // change never blanks the whole page. `canSeeSales` is among this load's
+  // own inputs too: a role change must re-decide the trend outcome even when
   // scope/soleFlockId do not change, or a genuine total failure there goes
   // unreported. #918 — Codex review: a superseded request used to be merely
   // IGNORED, not cancelled, so it could sit in flight and hold one of the
   // account's report-concurrency permits until it timed out on its own; the
-  // AbortController below actually cancels it on cleanup.
+  // hook's signal actually cancels it.
   // #918 — Codex review: the current and previous weeks used to be two
   // adjacent requests; together with the yesterday-close fetch below, that
   // was three of the account's four shared report-concurrency permits per
@@ -268,30 +223,34 @@ export function Dashboard() {
   // 0 — no queue, so a permit past the cap is rejected, not queued). One
   // `daysBefore(today,14)..daysBefore(today,1)` request now covers both
   // weeks, split client-side by `splitProductionReport`.
-  useEffect(() => {
-    const controller = new AbortController();
-    setTrendLoading(true);
-    setTrendOutcome("pending"); // re-decided freshly on every dispatch, never frozen at a stale outcome
-    // #914 — the chosen window and the window of the same length before it, in
-    // ONE contiguous request that `splitProductionReport` divides at the
-    // chosen window's first day. Only the later half is drawn; the earlier
-    // half exists for the hen-day comparison alone.
-    getProductionReport(previousFrom, to, trendFlockId, controller.signal)
-      .then((report) => {
-        if (controller.signal.aborted) return;
-        const { earlier, later } = splitProductionReport(report, from);
-        setTrend({ current: later, previous: earlier });
-        setTrendLoading(false);
-        setTrendOutcome("success");
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setTrend(null);
-        setTrendLoading(false);
-        setTrendOutcome("failure");
-      });
-    return () => controller.abort();
-  }, [from, to, previousFrom, trendFlockId, canSeeSales]);
+  // #914 — the chosen window and the window of the same length before it, in
+  // ONE contiguous request that `splitProductionReport` divides at the
+  // chosen window's first day. Only the later half is drawn; the earlier
+  // half exists for the hen-day comparison alone. Both windows or nothing: a
+  // line drawn from one week and a delta against a missing one would be a
+  // figure nobody can reconcile. A failed refetch leaves `trend` null, which
+  // already renders `panelError` below.
+  const trendLoad = useLatestLoad([from, to, previousFrom, trendFlockId, canSeeSales], async (signal) => {
+    const { earlier, later } = splitProductionReport(
+      await getProductionReport(previousFrom, to, trendFlockId, signal), from);
+    return { current: later, previous: earlier };
+  });
+  const { data: trend, loading: trendLoading } = trendLoad;
+
+  // #918 — "everything failed" spans BOTH loads (panels + trend). Each hook
+  // drops its verdict the instant a new run starts, so the line below only
+  // ever reads two CURRENT answers, never a stale one paired with a fresh
+  // one. Retry re-runs the panels batch, so it re-decides that half too — the
+  // prior ref-based design left a stale "all four failed" outcome in place
+  // after a successful retry, hiding a dashboard that had actually recovered.
+  const panelsFailed = panels.loading ? null : panels.data;
+  // #915 — Recent orders left the parallel batch for the paged list hook, so
+  // its verdict now comes from that hook. A role without the sales panel
+  // contributes nothing either way, exactly as its skipped fetch did before.
+  const ordersFailed = !canSeeSales || recentOrders.orders.error !== null;
+  const errorMessage = panelsFailed !== null && trendLoad.error !== null && ordersFailed
+    ? (panelsFailed.reason instanceof ApiError ? panelsFailed.reason.message : i18n.t("dashboard:loadFailed"))
+    : null;
 
   // #941 — focus returns to the control that opened the chart, AFTER the
   // overlay is gone: called from `onClose` it lands while the frame is still
@@ -308,31 +267,30 @@ export function Dashboard() {
   // reader who never expands pays nothing for a year-long report. It needs the
   // plotted window alone: the hen-day comparison against the previous equal
   // window is the CARD's measure and stays there.
-  useEffect(() => {
-    if (!expanded) return;
-    const controller = new AbortController();
-    setExpandedReport(null);
-    setExpandedFailed(false);
-    getProductionReport(expandedPlotted.from, expandedPlotted.to, trendFlockId, controller.signal)
-      .then((report) => { if (!controller.signal.aborted) setExpandedReport(report); })
-      .catch(() => { if (!controller.signal.aborted) setExpandedFailed(true); });
-    return () => controller.abort();
-  }, [expanded, expandedPlotted.from, expandedPlotted.to, trendFlockId]);
+  const expandedLoad = useLatestLoad(
+    [expanded, expandedPlotted.from, expandedPlotted.to, trendFlockId],
+    (signal) => expanded
+      ? getProductionReport(expandedPlotted.from, expandedPlotted.to, trendFlockId, signal)
+      : Promise.resolve(null),
+  );
+  // A newer window starts from nothing, never from the one being left.
+  const expandedReport = expandedLoad.loading ? null : expandedLoad.data;
+  // Shaped by the same `dayStrip` the card uses, so a day means one thing on
+  // both. Memoised, and declared above the loading and failure returns rather
+  // than beside the card's own line: the chart keys its
+  // scroll-to-the-newest-day effect on this identity, and rebuilt every render
+  // that effect would re-run on every render and the window could never move.
+  const expandedLine = useMemo(
+    () => dayStrip({ days: expandedReport?.days ?? [] }), [expandedReport]);
 
   // #918 — Codex review: yesterday's close belongs to the farm-wide Morning
-  // collection panel, so it is fetched WITHOUT a flock id and depends only on
-  // `today` — picking a flock in the Lay rate card must never change it.
-  useEffect(() => {
-    let cancelled = false;
-    getProductionReport(daysBefore(today, 1), daysBefore(today, 1))
-      .then((r) => {
-        if (cancelled) return;
-        const yesterday = r.days[0] ?? null;
-        setYesterdayClose(yesterday && yesterday.recordedFlocks > 0 && yesterday.missingFlocks === 0 ? yesterday.totalEggs : null);
-      })
-      .catch(() => { if (!cancelled) setYesterdayClose(null); });
-    return () => { cancelled = true; };
-  }, [today]);
+  // collection panel, so it is its OWN fetch, WITHOUT a flock id, and depends
+  // only on `today` — picking a flock in the Lay rate card must never change
+  // it (SELECTION.md: "Other dashboard panels do not change").
+  const yesterday = useLatestLoad([today],
+    () => getProductionReport(daysBefore(today, 1), daysBefore(today, 1))).data?.days[0] ?? null;
+  const yesterdayClose = yesterday && yesterday.recordedFlocks > 0 && yesterday.missingFlocks === 0
+    ? yesterday.totalEggs : null;
 
   // #1281 — the Owner's two-factor deadline, in every state of this screen.
   const deadline = <TwoFactorDeadlineBanner status={twoFactorStatus.data} />;
@@ -467,7 +425,7 @@ export function Dashboard() {
       {expanded && (
         <ExpandedLayRate
           {...stripStrings(expandedLine, expandedSpan)}
-          data={expandedReport === null ? null : expandedLine} failed={expandedFailed}
+          data={expandedReport === null ? null : expandedLine} failed={expandedLoad.error !== null}
           scopeName={contextScope} from={expandedPlotted.from} to={expandedPlotted.to}
           latestDay={latestDay} range={expandedRange}
           onRangeChange={(next) => {

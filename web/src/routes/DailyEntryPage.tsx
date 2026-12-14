@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box } from "@mui/material";
 import {
@@ -9,10 +9,11 @@ import {
   listFlocks,
   listWaterUsage,
 } from "../api/cluckwork";
-import type { EggGrade, EggUnitConversion, FeedUsage, Flock, WaterUsage } from "../api/cluckwork";
+import type { EggGrade, EggUnitConversion, Flock } from "../api/cluckwork";
 import { rememberFlockId, resolveDefaultFlock } from "../lib/flockDefault";
 import type { PickerSnapshot } from "../components/NamedEntityPicker";
 import { useDialogAction } from "../components/useDialogAction";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { useAuth } from "../auth/useAuth";
 import { useFarm, useFarmToday } from "../farm/useFarm";
 import { gradingState } from "../lib/grading";
@@ -45,14 +46,12 @@ export function DailyEntryPage() {
   // Flock creation is Owner/Manager administration (#388): a scoped Worker
   // cannot assign the flock it just created.
   const { isAdmin } = useAuth();
-  const [loading, setLoading] = useState(true);
   const [flocks, setFlocks] = useState<Flock[]>([]);
   const [grades, setGrades] = useState<EggGrade[]>([]);
   // #444 — the stepper's base increment resolves from farm default + user
   // override, both already fetched by the shell (useFarm/useMe); only the
   // conversion catalog is this screen's own read.
   const [eggUnitConversions, setEggUnitConversions] = useState<EggUnitConversion[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [flockId, setFlockId] = useState("");
   const [date, setDate] = useState(today);
@@ -100,14 +99,6 @@ export function DailyEntryPage() {
   // guard, #59); failedTarget marks which flock+date the failure was for.
   const [prefillFailed, setPrefillFailed] = useState(false);
   const [prefillPending, setPrefillPending] = useState(false);
-  // #446 — the day-support strip: what else was recorded for this flock+date.
-  // DELIBERATELY isolated from the prefill state machine above it (its own
-  // effect, its own state, no retry) — a failed summary read hides the strip
-  // and must never gate or zero the entry form. Queried by flock+date, not by
-  // DailyEntryId: the strip works before the day's entry exists, which is
-  // exactly when a farmer is most likely filling this screen in.
-  const [daySupport, setDaySupport] =
-    useState<{ feed: FeedUsage[]; water: WaterUsage[] } | null>(null);
   const [prefillRetry, setPrefillRetry] = useState(0);
   const failedTarget = useRef<string | null>(null);
 
@@ -122,15 +113,18 @@ export function DailyEntryPage() {
   const setPageError = errors.setPage;
 
   // #1168 — read when the mount load SETTLES, not when it starts: a load still
-  // in flight across the farm's midnight must not reject a link to the new day.
-  const farmToday = useEffectEvent(() => today);
+  // in flight across the farm's midnight must not reject a link to the new
+  // day. A ref, because lint allows an effect event only inside an Effect.
+  const farmToday = useRef(today);
+  farmToday.current = today;
 
-  useEffect(() => {
+  const mount = useLatestLoad([], (signal) =>
     // includeInactive: an existing draft may reference a since-deactivated
     // grade; that line must render and survive a re-save (only the ACTIVE
     // saleable grades are offered for new input — see visibleGrades).
     Promise.all([listFlocks(), listEggGrades({ includeInactive: true }), listEggUnitConversions()])
       .then(async ([all, g, units]) => {
+        if (signal.aborted) return;
         const f = capturable(all);
         setFlocks(f);
         // #396 — saleable AND hand-graded. Cracked and Dirty are saleable now,
@@ -156,7 +150,7 @@ export function DailyEntryPage() {
           && /^\d{4}-\d{2}-\d{2}$/.test(wantedDate)
           && !Number.isNaN(Date.parse(`${wantedDate}T00:00:00Z`))
           && new Date(`${wantedDate}T00:00:00Z`).toISOString().slice(0, 10) === wantedDate
-          && wantedDate <= farmToday();
+          && wantedDate <= farmToday.current;
         const flockOk = wantedFlock !== null && f.some((x) => x.id === wantedFlock);
         const deepLinked = flockOk && dateOk;
         if (deepLinked) retarget(() => setDate(wantedDate!));
@@ -175,26 +169,23 @@ export function DailyEntryPage() {
         // pickers resolve an out-of-window id; and the old `?? f[0]` last
         // resort, which could hand back an ARCHIVED flock nobody can record
         // against, is gone. The await is safe here: the screen renders its
-        // loading state until the `finally` below, so there is no form to race.
+        // loading state until this load settles, so there is no form to race.
         const targetFlock = deepLinked
           ? f.find((x) => x.id === wantedFlock)
           : await resolveDefaultFlock(f);
+        if (signal.aborted) return;
         if (deepLinked) retarget(() => setFlockId(wantedFlock!));
         else if (targetFlock) retarget(() => setFlockId(targetFlock.id));
         if (targetFlock) {
           setPickerFlock(targetFlock);
           setPickerFlockGen((g) => g + 1);
         }
-      })
-      .catch(() => setLoadError(i18n.t("dailyEntry:loadFlocksGradesFailed")))
-      .finally(() => setLoading(false));
-  }, [setPageError]);
+      }));
 
   // Edit-awareness: when flock+date match an existing entry, prefill the form
   // so a re-save updates what's really there instead of clobbering it.
-  useEffect(() => {
-    if (!flockId || !date) return;
-    let cancelled = false;
+  useLatestLoad([flockId, date, prefillRetry], (signal) => {
+    if (!flockId || !date) return Promise.resolve();
     // Saves stay blocked from the moment a prefill is in flight until it
     // SUCCEEDS — clearing the flag optimistically would reopen the exact
     // overwrite window this guard closes (#61 review).
@@ -204,9 +195,9 @@ export function DailyEntryPage() {
     // block a fresh save. limit > 1 because a re-recorded day keeps its voided
     // siblings on the same date and ordering between them is by id; 100 (the
     // server's default page) so the live row can't fall off the fetched set.
-    listDailyEntries({ flockId, from: date, to: date, limit: 100 })
+    return listDailyEntries({ flockId, from: date, to: date, limit: 100 })
       .then((entries) => {
-        if (cancelled) return;
+        if (signal.aborted) return;
         const existing = entries.find((e) => e.date === date && e.status !== "Voided");
         // A retry that recovers for the SAME flock+date must not zero the form:
         // the user may have typed while the banner was up, and with no server
@@ -237,14 +228,13 @@ export function DailyEntryPage() {
         // Not best-effort (#59): without the prefill we can't know whether this
         // day already has data — saving would overwrite it with zeros. Block
         // saving until a retry succeeds.
-        if (!cancelled) {
+        if (!signal.aborted) {
           failedTarget.current = target;
           setPrefillFailed(true);
           setPrefillPending(false);
         }
       });
-    return () => { cancelled = true; };
-  }, [flockId, date, prefillRetry]);
+  });
 
   useEffect(() => {
     if (flockId) rememberFlockId(flockId);
@@ -257,11 +247,14 @@ export function DailyEntryPage() {
   // ONLY the GET (the create POST is never repeated) via its internal
   // `retryUnavailable`, wired to the unavailable-state Retry button.
 
-  // #446 — see the daySupport state comment for why this effect is isolated.
-  useEffect(() => {
-    if (!flockId || !date) { setDaySupport(null); return; }
-    let cancelled = false;
-    setDaySupport(null);
+  // #446 — the day-support strip: what else was recorded for this flock+date.
+  // DELIBERATELY isolated from the prefill state machine above it (its own
+  // load, its own state, no retry) — a failed summary read hides the strip
+  // and must never gate or zero the entry form. Queried by flock+date, not by
+  // DailyEntryId: the strip works before the day's entry exists, which is
+  // exactly when a farmer is most likely filling this screen in.
+  const support = useLatestLoad([flockId, date], async () => {
+    if (!flockId || !date) return null;
     // The strip presents COUNTS and a cost SUM, so it must drain every page —
     // a single limit-100 read would silently underreport a heavy day.
     const PAGE = 100;
@@ -273,14 +266,14 @@ export function DailyEntryPage() {
         if (page.length < PAGE) return all;
       }
     };
-    Promise.all([
+    const [feed, water] = await Promise.all([
       drain((offset) => listFeedUsage({ flockId, from: date, to: date, limit: PAGE, offset })),
       drain((offset) => listWaterUsage({ flockId, from: date, to: date, limit: PAGE, offset })),
-    ])
-      .then(([feed, water]) => { if (!cancelled) setDaySupport({ feed, water }); })
-      .catch(() => { /* strip stays hidden; the entry form is untouched */ });
-    return () => { cancelled = true; };
-  }, [flockId, date]);
+    ]);
+    return { feed, water };
+  });
+  // Hidden while a newer day loads and after a failure; the form is untouched.
+  const daySupport = support.loading ? null : support.data;
 
   const gradesSum = useMemo(
     () => Object.values(gradeQty).reduce((a, b) => a + (b || 0), 0),
@@ -378,8 +371,8 @@ export function DailyEntryPage() {
     visibleGrades, gradeQty, gradesTouched, setExistingStatus,
   });
 
-  if (loading) return <section><h2>{t("title")}</h2><p className="muted">{tc("loading")}</p></section>;
-  if (loadError) return <section><h2>{t("title")}</h2><p className="error">{loadError}</p></section>;
+  if (mount.loading) return <section><h2>{t("title")}</h2><p className="muted">{tc("loading")}</p></section>;
+  if (mount.error !== null) return <section><h2>{t("title")}</h2><p className="error">{t("loadFlocksGradesFailed")}</p></section>;
 
   return (
     <Box sx={{ maxWidth: 1120 }}>
