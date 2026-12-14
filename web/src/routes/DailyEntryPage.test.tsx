@@ -766,6 +766,24 @@ describe("DailyEntryPage draft badge", () => {
     expect(screen.queryByText("Editing draft")).toBeNull();
   });
 
+  // A late answer for the day left would put that day's counts under the new
+  // date, one Save away from being written to it.
+  it("never fills the form from a prefill for a day the user has left", async () => {
+    await renderReady();
+    let settleLeft!: (entries: DailyEntry[]) => void;
+    mockListDailyEntries.mockReturnValueOnce(new Promise((r) => { settleLeft = r; }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-01" } });
+    await waitFor(() => expect(mockListDailyEntries).toHaveBeenCalledWith(
+      expect.objectContaining({ from: "2026-07-01" })));
+
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-02" } });
+    await waitFor(() => expect(saveDraftBtn()).toBeEnabled()); // the newer day's own prefill settled
+
+    await act(async () => settleLeft([draftFor("2026-07-01")]));
+    expect(screen.getByLabelText("Total eggs")).not.toHaveValue(40);
+    expect(screen.queryByText("Editing draft")).toBeNull();
+  });
+
   it("stays absent on a locked day, which has its own banner", async () => {
     mockListDailyEntries.mockResolvedValue([
       { ...draftFor(todayIso()), status: "Submitted" },
@@ -1611,6 +1629,25 @@ describe("DailyEntryPage feed/water day summary (#446)", () => {
     expect(screen.queryByText(/^Feed: /)).not.toBeInTheDocument();
     setNum("Total eggs", 5);
     expect(screen.getByLabelText("Total eggs")).toHaveValue(5);
+  });
+
+  it("hides the strip while a newer day's summary loads, and drops a late answer for the day left", async () => {
+    mockListFeedUsage.mockResolvedValue([feedRow()]);
+    await renderReady();
+    expect(await screen.findByText(/^Feed: 1 record/)).toBeInTheDocument();
+
+    let settleLeft!: (rows: ReturnType<typeof feedRow>[]) => void;
+    mockListFeedUsage.mockReturnValueOnce(new Promise((r) => { settleLeft = r; }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-01" } });
+    // The first day's counts must not stand under the new date.
+    await waitFor(() => expect(screen.queryByText(/^Feed: /)).not.toBeInTheDocument());
+
+    mockListFeedUsage.mockResolvedValue([]);
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-02" } });
+    expect(await screen.findByText("Feed: 0 records")).toBeInTheDocument();
+
+    await act(async () => settleLeft([feedRow(), feedRow({ id: "fu2" })]));
+    expect(screen.getByText("Feed: 0 records")).toBeInTheDocument();
   });
 });
 
