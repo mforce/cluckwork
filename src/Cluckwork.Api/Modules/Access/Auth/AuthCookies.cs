@@ -46,9 +46,10 @@ public static class AuthCookies
     // Scoped so the cookie rides only the auth endpoints, never every API call.
     private const string CookiePath = "/api/v1/auth";
 
-    public static void SetRefreshCookie(HttpResponse response, Guid accountId, string refreshToken, int lifetimeDays, bool secure) =>
+    public static void SetRefreshCookie(
+        HttpResponse response, Guid accountId, string refreshToken, int lifetimeDays, bool secure, TimeProvider timeProvider) =>
         response.Cookies.Append(RefreshCookieNameFor(accountId), refreshToken,
-            BuildOptions(secure, o => o.Expires = DateTimeOffset.UtcNow.AddDays(lifetimeDays)));
+            BuildOptions(secure, o => o.Expires = timeProvider.GetUtcNow().AddDays(lifetimeDays)));
 
     // Delete with the SAME attributes (path/secure/samesite) so the browser
     // matches and removes the cookie rather than leaving a stale one behind.

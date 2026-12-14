@@ -187,7 +187,8 @@ public static partial class AuthEndpoints
     private static IResult IssueSessionResponse<TBody>(
         HttpResponse response, TokenPair tokens, int lifetimeDays, IWebHostEnvironment env, TBody body)
     {
-        AuthCookies.SetRefreshCookie(response, tokens.AccountId, tokens.RefreshToken, lifetimeDays, CookieSecure(env));
+        AuthCookies.SetRefreshCookie(response, tokens.AccountId, tokens.RefreshToken, lifetimeDays, CookieSecure(env),
+            response.HttpContext.RequestServices.GetRequiredService<TimeProvider>());
         return Results.Ok(body);
     }
 }

@@ -145,7 +145,7 @@ public sealed class DurableJobWorker(
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         var jobs = await db.DurableJobs
-            .Where(j => j.Status == DurableJobStatus.Pending && j.RunAfter <= DateTimeOffset.UtcNow)
+            .Where(j => j.Status == DurableJobStatus.Pending && j.RunAfter <= PostgresClock.UtcNow())
             .OrderBy(j => j.RunAfter)
             .Take(10)
             .ToListAsync(ct);
