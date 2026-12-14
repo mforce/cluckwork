@@ -1782,9 +1782,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797061631.2689009,
-    "seen": 1797061669.5908363,
-    "ast_hash": "22ece47d0c7b008c8954bc059965315e",
+    "mtime": 1797216029.576633,
+    "seen": 1797216055.9217365,
+    "ast_hash": "fff09126b5cf28933430a7b7e4f01267",
     "semantic_hash": ""
   },
   "deploy/README.md": {
@@ -2364,9 +2364,9 @@
     "semantic_hash": ""
   },
   "tools/simulation/README.md": {
-    "mtime": 1797061631.661508,
-    "seen": 1797061669.5916946,
-    "ast_hash": "64eadbd5ef79ea9da0f4b8567afd1878",
+    "mtime": 1797216029.5856335,
+    "seen": 1797216055.922549,
+    "ast_hash": "ff63a62e82cda3e443e8ed166651bb0a",
     "semantic_hash": ""
   },
   "tools/simulation/docker-compose.sim.yml": {
@@ -3264,9 +3264,9 @@
     "semantic_hash": ""
   },
   "tools/simulation/ui/README.md": {
-    "mtime": 1797061631.6653078,
-    "seen": 1797061669.5916967,
-    "ast_hash": "d06fd5eeea4090377d375c45a80cb81a",
+    "mtime": 1797216029.5856335,
+    "seen": 1797216055.9225514,
+    "ast_hash": "82e42d745f658a00de0589909d9d6d29",
     "semantic_hash": ""
   },
   "version.txt": {
@@ -4518,9 +4518,9 @@
     "semantic_hash": ""
   },
   "docs/architecture.md": {
-    "mtime": 1797061631.2705643,
-    "seen": 1797061669.5908415,
-    "ast_hash": "535d5cf11701a58fbb191860830e8486",
+    "mtime": 1797216029.576633,
+    "seen": 1797216055.921742,
+    "ast_hash": "b83d51ce7f27b640750acaef73c759b6",
     "semantic_hash": ""
   },
   "docs/decisions/260-proxy-trust.md": {
@@ -16923,6 +16923,12 @@
     "mtime": 1797061631.3109028,
     "seen": 1797061669.591171,
     "ast_hash": "45badf705b5b830a57b9a6793c2f02f8",
+    "semantic_hash": ""
+  },
+  "docs/images/egg-loop.gif": {
+    "mtime": 1797216029.5846334,
+    "seen": 1797216055.922579,
+    "ast_hash": "5df87439b122e7dd3e2efda175e4ed97",
     "semantic_hash": ""
   }
 }
