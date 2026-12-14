@@ -135,6 +135,7 @@ Infrastructure, the Platform hub, so the inversion adds no module edge.
 - `ConfirmSaleHandler`'s in-transaction role and assignment reads stay a
   declared Commerce to Access edge for #857. `AccountProvisioner` still inserts a
   new farm's default conversions, a declared Access to Commerce edge (#857).
+  **Amendment.** [#1594](https://github.com/mforce/cluckwork/issues/1594) moved `AccountProvisioner` to the Platform CLI (`Cluckwork.Api.Cli`) and changed the Access → Commerce edge to `R`. See the [farm provisioning amendment in decision 857](857-access-contract.md#amendment--farm-provisioning-1594).
 - Seeder reads. Eight seeder methods read Commerce tables to clean up a partial
   demo seed, count the manifest and converge on a re-run. They are compatibility
   exceptions that #858 deletes; the contract does not grow reads only a seeder

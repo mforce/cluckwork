@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Commerce.Contracts;
 using Cluckwork.Application.Modules.EggOperations.Contracts;
 using Cluckwork.Application.Modules.Farm.Contracts;
+using Cluckwork.Domain.Common;
 using Cluckwork.Domain.Modules.Commerce.Catalog;
 using Cluckwork.Domain.Modules.EggOperations.Eggs;
 using Cluckwork.Domain.Modules.Farm.Accounts;
@@ -18,7 +20,23 @@ public sealed class ProvisioningPortFactory : CluckworkWebApplicationFactory;
 
 public sealed class ProvisioningPortTests(ProvisioningPortFactory factory) : IClassFixture<ProvisioningPortFactory>
 {
-    public static TheoryData<string> Ports => ["account", "grades", "conversions"];
+    private static readonly Dictionary<string, (
+        Action<IServiceProvider> Stage,
+        Func<AppDbContext, Guid, Task> AssertStagedAsync)> Cases = new()
+    {
+        ["account"] = (
+            services => services.GetRequiredService<IFarmProvisioning>()
+                .StageAccount("Test Farm", "test-farm", "UTC", "USD", "en-US"),
+            (db, id) => AssertStagedAsync<Account>(db, id, 1)),
+        ["grades"] = (
+            services => services.GetRequiredService<IEggGradeProvisioning>().StageDefaults(),
+            (db, id) => AssertStagedAsync<EggGrade>(db, id, EggGrade.Defaults(id, SeedDefaults.FarmId).Count)),
+        ["conversions"] = (
+            services => services.GetRequiredService<IEggUnitConversionProvisioning>().StageDefaults(),
+            (db, id) => AssertStagedAsync<EggUnitConversion>(db, id, EggUnitConversion.Defaults(id).Count)),
+    };
+
+    public static TheoryData<string> Ports => new(Cases.Keys);
 
     [Theory]
     [MemberData(nameof(Ports))]
@@ -29,18 +47,23 @@ public sealed class ProvisioningPortTests(ProvisioningPortFactory factory) : ICl
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
 
-        var (staged, stored) = await AmbientTransaction.RunAsync(db.Database, async (transaction, ct) =>
+        var (stage, assertStagedAsync) = Cases[port];
+        await AmbientTransaction.RunAsync(db.Database, async (transaction, ct) =>
         {
-            Stage(scope.ServiceProvider, port);
-            // Read inside the same transaction: a save would show here.
-            var result = (StagedAccountIds(db, port), await StoredCountAsync(db, port, accountId));
+            stage(scope.ServiceProvider);
+            await assertStagedAsync(db, accountId);
             await transaction.RollbackAsync(ct);
-            return result;
+            return 0;
         });
+    }
 
-        Assert.Equal(DefaultCount(port, accountId), staged.Count);
-        Assert.All(staged, id => Assert.Equal(accountId, id));
-        Assert.Equal(0, stored);
+    private static async Task AssertStagedAsync<TEntity>(AppDbContext db, Guid accountId, int expected)
+        where TEntity : Entity<Guid>
+    {
+        var staged = db.ChangeTracker.Entries<TEntity>().Where(e => e.State == EntityState.Added).ToList();
+        Assert.Equal(expected, staged.Count);
+        Assert.All(staged, entry => Assert.Equal(accountId, entry.Entity.AccountId));
+        Assert.Equal(0, await db.Set<TEntity>().IgnoreQueryFilters().CountAsync(e => e.AccountId == accountId));
     }
 
     [Theory]
@@ -52,7 +75,7 @@ public sealed class ProvisioningPortTests(ProvisioningPortFactory factory) : ICl
 
         await AmbientTransaction.RunAsync(db.Database, async (transaction, ct) =>
         {
-            Assert.Throws<InvalidOperationException>(() => Stage(scope.ServiceProvider, port));
+            Assert.Throws<InvalidOperationException>(() => Cases[port].Stage(scope.ServiceProvider));
             await transaction.RollbackAsync(ct);
             return 0;
         });
@@ -67,8 +90,34 @@ public sealed class ProvisioningPortTests(ProvisioningPortFactory factory) : ICl
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(Guid.NewGuid());
 
-        Assert.Throws<InvalidOperationException>(() => Stage(scope.ServiceProvider, port));
+        Assert.Throws<InvalidOperationException>(() => Cases[port].Stage(scope.ServiceProvider));
         Assert.Empty(db.ChangeTracker.Entries());
+    }
+
+    [Fact]
+    public async Task MatchOwner_RefusesAResolvedTenantBeforeQueryingUsers()
+    {
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var accountId = Guid.NewGuid();
+        services.GetRequiredService<TenantContext>().Resolve(accountId);
+        var owners = ActivatorUtilities.CreateInstance<InitialOwnerProvisioning>(services, new UnexpectedUserDirectory());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            owners.MatchAsync(accountId, "owner@example.test", CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            owners.MatchAsync(Guid.NewGuid(), "owner@example.test", CancellationToken.None));
+    }
+
+    private sealed class UnexpectedUserDirectory : IAccountUserDirectory
+    {
+        public Task<ApplicationUser?> FindByAccountEmailAsync(
+            Guid accountId, string email, CancellationToken ct = default) =>
+            throw new UnreachableException();
+
+        public Task<IReadOnlyList<ApplicationUser>> FindByAccountRoleAsync(
+            Guid accountId, string roleName, CancellationToken ct = default) =>
+            throw new UnreachableException();
     }
 
     [Fact]
@@ -138,35 +187,4 @@ public sealed class ProvisioningPortTests(ProvisioningPortFactory factory) : ICl
             throw new InvalidOperationException();
         }
     }
-
-    private static void Stage(IServiceProvider services, string port)
-    {
-        if (port == "account")
-            services.GetRequiredService<IFarmProvisioning>().StageAccount("Test Farm", "test-farm", "UTC", "USD", "en-US");
-        else if (port == "grades")
-            services.GetRequiredService<IEggGradeProvisioning>().StageDefaults();
-        else
-            services.GetRequiredService<IEggUnitConversionProvisioning>().StageDefaults();
-    }
-
-    private static List<Guid> StagedAccountIds(AppDbContext db, string port) => port switch
-    {
-        "account" => [.. db.ChangeTracker.Entries<Account>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.AccountId)],
-        "grades" => [.. db.ChangeTracker.Entries<EggGrade>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.AccountId)],
-        _ => [.. db.ChangeTracker.Entries<EggUnitConversion>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.AccountId)],
-    };
-
-    private static int DefaultCount(string port, Guid accountId) => port switch
-    {
-        "account" => 1,
-        "grades" => EggGrade.Defaults(accountId, SeedDefaults.FarmId).Count,
-        _ => EggUnitConversion.Defaults(accountId).Count,
-    };
-
-    private static Task<int> StoredCountAsync(AppDbContext db, string port, Guid accountId) => port switch
-    {
-        "account" => db.Accounts.IgnoreQueryFilters().CountAsync(a => a.AccountId == accountId),
-        "grades" => db.EggGrades.IgnoreQueryFilters().CountAsync(g => g.AccountId == accountId),
-        _ => db.EggUnitConversions.IgnoreQueryFilters().CountAsync(c => c.AccountId == accountId),
-    };
 }

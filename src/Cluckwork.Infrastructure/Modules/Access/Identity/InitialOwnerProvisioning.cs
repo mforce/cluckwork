@@ -17,6 +17,9 @@ public sealed class InitialOwnerProvisioning(
 {
     public async Task<InitialOwnerMatch> MatchAsync(Guid accountId, string ownerEmail, CancellationToken ct)
     {
+        if (tenant.IsResolved)
+            throw new InvalidOperationException("Check for an existing Owner before resolving a tenant.");
+
         var candidate = await users.FindByAccountEmailAsync(accountId, ownerEmail, ct);
         if (candidate is null)
             return InitialOwnerMatch.None;

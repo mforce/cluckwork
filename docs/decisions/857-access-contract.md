@@ -139,8 +139,11 @@ transaction for the new account, default grades, conversions and initial Owner.
 Farm stages the account through `IFarmProvisioning`. Egg Operations and Commerce
 stage their defaults through their existing provisioning ports.
 
-Access checks for a matching Owner on a collision. For a new farm,
-`IInitialOwnerProvisioning` records the provisioning audit event and creates
-the Owner through the same `IUserAdministrationService.CreateUserAsync` call
-as bootstrap. Identity joins the transaction. Only the CLI prints the temporary
+Only `provision-account` may call `IInitialOwnerProvisioning`. Code review alone
+enforces that caller restriction. On a collision, `MatchAsync` rejects a
+resolved tenant before querying the user directory.
+
+For a new farm, Access records the provisioning audit event and creates the
+Owner through the same `IUserAdministrationService.CreateUserAsync` call as
+bootstrap. Identity joins the transaction. Only the CLI prints the temporary
 password, after commit. Bootstrap and recovery stay on `IAccessOperations`.
