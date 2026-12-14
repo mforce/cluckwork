@@ -2,7 +2,7 @@
 
 Rules for the backend, its tests, the container image and the compose stack. The root [`AGENTS.md`](../AGENTS.md) applies too. Persistence edits also read [`Cluckwork.Infrastructure/Persistence/AGENTS.md`](Cluckwork.Infrastructure/Persistence/AGENTS.md).
 
-Many rules here are enforced by architecture tests in `tests/Cluckwork.Application.Tests/Architecture/` and by the `Cluckwork.Analyzers` build errors (CW1000-CW1005). When one fails, its message names the violation and usually prints the row to add. Read the message and the decision record it cites before you change anything.
+Many rules here are enforced by architecture tests in `tests/Cluckwork.Application.Tests/Architecture/` and by the `Cluckwork.Analyzers` build errors (CW1000-CW1006). When one fails, its message names the violation and usually prints the row to add. Read the message and the decision record it cites before you change anything.
 
 ## Conventions (follow these)
 
@@ -42,6 +42,7 @@ Module boundaries: the ledger lives in `src/Cluckwork.Domain/Common/Architecture
 - Use `EnableRetryOnFailure` only for self-contained EF units. Above a stateful detector (a counter, CAS stamp or single-use claim), an automatic replay cannot tell the request racing itself from the signal the detector should catch. Use `SingleAttemptExecution` when replay is observable. When replay writes nothing, probe durability with a self-minted token. → [`269-transient-db-retry-boundary.md`](../docs/decisions/269-transient-db-retry-boundary.md)
 - `AuditEvents.Sequence` is global, not per farm. Never expose it or treat it as a per-farm revision.
 - Use `UniqueViolation.IsOn(exception, "<constraint>")` with the expected constraint. For a catch on `ExecuteUpdate`, `ExecuteDelete` or raw SQL, update the helper, CW1005’s exempt signature and `UniqueViolationConstraintTests.Helper` together.
+- Never read `DateTime` or `DateTimeOffset` `Now`, `UtcNow` or `Today`; CW1006 fails the build. Farm and domain code takes `IClock`. Platform code (middleware, jobs, OAuth, identity) takes the singleton `TimeProvider`. Inside an EF query that compares against a column Postgres stamped, call `PostgresClock.UtcNow()`, which runs as `now()`. Only `SystemClock` is exempt.
 
 ### Auth and credentials
 
