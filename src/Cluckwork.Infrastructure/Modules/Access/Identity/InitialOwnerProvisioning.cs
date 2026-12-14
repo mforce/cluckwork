@@ -19,6 +19,7 @@ public sealed class InitialOwnerProvisioning(
     {
         if (tenant.IsResolved)
             throw new InvalidOperationException("Check for an existing Owner before resolving a tenant.");
+        EnsureProvisioningActor();
 
         var candidate = await users.FindByAccountEmailAsync(accountId, ownerEmail, ct);
         if (candidate is null)
@@ -37,8 +38,7 @@ public sealed class InitialOwnerProvisioning(
             throw new InvalidOperationException("Creating the initial Owner requires a resolved tenant.");
         if (transaction.Id is null)
             throw new InvalidOperationException("Creating the initial Owner requires the provisioning transaction.");
-        if (!actor.IsResolved || actor.UserId != Guid.Empty || actor.Email != SystemActors.ProvisionAccount)
-            throw new InvalidOperationException("Only provision-account can create the initial Owner.");
+        EnsureProvisioningActor();
 
         var accountId = tenant.AccountId;
         await audit.WriteAsync(
@@ -52,5 +52,11 @@ public sealed class InitialOwnerProvisioning(
         return created.IsFailure
             ? Result.Failure<AccountProvisionOutcome>(created.Error)
             : Result.Success(new AccountProvisionOutcome(accountId, slug, ownerEmail, password));
+    }
+
+    private void EnsureProvisioningActor()
+    {
+        if (!actor.IsResolved || actor.UserId != Guid.Empty || actor.Email != SystemActors.ProvisionAccount)
+            throw new InvalidOperationException("Only provision-account can match or create the initial Owner.");
     }
 }

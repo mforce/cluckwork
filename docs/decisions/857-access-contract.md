@@ -139,9 +139,11 @@ transaction for the new account, default grades, conversions and initial Owner.
 Farm stages the account through `IFarmProvisioning`. Egg Operations and Commerce
 stage their defaults through their existing provisioning ports.
 
-Only `provision-account` may call `IInitialOwnerProvisioning`. Code review alone
-enforces that caller restriction. On a collision, `MatchAsync` rejects a
-resolved tenant before querying the user directory.
+Only `provision-account` may call `IInitialOwnerProvisioning`. Both `MatchAsync`
+and `CreateAsync` require the `provision-account` system actor at runtime.
+On a collision, the CLI resolves that actor before calling `MatchAsync`, which
+rejects a resolved tenant before querying the user directory. `CreateAsync`
+requires a resolved tenant and an active transaction.
 
 For a new farm, Access records the provisioning audit event and creates the
 Owner through the same `IUserAdministrationService.CreateUserAsync` call as

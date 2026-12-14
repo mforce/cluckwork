@@ -101,12 +101,32 @@ public sealed class ProvisioningPortTests(ProvisioningPortFactory factory) : ICl
         var services = scope.ServiceProvider;
         var accountId = Guid.NewGuid();
         services.GetRequiredService<TenantContext>().Resolve(accountId);
-        var owners = ActivatorUtilities.CreateInstance<InitialOwnerProvisioning>(services, new UnexpectedUserDirectory());
+        services.GetRequiredService<CurrentUserContext>().ResolveSystemActor(SystemActors.ProvisionAccount);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await AssertMatchRefusedAsync(services, accountId);
+        await AssertMatchRefusedAsync(services, Guid.NewGuid());
+    }
+
+    [Fact]
+    public async Task MatchOwner_RequiresTheProvisioningSystemActor()
+    {
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        var accountId = Guid.NewGuid();
+        var actor = services.GetRequiredService<CurrentUserContext>();
+
+        await AssertMatchRefusedAsync(services, accountId);
+        actor.ResolveSystemActor(SystemActors.BootstrapAdmin);
+        await AssertMatchRefusedAsync(services, accountId);
+        actor.Resolve(Guid.NewGuid(), SystemActors.ProvisionAccount);
+        await AssertMatchRefusedAsync(services, accountId);
+    }
+
+    private static Task AssertMatchRefusedAsync(IServiceProvider services, Guid accountId)
+    {
+        var owners = ActivatorUtilities.CreateInstance<InitialOwnerProvisioning>(services, new UnexpectedUserDirectory());
+        return Assert.ThrowsAsync<InvalidOperationException>(() =>
             owners.MatchAsync(accountId, "owner@example.test", CancellationToken.None));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            owners.MatchAsync(Guid.NewGuid(), "owner@example.test", CancellationToken.None));
     }
 
     private sealed class UnexpectedUserDirectory : IAccountUserDirectory

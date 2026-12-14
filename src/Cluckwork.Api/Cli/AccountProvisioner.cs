@@ -60,6 +60,7 @@ internal sealed class AccountProvisioner(
     private async Task<Result<AccountProvisionOutcome>> ExistingSlugFailureAsync(
         FarmListing account, string ownerEmail, CancellationToken ct)
     {
+        currentUser.ResolveSystemActor(SystemActors.ProvisionAccount);
         var match = await owners.MatchAsync(account.AccountId, ownerEmail, ct);
         if (match == InitialOwnerMatch.None)
             return SlugTaken(account.Slug);
