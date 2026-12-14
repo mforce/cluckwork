@@ -8,7 +8,7 @@ internal static partial class RealModuleLedger
             "FK_AspNetUsers_Accounts_AccountId",
             "Access",
             "Farm",
-            "a user belongs to a farm; AccountProvisioner establishes the account membership (design 3.3)"),
+            "Access binds the initial Owner to the farm through AccountUserEditor (design 3.3)"),
         new("BirdMovements",
             "FK_BirdMovements_DailyEntries_DailyEntryId",
             "FlockManagement",

@@ -1,9 +1,13 @@
+using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Commerce.Contracts;
 using Cluckwork.Application.Modules.EggOperations.Contracts;
+using Cluckwork.Application.Modules.Farm.Contracts;
 using Cluckwork.Domain.Modules.Commerce.Catalog;
 using Cluckwork.Domain.Modules.EggOperations.Eggs;
+using Cluckwork.Domain.Modules.Farm.Accounts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
+using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,13 +16,9 @@ namespace Cluckwork.Api.IntegrationTests;
 
 public sealed class ProvisioningPortFactory : CluckworkWebApplicationFactory;
 
-// #1116: AccountProvisioner stages a new farm's default grades and unit conversions through these two Production
-// ports. Each stages for the resolved tenant into the caller's scoped context, only inside the caller's
-// transaction, and never saves. AccountProvisioningTests.Provision_WhenIdentityRejectsOwner_RollsBackTheAccount
-// covers the rollback when Owner creation fails after they have run.
 public sealed class ProvisioningPortTests(ProvisioningPortFactory factory) : IClassFixture<ProvisioningPortFactory>
 {
-    public static TheoryData<string> Ports => ["grades", "conversions"];
+    public static TheoryData<string> Ports => ["account", "grades", "conversions"];
 
     [Theory]
     [MemberData(nameof(Ports))]
@@ -71,23 +71,102 @@ public sealed class ProvisioningPortTests(ProvisioningPortFactory factory) : ICl
         Assert.Empty(db.ChangeTracker.Entries());
     }
 
+    [Fact]
+    public async Task CreateOwner_RefusesAnUnresolvedTenant()
+    {
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<CurrentUserContext>().ResolveSystemActor(SystemActors.ProvisionAccount);
+
+        await AssertRefusedInTransactionAsync(scope.ServiceProvider);
+    }
+
+    [Fact]
+    public async Task CreateOwner_RequiresATransaction()
+    {
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        services.GetRequiredService<TenantContext>().Resolve(Guid.NewGuid());
+        services.GetRequiredService<CurrentUserContext>().ResolveSystemActor(SystemActors.ProvisionAccount);
+
+        await AssertRefusedBeforeAuditAsync(services);
+    }
+
+    [Fact]
+    public async Task CreateOwner_RequiresTheProvisioningSystemActor()
+    {
+        using var scope = factory.Services.CreateScope();
+        var services = scope.ServiceProvider;
+        services.GetRequiredService<TenantContext>().Resolve(Guid.NewGuid());
+        var actor = services.GetRequiredService<CurrentUserContext>();
+
+        await AssertRefusedInTransactionAsync(services);
+        actor.ResolveSystemActor(SystemActors.BootstrapAdmin);
+        await AssertRefusedInTransactionAsync(services);
+        actor.Resolve(Guid.NewGuid(), SystemActors.ProvisionAccount);
+        await AssertRefusedInTransactionAsync(services);
+    }
+
+    private static Task AssertRefusedInTransactionAsync(IServiceProvider services) =>
+        AmbientTransaction.RunAsync(services.GetRequiredService<AppDbContext>().Database, async (transaction, ct) =>
+        {
+            await AssertRefusedBeforeAuditAsync(services);
+            await transaction.RollbackAsync(ct);
+            return 0;
+        });
+
+    private static async Task AssertRefusedBeforeAuditAsync(IServiceProvider services)
+    {
+        var audit = new AuditProbe();
+        var owners = ActivatorUtilities.CreateInstance<InitialOwnerProvisioning>(services, audit);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            owners.CreateAsync("test-farm", $"owner-{Guid.NewGuid():N}@example.test", CancellationToken.None));
+
+        Assert.False(audit.Called);
+        Assert.Empty(services.GetRequiredService<AppDbContext>().ChangeTracker.Entries());
+    }
+
+    // The real writer also rejects unresolved tenants, which would mask a missing check in Access.
+    private sealed class AuditProbe : IAuditWriter
+    {
+        public bool Called { get; private set; }
+
+        public Task WriteAsync(string action, string entityType, Guid entityId,
+            string? reason = null, object? details = null, CancellationToken ct = default)
+        {
+            Called = true;
+            throw new InvalidOperationException();
+        }
+    }
+
     private static void Stage(IServiceProvider services, string port)
     {
-        if (port == "grades")
+        if (port == "account")
+            services.GetRequiredService<IFarmProvisioning>().StageAccount("Test Farm", "test-farm", "UTC", "USD", "en-US");
+        else if (port == "grades")
             services.GetRequiredService<IEggGradeProvisioning>().StageDefaults();
         else
             services.GetRequiredService<IEggUnitConversionProvisioning>().StageDefaults();
     }
 
-    private static List<Guid> StagedAccountIds(AppDbContext db, string port) => port == "grades"
-        ? [.. db.ChangeTracker.Entries<EggGrade>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.AccountId)]
-        : [.. db.ChangeTracker.Entries<EggUnitConversion>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.AccountId)];
+    private static List<Guid> StagedAccountIds(AppDbContext db, string port) => port switch
+    {
+        "account" => [.. db.ChangeTracker.Entries<Account>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.AccountId)],
+        "grades" => [.. db.ChangeTracker.Entries<EggGrade>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.AccountId)],
+        _ => [.. db.ChangeTracker.Entries<EggUnitConversion>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.AccountId)],
+    };
 
-    private static int DefaultCount(string port, Guid accountId) => port == "grades"
-        ? EggGrade.Defaults(accountId, SeedDefaults.FarmId).Count
-        : EggUnitConversion.Defaults(accountId).Count;
+    private static int DefaultCount(string port, Guid accountId) => port switch
+    {
+        "account" => 1,
+        "grades" => EggGrade.Defaults(accountId, SeedDefaults.FarmId).Count,
+        _ => EggUnitConversion.Defaults(accountId).Count,
+    };
 
-    private static Task<int> StoredCountAsync(AppDbContext db, string port, Guid accountId) => port == "grades"
-        ? db.EggGrades.IgnoreQueryFilters().AsNoTracking().CountAsync(g => g.AccountId == accountId)
-        : db.EggUnitConversions.IgnoreQueryFilters().AsNoTracking().CountAsync(c => c.AccountId == accountId);
+    private static Task<int> StoredCountAsync(AppDbContext db, string port, Guid accountId) => port switch
+    {
+        "account" => db.Accounts.IgnoreQueryFilters().CountAsync(a => a.AccountId == accountId),
+        "grades" => db.EggGrades.IgnoreQueryFilters().CountAsync(g => g.AccountId == accountId),
+        _ => db.EggUnitConversions.IgnoreQueryFilters().CountAsync(c => c.AccountId == accountId),
+    };
 }

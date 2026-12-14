@@ -21,7 +21,13 @@ internal static partial class RealModuleLedger
         new("Cluckwork.Api.Cli.ClearPasskeysCliCommand.RunAsync", ["Access", "Farm"]),
         new("Cluckwork.Api.Cli.BootstrapAdminCliCommand.RunAsync", ["Access"]),
         new("Cluckwork.Api.Cli.ListAccountsCliCommand.RunAsync", ["Farm"]),
-        new("Cluckwork.Api.Cli.ProvisionAccountCliCommand.RunAsync", ["Access"]),
+        new("Cluckwork.Api.Cli.AccountProvisioner.ctor", [
+            "Access",
+            "Commerce",
+            "EggOperations",
+            "Farm",
+        ]),
+        new("Cluckwork.Api.Cli.AccountProvisioner.ExistingSlugFailureAsync", ["Farm"]),
         new("Cluckwork.Api.Cli.ReactivateAccountCliCommand.RunAsync", [
             "Access",
             "Farm",

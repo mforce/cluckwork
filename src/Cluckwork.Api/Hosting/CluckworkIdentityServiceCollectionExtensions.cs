@@ -143,7 +143,7 @@ internal static class CluckworkIdentityServiceCollectionExtensions
         // always-available-in-Production posture as break-glass recovery: a
         // real deploy's first login depends on it.
         services.AddScoped<FirstRunAdminService>();
-        services.AddScoped<AccountProvisioner>();
+        services.AddScoped<IInitialOwnerProvisioning, InitialOwnerProvisioning>();
         services.AddScoped<IAccessOperations, AccessOperations>();
         services.AddScoped<IAccessAccountLifecycle, AccessAccountLifecycle>();
         services.AddScoped<IRefreshTokenPurge, RefreshTokenPurge>();

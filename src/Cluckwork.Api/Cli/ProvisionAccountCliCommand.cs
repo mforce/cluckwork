@@ -1,4 +1,3 @@
-using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 
 namespace Cluckwork.Api.Cli;
@@ -46,8 +45,8 @@ public sealed class ProvisionAccountCliCommand : ICliCommand
             await Console.Out.WriteLineAsync($"Farm code: {slug.Value}");
 
             using var scope = app.Services.CreateScope();
-            var result = await scope.ServiceProvider.GetRequiredService<IAccessOperations>()
-                .ProvisionAccountAsync(
+            var result = await scope.ServiceProvider.GetRequiredService<AccountProvisioner>()
+                .ProvisionAsync(
                     CliDispatcher.ArgValue(args, "--name"),
                     slug.Value,
                     CliDispatcher.ArgValue(args, "--owner-email"),
