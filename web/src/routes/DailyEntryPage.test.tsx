@@ -320,13 +320,14 @@ describe("DailyEntryPage prefill gating", () => {
     render(<MemoryRouter><DailyEntryPage /></MemoryRouter>);
     expect(await screen.findByText(/Could not check whether this day/)).toBeInTheDocument();
     setNum("Total eggs", 23);
+    const firstRequest = mockListDailyEntries.mock.calls[0]?.[0];
+    expect(firstRequest).toMatchObject({ flockId: "f1" });
 
     let settleRetry!: (entries: DailyEntry[]) => void;
     mockListDailyEntries.mockReturnValueOnce(new Promise((r) => { settleRetry = r; }));
     fireEvent.click(screen.getByRole("button", { name: i18n.t("common:retry") }));
     await waitFor(() => expect(mockListDailyEntries).toHaveBeenCalledTimes(2));
-    expect(mockListDailyEntries).toHaveBeenLastCalledWith(
-      expect.objectContaining({ flockId: "f1", from: todayIso(), to: todayIso() }));
+    expect(mockListDailyEntries).toHaveBeenLastCalledWith(firstRequest);
     expect(saveDraftBtn()).toBeDisabled();
 
     await act(async () => settleRetry([]));
