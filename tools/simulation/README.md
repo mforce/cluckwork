@@ -70,11 +70,11 @@ everything here is about:
 
 | Farm code | Seeded by | Who uses it |
 | --- | --- | --- |
-| `default-farm` | `seed --profile simulation` | Every k6 persona, every Playwright spec but one, every number in a findings doc. |
-| `readme-farm` | `seed --profile demo --farm-code readme-farm` | The README's dashboard screenshot, and nothing else. |
+| `default-farm` | `seed --profile simulation` | Every k6 persona, the Daily entry and Reports README captures, most Playwright smoke specs, and every number in a findings doc. |
+| `readme-farm` | `seed --profile demo --farm-code readme-farm` | The README's Dashboard and Sales screenshots, plus Playwright smoke specs that need the demo farm's chart history or seeded draft. |
 
-The second farm exists because the simulation fixture **cannot produce that
-screenshot**. It seeds ~100 catalog flocks for the picker (#627) which are
+The second farm exists because the simulation fixture **cannot produce the
+Dashboard screenshot**. It seeds ~100 catalog flocks for the picker (#627) which are
 placed, active and never file, so every day owes a count nobody filed, no day in
 the window is complete, the dashboard's 14-day strip has no peak to scale against
 and draws fourteen identical floor stubs. That is the product's rule working

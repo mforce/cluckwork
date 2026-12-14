@@ -1,9 +1,14 @@
 # Cluckwork
 
-Cluckwork is a poultry egg-farm management system for layer operations. A farm
-can record daily production, track egg lots from collection to sale, manage
-sales and customers, and monitor hen-day rate, saleable percentage, and stock
-on hand.
+Cluckwork is a poultry egg-farm management system for layer operations. Record
+daily egg production, track egg lots from collection to sale, manage customers
+and sales orders, and monitor hen-day rate, saleable percentage, and stock on
+hand.
+
+Jump to [Quick start](#quick-start) or
+[Architecture and technical docs](#architecture-and-technical-docs).
+
+## Inside the app
 
 When the Dashboard flags a house as unreported, you count, grade, and submit
 the day. That creates its egg lots and updates the Dashboard totals.
@@ -11,8 +16,8 @@ the day. That creates its egg lots and updates the Dashboard totals.
 ![Recording a day of egg production in Cluckwork: a house flagged as not recorded, its eggs counted and graded, submitted into egg lots, and the Dashboard totals updating](docs/images/egg-loop.gif)
 
 The Dashboard brings the morning brief, collection status, stock by grade,
-recent orders (for roles with sales access), and the Lay rate trend onto one
-screen.
+recent orders, and the Lay rate trend onto one screen (some panels depend on
+your role).
 
 ![Meadowlark Dashboard with a morning brief, collection status for two houses, stock by grade, recent orders, and a 14-day Lay rate chart](docs/images/dashboard.png)
 
@@ -21,154 +26,114 @@ shows the sellable target and whether the graded count balances.
 
 ![Daily entry for Sim House A with collection and grading counts, a sellable target, and Save draft and Submit day actions](docs/images/daily-entry.png)
 
-- Backend: C# / .NET 10 (ASP.NET Core minimal APIs), PostgreSQL (EF Core)
-- Frontend: React 19 and Vite (TypeScript), served by the API in production
+Sales orders move from draft to confirmed, with status and customer filters and
+order totals. Role permissions control unpaid filtering, outstanding balances,
+and audit history links.
 
-The API and the built SPA ship together in a single app container on one
-origin, with no CORS. PostgreSQL and Redis run alongside it as separate
-services.
+![Sales page with status and customer filters, an Unpaid only checkbox, and draft and confirmed orders with totals, outstanding balances, and audit history links](docs/images/sales.png)
 
-## Run it
+Reports open on the Production tab with daily production and separate totals by
+grade and by flock for the selected period. Owners and Managers can switch to
+the Money tab for revenue, expenses, and basic profit.
+
+![Reports Production tab for a seven-day submitted period with summary metrics showing changes vs the previous 7 days, daily production and by-flock tables, and Large and Medium grade totals](docs/images/reports-production.png)
+
+![Reports Money tab for a 31-day period with revenue, eggs sold, expenses and basic profit, each with its change vs the previous 31 days, and feed cost per dozen](docs/images/reports-money.png)
+
+## Quick start
+
+- Backend: C# / .NET 10 (ASP.NET Core minimal APIs), PostgreSQL (EF Core), Redis
+- Frontend: React 19 and Vite (TypeScript), served by the API in a single app container on one origin
 
 ### Local development with Aspire
 
 Aspire is the preferred full-stack development path. Prerequisites: the .NET 10
 SDK, Node 26+, Docker, and Aspire CLI 17.0.
 
-On a fresh clone, generate a local JWT RSA keypair and store both keys in
-`src/Cluckwork.Api` user-secrets (see
-[local development setup](CONTRIBUTING.md#local-development)). The API refuses
-to boot without them. Then run from the repository root:
+1. On a fresh clone, generate a local JWT RSA keypair into `src/Cluckwork.Api`
+   user-secrets ([local development setup](CONTRIBUTING.md#local-development)).
+   The API refuses to boot without it.
+2. Start the stack from the repository root:
 
-```bash
-aspire run
-```
+   ```bash
+   aspire run
+   ```
 
-Aspire starts PostgreSQL and Redis, waits until both are healthy, then starts
-the API. Vite starts after the API is healthy and its packages finish
-installing. Aspire prints the web URL (`http://localhost:5173` by default) and
-a per-run login link for the dashboard (`http://localhost:18888`). Default
-resource ports are pinned in `src/Cluckwork.AppHost/appsettings.json`; clear a
-key for dynamic assignment. A fresh database has no admin user. Create one with
-[form 4 of first admin provisioning](docs/runbooks/first-admin-provisioning.md#4-aspire-apphost-stack).
-For full setup, observation, persistence, and safe reset, see
-[Aspire local development](docs/runbooks/aspire-local-development.md).
+   Aspire starts PostgreSQL, Redis, the API, and Vite, serves the web app at
+   `http://localhost:5173` by default, and prints a per-run login link for the
+   dashboard (`http://localhost:18888`).
+3. On a fresh database, create the first admin user with
+   [form 4 of first admin provisioning](docs/runbooks/first-admin-provisioning.md#4-aspire-apphost-stack).
+
+See [Aspire local development](docs/runbooks/aspire-local-development.md) for
+startup order, port overrides, persistence, and safe reset.
 
 ### Production-like Docker stack
 
-Requires Docker. This builds the combined API and SPA app container alongside
-PostgreSQL and Redis instead of the split development processes:
+Requires Docker. This runs the combined API and SPA app container alongside
+PostgreSQL and Redis instead of split development processes.
 
-```bash
-cp deploy/.env.example deploy/.env
-# edit deploy/.env: set POSTGRES_PASSWORD, a JWT RSA keypair (Jwt__*KeyPem) and the Data Protection certificate pair (DataProtection__*Pem)
+1. Create `deploy/.env` and fill in the required secrets:
 
-docker compose -f deploy/docker-compose.yml up --build
-```
+   ```bash
+   cp deploy/.env.example deploy/.env
+   # edit deploy/.env: set POSTGRES_PASSWORD, Jwt__*KeyPem, and DataProtection__*Pem
+   ```
 
-The app listens on `http://localhost:8080`. EF migrations include the base
-data: the default account, roles, and default egg grades. Migrations create no
-admin user:
+2. Build and start the stack (the app listens on `http://localhost:8080`):
 
-```bash
-docker compose -f deploy/docker-compose.yml run --rm app \
-  bootstrap-admin --email admin@example.com
-```
+   ```bash
+   docker compose -f deploy/docker-compose.yml up --build
+   ```
 
-That prints a one-time password and the farm code (`on farm <slug>`) to stdout
-rather than the application logger or telemetry; protect stdout if a host log
-collector captures it. You need both values to sign in, and first sign-in
-forces you to replace the password. Production hosts, the IDE workflow, and
-recovery steps are in
-[first admin provisioning](docs/runbooks/first-admin-provisioning.md).
+3. In another terminal while the stack is running, create the first admin user
+   (EF migrations include base data, not an admin account):
 
-## Where things are
+   ```bash
+   docker compose -f deploy/docker-compose.yml run --rm app \
+     bootstrap-admin --email admin@example.com
+   ```
 
-| Path | What |
+   Copy the one-time password and farm code (`on farm <slug>`) from stdout to
+   sign in; first sign-in requires choosing a new password.
+
+See [first admin provisioning](docs/runbooks/first-admin-provisioning.md) for
+production hosts, stdout handling, and recovery steps.
+
+## Architecture and technical docs
+
+Cluckwork is multi-tenant from the root and uses a layered .NET backend (`Api`,
+`Application`, `Infrastructure`, `Domain`) with tenant isolation enforced in
+the data layer. See [app architecture](docs/architecture.md) for deployment
+topology, code layers, feature modules, tenancy, the request pipeline, and
+state machines.
+
+### Technical documentation
+
+| Document | Covers |
 |---|---|
-| [`src/`](src/) | .NET solution: `Api` depends on `Application` and `Infrastructure`, which depend on `Domain` (no dependencies) |
+| [`docs/architecture.md`](docs/architecture.md) | Deployment, code layers, modules, tenancy, request pipeline, and egg loop |
+| [`product-model/README.md`](product-model/README.md) | Shipped behavior, capabilities, business rules, and role permissions |
+| [`docs/schema/`](docs/schema/) | Generated PostgreSQL schema (tables, columns, constraints, indexes) |
+| [`specs/product/specs.md`](specs/product/specs.md) | Canonical product and technical spec, KPI formulas, and planned modules |
+| [`specs/product/GLOSSARY.md`](specs/product/GLOSSARY.md) | Domain terms: flocks, daily entries, egg lots, culls, FIFO allocation |
+| [`docs/runbooks/`](docs/runbooks/) | Operations: Aspire setup, provisioning, break-glass recovery, backup and restore |
+| [`docs/releasing.md`](docs/releasing.md) | Cutting a release and deploying by digest |
+| [`SECURITY.md`](SECURITY.md) | Reporting a vulnerability and CI security checks |
+| [`CHANGELOG.md`](CHANGELOG.md) | Shipped releases (ongoing work is tracked in GitHub issues) |
+
+### Repository layout
+
+| Path | Contents |
+|---|---|
+| [`src/`](src/) | .NET backend (`Api`, `Application`, `Infrastructure`, `Domain`, `AppHost`, `Analyzers`) |
 | [`web/`](web/) | React and Vite SPA ([`web/README.md`](web/README.md)) |
-| [`tests/`](tests/) | Domain, application, and API integration tests (Testcontainers) |
+| [`tests/`](tests/) | Domain, application, AppHost, and API integration tests (Testcontainers) |
 | [`deploy/`](deploy/) | Compose stacks, Traefik, `.env.example` ([`deploy/README.md`](deploy/README.md)) |
-| [`specs/`](specs/) | Product and technical spec, wireframes, phase plan |
-| [`product-model/`](product-model/) | Current behavior, capabilities, rules, and refusals ([`product-model/README.md`](product-model/README.md)) |
-| [`tools/`](tools/) | Simulation, k6 load, Playwright E2E, schema-doc generation |
-| [`docs/`](docs/) | Runbooks, decision records, generated schema docs ([map](docs/README.md)) |
-
-| Document | For |
-|---|---|
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Local development, tests, branches, commit messages |
-| [`AGENTS.md`](AGENTS.md) | Rules for coding agents, split into scoped files by path |
-| [`SECURITY.md`](SECURITY.md) | Reporting a vulnerability; what CI enforces |
-| [`docs/releasing.md`](docs/releasing.md) | Cutting a release; deploying by digest |
-| [`docs/architecture.md`](docs/architecture.md) | The request pipeline and the egg-loop state machine, drawn |
-| [`docs/runbooks/`](docs/runbooks/) | Operating it: provisioning, break-glass recovery, backup and restore |
-| [`specs/product/GLOSSARY.md`](specs/product/GLOSSARY.md) | The domain: flocks, daily entries, egg lots, culls, FIFO allocation |
-
-## Sales and reports
-
-Sales orders move from draft to confirmed, with status and customer filters.
-Each row shows the order total. Owners, Managers, and Sales users can also
-filter by unpaid orders and see outstanding amounts; Owners and Managers see a
-link to each order's audit history.
-
-![Sales page with status and customer filters, an Unpaid only checkbox, and draft and confirmed orders with totals, outstanding balances, and audit history links](docs/images/sales.png)
-
-Reports open on the Production tab, which shows daily production for a selected
-date range plus grade and flock totals. Owners and Managers can switch to the
-Money tab for revenue, expenses, and basic profit; Workers and Sales users see
-Production only.
-
-![Reports Production tab for a seven-day submitted period with summary metrics showing changes vs the previous 7 days, daily production and by-flock tables, and Large and Medium grade totals](docs/images/reports-production.png)
-
-![Reports Money tab for a 31-day period with revenue, eggs sold, expenses and basic profit, each with its change vs the previous 31 days, and feed cost per dozen](docs/images/reports-money.png)
-
-The Dashboard and Sales screenshots use the demo-seeded `readme-farm`. Daily
-entry and Reports use the simulation fixture. Those five PNGs come from the
-built SPA via [`tools/simulation/ui/specs-screenshots/`](tools/simulation/ui/specs-screenshots/)
-and are refreshed by running `npm run screenshots` in `tools/simulation/ui`
-against a freshly reset simulation fixture, before running the smoke suite
-(see [`tools/simulation/ui/README.md`](tools/simulation/ui/README.md)). The
-animated egg-loop GIF is stored in [`docs/images/egg-loop.gif`](docs/images/egg-loop.gif).
-
-## Architecture
-
-Cluckwork is multi-tenant from the root, so one deployment can host multiple
-farms. Today, each farm is one account holding its timezone, locale, currency,
-users, and flocks:
-
-```mermaid
-flowchart TD
-    A["Account (farm: timezone, locale, currency)"] --> U["Users"]
-    A --> K["Flocks (farm id, house id)"]
-```
-
-Farms and houses do not have their own tables yet; a flock carries a `FarmId`
-and a `HouseId`. The [spec hierarchy](specs/product/specs.md#31-tenantaccount-hierarchy)
-plans separate farms and houses tables plus flock classification fields
-(`species`, `production_purpose`, `production_model`), none of which are built
-yet.
-
-Dependencies point inward: `Api` depends on `Application` and `Infrastructure`,
-and both depend on `Domain`. `Domain` depends on nothing. Tenant isolation is
-enforced in the data layer by default through EF global query filters and an
-insert-time tenant stamp, with explicit `AccountId` predicates on raw-SQL
-queries that disable filters.
-
-The built database schema (every column, constraint, and index) is generated
-into [`docs/schema/`](docs/schema/) on every migration.
-
-## Specs and roadmap
-
-[`specs/product/specs.md`](specs/product/specs.md) is the canonical product and
-technical specification. It covers the data model, business rules, transaction
-boundaries, KPI formulas, and the phase plan for later modules (pullets,
-broilers, meat products, breeders, and hatcheries). For domain terms, see the
-[glossary](specs/product/GLOSSARY.md). For shipped behavior, see
-[`product-model/`](product-model/README.md).
-
-Current work is tracked in GitHub issues (epics and slices), and shipped
-releases are in [`CHANGELOG.md`](CHANGELOG.md).
+| [`product-model/`](product-model/) | Current behavior, capabilities, rules, and refusals |
+| [`specs/`](specs/) | Product and technical specifications, wireframes, phase plan |
+| [`tools/`](tools/) | Simulation, k6 load, Playwright E2E and README screenshots, schema-doc generation |
+| [`docs/`](docs/) | Architecture, runbooks, decision records, generated schema docs ([map](docs/README.md)) |
 
 ## Contributing
 
