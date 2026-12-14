@@ -11,8 +11,9 @@ namespace Cluckwork.Analyzers;
 // UtcNow. The property is bound by symbol, so an alias, a using static, a read inside an expression tree and a
 // nameof are refused too. The exempt type is the one of that name in the Cluckwork.Infrastructure assembly; a
 // same-named type elsewhere and a type nested in it are not exempt. Not followed: TimeProvider.System, reflection, a
-// clock read inside a library, and Stopwatch or Environment.TickCount64, which measure intervals. Generated code is
-// skipped. The rule runs in the projects that reference this analyzer: Domain, Application, Infrastructure and Api.
+// clock read inside a library, and Stopwatch or Environment.TickCount64, which measure intervals. Generated code and
+// #line hidden spans are not analyzed. The rule runs in the projects that reference this analyzer: Domain,
+// Application, Infrastructure and Api.
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SystemClockAnalyzer : DiagnosticAnalyzer
 {
@@ -20,8 +21,8 @@ public sealed class SystemClockAnalyzer : DiagnosticAnalyzer
     private const string ExemptAssembly = "Cluckwork.Infrastructure";
 
     internal static readonly DiagnosticDescriptor DirectRead = new(
-        "CW1006", "System clock read outside SystemClock",
-        "{0}.{1} reads the machine's clock; take IClock or TimeProvider, or call PostgresClock.UtcNow() inside an EF query",
+        "CW1006", "System clock referenced outside SystemClock",
+        "{0}.{1} references the machine's clock; take IClock or TimeProvider, or call PostgresClock.UtcNow() inside an EF query",
         "Reliability", DiagnosticSeverity.Error, isEnabledByDefault: true);
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [DirectRead];
@@ -46,7 +47,8 @@ public sealed class SystemClockAnalyzer : DiagnosticAnalyzer
         var isClock = type.SpecialType == SpecialType.System_DateTime
             ? property.Name is "Now" or "UtcNow" or "Today"
             : SymbolEqualityComparer.Default.Equals(type, dateTimeOffset) && property.Name is "Now" or "UtcNow";
-        if (isClock && !SymbolEqualityComparer.Default.Equals(context.ContainingSymbol.ContainingType, exempt))
+        var inExempt = exempt is not null && SymbolEqualityComparer.Default.Equals(context.ContainingSymbol.ContainingType, exempt);
+        if (isClock && !inExempt)
             context.ReportDiagnostic(Diagnostic.Create(DirectRead, context.Operation.Syntax.GetLocation(), type.Name, property.Name));
     }
 }

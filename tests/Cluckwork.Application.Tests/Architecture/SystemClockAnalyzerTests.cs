@@ -42,12 +42,19 @@ public sealed class SystemClockAnalyzerTests
         "System.DateTime M() => {|CW1006:System.DateTime.UtcNow|}; } }")]
     public Task AClockRead_OutsideSystemClock_IsCW1006(string shape, string member) => Run(shape, member).RunAsync();
 
-    // The same type declared in another assembly is a look-alike, not the exempt type: its own body is flagged.
     [Fact]
     public Task ALookAlikeSystemClockInAnotherAssembly_IsNotExempt() => Run("LookAlike",
         "namespace Cluckwork.Infrastructure.Time { public sealed class SystemClock { " +
         "public System.DateTime UtcNow => {|CW1006:System.DateTime.UtcNow|}; } }",
         assembly: "Cluckwork.Api", withSystemClock: false).RunAsync();
+
+    // Domain and Application cannot see SystemClock, and an attribute's argument has no containing type: neither
+    // absence is a match for the exempt type.
+    [Fact]
+    public Task AnAttributeArgument_WhereSystemClockIsNotVisible_IsCW1006() => Run("Attributes",
+        "using System; [assembly: System.Reflection.AssemblyDescription(nameof({|CW1006:DateTimeOffset.UtcNow|}))] " +
+        "namespace N { [Obsolete(nameof({|CW1006:DateTime.UtcNow|}))] public sealed class D { } }",
+        assembly: "Cluckwork.Domain", withSystemClock: false).RunAsync();
 
     [Theory]
     [InlineData("AnInjectedTimeProvider", "System.DateTimeOffset M(System.TimeProvider clock) => clock.GetUtcNow();")]
@@ -56,8 +63,7 @@ public sealed class SystemClockAnalyzerTests
     [InlineData("OtherDateTimeMembers", "object[] M(System.DateTimeOffset at) => [at.UtcDateTime, at.Date, System.DateTime.UnixEpoch, System.DateTimeOffset.MinValue];")]
     public Task SystemClock_AndCodeThatReadsNoClock_AreClean(string shape, string member) => Run(shape, member).RunAsync();
 
-    // A member that starts with "namespace" or "using" is the whole file; anything else is a member of a class C. The
-    // fixture compiles as the Cluckwork.Infrastructure assembly, where the real SystemClock lives.
+    // The fixture compiles as the Cluckwork.Infrastructure assembly, where the real SystemClock lives.
     private static CSharpAnalyzerTest<SystemClockAnalyzer, DefaultVerifier> Run(
         string shape, string member, string assembly = "Cluckwork.Infrastructure", bool withSystemClock = true)
     {
