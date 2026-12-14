@@ -231,8 +231,9 @@ export function Dashboard() {
   // figure nobody can reconcile. A failed refetch leaves `trend` null, which
   // already renders `panelError` below.
   const trendLoad = useLatestLoad([from, to, previousFrom, trendFlockId, canSeeSales], async (signal) => {
-    const { earlier, later } = splitProductionReport(
-      await getProductionReport(previousFrom, to, trendFlockId, signal), from);
+    const report = await getProductionReport(previousFrom, to, trendFlockId, signal);
+    if (signal.aborted) return null;
+    const { earlier, later } = splitProductionReport(report, from);
     return { current: later, previous: earlier };
   });
   const { data: trend, loading: trendLoading } = trendLoad;

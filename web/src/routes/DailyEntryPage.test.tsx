@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -782,6 +783,24 @@ describe("DailyEntryPage draft badge", () => {
     await act(async () => settleLeft([draftFor("2026-07-01")]));
     expect(screen.getByLabelText("Total eggs")).not.toHaveValue(40);
     expect(screen.queryByText("Editing draft")).toBeNull();
+  });
+
+  // The failure path writes the save gate itself, so it needs the same check
+  // as the success path: a day the user left must not block the day in view.
+  it("never blocks saving when the prefill for a day the user has left fails late", async () => {
+    await renderReady();
+    let failLeft!: (reason: Error) => void;
+    mockListDailyEntries.mockReturnValueOnce(new Promise((_resolve, reject) => { failLeft = reject; }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-01" } });
+    await waitFor(() => expect(mockListDailyEntries).toHaveBeenCalledWith(
+      expect.objectContaining({ from: "2026-07-01" })));
+
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-02" } });
+    await waitFor(() => expect(saveDraftBtn()).toBeEnabled());
+
+    await act(async () => failLeft(new Error("offline")));
+    expect(saveDraftBtn()).toBeEnabled();
+    expect(screen.queryByText(/Could not check whether this day/)).toBeNull();
   });
 
   it("stays absent on a locked day, which has its own banner", async () => {
@@ -1816,6 +1835,38 @@ describe("DailyEntryPage picker lifecycle races (#512 T031)", () => {
     } finally {
       restore();
     }
+  });
+
+  // StrictMode runs the mount load twice and abandons the first run, whose
+  // reads can still answer after the second run has set the screen up.
+  it("ignores the answer to a mount load that React replayed and abandoned", async () => {
+    let releaseAbandoned!: (rows: Flock[]) => void;
+    mockListFlocks.mockReturnValueOnce(new Promise((r) => { releaseAbandoned = r; }));
+    const restore = withQuery(`?flockId=f1&date=${todayIso()}`);
+    try {
+      render(<StrictMode><MemoryRouter><DailyEntryPage /></MemoryRouter></StrictMode>);
+      await screen.findByLabelText("Grade A");
+      await waitFor(() => expect(saveDraftBtn()).toBeEnabled());
+      setNum("Total eggs", 17);
+
+      await act(async () => releaseAbandoned([{ ...FLOCK, id: "abandoned", name: "Abandoned coop" }]));
+      expect(screen.getByRole("textbox", { name: "Flock" })).toHaveValue("Hen House 1 (ISA)");
+      expect(screen.getByLabelText("Total eggs")).toHaveValue(17);
+      expect(screen.queryByText(i18n.t("dailyEntry:deepLinkUnavailable"))).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it("starts no further read when the page is left before its first reads answer", async () => {
+    let release!: (rows: Flock[]) => void;
+    mockListFlocks.mockReturnValueOnce(new Promise((r) => { release = r; }));
+    const { unmount } = render(<MemoryRouter><DailyEntryPage /></MemoryRouter>);
+    unmount();
+
+    // With no flock on the page, choosing a default would ask the server for one.
+    await act(async () => release([]));
+    expect(mockListFlocks).toHaveBeenCalledTimes(1);
   });
 });
 

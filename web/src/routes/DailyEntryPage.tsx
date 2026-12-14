@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box } from "@mui/material";
 import {
@@ -114,9 +114,10 @@ export function DailyEntryPage() {
 
   // #1168 — read when the mount load SETTLES, not when it starts: a load still
   // in flight across the farm's midnight must not reject a link to the new
-  // day. A ref, because lint allows an effect event only inside an Effect.
+  // day. A ref, because lint allows an effect event only inside an Effect; a
+  // layout effect writes it, so it only ever holds a day React has committed.
   const farmToday = useRef(today);
-  farmToday.current = today;
+  useLayoutEffect(() => { farmToday.current = today; }, [today]);
 
   const mount = useLatestLoad([], (signal) =>
     // includeInactive: an existing draft may reference a since-deactivated
