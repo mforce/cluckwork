@@ -13,6 +13,7 @@ web/.vite
 **/*.tsbuildinfo
 .git
 .github
+docs/images/
 **/.env
 !**/.env.example
 deploy/.env

@@ -2,7 +2,8 @@
 
 Start with the deployment, then the code layers, then the feature modules.
 For implementation detail, jump to the [request pipeline](#the-request-pipeline),
-[egg loop](#the-egg-loop), or [module coupling matrix](../tests/Cluckwork.Application.Tests/Architecture/Data/coupling-matrix.md).
+[egg loop](#the-egg-loop), [tenancy and data model](#tenancy-and-data-model), or
+[module coupling matrix](../tests/Cluckwork.Application.Tests/Architecture/Data/coupling-matrix.md).
 Rules live in [`src/AGENTS.md`](../src/AGENTS.md); their reasoning lives in [`decisions/`](decisions/).
 
 ## Deployment
@@ -235,3 +236,29 @@ transaction and leaves saving to the caller.
 `Shipped` and `Invoiced` are reserved enum values. The FIFO query and
 `EggLot.Allocate` enforce `RestrictedUntil`, which current production handlers
 leave unset.
+
+## Tenancy and data model
+
+Cluckwork is multi-tenant from the root, so one deployment can host multiple
+farms. Today, each farm is one account holding its timezone, locale, currency,
+users, and flocks:
+
+```mermaid
+flowchart TD
+    A["Account (farm: timezone, locale, currency)"] --> U["Users"]
+    A --> K["Flocks (farm id, house id)"]
+```
+
+Farms and houses do not have their own tables yet; a flock carries a `FarmId`
+and a `HouseId`. The [spec hierarchy](../specs/product/specs.md#31-tenantaccount-hierarchy)
+plans separate farms and houses tables plus flock classification fields
+(`species`, `production_purpose`, `production_model`), none of which are built
+yet.
+
+Tenant isolation is enforced in the data layer by default through EF global
+query filters and `TenantStampInterceptor`, with explicit `AccountId`
+predicates on raw-SQL queries that disable filters (see
+[multi-farm tenancy](decisions/530-multi-farm-tenancy.md)).
+
+The built database schema (every column, constraint, and index) is generated
+into [`docs/schema/`](schema/) on every migration.

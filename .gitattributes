@@ -30,6 +30,7 @@ docs/schema/**        linguist-generated=true
 graphify-out/graph.json linguist-generated=true -diff
 
 # Binary — never diffed, never line-ending-normalised.
+*.gif binary
 *.png binary
 *.jpg binary
 *.ico binary
