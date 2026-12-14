@@ -313,6 +313,28 @@ describe("DailyEntryPage prefill gating", () => {
     expect(saveDraftBtn()).toBeEnabled();
   });
 
+  // The banner's Retry reads the SAME flock and day again, keeps saving blocked
+  // until that read answers, and keeps what was typed while the banner was up.
+  it("retries a failed prefill for the same flock and day, and keeps what was typed", async () => {
+    mockListDailyEntries.mockRejectedValueOnce(new Error("offline"));
+    render(<MemoryRouter><DailyEntryPage /></MemoryRouter>);
+    expect(await screen.findByText(/Could not check whether this day/)).toBeInTheDocument();
+    setNum("Total eggs", 23);
+
+    let settleRetry!: (entries: DailyEntry[]) => void;
+    mockListDailyEntries.mockReturnValueOnce(new Promise((r) => { settleRetry = r; }));
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("common:retry") }));
+    await waitFor(() => expect(mockListDailyEntries).toHaveBeenCalledTimes(2));
+    expect(mockListDailyEntries).toHaveBeenLastCalledWith(
+      expect.objectContaining({ flockId: "f1", from: todayIso(), to: todayIso() }));
+    expect(saveDraftBtn()).toBeDisabled();
+
+    await act(async () => settleRetry([]));
+    await waitFor(() => expect(saveDraftBtn()).toBeEnabled());
+    expect(screen.getByLabelText("Total eggs")).toHaveValue(23);
+    expect(screen.queryByText(/Could not check whether this day/)).toBeNull();
+  });
+
   it("locks the form when the day already has a submitted entry", async () => {
     const existing: DailyEntry = {
       ...NO_RECORD_HISTORY,
