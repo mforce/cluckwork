@@ -44,7 +44,8 @@ namespace Cluckwork.Api.Middleware;
 // same protocol. Success is the operation's own verdict, never "it returned":
 // a failure is not cached, so a domain refusal (a depleted flock) does not
 // replay forever after the farm fixes it.
-public sealed class IdempotentUnit(AppDbContext db, IOptions<IdempotencyOptions> options, ILogger<IdempotentUnit> logger)
+public sealed class IdempotentUnit(
+    AppDbContext db, IOptions<IdempotencyOptions> options, TimeProvider timeProvider, ILogger<IdempotentUnit> logger)
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(40);
 
@@ -52,7 +53,7 @@ public sealed class IdempotentUnit(AppDbContext db, IOptions<IdempotencyOptions>
         IdempotencyScope scope, Func<Task<IdempotentResponse>> execute, CancellationToken ct)
     {
         var ownerToken = Guid.NewGuid();
-        var claimStartedAt = DateTimeOffset.UtcNow;
+        var claimStartedAt = timeProvider.GetUtcNow();
         var leaseDuration = TimeSpan.FromSeconds(Math.Max(1, options.Value.LeaseDurationSeconds));
         var waitDeadline = claimStartedAt + TimeSpan.FromSeconds(Math.Max(1, options.Value.MaxWaitSeconds));
 
@@ -60,7 +61,7 @@ public sealed class IdempotentUnit(AppDbContext db, IOptions<IdempotencyOptions>
         // one is stolen the moment its lease expires) ---
         while (true)
         {
-            var now = DateTimeOffset.UtcNow;
+            var now = timeProvider.GetUtcNow();
             var attempt = await TryClaimOrInspectAsync(scope, ownerToken, now + leaseDuration, now, ct);
 
             if (attempt.Kind == ClaimKind.Claimed) break;
@@ -70,7 +71,7 @@ public sealed class IdempotentUnit(AppDbContext db, IOptions<IdempotencyOptions>
             // LiveLease (someone else genuinely still holds it) or Retry (the
             // row vanished mid-attempt, e.g. a concurrent release) — either
             // way, back off briefly and re-evaluate rather than executing.
-            if (DateTimeOffset.UtcNow >= waitDeadline) return new IdempotentResult.InProgress();
+            if (timeProvider.GetUtcNow() >= waitDeadline) return new IdempotentResult.InProgress();
 
             await Task.Delay(PollInterval, ct);
         }
@@ -142,7 +143,7 @@ public sealed class IdempotentUnit(AppDbContext db, IOptions<IdempotencyOptions>
                                 "StatusCode" = {response.StatusCode},
                                 "ContentType" = {response.ContentType},
                                 "ResponseBody" = {response.Body},
-                                "CompletedAt" = {DateTimeOffset.UtcNow}
+                                "CompletedAt" = {timeProvider.GetUtcNow()}
                             WHERE "AccountId" = {scope.AccountId} AND "EndpointHash" = {scope.EndpointHash}
                               AND "IdempotencyKeyHash" = {scope.KeyHash} AND "LeaseOwner" = {ownerToken}
                               AND "Status" = {(int)IdempotencyStatus.InProgress}
@@ -359,7 +360,7 @@ public sealed class IdempotentUnit(AppDbContext db, IOptions<IdempotencyOptions>
             // handling) — so give up immediately instead of polling out the
             // rest of the bounded wait for nothing.
             if (existing is null) return null;
-            if (DateTimeOffset.UtcNow >= deadline) return null;
+            if (timeProvider.GetUtcNow() >= deadline) return null;
             await Task.Delay(PollInterval, ct);
         }
     }

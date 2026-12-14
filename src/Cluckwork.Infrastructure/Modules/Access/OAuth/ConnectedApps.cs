@@ -90,10 +90,10 @@ public sealed class ConnectedApps(
                 .Where(authorization => authorization.Id == authorizationId
                     && (EF.Property<DateTimeOffset?>(authorization, OAuthAuthorizationConfiguration.LastUsedAtUtc) == null
                         || EF.Property<DateTimeOffset?>(authorization, OAuthAuthorizationConfiguration.LastUsedAtUtc)
-                            < DateTimeOffset.UtcNow - LastUsedInterval))
+                            < PostgresClock.UtcNow() - LastUsedInterval))
                 .ExecuteUpdateAsync(setters => setters.SetProperty(
                     authorization => EF.Property<DateTimeOffset?>(authorization, OAuthAuthorizationConfiguration.LastUsedAtUtc),
-                    authorization => DateTimeOffset.UtcNow), ct);
+                    authorization => PostgresClock.UtcNow()), ct);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

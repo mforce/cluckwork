@@ -27,7 +27,7 @@ public sealed class OAuthPurge(
         // stamped CreatedAtUtc, so the cutoff is the database's clock too (now()).
         var unapproved = await db.OAuthApplications
             .Where(application => EF.Property<DateTimeOffset>(application, OAuthApplicationConfiguration.CreatedAtUtc)
-                    < DateTimeOffset.UtcNow - unapprovedWindow
+                    < PostgresClock.UtcNow() - unapprovedWindow
                 && !application.Authorizations.Any()
                 && !application.Tokens.Any())
             .ExecuteDeleteAsync(ct);

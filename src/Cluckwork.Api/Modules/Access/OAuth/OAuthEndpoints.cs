@@ -278,7 +278,7 @@ public static class OAuthEndpoints
 
     // RFC 7591 §3.2: 201 with the registered metadata, or 400 with an OAuth error code.
     private static async Task<IResult> Register(
-        ClientRegistrationRequest request, IOpenIddictApplicationManager applications, CancellationToken ct)
+        ClientRegistrationRequest request, IOpenIddictApplicationManager applications, TimeProvider timeProvider, CancellationToken ct)
     {
         var registration = ClientMetadata.ToDescriptor(request, Guid.NewGuid().ToString("N"));
         if (registration.IsFailure)
@@ -300,7 +300,7 @@ public static class OAuthEndpoints
         return Results.Json(new
         {
             client_id = client.ClientId,
-            client_id_issued_at = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            client_id_issued_at = timeProvider.GetUtcNow().ToUnixTimeSeconds(),
             client_name = client.DisplayName,
             // What OpenIddict stored and compares ordinally, so the client can use it as is.
             redirect_uris = client.RedirectUris.Select(uri => uri.OriginalString),

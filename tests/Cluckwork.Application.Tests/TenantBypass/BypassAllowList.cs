@@ -308,7 +308,7 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Api.Middleware.IdempotentUnit.RunAsync(IdempotencyScope scope, Func<Task<IdempotentResponse>> execute, CancellationToken ct)",
             File = "src/Cluckwork.Api/Middleware/IdempotentUnit.cs",
-            Hash = "cc8bd5c3",
+            Hash = "a76d9538",
             Justification = "Raw-SQL UPDATE of idempotency_records on successful completion, and calls to the claim and release helpers below; the statement carries WHERE \"AccountId\" = {scope.AccountId} (the claim was scoped to this tenant on insert). Not a row lock, so the predicate walk does not flag it — allow-listed as a raw-SQL occurrence.",
         },
         new()

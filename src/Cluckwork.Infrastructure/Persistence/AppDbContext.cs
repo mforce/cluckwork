@@ -81,6 +81,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, TenantContext 
         builder.ConfigureIdempotency();
         builder.ConfigureSimulationSeedState();
         builder.ConfigureDurableJobs();
+        builder.HasDbFunction(() => PostgresClock.UtcNow()).HasName("now").IsBuiltIn();
         BusinessRecordModel.Apply(builder);
 
         // Global query filters enforce tenant isolation on every read (tech spec §4.2).
