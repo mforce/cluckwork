@@ -12,6 +12,8 @@ public interface IFarmDirectory
 
     Task<IReadOnlyList<FarmListing>> ListAsync(CancellationToken ct = default);
 
+    Task<FarmListing?> FindListingBySlugAsync(string slug, CancellationToken ct = default);
+
     // The caller normalizes the code. Null unless exactly one farm matches.
     Task<Guid?> FindIdBySlugAsync(string slug, CancellationToken ct = default);
 }

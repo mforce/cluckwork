@@ -1,9 +1,14 @@
 using System.Globalization;
+using Cluckwork.Domain.Modules.Farm.Accounts;
 
 namespace Cluckwork.Application.Modules.Farm.Contracts;
 
 public static class FarmSettingsRules
 {
+    public const int MaxNameLength = Account.MaxNameLength;
+    public const string DefaultLocale = Account.DefaultLocale;
+    public const string DefaultTimeZoneId = Account.DefaultTimeZoneId;
+
     public static bool IsKnownTimeZone(string? timeZoneId)
     {
         if (string.IsNullOrWhiteSpace(timeZoneId)) return false;

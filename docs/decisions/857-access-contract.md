@@ -129,3 +129,23 @@ The Boundary table above predates #1087. Access's contract is now every top-leve
 ## Amendment · split adapter contracts (#1489)
 
 User administration, flock assignments, profile, sign-in, session, self-service factors, grants and connected apps each have an adapter port. FlockAssignmentsContract alone injects the two assignment handlers. Its writes, administrative credential changes and gated self-service factor operations validate the grant before invoking their work. The owner last-factor precheck precedes grant consumption.
+
+## Amendment · farm provisioning ([#1594](https://github.com/mforce/cluckwork/issues/1594))
+
+The Platform CLI now calls `Cluckwork.Api.Cli.AccountProvisioner` directly.
+This replaces `IAccessOperations.ProvisionAccountAsync`. The coordinator checks
+the code through `IFarmDirectory` before it resolves a tenant. It owns one
+transaction for the new account, default grades, conversions and initial Owner.
+Farm stages the account through `IFarmProvisioning`. Egg Operations and Commerce
+stage their defaults through their existing provisioning ports.
+
+Only `provision-account` may call `IInitialOwnerProvisioning`. Both `MatchAsync`
+and `CreateAsync` require the `provision-account` system actor at runtime.
+On a collision, the CLI resolves that actor before calling `MatchAsync`, which
+rejects a resolved tenant before querying the user directory. `CreateAsync`
+requires a resolved tenant and an active transaction.
+
+For a new farm, Access records the provisioning audit event and creates the
+Owner through the same `IUserAdministrationService.CreateUserAsync` call as
+bootstrap. Identity joins the transaction. Only the CLI prints the temporary
+password, after commit. Bootstrap and recovery stay on `IAccessOperations`.

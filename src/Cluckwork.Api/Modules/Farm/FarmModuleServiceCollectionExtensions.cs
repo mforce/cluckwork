@@ -13,6 +13,7 @@ internal static class FarmModuleServiceCollectionExtensions
     {
         services.AddScoped<IAccountRepository, AccountRepository>();
         services.AddScoped<IFarmDirectory, AccountRepository>();
+        services.AddScoped<IFarmProvisioning, FarmProvisioning>();
         services.AddScoped<
             ICurrencyBoundRowProbe,
             CurrencyBoundRowProbe>();

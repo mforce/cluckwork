@@ -1,7 +1,6 @@
 namespace Cluckwork.Application.Modules.EggOperations.Contracts;
 
-// #1116: Access provisioning's one write into Egg Operations. Stages a new farm's default grades for the resolved
-// tenant into the caller's unit of work, inside the caller's transaction, and never saves; the caller commits.
+// Stage the resolved farm's default grades in the caller's transaction. The caller saves and commits.
 public interface IEggGradeProvisioning
 {
     void StageDefaults();
