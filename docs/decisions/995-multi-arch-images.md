@@ -8,6 +8,10 @@
 
 **No incident** — arm64 was unsupported; the prior image was an amd64 manifest.
 
+## Amendment, 2026-12-15: Self-hosted amd64 pull-request builds (#1598)
+
+The pinned `ubuntu-26.04` and `ubuntu-26.04-arm` GitHub runner pair in the Decision section now applies to GitHub-hosted builds (every `push`, `workflow_dispatch`, fork pull request, and switch-off or Dependabot pull request). On eligible same-repository `pull_request` runs when `CI_USE_SELF_HOSTED` matches `'true'`, the `amd64` leg runs on a self-hosted Linux x64 runner (`cluckwork-image`) instead of `ubuntu-26.04`; see [1598-ci-self-hosted-runners.md](1598-ci-self-hosted-runners.md) for the routing switches and isolation rules. Both legs remain native (`amd64` and `arm64`), `image` `arm64` stays on `ubuntu-26.04-arm`, and `publish` stays pinned to `ubuntu-26.04`.
+
 ## Decision
 
 Run `image` as a two-leg matrix on native `ubuntu-26.04` and

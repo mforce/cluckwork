@@ -716,8 +716,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.image_skip != 'true' }}
     strategy:
       fail-fast: true
-      # Both native image legs must use the same pinned runner OS. A floating
-      # label on either leg could change one build host without the other.
+      # GitHub-hosted builds of both native image legs must use the same pinned
+      # runner OS; eligible PR amd64 builds may route to self-hosted Linux x64 (#1598).
       matrix:
         include:
           - arch: amd64
