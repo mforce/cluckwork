@@ -209,17 +209,6 @@ export function SalesPage() {
   const farmScaleRef = useRef(farmScale);
   useLayoutEffect(() => { farmScaleRef.current = farmScale; }, [farmScale]);
   const productsGenRef = useRef(0);
-  const conversionsGenRef = useRef(0);
-  useLayoutEffect(() => () => {
-    productsGenRef.current += 1;
-    conversionsGenRef.current += 1;
-  }, []);
-  const refreshConversions = () => {
-    const gen = ++conversionsGenRef.current;
-    void listEggUnitConversions()
-      .then((c) => { if (conversionsGenRef.current === gen) setConversions(c); })
-      .catch(() => {});
-  };
   const refreshProducts = () => {
     const gen = ++productsGenRef.current;
     void Promise.all([listProducts({ includeInactive: true }), listEggGrades()])
@@ -230,8 +219,11 @@ export function SalesPage() {
       })
       .catch(() => {});
   };
-  const applySetupRead = (c: Customer[], p: Product[], g: EggGrade[], productsGen: number) => {
+  const applySetupRead = (c: Customer[], p: Product[], g: EggGrade[]) => {
     setCustomers(c);
+    setAllProducts(p);
+    const sellable = sellableProducts(p, g);
+    setProducts(sellable);
     if (c.length > 0) {
       // #512 (T039) — the explicit first-customer default (FR-037): the
       // exact first customer from the page's own read, committed through
@@ -240,12 +232,8 @@ export function SalesPage() {
       // exact GET), and the create handler ships `customer.id` — never a
       // raw id the picker has not committed.
       setCustomer(c[0]);
-      setCustomerGen((gen) => gen + 1);
+      setCustomerGen((g) => g + 1);
     }
-    if (productsGenRef.current !== productsGen) return;
-    setAllProducts(p);
-    const sellable = sellableProducts(p, g);
-    setProducts(sellable);
     if (sellable.length > 0) {
       const first = sellable[0];
       setProductId(first.id);
@@ -262,31 +250,25 @@ export function SalesPage() {
   // Setup reads only (customers + products). The ORDER LIST's failures live
   // in the paged-list hook and render as a banner — they must never take the
   // workspace down with them (#469).
-  const setup = useLatestLoad([], (signal) => {
-    const productsGen = productsGenRef.current;
+  const setup = useLatestLoad([], (signal) =>
     // includeInactive: existing order lines may reference deactivated
     // products, and their names must still resolve. The add-item picker
     // filters back down to sellable: active products whose mapped grade is
     // still active + saleable — same rule the server enforces, so the picker
     // never offers something Add line would 422 (codex review of #100).
-    return Promise.all([
+    Promise.all([
       listCustomers(),
       listProducts({ includeInactive: true }),
       listEggGrades(),
     ])
-      .then(([c, p, g]) => { if (!signal.aborted) applySetupRead(c, p, g, productsGen); });
-  });
+      .then(([c, p, g]) => { if (!signal.aborted) applySetupRead(c, p, g); }));
   // Separate from the Promise.all above ON PURPOSE: the conversions only
   // feed supplementary display (the live "= N eggs" hint and the option
   // annotations), so a failed read degrades to the pre-#445 labels instead
   // of blocking the whole screen. A genuinely missing conversion still 422s
   // server-side at add time (SalesOrder.NoUnitConversion).
-  useLatestLoad([], (signal) => {
-    const gen = conversionsGenRef.current;
-    return listEggUnitConversions()
-      .then((c) => { if (!signal.aborted && conversionsGenRef.current === gen) setConversions(c); })
-      .catch(() => {});
-  });
+  const conversionsLoad = useLatestLoad([], (signal) =>
+    listEggUnitConversions().then((c) => { if (!signal.aborted) setConversions(c); }).catch(() => {}));
 
   const { payments, panel: paymentsPanel } = usePayments({
     active, activeIdRef: activeOrder.activeIdRef, canSettle, today, orders, action, keyFor, clearKey, setMessage, askReason, isDesktop, isAdmin,
@@ -318,7 +300,8 @@ export function SalesPage() {
 
   const { onAddItem, onUpdateItem, onRemoveItem, onConfirm, onCancel, onVoid, onOpen } = useOrderCommands({
     action, orders, keyFor, clearKey, setMessage, dialogs: { confirm, askReason, askChoice },
-    activeOrder, addLine, products, productName, eggsPerUnit, listPriceFor, refreshConversions, refreshProducts,
+    activeOrder, addLine, products, productName, eggsPerUnit, listPriceFor,
+    refreshConversions: conversionsLoad.retry, refreshProducts,
   });
 
   // A list failure no longer replaces the workspace: it renders as a banner

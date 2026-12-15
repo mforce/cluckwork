@@ -97,7 +97,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
   const pendingEligibilityKeyRef = useRef<FlockEligibilityKey | null>(null);
 
   const { retry, loadMore, onQueryChange, runReplacement } = usePickerDiscovery({ stateRef, setState, debounceRef, highlightedIdRef, discoveryGenRef, pendingEligibilityKeyRef, fetchPage, disabled, id, open, eligibilityKey });
-  const { commit, resolveExact, retryUnavailable, cancelExploration, clearSelection } = usePickerSelection({ stateRef, setState, setCommittedText, selectionGenRef, debounceRef, highlightedIdRef, fetchExactRef, id, onCommit, onClear });
+  const { commit, commitEntity, resolveExact, retryUnavailable, cancelExploration, clearSelection } = usePickerSelection({ stateRef, setState, setCommittedText, selectionGenRef, debounceRef, highlightedIdRef, fetchExactRef, id, onCommit, onClear });
 
   // Open (or first discovery): fetch the unfiltered first page. The eligibility
   // key is read from stateRef (not a closure) so that a closed-then-reopened
@@ -263,21 +263,12 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
     const exactRead = fetchExactRef.current;
     if (!exactRead) return;
     const committedId = controlledChanged ? entity?.id : stateRef.current.selection.entity?.id;
-    if (committedId === reqId) {
-      selectionGenRef.current += 1;
-      return;
-    }
+    if (committedId === reqId) return;
     const windowMatch = !controlledChanged
       ? stateRef.current.discovery.items.find((x) => x.id === reqId) ?? null
       : null;
     if (windowMatch) {
-      const gen = ++selectionGenRef.current;
-      setCommittedText(windowMatch.name);
-      setState((prev) => ({
-        ...prev,
-        selection: { entity: windowMatch, requestedId: null, phase: "committed", transitionGeneration: gen },
-        discovery: { ...prev.discovery, rawQuery: windowMatch.name },
-      }));
+      commitEntity(windowMatch, ++selectionGenRef.current);
       return;
     }
     const gen = ++selectionGenRef.current;
@@ -287,7 +278,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
       selection: { entity: null, requestedId: reqId, phase: "resolving", transitionGeneration: gen },
     }));
     void resolveExact(reqId, gen, exactRead);
-  }, [controlledGeneration, requestedId, resolveExact]);
+  }, [controlledGeneration, requestedId, commitEntity, resolveExact]);
 
   // US2: outside-click cancellation. When the picker is open and the user
   // clicks outside the picker container: cancel exploration (restore committed

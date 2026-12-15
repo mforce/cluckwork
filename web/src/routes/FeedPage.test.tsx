@@ -526,7 +526,7 @@ it("keeps one filter reset available with the chronological ledger", async () =>
 });
 
 describe("FeedPage mount default race (#1606)", () => {
-  it("does not overwrite an explicit user flock pick when the mount default resolves late, while still applying ?item=", async () => {
+  it("does not overwrite an explicit user flock pick when the mount default resolves late, while still populating flocks and ?item=", async () => {
     const flockB: Flock = { ...FLOCK, id: "f2", name: "Barn B" };
     let releaseMountFlocks!: (flocks: Flock[]) => void;
     mockListFlocks.mockImplementation(
@@ -535,9 +535,10 @@ describe("FeedPage mount default race (#1606)", () => {
         return Promise.resolve([FLOCK, flockB]);
       },
     );
+    vi.mocked(getFlock).mockReturnValue(new Promise<Flock>(() => {}));
     mockListItems.mockResolvedValue([item(), item({ id: "i2", name: "Supplement mix", category: "Supplement" })]);
 
-    await renderReady("/feed?item=i2");
+    await renderReady("/feed?item=i2&flockId=f1");
     const flockTrigger = screen.getByRole("textbox", { name: i18n.t("feed:flockLabel") });
     fireEvent.click(flockTrigger);
     fireEvent.click(await screen.findByRole("option", { name: "Barn B" }));
@@ -546,6 +547,7 @@ describe("FeedPage mount default race (#1606)", () => {
     await act(async () => { releaseMountFlocks([FLOCK, flockB]); });
 
     expect(screen.getByRole("textbox", { name: i18n.t("feed:flockLabel") })).toHaveValue("Barn B");
+    expect(screen.getByRole("textbox", { name: i18n.t("feed:filterFlockLabel") })).toHaveValue(FLOCK.name);
     expect(screen.getByLabelText("Item")).toHaveValue("i2");
   });
 });

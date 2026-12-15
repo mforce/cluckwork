@@ -1798,12 +1798,16 @@ it("offers category management from the page and the expense paper header", asyn
 });
 
 describe("ExpensesPage mount-vs-refresh category race (#1606)", () => {
-  it("does not let a slow initial mount read overwrite a newer post-create category refresh", async () => {
+  it("does not let a slow initial mount read overwrite a newer post-create category refresh while still populating flocks", async () => {
     const mountCategories = deferred<ExpenseCategory[]>();
     mockListCategories
       .mockReturnValueOnce(mountCategories.promise)
       .mockResolvedValueOnce([CAT_FEED, CAT_UTIL]);
     mockCreateCategory.mockResolvedValue(CAT_UTIL);
+    mockListExpenses.mockResolvedValue({
+      items: [{ ...EXP_BHD, flockId: FLOCK.id, flockName: FLOCK.name }],
+      totalMinorUnits: 1500, currencyCode: "BHD", currencyMinorUnit: 3,
+    });
 
     renderWithProviders(<ExpensesPage />, { token: ADMIN });
     fireEvent.click(await pageHeader().findByRole("button", { name: "Manage categories" }));
@@ -1817,8 +1821,16 @@ describe("ExpensesPage mount-vs-refresh category race (#1606)", () => {
 
     await act(async () => { mountCategories.resolve([CAT_FEED]); });
 
-    expect(screen.getByText("Utilities", { selector: "span" })).toBeInTheDocument();
-    expect(within(screen.getByLabelText("Category", { selector: "#expense-entry-form select" }))
-      .getByText("Utilities")).toBeInTheDocument();
+    expect(screen.queryByText("Utilities", { selector: "span" })).not.toBeNull();
+    const categoryOptions = Array.from(
+      (screen.getByLabelText("Category", { selector: "#expense-entry-form select" }) as HTMLSelectElement).options,
+    ).map((o) => o.textContent);
+    expect(categoryOptions).toContain("Utilities");
+
+    const row = await screen.findByRole("row", { name: /Layer feed/ });
+    fireEvent.click(within(row).getByRole("button", { name: "correct" }));
+    const editDialog = await screen.findByRole("dialog");
+    expect(mockGetFlock).not.toHaveBeenCalled();
+    expect(within(editDialog).getByRole("textbox", { name: "Flock (optional)" })).toHaveValue(FLOCK.name);
   });
 });

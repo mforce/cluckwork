@@ -38,6 +38,7 @@ export function useWaterCaptureFields(today: string) {
   // onSubmit itself.
   const [captureFlock, setCaptureFlock] = useState<Flock | null>(null);
   const [captureFlockGen, setCaptureFlockGen] = useState(0);
+  // Any explicit capture-flock transition bumps this so the mount default stands down.
   const defaultGenRef = useRef(0);
   // #512 (T037) — a row-owned capture flock id whose FULL entity is not in the
   // loaded list (typically an Archived flock the active/depleted discovery

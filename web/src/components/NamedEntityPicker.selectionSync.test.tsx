@@ -195,12 +195,44 @@ describe("NamedEntityPicker unified selection sync (#1605)", () => {
     await waitFor(() => expect(onSnapshot.mock.calls.at(-1)?.[0]?.committed).toBe(f1));
     expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("committed");
     expect(onSnapshot.mock.calls.at(-1)?.[0]?.canSubmit).toBe(true);
+    expect(screen.getByRole("combobox")).toHaveValue("Flock 01");
+    expect(screen.queryAllByRole("option").map((el) => el.textContent)).toEqual(["Flock 01", "Flock 02"]);
     expect(mockGetFlock).toHaveBeenCalledTimes(1);
 
     await act(async () => { resolveOfflist(F("f-off", "Late Offlist", "Archived")); });
 
     expect(onSnapshot.mock.calls.at(-1)?.[0]?.committed).toBe(f1);
     expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("committed");
+    expect(screen.getByRole("combobox")).toHaveValue("Flock 01");
+  });
+
+  it("commits the in-window entity without a new exact GET on Back navigation from unavailable (#1606)", async () => {
+    const f1 = F("f1", "Flock 01");
+    const f2 = F("f2", "Flock 02");
+    mockListFlocks.mockResolvedValue([f1, f2]);
+    mockGetFlock.mockRejectedValueOnce(new Error("not found"));
+    const onSnapshot = vi.fn();
+
+    const view = (reqId: string | null) => (
+      <FlockPicker label="Pick" eligibility="all" open
+        requestedId={reqId}
+        onSnapshot={onSnapshot} />
+    );
+
+    const r = render(view(null));
+    await screen.findByRole("option", { name: "Flock 01" });
+
+    r.rerender(view("f-off"));
+    await waitFor(() => expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("unavailable"));
+    expect(mockGetFlock).toHaveBeenCalledTimes(1);
+
+    r.rerender(view("f1"));
+    await waitFor(() => expect(onSnapshot.mock.calls.at(-1)?.[0]?.committed).toBe(f1));
+    expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("committed");
+    expect(onSnapshot.mock.calls.at(-1)?.[0]?.canSubmit).toBe(true);
+    expect(screen.getByRole("combobox")).toHaveValue("Flock 01");
+    expect(screen.queryAllByRole("option").map((el) => el.textContent)).toEqual(["Flock 01", "Flock 02"]);
+    expect(mockGetFlock).toHaveBeenCalledTimes(1);
   });
 
   it("drops a late exact rejection after Back navigation to an in-window entity (#1606)", async () => {

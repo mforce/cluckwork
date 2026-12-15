@@ -17,6 +17,7 @@ export function useFeedCaptureFields(today: string) {
   // ID. `flockSnapshot.canSubmit` gates BOTH the Record button and onSubmit.
   const [captureFlock, setCaptureFlock] = useState<Flock | null>(null);
   const [captureFlockGen, setCaptureFlockGen] = useState(0);
+  // Any explicit capture-flock transition bumps this so the mount default stands down.
   const defaultGenRef = useRef(0);
   const [captureFlockSnapshot, setCaptureFlockSnapshot] = useState<PickerSnapshot<Flock>>({
     committed: null, selectionPhase: "uninitialized", exploring: false, canSubmit: false,

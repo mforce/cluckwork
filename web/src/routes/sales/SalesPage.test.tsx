@@ -4956,8 +4956,8 @@ describe("SalesPage mount and post-write refresh races (#1606)", () => {
       releaseMountConversions([{ id: "cv1", unitCode: "Dozen", eggsPerUnit: 12, active: true, version: 1 }]);
     });
 
-    expect(screen.getByText("= 180 eggs")).toBeInTheDocument();
-    expect(screen.queryByText("= 360 eggs")).not.toBeInTheDocument();
+    expect(screen.queryByText("= 180 eggs")).not.toBeNull();
+    expect(screen.queryByText("= 360 eggs")).toBeNull();
   });
 
   it("does not let an earlier post-rejection product refresh overwrite a newer one", async () => {

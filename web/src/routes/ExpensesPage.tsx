@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FilterX, Plus, Receipt } from "lucide-react";
 import {
@@ -223,7 +223,6 @@ export function ExpensesPage() {
   const currencyMinor = currency?.minor ?? 2;
 
   const categoriesGenRef = useRef(0);
-  useLayoutEffect(() => () => { categoriesGenRef.current += 1; }, []);
   const refreshCategories = async () => {
     const gen = ++categoriesGenRef.current;
     const next = await listExpenseCategories({ includeInactive: true });
