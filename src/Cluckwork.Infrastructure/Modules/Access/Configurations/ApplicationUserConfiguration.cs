@@ -18,7 +18,7 @@ public sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<Appl
         // parses to it, so a stored epoch below 1 must be unwritable.
         builder.ToTable(t => t.HasCheckConstraint(
             "CK_AspNetUsers_CredentialEpoch", "\"CredentialEpoch\" >= 1"));
-        builder.Property(u => u.PreferredStepperUnit).HasConversion<string>().HasMaxLength(16);
+        builder.Property(u => u.PreferredStepperUnit).HasMaxLength(16);
         builder.Property(u => u.StepUpLogoutEpoch).HasDefaultValue(0);
         builder.Property(u => u.PasskeyCount).HasDefaultValue(0);
         builder.ToTable(t => t.HasCheckConstraint(

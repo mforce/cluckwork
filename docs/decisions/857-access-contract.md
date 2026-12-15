@@ -124,7 +124,7 @@ fixture composition and #859 owns the remaining cross-module join.
 
 ## Amendment, 2026-10-06: the contract folder and the login records (#1087, #1103)
 
-The Boundary table above predates #1087. Access's contract is now every top-level type in `src/Cluckwork.Application/Modules/Access/Contracts/` (namespace `Cluckwork.Application.Modules.Access.Contracts`); Access has no Domain contract folder. `IIdentityProvider` and `IStepUpGrantService` live in `Application/Modules/Access/Users/`, outside the contract. #1103 moved seven types from `Application/Common` into the contract unchanged: `FarmSignIn`, `RefreshTokenRevocationOutcome`, `TokenPair`, `UserSummary`, `UserProfile`, `StepUpGrant` and `StepUpErrorCodes`. Six appear in `IAccessModule` signatures, and the HTTP adapters map `StepUpErrorCodes.Required` to a response, so all seven are Access's public API rather than Platform's shared kernel. The contract went from 29 to 36 top-level declarations. `UserProfile.PreferredStepperUnit` keeps Commerce's published `EggUnit` enum, declared on the existing Access -> Commerce edge, as Farm's `FarmSettingsDetails` does; `AuthEndpoints.LegacyUpgradeResult` gained an adapter row for its existing `TokenPair` parameter.
+The Boundary table above predates #1087. Access's contract is now every top-level type in `src/Cluckwork.Application/Modules/Access/Contracts/` (namespace `Cluckwork.Application.Modules.Access.Contracts`); Access has no Domain contract folder. `IIdentityProvider` and `IStepUpGrantService` live in `Application/Modules/Access/Users/`, outside the contract. #1103 moved seven types from `Application/Common` into the contract unchanged: `FarmSignIn`, `RefreshTokenRevocationOutcome`, `TokenPair`, `UserSummary`, `UserProfile`, `StepUpGrant` and `StepUpErrorCodes`. Six appear in `IAccessModule` signatures, and the HTTP adapters map `StepUpErrorCodes.Required` to a response, so all seven are Access's public API rather than Platform's shared kernel. The contract went from 29 to 36 top-level declarations. `UserProfile.PreferredStepperUnit` kept Commerce's published `EggUnit` enum, declared on the existing Access -> Commerce edge, as Farm's `FarmSettingsDetails` does. The [personal counting units amendment](#amendment--personal-counting-units-1594) in [#1594](https://github.com/mforce/cluckwork/issues/1594) changed `UserProfile.PreferredStepperUnit` to a nullable string and removed the Access → Commerce edge. `AuthEndpoints.LegacyUpgradeResult` gained an adapter row for its existing `TokenPair` parameter.
 
 ## Amendment · split adapter contracts (#1489)
 
@@ -149,3 +149,17 @@ For a new farm, Access records the provisioning audit event and creates the
 Owner through the same `IUserAdministrationService.CreateUserAsync` call as
 bootstrap. Identity joins the transaction. Only the CLI prints the temporary
 password, after commit. Bootstrap and recovery stay on `IAccessOperations`.
+
+## Amendment · personal counting units ([#1594](https://github.com/mforce/cluckwork/issues/1594))
+
+`UserProfile.PreferredStepperUnit` now carries a nullable string. Identity
+stores the canonical name in the existing nullable `varchar(16)` column on
+`AspNetUsers`. Null follows the farm default. The JSON returned by `GET /me`
+and the body of `PUT /me/stepper-unit` stay the same.
+
+Access defines `IStepperUnitPolicy`. The validator uses `IsDefined` to reject
+malformed names with 400. The handler calls `ResolveActiveAsync` before every
+non-null write, including direct calls through `IUserProfileContract`. Clearing
+the preference skips the lookup. A missing or inactive conversion returns
+422 on PUT. The [Platform adapter](854-commerce-contract.md) owns the
+Commerce lookup, so reading a profile needs no catalog query.

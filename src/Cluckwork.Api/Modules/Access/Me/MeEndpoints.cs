@@ -56,7 +56,7 @@ public static class MeEndpoints
             ? Results.NotFound()
             : Results.Ok(new MeResponse(
                 profile.Id, profile.Email, profile.DisplayName, profile.Role, profile.Language,
-                profile.PreferredStepperUnit?.ToString()));
+                profile.PreferredStepperUnit));
     }
 
     private static async Task<IResult> SetLanguage(
@@ -78,10 +78,6 @@ public static class MeEndpoints
         return result.IsSuccess ? Results.NoContent() : MapFailure(result.Error);
     }
 
-    // #444 — same shape as SetLanguage above: identity from the token, not the
-    // body; a defined-name check in the validator; the "does this unit still
-    // exist and is it active" check inside the handler (needs a repository read,
-    // unlike SetLanguage's plain format check).
     private static async Task<IResult> SetStepperUnit(
         SetStepperUnitRequest request, IUserProfileContract profiles,
         IValidator<SetStepperUnitCommand> validator, ICurrentUser currentUser,

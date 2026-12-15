@@ -1,5 +1,4 @@
 using Cluckwork.Domain.Common;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Microsoft.AspNetCore.Identity;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
@@ -16,10 +15,8 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IMutableRecord
     // farm-scoped `Account` concern (§4.5). null = follow the app default.
     public string? Language { get; set; }
 
-    // #444 — overrides Account.DefaultStepperUnit for this user's Daily Entry
-    // steppers. null = follow the farm default; set only via SetStepperUnit,
-    // which also confirms the unit is still an active EggUnitConversion.
-    public EggUnit? PreferredStepperUnit { get; set; }
+    // A null override follows the farm default for Daily Entry.
+    public string? PreferredStepperUnit { get; set; }
 
     // Set true for generated one-time credentials created by offline
     // provisioning commands, never by ordinary user creation. While true, the JWT

@@ -1,6 +1,8 @@
 using Cluckwork.Application.Modules.EggOperations.DailyEntries.RecordDailyEntry;
 using System.Reflection;
 using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Domain.Common;
 using Cluckwork.Application.Tests.Common;
 using FluentValidation;
 using FluentValidation.Validators;
@@ -115,20 +117,24 @@ public sealed class ValidatorErrorCodeCoverageTests
         return false;
     }
 
-    // The only constructor dependency any validator has today is IFarmClock
-    // (7 of them, for the farm-local date rules); the rest are parameterless.
-    // A new dependency type surfaces here as a clear failure to extend, rather
-    // than an opaque reflection error.
     private static object Instantiate(Type validatorType)
     {
         var ctor = validatorType.GetConstructors().Single();
         var args = ctor.GetParameters().Select(object (p) =>
-            p.ParameterType == typeof(IFarmClock)
-                ? FixedFarmClock.AtDefault()
-                : throw new InvalidOperationException(
-                    $"{validatorType.Name} needs {p.ParameterType.Name}, which the error-code "
-                        + "coverage guard does not know how to supply — add it to Instantiate()."))
-            .ToArray();
+        {
+            if (p.ParameterType == typeof(IFarmClock)) return FixedFarmClock.AtDefault();
+            if (p.ParameterType == typeof(IStepperUnitPolicy)) return new StubStepperUnitPolicy();
+            throw new InvalidOperationException(
+                $"{validatorType.Name} needs {p.ParameterType.Name}, which the error-code "
+                    + "coverage guard does not know how to supply — add it to Instantiate().");
+        }).ToArray();
         return Activator.CreateInstance(validatorType, args)!;
+    }
+
+    private sealed class StubStepperUnitPolicy : IStepperUnitPolicy
+    {
+        public bool IsDefined(string value) => throw new NotSupportedException();
+        public Task<Result<string>> ResolveActiveAsync(string value, CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 }
