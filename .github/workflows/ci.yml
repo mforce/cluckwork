@@ -185,8 +185,12 @@ jobs:
   # Infrastructure. Measured cold: Domain 5s, Application 10s, AppHost 5.5s.
   tests:
     name: Tests (${{ matrix.group }})
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
     timeout-minutes: ${{ matrix.timeout }}
+    env:
+      DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+      MSBUILDDISABLENODEREUSE: "1"
+      UseSharedCompilation: "false"
     strategy:
       fail-fast: true
       matrix:
@@ -212,11 +216,30 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
 
+      - name: Configure .NET paths
+        env:
+          MATRIX_GROUP: ${{ matrix.group }}
+        run: |
+          nuget_root="$RUNNER_TEMP"
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+            echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet" >> "$GITHUB_ENV"
+            nuget_root="$RUNNER_TOOL_CACHE"
+          fi
+          {
+            echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-home"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "NUGET_PACKAGES=$nuget_root/nuget-packages"
+            echo "ASPIRE_HOME=$RUNNER_TEMP/aspire"
+          } >> "$GITHUB_ENV"
+          if [ "$MATRIX_GROUP" = "apphost" ]; then
+            echo "AspireCliBundlePath=$RUNNER_TEMP/aspire/bundle" >> "$GITHUB_ENV"
+          fi
+
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-          cache: true
+          cache: ${{ runner.environment != 'self-hosted' }}
           cache-dependency-path: |
             **/*.csproj
             Directory.Packages.props
@@ -230,7 +253,8 @@ jobs:
         run: lscpu | grep -E '^(Model name|CPU\(s\)):'
 
       # The AppHost build takes DCP and the dashboard from the Aspire CLI
-      # bundle in ~/.aspire (about 380 MB extracted).
+      # bundle under runner.temp (about 380 MB extracted; per-job so concurrent
+      # runners on one host never race on ~/.aspire).
       - name: Read Aspire version
         if: matrix.group == 'apphost'
         id: aspire
@@ -242,18 +266,18 @@ jobs:
         if: matrix.group == 'apphost'
         uses: actions/cache@v6
         with:
-          path: ~/.aspire
+          path: ${{ runner.temp }}/aspire
           key: aspire-bundle-${{ runner.os }}-${{ steps.aspire.outputs.version }}
 
       # Sets up the bundle here, not inside the build, so the fingerprint check
       # below runs before anything uses it.
       - name: Fetch Aspire CLI bundle
         if: matrix.group == 'apphost'
-        run: .github/scripts/aspire-bundle-fetch.sh ~/.aspire
+        run: .github/scripts/aspire-bundle-fetch.sh "$ASPIRE_HOME"
 
       - name: Check Aspire CLI bundle fingerprint
         if: matrix.group == 'apphost'
-        run: .github/scripts/aspire-bundle-fingerprint.sh ~/.aspire/bundle
+        run: .github/scripts/aspire-bundle-fingerprint.sh "$ASPIRE_HOME/bundle"
 
       - name: Test
         run: >-
@@ -301,8 +325,12 @@ jobs:
   # load-bearing on a markdown-only change.
   build-and-test:
     name: Build, audit and schema docs
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
     timeout-minutes: 20
+    env:
+      DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+      MSBUILDDISABLENODEREUSE: "1"
+      UseSharedCompilation: "false"
 
     steps:
       - name: Check out repository
@@ -312,14 +340,34 @@ jobs:
           # push/PR, which actions/checkout treats as "use the default ref".
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
 
+      - name: Configure .NET paths
+        run: |
+          nuget_root="$RUNNER_TEMP"
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+            echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet" >> "$GITHUB_ENV"
+            nuget_root="$RUNNER_TOOL_CACHE"
+          fi
+          {
+            echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-home"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "NUGET_PACKAGES=$nuget_root/nuget-packages"
+            echo "ASPIRE_HOME=$RUNNER_TEMP/aspire"
+            echo "AspireCliBundlePath=$RUNNER_TEMP/aspire/bundle"
+          } >> "$GITHUB_ENV"
+
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-          cache: true
+          cache: ${{ runner.environment != 'self-hosted' }}
           cache-dependency-path: |
             **/*.csproj
             Directory.Packages.props
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
 
       # --locked-mode: restore must match the committed packages.lock.json
       # exactly, so a dependency can't float to a different resolved version
@@ -341,7 +389,8 @@ jobs:
             | node .github/scripts/vuln-gate.mjs --ecosystem nuget --level high
 
       # The AppHost build takes DCP and the dashboard from the Aspire CLI
-      # bundle in ~/.aspire (about 380 MB extracted).
+      # bundle under runner.temp (about 380 MB extracted; per-job so concurrent
+      # runners on one host never race on ~/.aspire).
       - name: Read Aspire version
         id: aspire
         run: |
@@ -351,16 +400,16 @@ jobs:
       - name: Cache Aspire CLI bundle
         uses: actions/cache@v6
         with:
-          path: ~/.aspire
+          path: ${{ runner.temp }}/aspire
           key: aspire-bundle-${{ runner.os }}-${{ steps.aspire.outputs.version }}
 
       # Sets up the bundle here, not inside the build, so the fingerprint check
       # below runs before anything uses it.
       - name: Fetch Aspire CLI bundle
-        run: .github/scripts/aspire-bundle-fetch.sh ~/.aspire
+        run: .github/scripts/aspire-bundle-fetch.sh "$ASPIRE_HOME"
 
       - name: Check Aspire CLI bundle fingerprint
-        run: .github/scripts/aspire-bundle-fingerprint.sh ~/.aspire/bundle
+        run: .github/scripts/aspire-bundle-fingerprint.sh "$ASPIRE_HOME/bundle"
 
       - name: Build
         run: dotnet build Cluckwork.slnx --configuration Release --no-restore
@@ -377,7 +426,7 @@ jobs:
 
   web:
     name: Web typecheck, test, and build
-    runs-on: ubuntu-26.04
+    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
     needs: [changes]
     # #782 — skipped only when the pull request changed nothing but documentation.
     # `!= 'true'` and not `== 'false'` is load-bearing: if `changes` fails, its
@@ -403,11 +452,20 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
 
+      - name: Configure npm cache path
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+            echo "npm_config_cache=$RUNNER_TOOL_CACHE/npm-cache" >> "$GITHUB_ENV"
+          else
+            echo "npm_config_cache=$RUNNER_TEMP/npm-cache" >> "$GITHUB_ENV"
+          fi
+
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: npm
+          cache: ${{ runner.environment != 'self-hosted' && 'npm' || '' }}
+          package-manager-cache: false
           # Resolved from the repo root — setup-node ignores defaults.run.working-directory.
           cache-dependency-path: web/package-lock.json
 
@@ -653,7 +711,7 @@ jobs:
   # reports on the published image after the fact.
   image:
     name: Image build + smoke test (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.arch == 'amd64' && vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-image"]') || matrix.runner }}
     timeout-minutes: 20
     needs: [changes]
     # #782 — skipped when the pull request changed nothing but documentation
@@ -668,8 +726,8 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.image_skip != 'true' }}
     strategy:
       fail-fast: true
-      # Both native image legs must use the same pinned runner OS. A floating
-      # label on either leg could change one build host without the other.
+      # GitHub-hosted builds of both native image legs must use the same pinned
+      # runner OS; eligible PR amd64 builds may route to self-hosted Linux x64 (#1598).
       matrix:
         include:
           - arch: amd64
@@ -697,6 +755,9 @@ jobs:
       # anything. The amd64 prefix matches e2e-smoke.yml byte for byte. The
       # arm64 prefix must not start with `image-layers-`: that is amd64's broad
       # fallback key, and prefix matching would restore arm64 layers there.
+      - name: Clean stale local buildx cache dirs
+        run: rm -rf /tmp/.buildx-cache /tmp/.buildx-cache-new
+
       - name: Restore image layer cache
         uses: actions/cache@v6
         with:
@@ -716,6 +777,7 @@ jobs:
       - name: Build runtime image
         run: |
           set -euo pipefail
+          docker buildx rm -f ci-builder >/dev/null 2>&1 || true
           docker buildx create --driver docker-container --name ci-builder --use
           docker buildx build \
             --cache-from type=local,src=/tmp/.buildx-cache \
@@ -735,6 +797,8 @@ jobs:
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
+          log="$(mktemp)"
+          trap 'rm -rf "$work" "$log"' EXIT
           git archive HEAD | tar -x -C "$work"
           cd "$work"
           # #684 — versions live in Directory.Packages.props (Central Package
@@ -746,7 +810,6 @@ jobs:
           [ -n "$current" ] \
             || { echo "::error::drift-guard perturbation target not found: no Microsoft.OpenApi PackageVersion in Directory.Packages.props"; exit 1; }
           sed -i "s#${pin}${current}\"#${pin}${current}-lockdrift\"#" Directory.Packages.props
-          log="$(mktemp)"
           if docker build --progress=plain --target build -f src/Cluckwork.Api/Dockerfile -t cluckwork-lockdrift:ci . > "$log" 2>&1 ; then
             echo "::error::Docker restore succeeded with a stale packages.lock.json — --locked-mode is not enforced"
             exit 1
@@ -823,7 +886,7 @@ jobs:
           # Boot with a FAST health cadence (override the image's 30s timing) so
           # Docker evaluates the image's own HEALTHCHECK within the job — see the
           # health-status assertion below.
-          docker run -d --name ci-app --network cluckwork-ci -p 127.0.0.1:8080:8080 \
+          docker run -d --name ci-app --network cluckwork-ci -p 127.0.0.1:0:8080 \
             --health-start-period=3s --health-interval=3s --health-timeout=5s --health-retries=3 \
             -e ASPNETCORE_URLS=http://+:8080 \
             -e AllowedHosts=cluckwork-ci.local \
@@ -837,19 +900,21 @@ jobs:
             -e Jwt__Issuer=cluckwork-ci -e Jwt__Audience=cluckwork-api-ci \
             cluckwork-api:ci
 
+          PORT="$(docker inspect -f '{{ (index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort }}' ci-app)"
+
           # Poll /health/ready until it returns exactly HTTP 200 (DB reachable +
           # migrations applied). Assert the status code explicitly — `curl -f`
           # alone would also accept a 3xx.
           ready=""
           for i in $(seq 1 40); do
-            code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/health/ready || true)"
+            code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/health/ready" || true)"
             if [ "$code" = "200" ]; then ready=1; break; fi
             sleep 3
           done
           if [ -z "$ready" ]; then echo "app /health/ready never returned 200 (last code: ${code:-none})"; exit 1; fi
 
           # Liveness must be a plain 200 too.
-          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/health/live)" = "200" ] \
+          [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/health/live")" = "200" ] \
             || { echo "/health/live did not return 200"; exit 1; }
 
           # Exercise Docker's OWN HEALTHCHECK directive (not just the verb): wait
@@ -875,8 +940,11 @@ jobs:
       - name: Tear down smoke-test containers
         if: always()
         run: |
-          docker rm -f ci-app ci-db >/dev/null 2>&1 || true
+          docker rm -fv ci-app ci-db >/dev/null 2>&1 || true
           docker network rm cluckwork-ci >/dev/null 2>&1 || true
+          docker buildx rm -f ci-builder >/dev/null 2>&1 || true
+          rm -rf /tmp/.buildx-cache-new
+          rm -f jwt-priv.pem jwt-pub.pem dp-key.pem dp-cert.pem
 
       # #351 — hand the VERIFIED image to the publish job. Jobs run on separate
       # runners with separate Docker daemons, and `needs:` passes only strings,

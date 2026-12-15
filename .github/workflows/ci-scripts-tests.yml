@@ -22,10 +22,10 @@ name: CI scripts and guards
 # the skip chain that design exists to avoid. A red run here is a red PR, which
 # is the whole job.
 #
-# `ci.yml`, `dependabot-lockfix.yml`, `e2e-smoke.yml`, `release-please.yml`,
-# `.github/keys/**`, and `.hermes/plugins/git-guard/**` are in the filter because
-# seven of these tests read them: `changed-paths.test.mjs` pins the one
-# classifying `git diff` line and its `--no-renames` flag,
+# `.github/workflows/**`, `.github/keys/**`, and `.hermes/plugins/git-guard/**`
+# are in the filter because these tests read workflow files, cosign public keys,
+# and the Hermes plugin directly: `changed-paths.test.mjs` pins the classifying
+# `git diff` line and its `--no-renames` flag,
 # `aspire-bundle-fingerprint.test.mjs` pins the `aspire-fingerprint` job and the
 # lockfix's handoff, `e2e-nightly-issue.test.mjs` pins `e2e-smoke.yml`'s `report`
 # job permissions and gating, `release-line.test.mjs` pins `release-please.yml`'s
@@ -33,8 +33,10 @@ name: CI scripts and guards
 # `release-please.yml`'s `promote` permissions, step structure, cosign
 # verification gate, public keys and cross-workflow cosign pin,
 # `publish-sign.test.mjs` pins `ci.yml`'s `publish` cosign signing step,
-# environment and permissions, and `git_guard_test.py` loads the Hermes plugin
-# directly.
+# environment and permissions, `release-runner-isolation.test.mjs` audits every
+# workflow file's runner isolation, and `git_guard_test.py` loads the Hermes
+# plugin directly. `ci.yml` and `release-please.yml` stay listed alongside
+# `.github/workflows/**` because existing guard tests assert them explicitly.
 
 on:
   pull_request:
@@ -42,11 +44,9 @@ on:
       - ".github/keys/**"
       - ".github/scripts/**"
       - ".github/aspire-bundle.fingerprint"
+      - ".github/workflows/**"
       - ".github/workflows/ci.yml"
-      - ".github/workflows/dependabot-lockfix.yml"
-      - ".github/workflows/e2e-smoke.yml"
       - ".github/workflows/release-please.yml"
-      - ".github/workflows/ci-scripts-tests.yml"
       - ".githooks/**"
       - ".hermes/plugins/git-guard/**"
       - "tools/agent-guard/**"
@@ -58,11 +58,9 @@ on:
       - ".github/keys/**"
       - ".github/scripts/**"
       - ".github/aspire-bundle.fingerprint"
+      - ".github/workflows/**"
       - ".github/workflows/ci.yml"
-      - ".github/workflows/dependabot-lockfix.yml"
-      - ".github/workflows/e2e-smoke.yml"
       - ".github/workflows/release-please.yml"
-      - ".github/workflows/ci-scripts-tests.yml"
       - ".githooks/**"
       - ".hermes/plugins/git-guard/**"
       - "tools/agent-guard/**"
@@ -97,6 +95,8 @@ jobs:
         run: node --test .github/scripts/promote-verify.test.mjs
       - name: Run the publish cosign signing self-tests
         run: node --test .github/scripts/publish-sign.test.mjs
+      - name: Run the release runner isolation self-tests
+        run: node --test .github/scripts/release-runner-isolation.test.mjs
       - name: Run the Aspire bundle fingerprint self-tests
         run: node --test .github/scripts/aspire-bundle-fingerprint.test.mjs
       - name: Run the agent git-guard table test
