@@ -10,6 +10,7 @@ import type { SecondFactor } from "../api/client";
 import { AuthShell } from "../components/AuthShell";
 import { BusyButton } from "../components/BusyButton";
 import { useConfirm } from "../components/useConfirm";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { usePendingAction } from "../components/usePendingAction";
 import { canonicalFarmCode, readFarmCodes, removeFarmCode } from "../auth/farmCodeCache";
 import { applyDeviceBrand } from "../lib/brand";
@@ -36,12 +37,11 @@ export function Login() {
   // app it continues to. Undefined while asking, null when unnamed or refused.
   const connectSearch = from.startsWith("/connect?") ? from.slice("/connect".length) : null;
   const [nextApp, setNextApp] = useState<ConsentPreview | null | undefined>(undefined);
-  useEffect(() => {
+  useLatestLoad([connectSearch], async (signal) => {
     if (connectSearch === null) return;
-    let live = true;
-    void previewConsent(connectSearch).then((preview) => { if (live) setNextApp(preview); });
-    return () => { live = false; };
-  }, [connectSearch]);
+    const preview = await previewConsent(connectSearch);
+    if (!signal.aborted) setNextApp(preview);
+  });
 
   // If the load-time silent refresh (#145) restores a session while we're on
   // /login, don't strand the user on the form — send them to their destination.

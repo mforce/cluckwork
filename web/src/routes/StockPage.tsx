@@ -17,6 +17,7 @@ import { EmptyState } from "../components/EmptyState";
 import { FilterBar, FilterDateField } from "../components/FilterBar";
 import { GlossaryLink } from "../components/GlossaryLink";
 import { useDialogAction } from "../components/useDialogAction";
+import { useLatestLoad } from "../components/useLatestLoad";
 import i18n from "../i18n";
 import { stockMovementLabel } from "../i18n/enums";
 import { FieldConsole, LedgerTableContainer, ConsoleSummary } from "../components/FieldConsole";
@@ -78,11 +79,10 @@ export function StockPage() {
   };
   const clearKey = (scope: string) => keys.current.delete(scope);
 
-  useEffect(() => {
+  useLatestLoad([], (signal) =>
     getStock()
-      .then(setRows)
-      .catch(() => setPageError(i18n.t("stock:loadStockFailed")));
-  }, [setPageError]);
+      .then((s) => { if (!signal.aborted) setRows(s); })
+      .catch(() => { if (!signal.aborted) setPageError(i18n.t("stock:loadStockFailed")); }));
 
   function openWriteOff(lot: EggLotRow) {
     setWoType("Discard");

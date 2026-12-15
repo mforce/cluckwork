@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Package, Plus, TriangleAlert } from "lucide-react";
@@ -22,6 +22,7 @@ import { PackedUnitsPanel } from "./PackedUnitsPanel";
 import { ProductDialogs } from "./ProductDialogs";
 import { StatusBadge } from "../components/StatusBadge";
 import { useDialogAction } from "../components/useDialogAction";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { newId } from "../lib/ids";
 import i18n from "../i18n";
 import { statusLabel } from "../i18n/enums";
@@ -124,7 +125,7 @@ export function ProductsPage() {
     return { products: p, conversions: c };
   };
 
-  useEffect(() => {
+  useLatestLoad([], (signal) =>
     Promise.all([
       listProducts({ includeInactive: true }),
       listEggUnitConversions(),
@@ -132,13 +133,13 @@ export function ProductsPage() {
       getAccount(),
     ])
       .then(([p, c, g, a]) => {
+        if (signal.aborted) return;
         setProducts(p);
         setConversions(c);
         setGrades(g.filter((x) => x.isSaleable));
         setCurrency({ code: a.currencyCode, minor: a.currencyMinorUnit });
       })
-      .catch(() => setPageError(i18n.t("products:loadCatalogFailed")));
-  }, [setPageError]);
+      .catch(() => { if (!signal.aborted) setPageError(i18n.t("products:loadCatalogFailed")); }));
 
   // Exact string parsing — never float × 10^n (money rule).
   const toMinorUnits = (display: string, minor: number): number | null => {

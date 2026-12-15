@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FilterX, Inbox } from "lucide-react";
 import { Typography } from "@mui/material";
@@ -14,6 +14,7 @@ import { EmptyState } from "../components/EmptyState";
 import { FieldConsole, ConsoleSummary } from "../components/FieldConsole";
 import { useConfirm } from "../components/useConfirm";
 import { useDialogAction } from "../components/useDialogAction";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { usePagedList } from "../components/usePagedList";
 import { useFarm } from "../farm/useFarm";
 import { newId } from "../lib/ids";
@@ -101,7 +102,7 @@ export function HistoryPage() {
   };
   const clearKey = (scope: string) => keys.current.delete(scope);
 
-  useEffect(() => {
+  useLatestLoad([], (signal) =>
     // includeInactive/includeArchived: historical entries may reference
     // deactivated grades or archived flocks and their names must still resolve.
     Promise.all([
@@ -109,9 +110,11 @@ export function HistoryPage() {
       listEggGrades({ includeInactive: true }),
       listEggUnitConversions(),
     ])
-      .then(([f, g, units]) => { setFlocks(f); setGrades(g); setEggUnitConversions(units); })
-      .catch(() => setPageError(i18n.t("history:loadFlocksGradesFailed")));
-  }, [setPageError]);
+      .then(([f, g, units]) => {
+        if (signal.aborted) return;
+        setFlocks(f); setGrades(g); setEggUnitConversions(units);
+      })
+      .catch(() => { if (!signal.aborted) setPageError(i18n.t("history:loadFlocksGradesFailed")); }));
 
   // #469 — six call sites (the filter effect, load-more, the adjust and void
   // refreshes, the 409 refresh, and the conflict rebind) shared one load with

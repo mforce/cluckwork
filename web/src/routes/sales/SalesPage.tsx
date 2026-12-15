@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { FilterX, Plus, ShoppingCart } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Box, Button, Stack, Typography, useMediaQuery } from "@mui/material";
@@ -12,6 +12,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { focusPhoneRow } from "../../components/PhoneLedger";
 import { useDialogAction } from "../../components/useDialogAction";
 import { useConfirm } from "../../components/useConfirm";
+import { useLatestLoad } from "../../components/useLatestLoad";
 import { usePagedList } from "../../components/usePagedList";
 import { MD_UP_QUERY } from "../../lib/breakpoints";
 import { discountCeiling } from "../../lib/discountCeiling";
@@ -81,10 +82,6 @@ export function SalesPage() {
   // quantity means BEFORE the line lands (the table row's "per tray (30 eggs)"
   // arrives too late to catch "typed 60 eggs, sold 60 trays").
   const [conversions, setConversions] = useState<EggUnitConversion[]>([]);
-  // Setup reads only (customers + products). The ORDER LIST's failures live
-  // in the paged-list hook and render as a banner — they must never take the
-  // workspace down with them (#469).
-  const [setupError, setSetupError] = useState<string | null>(null);
 
   const {
     statusFilter, customerFilter, unpaidFilter, hasActiveFilter,
@@ -204,11 +201,14 @@ export function SalesPage() {
     if (customerFilterStale && !orders.reloading) setCustomerFilterStale(false);
   }, [customerFilterStale, orders.reloading, setCustomerFilterStale]);
 
-  // An effect event, so the price prefill uses the farm scale available when the
-  // setup read settles. A mount-time capture missed a farm that arrived in
+  // Read through a ref, so the price prefill uses the farm scale available when
+  // the setup read settles. A mount-time capture missed a farm that arrived in
   // between (a failed first /account read recovered by the shell's retry
-  // banner) and left the price blank.
-  const applySetupRead = useEffectEvent((c: Customer[], p: Product[], g: EggGrade[]) => {
+  // banner) and left the price blank. A layout effect writes the ref, so it
+  // only ever holds a scale React has committed.
+  const farmScaleRef = useRef(farmScale);
+  useLayoutEffect(() => { farmScaleRef.current = farmScale; }, [farmScale]);
+  const applySetupRead = (c: Customer[], p: Product[], g: EggGrade[]) => {
     setCustomers(c);
     setAllProducts(p);
     const sellable = sellableProducts(p, g);
@@ -232,11 +232,14 @@ export function SalesPage() {
       // changed the selection (codex review of #100). At the farm's scale:
       // there is no order yet, and the order this will be typed into will
       // carry the farm's currency.
-      setPrice(priceInput(first.defaultPriceMinorUnits, farmScale));
+      setPrice(priceInput(first.defaultPriceMinorUnits, farmScaleRef.current));
     }
-  });
+  };
 
-  useEffect(() => {
+  // Setup reads only (customers + products). The ORDER LIST's failures live
+  // in the paged-list hook and render as a banner — they must never take the
+  // workspace down with them (#469).
+  const setup = useLatestLoad([], (signal) =>
     // includeInactive: existing order lines may reference deactivated
     // products, and their names must still resolve. The add-item picker
     // filters back down to sellable: active products whose mapped grade is
@@ -247,15 +250,14 @@ export function SalesPage() {
       listProducts({ includeInactive: true }),
       listEggGrades(),
     ])
-      .then(([c, p, g]) => applySetupRead(c, p, g))
-      .catch(() => setSetupError(i18n.t("sales:loadSalesDataFailed")));
-    // Separate from the Promise.all above ON PURPOSE: the conversions only
-    // feed supplementary display (the live "= N eggs" hint and the option
-    // annotations), so a failed read degrades to the pre-#445 labels instead
-    // of blocking the whole screen. A genuinely missing conversion still 422s
-    // server-side at add time (SalesOrder.NoUnitConversion).
-    listEggUnitConversions().then(setConversions).catch(() => {});
-  }, []);
+      .then(([c, p, g]) => { if (!signal.aborted) applySetupRead(c, p, g); }));
+  // Separate from the Promise.all above ON PURPOSE: the conversions only
+  // feed supplementary display (the live "= N eggs" hint and the option
+  // annotations), so a failed read degrades to the pre-#445 labels instead
+  // of blocking the whole screen. A genuinely missing conversion still 422s
+  // server-side at add time (SalesOrder.NoUnitConversion).
+  useLatestLoad([], (signal) =>
+    listEggUnitConversions().then((c) => { if (!signal.aborted) setConversions(c); }).catch(() => {}));
 
   const { payments, panel: paymentsPanel } = usePayments({
     active, activeIdRef: activeOrder.activeIdRef, canSettle, today, orders, action, keyFor, clearKey, setMessage, askReason, isDesktop, isAdmin,
@@ -295,7 +297,7 @@ export function SalesPage() {
   // is part-way through editing (#469). Only the setup reads — customers and
   // products, without which no form on this screen can function — still gate
   // the page.
-  if (setupError) return <FieldConsole><Typography variant="h2">{t("title")}</Typography><p className="error">{setupError}</p></FieldConsole>;
+  if (setup.error !== null) return <FieldConsole><Typography variant="h2">{t("title")}</Typography><p className="error">{t("loadSalesDataFailed")}</p></FieldConsole>;
   if (orders.rows === null) return <FieldConsole><Typography variant="h2">{t("title")}</Typography><p className="muted">{t("loading")}</p></FieldConsole>;
 
   // Adjusted during render, the React-documented way to reset state a prop (or

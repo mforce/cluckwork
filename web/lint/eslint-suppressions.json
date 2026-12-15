@@ -14,11 +14,6 @@
       "count": 1
     }
   },
-  "src/routes/CustomersPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/routes/DailyEntryPage.test.tsx": {
     "max-lines": {
       "count": 1
@@ -34,53 +29,13 @@
       "count": 1
     }
   },
-  "src/routes/ExpensesPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/routes/FeedPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/routes/FlocksPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/routes/GradesPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/routes/HistoryPage.test.tsx": {
     "max-lines": {
       "count": 1
     }
   },
-  "src/routes/HistoryPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/routes/InventoryPage.test.tsx": {
     "max-lines": {
-      "count": 1
-    }
-  },
-  "src/routes/InventoryPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/routes/Login.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/routes/ProductsPage.tsx": {
-    "no-restricted-syntax": {
       "count": 1
     }
   },
@@ -94,38 +49,13 @@
       "count": 1
     }
   },
-  "src/routes/StockPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/routes/UsersPage.test.tsx": {
     "max-lines": {
       "count": 1
     }
   },
-  "src/routes/UsersPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/routes/WaterPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
   "src/routes/sales/SalesPage.test.tsx": {
     "max-lines": {
-      "count": 1
-    }
-  },
-  "src/routes/sales/SalesPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
-  "src/routes/sales/usePayments.tsx": {
-    "no-restricted-syntax": {
       "count": 1
     }
   }

@@ -3272,6 +3272,34 @@ describe("SalesPage in-dialog errors (#474)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
+  it("does not paint the previous order's payments under the next order", async () => {
+    // #1593 — SO-9's payments read is still out when SO-10 opens. Landing
+    // afterwards, it would put SO-9's payment, and a Void button that targets
+    // it, under SO-10's heading.
+    let resolveFirst!: (p: Awaited<ReturnType<typeof listOrderPayments>>) => void;
+    mockListOrderPayments.mockReturnValueOnce(new Promise((r) => { resolveFirst = r; }));
+    await openOrder(CONFIRMED_9, /Grade A Dozen/);
+
+    mockGetOrder.mockResolvedValue({ ...CONFIRMED_9, id: "o10", referenceNumber: "SO-10" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "open" }));
+    });
+    await screen.findByRole("heading", { name: /SO-10/ });
+
+    await act(async () => {
+      resolveFirst({
+        items: [{
+          id: "pay1", salesOrderId: "o9", customerId: "c1", amountMinorUnits: 500, currencyCode: "USD",
+          currencyMinorUnit: 2, method: "Cash", paymentDate: "2026-07-20",
+          referenceNumber: null, note: null, voided: false, voidReason: null, version: 3,
+        }],
+        paidMinorUnits: 500, outstandingMinorUnits: 2400, totalMinorUnits: 2900,
+        currencyCode: "USD", currencyMinorUnit: 2,
+      });
+    });
+    expect(screen.queryByRole("button", { name: "void" })).not.toBeInTheDocument();
+  });
+
   it("opens the next order's payment form without the last order's failure", async () => {
     // #479 — until now the trigger cleared the slot on the way in, so this was
     // covered by accident. The clear moved onto the dismissal, and the screen

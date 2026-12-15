@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FilterX, Plus, Receipt } from "lucide-react";
 import {
@@ -19,6 +19,7 @@ import { EmptyState } from "../components/EmptyState";
 import { FilterBar, FilterDateField } from "../components/FilterBar";
 import type { PickerSnapshot } from "../components/NamedEntityPicker";
 import { useDialogAction } from "../components/useDialogAction";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { usePagedList } from "../components/usePagedList";
 import { useFarm, useFarmToday } from "../farm/useFarm";
 import { newId } from "../lib/ids";
@@ -221,18 +222,17 @@ export function ExpensesPage() {
   const currencyCode = currency?.code ?? "";
   const currencyMinor = currency?.minor ?? 2;
 
-  useEffect(() => {
+  useLatestLoad([], (signal) =>
     Promise.all([
       listExpenseCategories({ includeInactive: true }),
       listFlocks({ includeArchived: true, limit: 500 }),
     ])
       .then(([c, f]) => {
+        if (signal.aborted) return;
         setCategories(c);
         setFlocks(f);
       })
-      .catch((err) => setPageError(errText(err)));
-  }, [setPageError]);
-
+      .catch((err) => { if (!signal.aborted) setPageError(errText(err)); }));
 
   const categoryName = (id: string) =>
     categories.find((c) => c.id === id)?.name ?? id.slice(0, 8);

@@ -13,6 +13,7 @@ import {
 import type { PickerSnapshot } from "../components/NamedEntityPicker";
 import { StatusBadge } from "../components/StatusBadge";
 import { useDialogAction } from "../components/useDialogAction";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { usePasskeysEnabled } from "../components/usePasskeysEnabled";
 import { newId } from "../lib/ids";
 import { roleLabel, statusLabel } from "../i18n/enums";
@@ -132,13 +133,14 @@ export function UsersPage() {
     }
   }, [isAuthenticated, emailUser, dismissDialog]);
 
-  useEffect(() => {
+  useLatestLoad([], (signal) =>
     // #646 — this screen no longer lists flocks at all. The list existed only
     // to seed the assignment dialog's default; the assignment ROWS carry their
     // own scoped flockName from the API, and the picker does its own
     // eligibility-scoped discovery. One fewer request per open.
     listUsers()
       .then((u) => {
+        if (signal.aborted) return;
         setUsers(u);
         // #512 (T037) — the capture default is committed as a full typed entity
         // through the picker's controlled sync: the first ACTIVE flock, same
@@ -159,10 +161,7 @@ export function UsersPage() {
         setAssignFlock(null);
         setAssignFlockGen((g) => g + 1);
       })
-      .catch((err) => setPageError(errText(err)));
-  }, [setPageError]);
-
-
+      .catch((err) => { if (!signal.aborted) setPageError(errText(err)); }));
 
   // One hook per dialog feature (#1215): each owns its dialog's state,
   // step-up proof and handlers. The flight guard, the message slots, the
