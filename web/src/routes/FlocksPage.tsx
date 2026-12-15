@@ -119,6 +119,12 @@ export function FlocksPage() {
       .then((f) => { if (!signal.aborted) setFlocks(f); })
       .catch(() => { if (!signal.aborted) setPageError(i18n.t("flocks:loadFlocksFailed")); }));
 
+  const refreshFlocks = async () => {
+    const latest = await fetchFlocks();
+    setFlocks(latest);
+    return latest;
+  };
+
   // The write discipline every mutation on this screen shares: the write under
   // its idempotency key, the list refresh, and only THEN the key rotation — if
   // the refresh throws, the key survives and a retry replays the idempotent
@@ -128,12 +134,6 @@ export function FlocksPage() {
   // flight guard, the failure routing and the success gate are the hook's;
   // this helper is called INSIDE `run`, and anything it throws lands in the
   // slot `run` was given.
-  const refreshFlocks = async () => {
-    const latest = await fetchFlocks();
-    setFlocks(latest);
-    return latest;
-  };
-
   async function commit(
     keyScope: string,
     action: (key: string) => Promise<unknown>,

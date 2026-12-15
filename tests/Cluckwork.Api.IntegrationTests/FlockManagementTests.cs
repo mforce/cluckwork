@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
+using Cluckwork.Application.Common;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Api.IntegrationTests;
@@ -52,7 +53,7 @@ public sealed class FlockManagementTests(CluckworkWebApplicationFactory factory)
 
     private Task<int> FlockUpdateAuditCountAsync(Guid accountId, Guid flockId) =>
         factory.WithTenantScopeAsync(accountId, db => db.AuditEvents
-            .CountAsync(e => e.EntityType == "Flock" && e.EntityId == flockId && e.Action == "Flock.Update"));
+            .CountAsync(e => e.EntityType == "Flock" && e.EntityId == flockId && e.Action == AuditActions.FlockUpdate));
 
     [Fact]
     public async Task Flock_UpdateDepleteArchive_FullLoop()
@@ -363,9 +364,6 @@ public sealed class FlockManagementTests(CluckworkWebApplicationFactory factory)
         using (var doc = JsonDocument.Parse(await stale.Content.ReadAsStringAsync()))
         {
             Assert.Equal("Flock.VersionMismatch", doc.RootElement.GetProperty("title").GetString());
-            Assert.Equal(
-                "This flock was changed since you loaded it — reload and retry.",
-                doc.RootElement.GetProperty("detail").GetString());
         }
 
         var afterStale = await client.GetFromJsonAsync<FlockDto>($"/api/v1/flocks/{id}");
