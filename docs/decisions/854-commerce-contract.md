@@ -188,3 +188,16 @@ Infrastructure, the Platform hub, so the inversion adds no module edge.
 ## Amendment · split adapter contracts (#1489)
 
 The adapter ports are ICatalogContract, ICustomersContract, ISalesContract and IPaymentsContract. ISalesContract declares the audit entity type. Each implementation takes its own handlers and repositories. Peer lookup and provisioning ports retain their scope.
+
+## Amendment · personal counting units ([#1594](https://github.com/mforce/cluckwork/issues/1594))
+
+The Platform adapter `StepperUnitPolicy` now reads `IEggUnitConversionLookup`
+for personal preferences. It checks the name against Commerce's `EggUnit`
+and requires an active conversion on the current farm when the user selects
+a unit. Farm settings still use the lookup directly.
+
+Deactivating a conversion leaves saved preferences intact. The selector
+continues to show the saved unit and the steppers count by one until an
+active unit applies again. Commerce never reads or updates user profiles.
+This removes the Access to Commerce read dependency left after provisioning
+moved to the CLI. See the [Access contract](857-access-contract.md).

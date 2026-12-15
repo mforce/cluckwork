@@ -149,3 +149,17 @@ For a new farm, Access records the provisioning audit event and creates the
 Owner through the same `IUserAdministrationService.CreateUserAsync` call as
 bootstrap. Identity joins the transaction. Only the CLI prints the temporary
 password, after commit. Bootstrap and recovery stay on `IAccessOperations`.
+
+## Amendment · personal counting units ([#1594](https://github.com/mforce/cluckwork/issues/1594))
+
+`UserProfile.PreferredStepperUnit` now carries a nullable string. Identity
+stores the canonical name in the existing nullable `varchar(16)` column on
+`AspNetUsers`. Null follows the farm default. The JSON returned by `GET /me`
+and the body of `PUT /me/stepper-unit` stay the same.
+
+Access defines `IStepperUnitPolicy`. The validator uses `IsDefined` to reject
+malformed names with 400. The handler calls `ResolveActiveAsync` before every
+non-null write, including direct calls through `IUserProfileContract`. Clearing
+the preference skips the lookup. A missing or inactive conversion returns
+422 on PUT. The [Platform adapter](854-commerce-contract.md) owns the
+Commerce lookup, so reading a profile needs no catalog query.

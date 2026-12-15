@@ -11,6 +11,7 @@ using System.Security.Cryptography;
 using Cluckwork.Api.Configuration;
 using Cluckwork.Api.Mcp;
 using Cluckwork.Api.Middleware;
+using Cluckwork.Api.Modules.Access.Me;
 using Cluckwork.Api.Modules.Access.OAuth;
 using Cluckwork.Application.Common;
 using Cluckwork.Infrastructure.Persistence;
@@ -225,6 +226,7 @@ internal static class CluckworkIdentityServiceCollectionExtensions
             IValidator<Cluckwork.Application.Modules.Access.Contracts.DisableUserCommand>,
             Cluckwork.Application.Modules.Access.Users.DisableUser.DisableUserValidator>();
         services.AddScoped<IValidator<SetLanguageCommand>, SetLanguageValidator>();
+        services.AddScoped<IStepperUnitPolicy, StepperUnitPolicy>();
         services.AddScoped<IValidator<SetStepperUnitCommand>, SetStepperUnitValidator>();
         services.AddScoped<SetStepperUnitHandler>();
         services.AddScoped<

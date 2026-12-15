@@ -1,7 +1,6 @@
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Common;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -41,10 +40,8 @@ public sealed class UserProfileService(
         return affected == 0 ? Result.Failure(Error.NotFound("Users", userId)) : Result.Success();
     }
 
-    // #444 — same shape as SetLanguageAsync; the caller has already confirmed a
-    // non-null unit is still an active EggUnitConversion.
     public async Task<Result> SetStepperUnitAsync(
-        Guid accountId, Guid userId, EggUnit? unit, CancellationToken ct = default)
+        Guid accountId, Guid userId, string? unit, CancellationToken ct = default)
     {
         var affected = await db.Users
             .Where(u => u.Id == userId && u.AccountId == accountId)

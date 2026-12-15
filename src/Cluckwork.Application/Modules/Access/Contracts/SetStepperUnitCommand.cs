@@ -1,7 +1,7 @@
 namespace Cluckwork.Application.Modules.Access.Contracts;
 
-// The requested EggUnit's name (e.g. "Tray"), or null to clear the override and
-// follow the farm default again. Travels as a string like every other
-// enum-by-name field in this API (UnitSystem, FirstDayOfWeek) — the validator
-// proves it names a defined EggUnit before the handler parses it.
-public sealed record SetStepperUnitCommand(string? Unit);
+public sealed record SetStepperUnitCommand(string? Unit)
+{
+    public static readonly Error InvalidUnit = Error.Validation(
+        "Me.StepperUnit.Format", "Stepper unit must be one of the farm's egg units, for example Individual or Tray.");
+}
