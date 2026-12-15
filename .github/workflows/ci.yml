@@ -220,9 +220,10 @@ jobs:
         env:
           MATRIX_GROUP: ${{ matrix.group }}
         run: |
-          runner_slug="$(printf '%s' "${RUNNER_NAME:-runner}" | tr -c 'A-Za-z0-9._-' '_')"
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+            echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet" >> "$GITHUB_ENV"
+          fi
           {
-            echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet/$runner_slug"
             echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-home"
             echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
             echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-packages"
@@ -339,9 +340,10 @@ jobs:
 
       - name: Isolate per-job .NET paths
         run: |
-          runner_slug="$(printf '%s' "${RUNNER_NAME:-runner}" | tr -c 'A-Za-z0-9._-' '_')"
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+            echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet" >> "$GITHUB_ENV"
+          fi
           {
-            echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet/$runner_slug"
             echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-home"
             echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
             echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-packages"

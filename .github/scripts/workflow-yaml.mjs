@@ -178,7 +178,7 @@ export function extractStepTopLevelKeys(stepLines) {
   return keys;
 }
 
-function unquoteYamlScalar(value) {
+export function unquoteYamlScalar(value) {
   const trimmed = value.trim();
   if (
     trimmed.length >= 2 &&

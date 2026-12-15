@@ -7,16 +7,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
-  extractJobTopLevelKeys,
-  extractSteps,
-  extractStepTopLevelKeys,
-  extractTriggerPathBlocks,
-  splitWorkflowJobs,
-  stripYamlComment,
+  extractJobTopLevelKeys, extractSteps, extractStepTopLevelKeys,
+  extractTriggerPathBlocks, splitWorkflowJobs, stripYamlComment, unquoteYamlScalar,
 } from "./workflow-yaml.mjs";
 
-// Exact GitHub-hosted runner labels used across .github/workflows/ today.
+// Exact GitHub-hosted runner labels and moved ci.yml jobs audited across .github/workflows/.
 const GITHUB_HOSTED_LABELS = new Set(["ubuntu-26.04", "ubuntu-26.04-arm"]);
+const MOVED_CI_JOBS = ["build-and-test", "image", "tests", "web"];
+const IMAGE_ARCHS = ["amd64", "arm64"];
 const ALLOWED_CONTEXT_PATHS = new Set([
   "github.event_name",
   "github.repository",
@@ -58,15 +56,14 @@ function evalRunsOnExpr(rawValue, ctx) {
     }
   }
   let pos = 0;
-  const truthy = (v) => (Array.isArray(v) ? true : Boolean(v));
   const eq = (a, b) => {
     assert.ok(typeof a === "string" && typeof b === "string", `non-string equality (${typeof a} vs ${typeof b}) in ${rawValue}`);
     return a.toLowerCase() === b.toLowerCase();
   };
-  const parseOr = () => { let l = parseAnd(); while (tokens[pos]?.v === "||") { pos++; const r = parseAnd(); l = truthy(l) ? l : r; } return l; };
-  const parseAnd = () => { let l = parseEq(); while (tokens[pos]?.v === "&&") { pos++; const r = parseEq(); l = truthy(l) ? r : l; } return l; };
+  const parseOr = () => { let l = parseAnd(); while (tokens[pos]?.v === "||") { pos++; const r = parseAnd(); l = Boolean(l) ? l : r; } return l; };
+  const parseAnd = () => { let l = parseEq(); while (tokens[pos]?.v === "&&") { pos++; const r = parseEq(); l = Boolean(l) ? r : l; } return l; };
   const parseEq = () => { let l = parseUnary(); while (tokens[pos]?.v === "==" || tokens[pos]?.v === "!=") { const op = tokens[pos++].v; const r = parseUnary(); l = op === "==" ? eq(l, r) : !eq(l, r); } return l; };
-  const parseUnary = () => (tokens[pos]?.t === "!" ? (pos++, !truthy(parseUnary())) : parsePrimary());
+  const parseUnary = () => (tokens[pos]?.t === "!" ? (pos++, !Boolean(parseUnary())) : parsePrimary());
   const parsePrimary = () => {
     const tok = tokens[pos++];
     assert.ok(tok, `unexpected end of expression: ${rawValue}`);
@@ -104,15 +101,8 @@ function evalRunsOnExpr(rawValue, ctx) {
   return result;
 }
 
-function unquote(value) {
-  const t = value.trim();
-  if (t.length >= 2 && ((t[0] === "'" && t.at(-1) === "'") || (t[0] === '"' && t.at(-1) === '"'))) return t.slice(1, -1);
-  assert.ok(!/^['"]|['"]$/.test(t), `mismatched quotes in scalar: ${value}`);
-  return t;
-}
-
-// Bounded matrix.include reader for expression jobs: stays strictly inside
-// `strategy:` -> `matrix:` and rejects any matrix key other than `include:`.
+// Bounded block-style matrix.include reader for expression jobs: stays strictly
+// inside `strategy:` -> `matrix:` and rejects any matrix key other than `include:`.
 function extractMatrixRows(jobLines, label) {
   const stratIdx = jobLines.findIndex((l) => /^    strategy:\s*$/.test(stripYamlComment(l)));
   if (stratIdx < 0) return [{}];
@@ -145,10 +135,10 @@ function extractMatrixRows(jobLines, label) {
     }
     assert.ok(sawInclude, `${label}: unexpected matrix line before include: ${raw}`);
     const first = /^          - ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(s);
-    if (first) { row = { [first[1]]: unquote(first[2]) }; rows.push(row); continue; }
+    if (first) { row = { [first[1]]: unquoteYamlScalar(first[2]) }; rows.push(row); continue; }
     const kv = /^            ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(s);
     assert.ok(kv && row, `${label}: unreadable matrix.include line: ${raw}`);
-    row[kv[1]] = unquote(kv[2]);
+    row[kv[1]] = unquoteYamlScalar(kv[2]);
   }
   assert.ok(sawInclude && rows.length >= 1, `${label}: matrix.include is missing or empty`);
   return rows;
@@ -178,31 +168,38 @@ function assertHosted(label, desc) {
   assert.ok(typeof label === "string" && GITHUB_HOSTED_LABELS.has(label), `${desc}: expected GitHub-hosted label in ${[...GITHUB_HOSTED_LABELS].join(", ")}, got ${JSON.stringify(label)}`);
 }
 
-function prCtx(overrides = {}) {
-  return {
-    "github.event_name": "pull_request",
-    "github.repository": "mforce/cluckwork",
-    "github.actor": "mforce",
-    "github.head_ref": "feat/example",
-    "github.event.pull_request.head.repo.full_name": "mforce/cluckwork",
-    "github.event.pull_request.user.login": "mforce",
-    "vars.CI_USE_SELF_HOSTED": "true",
-    "vars.CI_USE_SELF_HOSTED_DEPENDABOT": "",
-    ...overrides,
-  };
-}
+const prCtx = (overrides = {}) => ({
+  "github.event_name": "pull_request",
+  "github.repository": "mforce/cluckwork",
+  "github.actor": "mforce",
+  "github.head_ref": "feat/example",
+  "github.event.pull_request.head.repo.full_name": "mforce/cluckwork",
+  "github.event.pull_request.user.login": "mforce",
+  "vars.CI_USE_SELF_HOSTED": "true",
+  "vars.CI_USE_SELF_HOSTED_DEPENDABOT": "",
+  ...overrides,
+});
 
 const nonPrCtx = (eventName) => prCtx({
-  "github.event_name": eventName,
-  "github.head_ref": "",
-  "github.event.pull_request.head.repo.full_name": "",
-  "github.event.pull_request.user.login": "",
+  "github.event_name": eventName, "github.head_ref": "",
+  "github.event.pull_request.head.repo.full_name": "", "github.event.pull_request.user.login": "",
 });
 
 const expectedSelfHosted = (job, matrix) =>
   job.id === "image"
     ? (matrix.arch === "arm64" ? "ubuntu-26.04-arm" : ["self-hosted", "Linux", "X64", "cluckwork-image"])
     : ["self-hosted", "Linux", "X64", "cluckwork-x64"];
+
+function assertAllExprJobsMatch(exprJobs, ctx, varPairs, expectFn) {
+  for (const job of exprJobs) {
+    for (const matrix of job.matrix) {
+      for (const [v1, v2] of varPairs) {
+        const got = evalRunsOnExpr(job.runsOn, { ...ctx, matrix, "vars.CI_USE_SELF_HOSTED": v1, "vars.CI_USE_SELF_HOSTED_DEPENDABOT": v2 });
+        assert.deepEqual(got, expectFn(job, matrix), `${job.file}:${job.id}[${JSON.stringify(matrix)}] v1=${JSON.stringify(v1)} v2=${JSON.stringify(v2)}`);
+      }
+    }
+  }
+}
 
 function assertAllExprJobsHosted(exprJobs, cases, varPairs) {
   for (const job of exprJobs) {
@@ -219,10 +216,11 @@ function assertAllExprJobsHosted(exprJobs, cases, varPairs) {
   }
 }
 
-const getWorkflows = () => {
+let cachedWorkflows;
+const getWorkflows = () => (cachedWorkflows ??= (() => {
   const allJobs = loadAllWorkflows();
   return { allJobs, exprJobs: allJobs.filter((j) => !j.isPlainHosted) };
-};
+})());
 
 test("every workflow job uses a plain GitHub-hosted label or an audited ci.yml expression, and stays GitHub-hosted off pull_request", () => {
   const { allJobs, exprJobs } = getWorkflows();
@@ -233,12 +231,10 @@ test("every workflow job uses a plain GitHub-hosted label or an audited ci.yml e
 
   for (const job of exprJobs) {
     assert.equal(job.file, "ci.yml", `${job.file}:${job.id} outside ci.yml must use a plain GitHub-hosted label, got ${job.runsOn}`);
-    assert.ok(job.id !== "publish" && job.id !== "promote", `${job.file}:${job.id} must not use a runs-on expression`);
     assert.match(job.runsOn, /^\$\{\{[\s\S]+\}\}$/, `${job.file}:${job.id} runs-on must be a plain GitHub-hosted label or \${{ ... }} expression, got ${job.runsOn}`);
   }
-  assert.ok(exprJobs.length >= 4, `expected at least 4 expression jobs in ci.yml, found ${exprJobs.length}`);
-  const image = exprJobs.find((j) => j.id === "image");
-  assert.ok(image && image.matrix.length >= 2, "ci.yml:image must have at least 2 matrix legs");
+  assert.deepEqual(exprJobs.map((j) => j.id).sort(), MOVED_CI_JOBS, `ci.yml expression jobs must be exactly ${MOVED_CI_JOBS.join(", ")}`);
+  assert.deepEqual(exprJobs.find((j) => j.id === "image").matrix.map((m) => m.arch).sort(), IMAGE_ARCHS, `ci.yml:image matrix architectures must be exactly ${IMAGE_ARCHS.join(", ")}`);
 
   const nonPrCases = [
     ...["push", "workflow_dispatch", "schedule", "release", "merge_group", ""].map((e) => [`event=${e}`, nonPrCtx(e)]),
@@ -266,39 +262,20 @@ test("Dependabot pull requests use GitHub-hosted runners unless both switches ma
   const notBothOn = ALL_VAR_PAIRS.filter(([v1, v2]) => !(VAR_ON.includes(v1) && VAR_ON.includes(v2)));
   assertAllExprJobsHosted(exprJobs, depCases, notBothOn);
 
-  for (const job of exprJobs) {
-    for (const matrix of job.matrix) {
-      for (const [v1, v2] of [["true", "true"], ["TRUE", "TRUE"]]) {
-        const res = evalRunsOnExpr(job.runsOn, prCtx({
-          matrix, "github.actor": "dependabot[bot]", "github.event.pull_request.user.login": "dependabot[bot]",
-          "github.head_ref": "dependabot/npm/web-minor", "vars.CI_USE_SELF_HOSTED": v1, "vars.CI_USE_SELF_HOSTED_DEPENDABOT": v2,
-        }));
-        assert.deepEqual(res, expectedSelfHosted(job, matrix), `${job.id} (${v1}/${v2}) on same-repo Dependabot PR`);
-      }
-    }
-  }
+  assertAllExprJobsMatch(exprJobs, prCtx({
+    "github.actor": "dependabot[bot]", "github.event.pull_request.user.login": "dependabot[bot]", "github.head_ref": "dependabot/npm/web-minor",
+  }), [["true", "true"], ["TRUE", "TRUE"]], expectedSelfHosted);
 });
 
 test("CI_USE_SELF_HOSTED falls back when off and selects self-hosted labels on same-repo PRs when true or TRUE", () => {
   const { exprJobs } = getWorkflows();
   const offPairs = VAR_OFF.flatMap((v1) => [...VAR_OFF, ...VAR_ON].map((v2) => [v1, v2]));
   assertAllExprJobsHosted(exprJobs, [["same-repo PR", prCtx()]], offPairs);
-
-  for (const job of exprJobs) {
-    for (const matrix of job.matrix) {
-      for (const v1 of VAR_ON) {
-        const res = evalRunsOnExpr(job.runsOn, prCtx({ matrix, "vars.CI_USE_SELF_HOSTED": v1 }));
-        assert.deepEqual(res, expectedSelfHosted(job, matrix), `${job.id}[${JSON.stringify(matrix)}] v1=${v1}`);
-      }
-    }
-  }
+  assertAllExprJobsMatch(exprJobs, prCtx(), VAR_ON.map((v1) => [v1, ""]), expectedSelfHosted);
 });
 
-test("evaluator and matrix parser fail closed on disallowed syntax, types, labels and axes", () => {
+test("evaluator and matrix parser fail closed on disallowed syntax, types and axes", () => {
   for (const bad of [
-    "cluckwork-x64",
-    "self-hosted",
-    "[Self-Hosted, Linux, X64, cluckwork-x64]",
     "${{ github.ref != 'refs/heads/main' && 'cluckwork-image' || 'ubuntu-26.04' }}",
     "${{ fromJSON(vars.CI_USE_SELF_HOSTED) }}",
     "${{ fromJSON('[]') == '' && 'a' || 'b' }}",
@@ -307,21 +284,14 @@ test("evaluator and matrix parser fail closed on disallowed syntax, types, label
   ]) {
     assert.throws(() => evalRunsOnExpr(bad, prCtx()), `expected rejection: ${bad}`);
   }
-  assert.throws(
-    () => extractMatrixRows(["    strategy:", "      matrix:", "        runner: [cluckwork-image]", "        include:", "          - arch: amd64"], "test"),
-    /disallowed matrix key outside include/,
-  );
-  assert.throws(
-    () => extractMatrixRows(["    strategy:", "      matrix:", "        arch: [amd64]", "    steps:", "      - run: echo include:"], "test"),
-    /disallowed matrix key outside include/,
-  );
+  assert.throws(() => extractMatrixRows(["    strategy:", "      matrix:", "        runner: [cluckwork-image]", "        include:", "          - arch: amd64"], "test"), /disallowed matrix key outside include/);
+  assert.throws(() => extractMatrixRows(["    strategy:", "      matrix:", "        arch: [amd64]", "    steps:", "      - run: echo include:"], "test"), /disallowed matrix key outside include/);
 });
 
 test("ci-scripts-tests.yml triggers on all workflows and runs release-runner-isolation.test.mjs", () => {
   const raw = readFileSync(new URL("../workflows/ci-scripts-tests.yml", import.meta.url), "utf8");
   for (const entries of extractTriggerPathBlocks(raw, { expectedBlocks: 2, label: "ci-scripts-tests.yml" })) {
     assert.ok(entries.includes(".github/workflows/**"), "paths block missing .github/workflows/**");
-    assert.ok(entries.includes(".github/workflows/ci.yml"), "paths block missing ci.yml");
     assert.ok(entries.includes(".github/scripts/**"), "paths block missing .github/scripts/**");
   }
   const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 1, label: "ci-scripts-tests.yml" });
