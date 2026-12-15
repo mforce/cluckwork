@@ -10,7 +10,7 @@ import { ApiError } from "../api/client";
 import { todayIso } from "../lib/dates";
 import i18n from "../i18n";
 import { NO_RECORD_HISTORY } from "../test/fixtures";
-import { readLastFlockId } from "../lib/flockDefault";
+import { readLastFlockId, rememberFlockId } from "../lib/flockDefault";
 import { stubMatchMedia } from "../test/matchMedia";
 import { bindAccount, clearBoundAccount } from "../auth/tokenStore";
 
@@ -663,6 +663,26 @@ describe("WaterPage lifecycle (#512 T031/T037)", () => {
     // the save guard reads the committed entity, not a placeholder.
     expect(vi.mocked(getFlock)).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: i18n.t("water:saveCorrectionButton") })).toBeEnabled();
+  });
+
+  // #1593 — the default resolution can take a round trip AFTER the list has
+  // landed (a remembered flock outside the loaded page). An edit started in
+  // that window owns the capture flock; the late default must not replace it.
+  it("a default flock that resolves after an edit started does not replace the row's flock", async () => {
+    bindAccount("11111111-1111-1111-1111-111111111111");
+    rememberFlockId("f-far");
+    let resolveRemembered!: (f: Flock) => void;
+    vi.mocked(getFlock).mockReturnValue(new Promise<Flock>((r) => { resolveRemembered = r; }));
+    mockListWaterUsage.mockResolvedValue([ROW]);
+    renderWithProviders(<WaterPage />, { token: ADMIN });
+
+    const correctBtn = await screen.findByRole("button", { name: i18n.t("water:correctButton") });
+    await waitFor(() => expect(getFlock).toHaveBeenCalledWith("f-far"));
+    fireEvent.click(correctBtn);
+    await waitFor(() => expect(captureFlockTrigger()).toHaveValue(ROW.flockName));
+
+    await act(async () => { resolveRemembered({ ...FLOCK_B, id: "f-far", name: "Zulu Coop" }); });
+    expect(captureFlockTrigger()).toHaveValue(ROW.flockName);
   });
 
   // The row's flock is NOT in the page's loaded list at all (it fell off the

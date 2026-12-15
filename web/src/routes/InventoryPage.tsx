@@ -13,6 +13,7 @@ import { FieldConsole, ConsoleSubhead } from "../components/FieldConsole";
 import { focusPhoneRow } from "../components/PhoneLedger";
 import { usePagedList } from "../components/usePagedList";
 import { useDialogAction } from "../components/useDialogAction";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { newId } from "../lib/ids";
 import { MD_UP_QUERY } from "../lib/breakpoints";
 import { useFarmToday } from "../farm/useFarm";
@@ -147,14 +148,14 @@ export function InventoryPage() {
 
   const fetchItems = () => listInventoryItems({ includeInactive: true });
 
-  useEffect(() => {
+  useLatestLoad([], (signal) =>
     Promise.all([fetchItems(), getAccount()])
       .then(([list, acct]) => {
+        if (signal.aborted) return;
         setItems(list);
         setAccount(acct);
       })
-      .catch(() => setPageError(i18n.t("inventory:loadInventoryFailed")));
-  }, [setPageError]);
+      .catch(() => { if (!signal.aborted) setPageError(i18n.t("inventory:loadInventoryFailed")); }));
 
   useEffect(() => {
     if (busy) return;

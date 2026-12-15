@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -20,6 +20,7 @@ import { EmptyState } from "../components/EmptyState";
 import { FilterBar, FilterDateField, FILTER_PICKER_SX } from "../components/FilterBar";
 import { FlockPicker } from "../components/FlockPicker";
 import type { PickerSnapshot } from "../components/NamedEntityPicker";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { usePagedList } from "../components/usePagedList";
 import { usePendingAction } from "../components/usePendingAction";
 import { useFarmToday } from "../farm/useFarm";
@@ -132,12 +133,15 @@ export function FeedPage() {
     errorText: () => i18n.t("feed:loadRecordsFailed"),
   });
 
-  useEffect(() => {
+  // Mount-only on purpose: the deep link is read once; later navigation
+  // within the page must not yank the picker back.
+  useLatestLoad([], (signal) =>
     Promise.all([
       listFlocks({ includeArchived: true }),
       listInventoryItems({ includeInactive: true }),
     ])
       .then(([allFlocks, allItems]) => {
+        if (signal.aborted) return;
         setFlocks(allFlocks);
         setItems(allItems);
         // The capture default is committed as a full typed entity through the
@@ -163,12 +167,7 @@ export function FeedPage() {
         const preselected = linked ?? feedable[0];
         if (preselected) setItemId(preselected.id);
       })
-      .catch(() => setError(i18n.t("feed:loadFailed")));
-    // Mount-only on purpose: the deep link is read once; later navigation
-    // within the page must not yank the picker back.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
+      .catch(() => { if (!signal.aborted) setError(i18n.t("feed:loadFailed")); }));
 
   // #512 (T038) — the filter's displayed name prefers the EXACT committed
   // entity (the row-owned identity, resolved by GET even when it is outside

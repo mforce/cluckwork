@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { Box, Button, DialogActions, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Tooltip, Typography } from "@mui/material";
 import { Trans, useTranslation } from "react-i18next";
 import { listOrderPayments, recordPayment, voidPayment } from "../../api/cluckwork";
@@ -11,6 +11,7 @@ import { FarmDate } from "../../components/FarmDate";
 import { CONSOLE_LINK_SX, LedgerTableContainer } from "../../components/FieldConsole";
 import { PhoneDetailsField, PhoneLedgerList, PhoneLedgerRow, PhoneLedgerSummary } from "../../components/PhoneLedger";
 import type { useConfirm } from "../../components/useConfirm";
+import { useLatestLoad } from "../../components/useLatestLoad";
 import { useFormat } from "../../farm/useFormat";
 import i18n from "../../i18n";
 import { statusLabel } from "../../i18n/enums";
@@ -41,9 +42,6 @@ export function usePayments({
   const { t: tc } = useTranslation("common");
   const fmt = useFormat();
   const { run, openDialog, dismissDialog, errors, busy, isPending } = action;
-  // Pulled out for the payments effect's dependency list: it is stable, and
-  // naming it is what lets that effect declare its real dependencies
-  // (`dismissDialog` is stable by the hook's own construction).
   const { setPage: setPageError } = errors;
   const [paying, setPaying] = useState(false);
   // #987 — the payment row's read-only phone peek, an ID like the order peek.
@@ -60,7 +58,7 @@ export function usePayments({
 
   const activeId = active?.id ?? null;
   const activeStatus = active?.status ?? null;
-  useEffect(() => {
+  useLatestLoad([activeId, activeStatus, canSettle], (signal) => {
     // Cleared FIRST, unconditionally: while the new order's payments load (or
     // if the load fails), stale rows from the previous order must never stay
     // actionable — their Void buttons would target the wrong order's money
@@ -99,7 +97,7 @@ export function usePayments({
     //
     // Stated honestly, because a mutation says so: swapping this back to
     // `clearDialog` breaks NO test, and no test can be written that it would
-    // break — every route back into a payment form re-runs this effect, which
+    // break — every route back into a payment form re-runs this load, which
     // clears the slot on the way in regardless. The choice buys the removal of
     // an argument that has been wrong twice, not an observable fix. Deleting
     // the line altogether IS caught, by the reopen test below.
@@ -108,20 +106,13 @@ export function usePayments({
     // #987 — the phone peek belongs to the order that was open, for the same
     // reason the form above does: its Void targets one payment by id.
     setPaymentDetailsId(null);
-    if (activeId === null || activeStatus !== "Confirmed" || !canSettle) return;
-    let cancelled = false;
-    listOrderPayments(activeId)
-      .then((p) => { if (!cancelled) setPayments(p); })
+    if (activeId === null || activeStatus !== "Confirmed" || !canSettle) return Promise.resolve();
+    return listOrderPayments(activeId)
+      .then((p) => { if (!signal.aborted) setPayments(p); })
       .catch(() => {
-        if (!cancelled) setPageError(i18n.t("sales:loadPaymentsFailed"));
+        if (!signal.aborted) setPageError(i18n.t("sales:loadPaymentsFailed"));
       });
-    return () => { cancelled = true; };
-    // `setPageError` is destructured above and `dismissDialog` is stable in
-    // the hook; both are listed here rather than depending on `errors` — that
-    // object is rebuilt every render, so naming it would re-run this on every
-    // render and re-fetch the payments. There is no eslint in this package to
-    // have caught either.
-  }, [activeId, activeStatus, canSettle, dismissDialog, setPageError]);
+  });
 
   const closePayment = () => {
     setPaying(false);

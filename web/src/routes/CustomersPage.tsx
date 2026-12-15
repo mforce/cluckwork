@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -22,6 +22,7 @@ import {
 } from "../components/FieldConsole";
 import { usePagedList } from "../components/usePagedList";
 import { useDialogAction } from "../components/useDialogAction";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { newId } from "../lib/ids";
 import i18n from "../i18n";
 
@@ -114,15 +115,16 @@ export function CustomersPage() {
     return fresh.key;
   };
   const clearEditKey = (id: string) => editKeys.current.delete(id);
-  useEffect(() => {
-    if (!isAdmin) return;
+  useLatestLoad([isAdmin], (signal) => {
+    if (!isAdmin) return Promise.resolve();
     // The balances read sets no `busy` and the New customer trigger is not
     // gated on it, so this can reject with the form already open. Its failure
     // is the SCREEN's — nothing about the name and phone the user is typing.
-    listCustomerBalances()
-      .then(setBalances)
-      .catch(() => setPageError(i18n.t("customers:loadBalancesErrorMessage")));
-  }, [isAdmin, setPageError]);
+    // A result that lands after the role dropped belongs to nobody (#1593).
+    return listCustomerBalances()
+      .then((b) => { if (!signal.aborted) setBalances(b); })
+      .catch(() => { if (!signal.aborted) setPageError(i18n.t("customers:loadBalancesErrorMessage")); });
+  });
 
   const outstandingFor = (customerId: string) => {
     if (balances === null) return null;
