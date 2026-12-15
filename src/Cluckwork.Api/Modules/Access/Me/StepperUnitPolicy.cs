@@ -16,9 +16,7 @@ public sealed class StepperUnitPolicy(IEggUnitConversionLookup conversions) : IS
 
         var conversion = await conversions.GetByUnitAsync(unit, ct);
         if (conversion is null || !conversion.Active)
-            return Result.Failure<string>(Error.Validation(
-                "Me.StepperUnit.NoUnitConversion",
-                $"No active eggs-per-unit definition for '{unit}' — set one on the Products screen."));
+            return Result.Failure<string>(SetStepperUnitCommand.NoUnitConversion(unit.ToString()));
 
         return unit.ToString();
     }

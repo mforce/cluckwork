@@ -247,8 +247,12 @@ public sealed class MeEndpointsTests(CluckworkWebApplicationFactory factory)
         var otherId = await factory.WithTenantScopeAsync(otherAccountId, otherDb =>
             otherDb.Users.Where(u => u.AccountId == otherAccountId).Select(u => u.Id).SingleAsync());
 
-        var malformed = await profiles.SetStepperUnitAsync(new("0"), accountId, userId, default);
-        Assert.Equal("Me.StepperUnit.Format", malformed.Error.Code);
+        foreach (var unit in new[] { "0", "9", "Individual,Dozen" })
+        {
+            var malformed = await profiles.SetStepperUnitAsync(new(unit), accountId, userId, default);
+            Assert.Equal("Me.StepperUnit.Format", malformed.Error.Code);
+        }
+
         var foreign = await profiles.SetStepperUnitAsync(new("Tray"), accountId, otherId, default);
         Assert.Equal("Users.NotFound", foreign.Error.Code);
         Assert.Null(await profiles.GetUserAsync(accountId, otherId, default));
@@ -281,6 +285,8 @@ public sealed class MeEndpointsTests(CluckworkWebApplicationFactory factory)
     [InlineData("")]
     [InlineData("Bushel")]     // not a defined EggUnit name
     [InlineData("0")]          // numeric enum values are not the wire contract
+    [InlineData("9")]          // undefined numeric values round-trip as numbers
+    [InlineData("Individual,Dozen")] // parses to a defined unit, Dozen
     [InlineData("Tray,Case")]  // Enum.TryParse ORs comma lists together (#159-class)
     public async Task Malformed_unit_is_a_coded_400(string bad)
     {
