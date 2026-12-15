@@ -3,6 +3,7 @@ import { render, screen, act } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { CustomersPage } from "./CustomersPage";
 import { listCustomerBalances, listCustomers } from "../api/cluckwork";
+import type { CustomerBalances } from "../api/cluckwork";
 
 // #1593 — the balances read is admin-only, so a result that lands after the
 // role dropped belongs to nobody. The role has to flip MID-RENDER for that to
@@ -38,5 +39,26 @@ describe("CustomersPage balances read on demotion (#1593)", () => {
     await act(async () => { reject(new Error("boom")); });
 
     expect(screen.queryByText("Could not load customer balances.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the newer balances when a read from before the demotion resolves late", async () => {
+    const balances = (outstandingMinorUnits: number): CustomerBalances => ({
+      items: [{ customerId: "c1", confirmedTotalMinorUnits: 1000, paidMinorUnits: 0, outstandingMinorUnits }],
+      currencyCode: "KWD", currencyMinorUnit: 3,
+    });
+    let resolveOld!: (b: CustomerBalances) => void;
+    vi.mocked(listCustomerBalances)
+      .mockReturnValueOnce(new Promise((r) => { resolveOld = r; }))
+      .mockResolvedValue(balances(700));
+    const view = render(<MemoryRouter><CustomersPage /></MemoryRouter>);
+    await screen.findByRole("row", { name: /Acme Eggs/ });
+
+    auth.isAdmin = false; view.rerender(<MemoryRouter><CustomersPage /></MemoryRouter>); // demote
+    auth.isAdmin = true; view.rerender(<MemoryRouter><CustomersPage /></MemoryRouter>); // re-promote: a second read
+    await screen.findByText("KWD 0.700");
+    await act(async () => { resolveOld(balances(500)); });
+
+    expect(screen.getByText("KWD 0.700")).toBeInTheDocument();
+    expect(screen.queryByText("KWD 0.500")).not.toBeInTheDocument();
   });
 });

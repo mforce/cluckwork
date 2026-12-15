@@ -1522,10 +1522,14 @@ describe("T035: exact-ID transitions and admission (FR-019/FR-033)", () => {
     expect(onSnapshot.mock.calls.at(-1)?.[0]?.canSubmit).toBe(false);
     // Retry re-issues the exact GET; it now succeeds.
     const getFlockBefore = mockGetFlock.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: i18n.t("namedEntityPicker:retry") }));
+    const retryBtn = screen.getByRole("button", { name: i18n.t("namedEntityPicker:retry") });
+    retryBtn.focus();
+    fireEvent.click(retryBtn);
     await waitFor(() => { expect(mockGetFlock.mock.calls.length).toBe(getFlockBefore + 1); });
     // The SAME exact entity is committed — not the first result, not the raw ID.
     await waitFor(() => { expect(onSnapshot.mock.calls.at(-1)?.[0]?.committed?.id).toBe("f-retry"); });
+    // Recovery removes the Retry button the user was on; focus lands on the input.
+    expect(screen.getByRole("combobox")).toHaveFocus();
     const last = onSnapshot.mock.calls.at(-1)?.[0];
     expect(last.committed).toBe(recovered);
     expect(last.selectionPhase).toBe("committed");
@@ -1535,6 +1539,40 @@ describe("T035: exact-ID transitions and admission (FR-019/FR-033)", () => {
     expect(screen.getByRole("combobox")).toHaveValue("Recovered House");
     expect(screen.queryByText("f-retry")).toBeNull();
     expect(screen.getByRole("combobox")).toHaveValue(recovered.name);
+  });
+
+  it.each(["resolves", "rejects"] as const)("a superseded exact Retry that %s late leaves focus on the control the user moved to", async (outcome) => {
+    vi.mocked(getFlock).mockReset();
+    let settle!: { resolve: (flock: Flock) => void; reject: (err: Error) => void };
+    mockGetFlock.mockRejectedValueOnce(new Error("not found"));
+    mockGetFlock.mockReturnValueOnce(new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+    mockListFlocks.mockReset();
+    mockListFlocks.mockResolvedValue([FLOCKS[0]]);
+    const onSnapshot = vi.fn();
+    const view = (requestedId: string | null) => (
+      <>
+        <FlockPicker label="Pick" eligibility="all" open
+          requestedId={requestedId} controlledGeneration={1} onSnapshot={onSnapshot} />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    const r = render(view("f-sup"));
+    await waitFor(() => { expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("unavailable"); });
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("namedEntityPicker:retry") }));
+    await waitFor(() => { expect(mockGetFlock).toHaveBeenCalledTimes(2); });
+
+    // The page clears the requested identity while the Retry read is in flight.
+    r.rerender(view(null));
+    await waitFor(() => { expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("blank"); });
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+
+    await act(async () => {
+      if (outcome === "resolves") settle.resolve(F("f-sup", "Late Retry House", "Archived"));
+      else settle.reject(new Error("not found"));
+    });
+    expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("blank");
+    expect(elsewhere).toHaveFocus();
   });
 
   // #512 US3 remediation — the engine used to render unavailable/Retry ONLY

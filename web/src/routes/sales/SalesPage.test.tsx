@@ -295,6 +295,16 @@ describe("SalesPage i18n", () => {
 // #612 — the persistent, generic notice for a restricted plain Worker under
 // AllFarmFlocks: this farm setting lets their confirmations draw from
 // outside their assigned flocks.
+describe("SalesPage setup read failure (#1593)", () => {
+  it("shows the load error and offers no New order action when a setup read fails", async () => {
+    mockListProducts.mockRejectedValue(new Error("boom"));
+    renderWithProviders(<SalesPage />, { token: ADMIN });
+
+    expect(await screen.findByText(i18n.t("sales:loadSalesDataFailed"))).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New order" })).not.toBeInTheDocument();
+  });
+});
+
 describe("SalesPage farm-wide allocation notice (#612)", () => {
   it("shows the notice when the account flags it", async () => {
     renderWithProviders(<SalesPage />, {
@@ -3302,7 +3312,7 @@ describe("SalesPage in-dialog errors (#474)", () => {
 
   it("does not report the previous order's payments failure under the next order", async () => {
     let rejectFirst!: (e: unknown) => void;
-    mockListOrderPayments.mockReturnValueOnce(new Promise((_, rej) => { rejectFirst = rej; }) as never);
+    mockListOrderPayments.mockReturnValueOnce(new Promise<never>((_, reject) => { rejectFirst = reject; }));
     await openOrder(CONFIRMED_9, /Grade A Dozen/);
 
     mockGetOrder.mockResolvedValue({ ...CONFIRMED_9, id: "o10", referenceNumber: "SO-10" });
