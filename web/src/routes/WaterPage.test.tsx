@@ -960,3 +960,26 @@ it("shows the page intro once, outside the reading check", async () => {
   expect(screen.getAllByText(intro)).toHaveLength(1);
   expect(within(screen.getByRole("complementary", { name: "Reading check" })).queryByText(intro)).not.toBeInTheDocument();
 });
+
+describe("WaterPage mount default race (#1606)", () => {
+  it("does not overwrite an explicit user flock pick when the mount default resolves late", async () => {
+    let releaseMountFlocks!: (flocks: Flock[]) => void;
+    mockListFlocks.mockImplementation(
+      (p?: { includeArchived?: boolean; eligibility?: string }) => {
+        if (p?.includeArchived) return new Promise<Flock[]>((r) => { releaseMountFlocks = r; });
+        return Promise.resolve([FLOCK_A, FLOCK_B]);
+      },
+    );
+
+    renderWithProviders(<WaterPage />, { token: ADMIN });
+    await screen.findByRole("button", { name: "Record water" });
+
+    fireEvent.click(captureFlockTrigger());
+    fireEvent.click(await screen.findByRole("option", { name: FLOCK_B.name }));
+    await waitFor(() => expect(captureFlockTrigger()).toHaveValue(FLOCK_B.name));
+
+    await act(async () => { releaseMountFlocks([FLOCK_A, FLOCK_B]); });
+
+    expect(captureFlockTrigger()).toHaveValue(FLOCK_B.name);
+  });
+});

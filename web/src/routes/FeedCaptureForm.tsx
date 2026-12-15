@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Box, Stack, TextField, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
@@ -17,6 +17,7 @@ export function useFeedCaptureFields(today: string) {
   // ID. `flockSnapshot.canSubmit` gates BOTH the Record button and onSubmit.
   const [captureFlock, setCaptureFlock] = useState<Flock | null>(null);
   const [captureFlockGen, setCaptureFlockGen] = useState(0);
+  const defaultGenRef = useRef(0);
   const [captureFlockSnapshot, setCaptureFlockSnapshot] = useState<PickerSnapshot<Flock>>({
     committed: null, selectionPhase: "uninitialized", exploring: false, canSubmit: false,
   });
@@ -28,6 +29,7 @@ export function useFeedCaptureFields(today: string) {
   return {
     captureFlock, setCaptureFlock,
     captureFlockGen, setCaptureFlockGen,
+    defaultGenRef,
     captureFlockSnapshot, setCaptureFlockSnapshot,
     capturePickerOpen, setCapturePickerOpen,
     itemId, setItemId,
@@ -58,6 +60,7 @@ export function FeedCaptureForm({
   const {
     captureFlock, setCaptureFlock,
     captureFlockGen, setCaptureFlockGen,
+    defaultGenRef,
     captureFlockSnapshot, setCaptureFlockSnapshot,
     capturePickerOpen, setCapturePickerOpen,
     itemId, setItemId,
@@ -84,6 +87,7 @@ export function FeedCaptureForm({
               controlledGeneration={captureFlockGen}
               onSnapshot={setCaptureFlockSnapshot}
               onCommit={(f) => {
+                defaultGenRef.current += 1;
                 setCaptureFlock(f);
                 setCaptureFlockGen((g) => g + 1);
                 setCapturePickerOpen(false);

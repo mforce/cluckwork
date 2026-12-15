@@ -56,7 +56,7 @@ export function WaterPage() {
   const fields = useWaterCaptureFields(today);
   const {
     editingId, setEditingId, editingVersion, setEditingVersion,
-    captureFlock, setCaptureFlock, setCaptureFlockGen, setCaptureFlockRequestId,
+    captureFlock, setCaptureFlock, setCaptureFlockGen, defaultGenRef, setCaptureFlockRequestId,
     captureFlockSnapshot, date, setDate, source, setSource, unit, setUnit, useMeters, setUseMeters,
     quantity, setQuantity, meterStart, setMeterStart, meterEnd, setMeterEnd, note, setNote,
   } = fields;
@@ -80,14 +80,6 @@ export function WaterPage() {
   const [from, setFrom] = useState(initialParams.get("from") ?? "");
   const [to, setTo] = useState(initialParams.get("to") ?? "");
 
-  // #512 (P2) — mount-default generation token. The mount-time listFlocks
-  // effect commits the first Active/Depleted flock as the capture default.
-  // If the user started editing a row (startEdit) or reset the form
-  // (resetForm) BEFORE that promise resolved, the late default must NOT
-  // overwrite the row-owned transition. A useRef token (not state) avoids
-  // the closure-staleness problem: the effect's .then() reads the ref's
-  // current value at resolution time, not the mount-time value.
-  const defaultGenRef = useRef(0);
   // #646 — what the mount-time resolution settled on, so the synchronous
   // resetForm can restore the same flock without a round trip.
   const defaultFlockRef = useRef<Flock | null>(null);
