@@ -1,3 +1,4 @@
+using Cluckwork.Api.Modules.Commerce.Sales;
 using Cluckwork.Application.Modules.Commerce.Catalog;
 using Cluckwork.Application.Modules.Commerce.Contracts;
 using Cluckwork.Application.Modules.Commerce.Customers;
@@ -77,6 +78,7 @@ internal static class CommerceModuleServiceCollectionExtensions
         services.AddScoped<CancelSalesOrderHandler>();
         services.AddScoped<RemoveOrderItemHandler>();
         services.AddScoped<UpdateOrderItemHandler>();
+        services.AddScoped<ISaleActorLookup, SaleActorLookup>();
         services.AddScoped<ConfirmSaleHandler>();
         services.AddScoped<VoidSaleHandler>();
         services.AddScoped<RecordPaymentHandler>();
