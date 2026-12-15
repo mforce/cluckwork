@@ -8,9 +8,13 @@
 
 **No incident** — arm64 was unsupported; the prior image was an amd64 manifest.
 
+## Amendment, 2026-12-15: Self-hosted arm64 pull-request builds (#1598)
+
+Eligible same-repository `pull_request` runs can now also route the `image` `arm64` leg to a self-hosted arm64 runner (`cluckwork-arm64`) instead of `ubuntu-26.04-arm` when repository variable `CI_USE_SELF_HOSTED_ARM64` matches `'true'`, independent of `CI_USE_SELF_HOSTED` (superseding the earlier amendment's arm64 restriction below); see [1598-ci-self-hosted-runners.md](1598-ci-self-hosted-runners.md) for the routing switches and isolation rules. Both legs remain native (`amd64` and `arm64`), and every `push`, `workflow_dispatch`, and `publish` run stays on GitHub-hosted runners (`ubuntu-26.04` / `ubuntu-26.04-arm`).
+
 ## Amendment, 2026-12-15: Self-hosted amd64 pull-request builds (#1598)
 
-The pinned `ubuntu-26.04` and `ubuntu-26.04-arm` GitHub runner pair in the Decision section now applies to GitHub-hosted builds, including every `push` and `workflow_dispatch` run; see [1598-ci-self-hosted-runners.md](1598-ci-self-hosted-runners.md) for which pull requests route the `amd64` leg to a self-hosted Linux x64 runner (`cluckwork-image`) instead of `ubuntu-26.04` and for the routing switches and isolation rules. Both legs remain native (`amd64` and `arm64`), `image` `arm64` stays on `ubuntu-26.04-arm`, and `publish` stays pinned to `ubuntu-26.04`.
+The pinned `ubuntu-26.04` and `ubuntu-26.04-arm` GitHub runner pair in the Decision section now applies to GitHub-hosted builds, including every `push` and `workflow_dispatch` run; see [1598-ci-self-hosted-runners.md](1598-ci-self-hosted-runners.md) for which pull requests route the `amd64` leg to a self-hosted Linux x64 runner (`cluckwork-image`) instead of `ubuntu-26.04` and for the routing switches and isolation rules. Both legs remain native (`amd64` and `arm64`), `image` `arm64` stayed on `ubuntu-26.04-arm` until superseded by the arm64 amendment above, and `publish` stays pinned to `ubuntu-26.04`.
 
 ## Decision
 
