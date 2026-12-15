@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FilterX, Plus, Receipt } from "lucide-react";
 import {
@@ -222,17 +222,27 @@ export function ExpensesPage() {
   const currencyCode = currency?.code ?? "";
   const currencyMinor = currency?.minor ?? 2;
 
-  useLatestLoad([], (signal) =>
-    Promise.all([
+  const categoriesGenRef = useRef(0);
+  useLayoutEffect(() => () => { categoriesGenRef.current += 1; }, []);
+  const refreshCategories = async () => {
+    const gen = ++categoriesGenRef.current;
+    const next = await listExpenseCategories({ includeInactive: true });
+    if (categoriesGenRef.current === gen) setCategories(next);
+  };
+
+  useLatestLoad([], (signal) => {
+    const categoriesGen = categoriesGenRef.current;
+    return Promise.all([
       listExpenseCategories({ includeInactive: true }),
       listFlocks({ includeArchived: true, limit: 500 }),
     ])
       .then(([c, f]) => {
         if (signal.aborted) return;
-        setCategories(c);
+        if (categoriesGenRef.current === categoriesGen) setCategories(c);
         setFlocks(f);
       })
-      .catch((err) => { if (!signal.aborted) setPageError(errText(err)); }));
+      .catch((err) => { if (!signal.aborted) setPageError(errText(err)); });
+  });
 
   const categoryName = (id: string) =>
     categories.find((c) => c.id === id)?.name ?? id.slice(0, 8);
@@ -304,7 +314,7 @@ export function ExpensesPage() {
       commit={commit}
       keyFor={keyFor}
       setMessage={setMessage}
-      setCategories={setCategories}
+      refreshCategories={refreshCategories}
       setAddingCategory={setAddingCategory}
       addingCategory={addingCategory}
       newCategoryName={newCategoryName}

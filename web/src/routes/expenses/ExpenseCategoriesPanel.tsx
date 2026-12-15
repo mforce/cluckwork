@@ -1,7 +1,7 @@
 import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, DialogActions, Divider, List, ListItem, ListItemText, Stack, TextField, Typography } from "@mui/material";
-import { createExpenseCategory, listExpenseCategories, updateExpenseCategory } from "../../api/cluckwork";
+import { createExpenseCategory, updateExpenseCategory } from "../../api/cluckwork";
 import type { ExpenseCategory } from "../../api/cluckwork";
 import { BusyButton } from "../../components/BusyButton";
 import { Dialog } from "../../components/Dialog";
@@ -21,7 +21,7 @@ export function ExpenseCategoriesPanel({
   commit,
   keyFor,
   setMessage,
-  setCategories,
+  refreshCategories,
   setAddingCategory,
   addingCategory,
   newCategoryName,
@@ -32,7 +32,7 @@ export function ExpenseCategoriesPanel({
   commit: (keyScope: string, fn: () => Promise<void>) => Promise<void>;
   keyFor: (scope: string) => string;
   setMessage: Dispatch<SetStateAction<string | null>>;
-  setCategories: Dispatch<SetStateAction<ExpenseCategory[]>>;
+  refreshCategories: () => Promise<void>;
   setAddingCategory: Dispatch<SetStateAction<boolean>>;
   addingCategory: boolean;
   newCategoryName: string;
@@ -72,7 +72,7 @@ export function ExpenseCategoriesPanel({
       // message at all (codex on #491). The write already succeeded, so this
       // is the screen's problem now, not the form's.
       try {
-        setCategories(await listExpenseCategories({ includeInactive: true }));
+        await refreshCategories();
       } catch (err) {
         errors.setPage(errText(err));
       }
@@ -91,7 +91,7 @@ export function ExpenseCategoriesPanel({
       // #706). Pinned by "spends the toggle's key when the update lands but
       // the categories reload fails".
       try {
-        setCategories(await listExpenseCategories({ includeInactive: true }));
+        await refreshCategories();
       } catch (err) {
         errors.setPage(errText(err));
       }

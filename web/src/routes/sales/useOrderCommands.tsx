@@ -1,9 +1,9 @@
 import { useTranslation } from "react-i18next";
 import {
-  addOrderItem, cancelOrder, confirmOrder, getOrder, listEggGrades, listEggUnitConversions,
-  listProducts, parseMoneyToMinorUnits, removeOrderItem, updateOrderItem, voidOrder,
+  addOrderItem, cancelOrder, confirmOrder, getOrder,
+  parseMoneyToMinorUnits, removeOrderItem, updateOrderItem, voidOrder,
 } from "../../api/cluckwork";
-import type { EggUnitConversion, OrderItem, Product, SalesOrder } from "../../api/cluckwork";
+import type { OrderItem, Product, SalesOrder } from "../../api/cluckwork";
 import { ApiError } from "../../api/client";
 import type { useConfirm } from "../../components/useConfirm";
 import { useFormat } from "../../farm/useFormat";
@@ -12,7 +12,7 @@ import { DISCOUNT_REASON_VALUES, discountReasonLabel } from "../../i18n/enums";
 import type { DiscountReasonValue } from "../../i18n/enums";
 import { newId } from "../../lib/ids";
 import type { AddLineFields } from "./AddLineForm";
-import { editableLine, lineChanged, lineDiscount, orderDiscount, sellableProducts } from "./orderMath";
+import { editableLine, lineChanged, lineDiscount, orderDiscount } from "./orderMath";
 import { money, useDiscountPercent, type PagedOrders, type SalesAction } from "./salesUi";
 import type { ActiveOrderState } from "./useActiveOrder";
 
@@ -29,15 +29,14 @@ interface CommandDeps {
   productName: (id: string) => string;
   eggsPerUnit: (sellingUnit: string) => number | null;
   listPriceFor: (product: Product, lineUnit: string) => number | null;
-  setConversions: (conversions: EggUnitConversion[]) => void;
-  setAllProducts: (products: Product[]) => void;
-  setProducts: (products: Product[]) => void;
+  refreshConversions: () => void;
+  refreshProducts: () => void;
 }
 
 // The order and line writes, and the order panel's read.
 export function useOrderCommands({
   action, orders, keyFor, clearKey, setMessage, dialogs, activeOrder, addLine,
-  products, productName, eggsPerUnit, listPriceFor, setConversions, setAllProducts, setProducts,
+  products, productName, eggsPerUnit, listPriceFor, refreshConversions, refreshProducts,
 }: CommandDeps) {
   const { t } = useTranslation("sales");
   const fmt = useFormat();
@@ -103,10 +102,8 @@ export function useOrderCommands({
       // means the catalogue moved, and without this the retry loops on the
       // same stale price forever.
       if (err instanceof ApiError) {
-        listEggUnitConversions().then(setConversions).catch(() => {});
-        Promise.all([listProducts({ includeInactive: true }), listEggGrades()])
-          .then(([p, g]) => { setAllProducts(p); setProducts(sellableProducts(p, g)); })
-          .catch(() => {});
+        refreshConversions();
+        refreshProducts();
       }
       throw err;
     }

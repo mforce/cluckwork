@@ -4936,3 +4936,54 @@ describe("SalesPage Orders list row after a line change (#1183)", () => {
     expect(within(listRow()).queryByText("$29.00")).not.toBeInTheDocument();
   });
 });
+
+describe("SalesPage mount and post-write refresh races (#1606)", () => {
+  it("does not let a slow initial conversions read overwrite a newer post-rejection refresh", async () => {
+    let releaseMountConversions!: (c: EggUnitConversion[]) => void;
+    mockListEggUnitConversions
+      .mockReturnValueOnce(new Promise<EggUnitConversion[]>((r) => { releaseMountConversions = r; }))
+      .mockResolvedValueOnce([{ id: "cv2", unitCode: "Dozen", eggsPerUnit: 6, active: true, version: 2 }]);
+
+    await renderReady();
+    await createDraft(draftEmpty(2, "USD"));
+    mockAddOrderItem.mockRejectedValueOnce(new ApiError(422, "SalesOrder.UnitDefinitionChanged",
+      "The eggs-per-unit definition for 'Dozen' is now 6, not 12."));
+
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add line" })); });
+    expect(await screen.findByText("= 180 eggs")).toBeInTheDocument();
+
+    await act(async () => {
+      releaseMountConversions([{ id: "cv1", unitCode: "Dozen", eggsPerUnit: 12, active: true, version: 1 }]);
+    });
+
+    expect(screen.getByText("= 180 eggs")).toBeInTheDocument();
+    expect(screen.queryByText("= 360 eggs")).not.toBeInTheDocument();
+  });
+
+  it("does not let an earlier post-rejection product refresh overwrite a newer one", async () => {
+    await renderReady();
+    await createDraft(draftEmpty(2, "USD"));
+
+    let releaseFirstRefresh!: (p: Product[]) => void;
+    mockAddOrderItem
+      .mockRejectedValueOnce(new ApiError(422, "SalesOrder.ListPriceChanged", "Price moved to 400."))
+      .mockRejectedValueOnce(new ApiError(422, "SalesOrder.ListPriceChanged", "Price moved to 999."))
+      .mockResolvedValueOnce({ orderId: "o1", itemId: "new" });
+    mockListProducts
+      .mockReturnValueOnce(new Promise<Product[]>((r) => { releaseFirstRefresh = r; }))
+      .mockResolvedValueOnce([{ ...PRODUCT_A, defaultPriceMinorUnits: 999 }, PRODUCT_B]);
+
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add line" })); });
+    expect(await screen.findByText(/Price moved to 400/)).toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add line" })); });
+    expect(await screen.findByText(/Price moved to 999/)).toBeInTheDocument();
+
+    await act(async () => {
+      releaseFirstRefresh([{ ...PRODUCT_A, defaultPriceMinorUnits: 400 }, PRODUCT_B]);
+    });
+
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add line" })); });
+    expect(mockAddOrderItem.mock.calls[2][1]).toMatchObject({ expectedListUnitPriceMinorUnits: 999 });
+  });
+});
