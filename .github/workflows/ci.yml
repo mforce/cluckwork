@@ -216,17 +216,19 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
 
-      - name: Isolate per-job .NET paths
+      - name: Configure .NET paths
         env:
           MATRIX_GROUP: ${{ matrix.group }}
         run: |
+          nuget_root="$RUNNER_TEMP"
           if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
             echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet" >> "$GITHUB_ENV"
+            nuget_root="$RUNNER_TOOL_CACHE"
           fi
           {
             echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-home"
             echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
-            echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-packages"
+            echo "NUGET_PACKAGES=$nuget_root/nuget-packages"
             echo "ASPIRE_HOME=$RUNNER_TEMP/aspire"
           } >> "$GITHUB_ENV"
           if [ "$MATRIX_GROUP" = "apphost" ]; then
@@ -237,7 +239,7 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-          cache: true
+          cache: ${{ runner.environment != 'self-hosted' }}
           cache-dependency-path: |
             **/*.csproj
             Directory.Packages.props
@@ -338,15 +340,17 @@ jobs:
           # push/PR, which actions/checkout treats as "use the default ref".
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
 
-      - name: Isolate per-job .NET paths
+      - name: Configure .NET paths
         run: |
+          nuget_root="$RUNNER_TEMP"
           if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
             echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet" >> "$GITHUB_ENV"
+            nuget_root="$RUNNER_TOOL_CACHE"
           fi
           {
             echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-home"
             echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
-            echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-packages"
+            echo "NUGET_PACKAGES=$nuget_root/nuget-packages"
             echo "ASPIRE_HOME=$RUNNER_TEMP/aspire"
             echo "AspireCliBundlePath=$RUNNER_TEMP/aspire/bundle"
           } >> "$GITHUB_ENV"
@@ -355,7 +359,7 @@ jobs:
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-          cache: true
+          cache: ${{ runner.environment != 'self-hosted' }}
           cache-dependency-path: |
             **/*.csproj
             Directory.Packages.props
@@ -448,14 +452,20 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
 
-      - name: Isolate per-job npm cache
-        run: echo "npm_config_cache=$RUNNER_TEMP/npm-cache" >> "$GITHUB_ENV"
+      - name: Configure npm cache path
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+            echo "npm_config_cache=$RUNNER_TOOL_CACHE/npm-cache" >> "$GITHUB_ENV"
+          else
+            echo "npm_config_cache=$RUNNER_TEMP/npm-cache" >> "$GITHUB_ENV"
+          fi
 
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: npm
+          cache: ${{ runner.environment != 'self-hosted' && 'npm' || '' }}
+          package-manager-cache: false
           # Resolved from the repo root — setup-node ignores defaults.run.working-directory.
           cache-dependency-path: web/package-lock.json
 
