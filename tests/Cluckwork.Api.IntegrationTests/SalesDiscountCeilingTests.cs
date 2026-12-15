@@ -459,10 +459,46 @@ public sealed class SalesDiscountCeilingTests(CluckworkWebApplicationFactory fac
         var sales = await SeedUserAsync(farm.AccountId, Roles.Sales);
         var orderId = await DraftAsync(farm, sales, unitPrice: 80); // 20% off
 
-        // The fence: an exclusive lock on the Account row, standing in for an
-        // in-flight settings write that has not committed yet. Built directly,
-        // not via factory.Services (#269), for hand-held control of the
-        // transaction across several steps.
+        await AssertRefusedAfterAccountChangeAsync(farm, sales, orderId, db =>
+            db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                UPDATE "Accounts" SET "MaxDiscountBasisPoints" = {TenPercent}, "Version" = "Version" + 1
+                WHERE "Id" = {farm.AccountId}
+                """));
+    }
+
+    [Fact]
+    public async Task ManagerDemotedToWorkerWhileConfirmWaits_IsBoundByTheCeilingBeforeAssignmentsOrStock()
+    {
+        var farm = await SeedFarmAsync();
+        await SetCeilingAsync(farm.AccountId, TenPercent);
+        var email = $"m-{Guid.NewGuid():N}@test.local";
+        await factory.SeedUserAsync(farm.AccountId, email, Roles.Manager);
+        var managerId = await factory.WithTenantScopeAsync(farm.AccountId, db =>
+            db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync());
+        var token = await factory.LoginForAccessTokenAsync(email);
+        using var client = factory.CreateAuthedClient(token);
+        var orderId = await DraftAsync(farm, client, unitPrice: 80);
+        var commands = new ConfirmCommands();
+        using var host = commands.Observe(factory);
+        using var manager = host.CreateClient(TestHarness.Cookieless(factory));
+        manager.DefaultRequestHeaders.Authorization = new("Bearer", token);
+
+        await AssertRefusedAfterAccountChangeAsync(farm, manager, orderId, async db =>
+        {
+            var removed = await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""DELETE FROM "AspNetUserRoles" WHERE "UserId" = {managerId} AND "AccountId" = {farm.AccountId}""");
+            Assert.Equal(1, removed);
+        });
+
+        commands.AssertSequence("account lock", "order lock", "active actor", "effective role");
+    }
+
+    private async Task AssertRefusedAfterAccountChangeAsync(
+        Fixture farm, HttpClient seller, Guid orderId, Func<AppDbContext, Task> change)
+    {
+        var versionBefore = await OrderVersionAsync(farm.AccountId, orderId);
+        // Use a separate connection so the test controls when the account lock is released.
         var tenant = new TenantContext();
         tenant.Resolve(farm.AccountId);
         await using var fenceDb = new AppDbContext(
@@ -471,23 +507,17 @@ public sealed class SalesDiscountCeilingTests(CluckworkWebApplicationFactory fac
         await using var fence = await fenceDb.Database.BeginTransactionAsync();
         await fenceDb.Database.ExecuteSqlInterpolatedAsync(
             $"""SELECT 1 FROM "Accounts" WHERE "Id" = {farm.AccountId} FOR UPDATE""");
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            UPDATE "Accounts" SET "MaxDiscountBasisPoints" = {TenPercent}, "Version" = "Version" + 1
-            WHERE "Id" = {farm.AccountId}
-            """);
         var holderPid = await fenceDb.BackendPidAsync();
 
-        var confirm = ConfirmAsync(sales, orderId);
+        var confirm = ConfirmAsync(seller, orderId);
 
         var blocked = await factory.WaitUntilDoneOrBlockedAsync(confirm, holderPid);
-        Assert.True(blocked, "ConfirmSaleHandler must park on the account row's shared lock, not read the stale ceiling");
+        Assert.True(blocked, "ConfirmSaleHandler must wait for the account lock");
 
+        await change(fenceDb);
         await fence.CommitAsync();
         var response = await confirm;
 
-        // Reads the COMMITTED ceiling, not the null it would have seen before
-        // parking. A stale read gives 200 and decrements stock.
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal(
             "SalesOrder.DiscountCeilingExceeded",
@@ -496,5 +526,6 @@ public sealed class SalesDiscountCeilingTests(CluckworkWebApplicationFactory fac
         var (status, available) = await SnapshotAsync(farm.AccountId, orderId);
         Assert.Equal("Draft", status);
         Assert.Equal(SeededStock, available);
+        Assert.Equal(versionBefore, await OrderVersionAsync(farm.AccountId, orderId));
     }
 }

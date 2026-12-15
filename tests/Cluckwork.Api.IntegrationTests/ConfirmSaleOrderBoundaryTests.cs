@@ -1,3 +1,4 @@
+using Cluckwork.Application.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.EggOperations.Contracts;
 using Cluckwork.Domain.Modules.EggOperations.Eggs;
 using Cluckwork.Domain.Modules.Farm.Accounts;
@@ -7,6 +8,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
@@ -59,8 +61,7 @@ public sealed class ConfirmSaleOrderBoundaryTests(CluckworkWebApplicationFactory
             return id;
         });
         var commands = new ConfirmCommands();
-        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
-            services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(commands))));
+        using var host = commands.Observe(factory);
         var worker = host.CreateClient(TestHarness.Cookieless(factory));
         worker.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer", await factory.LoginForAccessTokenAsync(workerEmail));
@@ -90,10 +91,9 @@ public sealed class ConfirmSaleOrderBoundaryTests(CluckworkWebApplicationFactory
         await transaction.CommitAsync();
         var response = await confirm;
 
-        Assert.Equal(disableWorker
+        commands.AssertSequence(disableWorker
             ? ["account lock", "order lock", "active actor"]
-            : new[] { "account lock", "order lock", "active actor", "effective role", "assignments", "stock lock" },
-            commands.Sequence.ToArray());
+            : ["account lock", "order lock", "active actor", "effective role", "assignments", "stock lock"]);
         Assert.Equal(disableWorker ? HttpStatusCode.Forbidden : HttpStatusCode.OK, response.StatusCode);
         var (quantityA, quantityB) = await factory.WithTenantScopeAsync(accountId, async db =>
         {
@@ -104,30 +104,70 @@ public sealed class ConfirmSaleOrderBoundaryTests(CluckworkWebApplicationFactory
         Assert.Equal(disableWorker ? 20 : 15, quantityB);
     }
 
-    private sealed class ConfirmCommands : DbCommandInterceptor
+    [Fact]
+    public async Task DirectConfirmationUsesTheSameContextAndTransactionAsTheAccountLock()
     {
-        public ConcurrentQueue<string> Sequence { get; } = new();
+        var email = $"w-{Guid.NewGuid():N}@test.local";
+        var accountId = await factory.SeedAccountWithUserAsync(email, asAdmin: false);
+        var grade = (await factory.SeedEggGradesAsync(accountId, Guid.NewGuid(), "Large"))["Large"];
+        await factory.SeedEggLotAsync(accountId, grade, 10);
+        var orderId = await factory.SeedSalesOrderAsync(accountId, grade, 10);
+        var commands = new ConfirmCommands();
+        using var host = commands.Observe(factory);
+        var workerId = await factory.WithTenantScopeAsync(accountId, db =>
+            db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync());
+        using var scope = host.Services.CreateScope().ResolveTenantAndActor(accountId, workerId, email, roles: []);
+        var sales = scope.ServiceProvider.GetRequiredService<ISalesContract>();
 
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
-            CancellationToken cancellationToken = default)
+        var result = await sales.ConfirmSaleAsync(new ConfirmSaleCommand(orderId), accountId, workerId, CancellationToken.None);
+
+        Assert.True(result.IsSuccess);
+        commands.AssertSequence("account lock", "order lock", "active actor", "effective role", "assignments", "stock lock");
+    }
+}
+
+internal sealed class ConfirmCommands : DbCommandInterceptor
+{
+    private readonly ConcurrentQueue<(string Step, DbContext? Context, Guid? TransactionId)> commands = new();
+
+    public WebApplicationFactory<Program> Observe(CluckworkWebApplicationFactory factory) =>
+        factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(this))));
+
+    public void AssertSequence(params string[] expected)
+    {
+        var observed = commands.ToArray();
+        Assert.Equal(expected, observed.Select(c => c.Step));
+        var accountLock = observed[0];
+        Assert.NotNull(accountLock.Context);
+        Assert.NotNull(accountLock.TransactionId);
+        Assert.All(observed, command =>
         {
-            if (command.Transaction is null) return ValueTask.FromResult(result);
-            var sql = command.CommandText;
-            var step = sql switch
-            {
-                _ when sql.Contains("FOR SHARE", StringComparison.Ordinal) => "account lock",
-                _ when sql.Contains("\"SalesOrders\"", StringComparison.Ordinal)
-                    && sql.Contains("FOR UPDATE", StringComparison.Ordinal) => "order lock",
-                _ when sql.Contains("FROM \"AspNetUsers\"", StringComparison.Ordinal) => "active actor",
-                _ when sql.Contains("FROM \"AspNetUserRoles\"", StringComparison.Ordinal) => "effective role",
-                _ when sql.Contains("FROM \"UserRoleAssignments\"", StringComparison.Ordinal) => "assignments",
-                _ when sql.Contains("\"EggLots\"", StringComparison.Ordinal)
-                    && sql.Contains("FOR UPDATE", StringComparison.Ordinal) => "stock lock",
-                _ => null,
-            };
-            if (step is not null) Sequence.Enqueue(step);
-            return ValueTask.FromResult(result);
-        }
+            Assert.Same(accountLock.Context, command.Context);
+            Assert.Equal(accountLock.TransactionId, command.TransactionId);
+        });
+    }
+
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (command.Transaction is null) return ValueTask.FromResult(result);
+        var sql = command.CommandText;
+        var step = sql switch
+        {
+            _ when sql.Contains("FOR SHARE", StringComparison.Ordinal) => "account lock",
+            _ when sql.Contains("\"SalesOrders\"", StringComparison.Ordinal)
+                && sql.Contains("FOR UPDATE", StringComparison.Ordinal) => "order lock",
+            _ when sql.Contains("FROM \"AspNetUsers\"", StringComparison.Ordinal) => "active actor",
+            _ when sql.Contains("FROM \"AspNetUserRoles\"", StringComparison.Ordinal) => "effective role",
+            _ when sql.Contains("FROM \"UserRoleAssignments\"", StringComparison.Ordinal) => "assignments",
+            _ when sql.Contains("\"EggLots\"", StringComparison.Ordinal)
+                && sql.Contains("FOR UPDATE", StringComparison.Ordinal) => "stock lock",
+            _ => null,
+        };
+        if (step is not null)
+            commands.Enqueue((step, eventData.Context, eventData.Context?.Database.CurrentTransaction?.TransactionId));
+        return ValueTask.FromResult(result);
     }
 }

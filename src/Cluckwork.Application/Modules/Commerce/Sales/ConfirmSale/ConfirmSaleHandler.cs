@@ -1,4 +1,3 @@
-using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Commerce.Contracts;
 using Cluckwork.Application.Modules.EggOperations.Contracts;
 using Cluckwork.Application.Modules.Farm.Accounts;
@@ -16,7 +15,7 @@ public sealed class ConfirmSaleHandler(
     IEggStock eggStock,
     IEggGradeLookup eggGrades,
     ISalesOrderAllocationRepository allocations,
-    IAccessLookup access,
+    ISaleActorLookup actor,
     IAuditWriter audit,
     IUnitOfWork unitOfWork,
     IClock clock,
@@ -105,7 +104,7 @@ public sealed class ConfirmSaleHandler(
             // 5 — a FRESH read, not the JWT-issued caller's own claims: the
             // caller's role can have changed while queued behind the Account
             // lock above.
-            var role = await access.GetEffectiveRoleAsync(accountId, actingUserId, transactionCt);
+            var role = await actor.GetEffectiveRoleAsync(accountId, actingUserId, transactionCt);
             if (role is null || !SaleConfirmationPolicy.AllowedToConfirm(role.Value))
             {
                 failure = Result.Failure<ConfirmSaleResponse>(AppError.Forbidden());
@@ -142,7 +141,7 @@ public sealed class ConfirmSaleHandler(
             // row (FlockId null) is Unrestricted, matching FlockScopeGuard.
             IReadOnlySet<Guid>? assignedFlockIds = null;
             if (role == EffectiveAccountRole.Worker)
-                assignedFlockIds = await access.GetAssignedFlocksAsync(actingUserId, transactionCt);
+                assignedFlockIds = await actor.GetAssignedFlocksAsync(actingUserId, transactionCt);
 
             // 7 — ONE farm-wide FIFO lock statement for every grade on the
             // order, ordered (ProductionDate, Id). Never filtered by flock in
