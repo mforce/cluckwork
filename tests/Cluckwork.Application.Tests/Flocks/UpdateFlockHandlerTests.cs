@@ -82,6 +82,13 @@ public sealed class UpdateFlockHandlerTests
         }
     }
 
+    private readonly FakeFlockRepository _repo = new();
+    private readonly FakeUnitOfWork _uow = new();
+    private readonly FakeAuditWriter _audit = new();
+    private readonly UpdateFlockHandler _handler;
+
+    public UpdateFlockHandlerTests() => _handler = new UpdateFlockHandler(_repo, _uow, _audit);
+
     private static Flock MakeFlock() => Flock.Create(
         Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
         "Original Flock", "Leghorn", new DateOnly(2026, 1, 1), 100);
@@ -95,33 +102,24 @@ public sealed class UpdateFlockHandlerTests
     [Fact]
     public async Task UnknownFlock_ReturnsNotFound()
     {
-        var repo = new FakeFlockRepository();
-        var uow = new FakeUnitOfWork();
-        var audit = new FakeAuditWriter();
-        var handler = new UpdateFlockHandler(repo, uow, audit);
-
         var command = new UpdateFlockCommand(
             Guid.NewGuid(), 0, "Updated Flock", "Rhode Island Red", new DateOnly(2026, 2, 1), 101);
-        var result = await handler.HandleAsync(command, CancellationToken.None);
+        var result = await _handler.HandleAsync(command, CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal("Flock.NotFound", result.Error.Code);
-        Assert.Equal(0, repo.UpdateCallCount);
-        Assert.Equal(0, uow.SaveChangesCallCount);
-        Assert.Empty(audit.Calls);
+        Assert.Equal(0, _repo.UpdateCallCount);
+        Assert.Equal(0, _uow.SaveChangesCallCount);
+        Assert.Empty(_audit.Calls);
     }
 
     [Fact]
     public async Task VersionMismatch_ReturnsConflict_LeavesStateAndAuditUnchanged()
     {
-        var repo = new FakeFlockRepository();
-        var uow = new FakeUnitOfWork();
-        var audit = new FakeAuditWriter();
         var flock = MakeFlock();
-        repo.Seed(flock);
-        var handler = new UpdateFlockHandler(repo, uow, audit);
+        _repo.Seed(flock);
 
-        var result = await handler.HandleAsync(CommandFor(flock, version: flock.Version + 1), CancellationToken.None);
+        var result = await _handler.HandleAsync(CommandFor(flock, version: flock.Version + 1), CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal("Flock.VersionMismatch", result.Error.Code);
@@ -129,24 +127,20 @@ public sealed class UpdateFlockHandlerTests
         Assert.Equal("Leghorn", flock.Breed);
         Assert.Equal(100, flock.InitialCount);
         Assert.Equal(0, flock.Version);
-        Assert.Equal(0, repo.UpdateCallCount);
-        Assert.Equal(0, uow.SaveChangesCallCount);
-        Assert.Empty(audit.Calls);
+        Assert.Equal(0, _repo.UpdateCallCount);
+        Assert.Equal(0, _uow.SaveChangesCallCount);
+        Assert.Empty(_audit.Calls);
     }
 
     [Fact]
     public async Task LowerSubmittedVersion_ReturnsConflict_LeavesCommittedStateAndAuditUnchanged()
     {
-        var repo = new FakeFlockRepository();
-        var uow = new FakeUnitOfWork();
-        var audit = new FakeAuditWriter();
         var flock = MakeFlock();
         Assert.True(flock.Update("Committed Flock", "Rhode Island Red", new DateOnly(2026, 1, 15), 100).IsSuccess);
         Assert.Equal(1, flock.Version);
-        repo.Seed(flock);
-        var handler = new UpdateFlockHandler(repo, uow, audit);
+        _repo.Seed(flock);
 
-        var result = await handler.HandleAsync(CommandFor(flock, version: 0), CancellationToken.None);
+        var result = await _handler.HandleAsync(CommandFor(flock, version: 0), CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal("Flock.VersionMismatch", result.Error.Code);
@@ -155,44 +149,36 @@ public sealed class UpdateFlockHandlerTests
         Assert.Equal(new DateOnly(2026, 1, 15), flock.PlacementDate);
         Assert.Equal(100, flock.InitialCount);
         Assert.Equal(1, flock.Version);
-        Assert.Equal(0, repo.UpdateCallCount);
-        Assert.Equal(0, uow.SaveChangesCallCount);
-        Assert.Empty(audit.Calls);
+        Assert.Equal(0, _repo.UpdateCallCount);
+        Assert.Equal(0, _uow.SaveChangesCallCount);
+        Assert.Empty(_audit.Calls);
     }
 
     [Fact]
     public async Task NullVersion_ReturnsConflict_LeavesStateAndAuditUnchanged()
     {
-        var repo = new FakeFlockRepository();
-        var uow = new FakeUnitOfWork();
-        var audit = new FakeAuditWriter();
         var flock = MakeFlock();
-        repo.Seed(flock);
-        var handler = new UpdateFlockHandler(repo, uow, audit);
+        _repo.Seed(flock);
 
-        var result = await handler.HandleAsync(CommandFor(flock, version: null), CancellationToken.None);
+        var result = await _handler.HandleAsync(CommandFor(flock, version: null), CancellationToken.None);
 
         Assert.True(result.IsFailure);
         Assert.Equal("Flock.VersionMismatch", result.Error.Code);
         Assert.Equal("Original Flock", flock.Name);
         Assert.Equal("Leghorn", flock.Breed);
         Assert.Equal(0, flock.Version);
-        Assert.Equal(0, repo.UpdateCallCount);
-        Assert.Equal(0, uow.SaveChangesCallCount);
-        Assert.Empty(audit.Calls);
+        Assert.Equal(0, _repo.UpdateCallCount);
+        Assert.Equal(0, _uow.SaveChangesCallCount);
+        Assert.Empty(_audit.Calls);
     }
 
     [Fact]
     public async Task ValidUpdate_Saves_BumpsVersion_EmitsFlockUpdateAudit()
     {
-        var repo = new FakeFlockRepository();
-        var uow = new FakeUnitOfWork();
-        var audit = new FakeAuditWriter();
         var flock = MakeFlock();
-        repo.Seed(flock);
-        var handler = new UpdateFlockHandler(repo, uow, audit);
+        _repo.Seed(flock);
 
-        var result = await handler.HandleAsync(CommandFor(flock), CancellationToken.None);
+        var result = await _handler.HandleAsync(CommandFor(flock), CancellationToken.None);
 
         Assert.True(result.IsSuccess);
         Assert.Equal("Updated Flock", flock.Name);
@@ -200,9 +186,9 @@ public sealed class UpdateFlockHandlerTests
         Assert.Equal(new DateOnly(2026, 2, 1), flock.PlacementDate);
         Assert.Equal(101, flock.InitialCount);
         Assert.Equal(1, flock.Version);
-        Assert.Equal(1, repo.UpdateCallCount);
-        Assert.Equal(1, uow.SaveChangesCallCount);
-        var call = Assert.Single(audit.Calls);
+        Assert.Equal(1, _repo.UpdateCallCount);
+        Assert.Equal(1, _uow.SaveChangesCallCount);
+        var call = Assert.Single(_audit.Calls);
         Assert.Equal(AuditActions.FlockUpdate, call.Action);
         Assert.Equal("Flock", call.EntityType);
         Assert.Equal(flock.Id, call.EntityId);

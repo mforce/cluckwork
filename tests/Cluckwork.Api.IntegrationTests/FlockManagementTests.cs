@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
@@ -42,6 +43,17 @@ public sealed class FlockManagementTests(CluckworkWebApplicationFactory factory)
         return (await response.Content.ReadFromJsonAsync<IdDto>())!.Id;
     }
 
+    private static async Task<List<string?>> VersionCodesAsync(HttpResponseMessage response)
+    {
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return doc.RootElement.GetProperty("errorCodes").GetProperty("Version")
+            .EnumerateArray().Select(e => e.GetString()).ToList();
+    }
+
+    private Task<int> FlockUpdateAuditCountAsync(Guid accountId, Guid flockId) =>
+        factory.WithTenantScopeAsync(accountId, db => db.AuditEvents
+            .CountAsync(e => e.EntityType == "Flock" && e.EntityId == flockId && e.Action == "Flock.Update"));
+
     [Fact]
     public async Task Flock_UpdateDepleteArchive_FullLoop()
     {
@@ -63,6 +75,8 @@ public sealed class FlockManagementTests(CluckworkWebApplicationFactory factory)
         Assert.Equal(new DateOnly(2026, 2, 1), got.PlacementDate);
         Assert.Equal(180, got.InitialCount);
         Assert.Equal(1, got.Version);
+        var listedAfter = await client.GetFromJsonAsync<List<FlockDto>>("/api/v1/flocks");
+        Assert.Contains(listedAfter!, f => f.Id == id && f.Version == 1);
 
         var deplete = await client.PostWithKeyAsync(
             $"/api/v1/flocks/{id}/deplete", Guid.NewGuid().ToString());
@@ -313,10 +327,7 @@ public sealed class FlockManagementTests(CluckworkWebApplicationFactory factory)
             (await db.Flocks.FirstAsync(f => f.Id == id)).Version);
         Assert.Equal(1, version);
 
-        var updateAudits = await factory.WithTenantScopeAsync(accountId, db => db.AuditEvents
-            .Where(e => e.EntityType == "Flock" && e.EntityId == id && e.Action == "Flock.Update")
-            .ToListAsync());
-        Assert.Single(updateAudits);
+        Assert.Equal(1, await FlockUpdateAuditCountAsync(accountId, id));
     }
 
     [Fact]
@@ -328,22 +339,12 @@ public sealed class FlockManagementTests(CluckworkWebApplicationFactory factory)
         var missing = await PutWithKeyAsync(client, $"/api/v1/flocks/{id}",
             new { name = "Barn A", breed = "Leghorn", placementDate = "2026-01-01", initialCount = 100 });
         Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
-        using (var doc = System.Text.Json.JsonDocument.Parse(await missing.Content.ReadAsStringAsync()))
-        {
-            var codes = doc.RootElement.GetProperty("errorCodes").GetProperty("Version")
-                .EnumerateArray().Select(e => e.GetString()).ToList();
-            Assert.Equal(["Flock.Version.Required"], codes);
-        }
+        Assert.Equal(["Flock.Version.Required"], await VersionCodesAsync(missing));
 
         var negative = await PutWithKeyAsync(client, $"/api/v1/flocks/{id}",
             new { version = -1, name = "Barn A", breed = "Leghorn", placementDate = "2026-01-01", initialCount = 100 });
         Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
-        using (var doc = System.Text.Json.JsonDocument.Parse(await negative.Content.ReadAsStringAsync()))
-        {
-            var codes = doc.RootElement.GetProperty("errorCodes").GetProperty("Version")
-                .EnumerateArray().Select(e => e.GetString()).ToList();
-            Assert.Equal(["Flock.Version.NonNegative"], codes);
-        }
+        Assert.Equal(["Flock.Version.NonNegative"], await VersionCodesAsync(negative));
     }
 
     [Fact]
@@ -359,7 +360,7 @@ public sealed class FlockManagementTests(CluckworkWebApplicationFactory factory)
         var stale = await PutWithKeyAsync(client, $"/api/v1/flocks/{id}",
             new { version = 0, name = "Barn A", breed = "Leghorn", placementDate = "2026-01-01", initialCount = 101 });
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-        using (var doc = System.Text.Json.JsonDocument.Parse(await stale.Content.ReadAsStringAsync()))
+        using (var doc = JsonDocument.Parse(await stale.Content.ReadAsStringAsync()))
         {
             Assert.Equal("Flock.VersionMismatch", doc.RootElement.GetProperty("title").GetString());
             Assert.Equal(
@@ -372,10 +373,7 @@ public sealed class FlockManagementTests(CluckworkWebApplicationFactory factory)
         Assert.Equal(100, afterStale.InitialCount);
         Assert.Equal(1, afterStale.Version);
 
-        var auditsAfterStale = await factory.WithTenantScopeAsync(accountId, db => db.AuditEvents
-            .Where(e => e.EntityType == "Flock" && e.EntityId == id && e.Action == "Flock.Update")
-            .ToListAsync());
-        Assert.Single(auditsAfterStale);
+        Assert.Equal(1, await FlockUpdateAuditCountAsync(accountId, id));
 
         var fresh = await PutWithKeyAsync(client, $"/api/v1/flocks/{id}",
             new { version = afterStale.Version, name = "Barn A", breed = afterStale.Breed, placementDate = "2026-01-01", initialCount = 101 });
@@ -442,9 +440,6 @@ public sealed class FlockManagementTests(CluckworkWebApplicationFactory factory)
 
         var after = await client.GetFromJsonAsync<FlockDto>($"/api/v1/flocks/{id}");
         Assert.Equal(1, after!.Version);
-        var audits = await factory.WithTenantScopeAsync(accountId, db => db.AuditEvents
-            .Where(e => e.EntityType == "Flock" && e.EntityId == id && e.Action == "Flock.Update")
-            .ToListAsync());
-        Assert.Single(audits);
+        Assert.Equal(1, await FlockUpdateAuditCountAsync(accountId, id));
     }
 }

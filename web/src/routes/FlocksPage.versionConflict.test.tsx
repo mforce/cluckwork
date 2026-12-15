@@ -42,6 +42,16 @@ const SECOND_FLOCK: Flock = {
 const ADMIN = { sub: "u1", role: "Admin" };
 const dialog = () => screen.getByRole("dialog");
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -127,7 +137,7 @@ describe("FlocksPage edit version guard (#1577)", () => {
 
     // No automatic retry of the stale write.
     expect(mockUpdate).toHaveBeenCalledTimes(1);
-    expect(within(dialog()).getByText(i18n.t("flocks:conflictRebindMessage"))).toBeInTheDocument();
+    expect(within(dialog()).queryByRole("alert")?.textContent).toBe(i18n.t("flocks:conflictRebindMessage"));
     expect(within(dialog()).getByLabelText("Edit breed")).toHaveValue("Rhode Island Red");
     expect(within(dialog()).getByRole("spinbutton", { name: "Edit bird count" })).toHaveValue(100);
     // Dialog.focusKey pulls focus back to the first field after rebind.
@@ -184,8 +194,93 @@ describe("FlocksPage edit version guard (#1577)", () => {
 
     expect(mockUpdate).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(within(dialog()).getByText(i18n.t("flocks:conflictRebindFailedMessage"))).toBeInTheDocument();
+    expect(within(dialog()).queryByRole("alert")?.textContent).toBe(i18n.t("flocks:conflictRebindFailedMessage"));
     expect(within(dialog()).getByLabelText("Edit breed")).toHaveValue("My Draft");
+  });
+
+  it("moves focus back to the name field when a delayed 409 reload rebinds the dialog", async () => {
+    const winner: Flock = { ...FLOCK_V2, breed: "Rhode Island Red", version: 3 };
+    const reload = deferred<Flock[]>();
+    mockUpdate.mockRejectedValueOnce(new ApiError(409, "Flock.VersionMismatch", "stale"));
+    await renderReady();
+    mockListFlocks.mockReturnValueOnce(reload.promise);
+
+    fireEvent.click(within(screen.getByRole("row", { name: /Hen House 1/ })).getByRole("button", { name: "edit" }));
+    const nameInput = within(dialog()).getByLabelText("Edit name");
+    await waitFor(() => expect(nameInput).toHaveFocus());
+
+    const countInput = within(dialog()).getByRole("spinbutton", { name: "Edit bird count" });
+    countInput.focus();
+    expect(countInput).toHaveFocus();
+
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mockListFlocks).toHaveBeenCalledTimes(2));
+    expect(nameInput).not.toHaveFocus();
+
+    await act(async () => {
+      reload.resolve([winner, SECOND_FLOCK]);
+      await reload.promise;
+    });
+
+    await waitFor(() => expect(within(dialog()).getByLabelText("Edit name")).toHaveFocus());
+  });
+
+  it("stays closed with no stale error when dismissed before a delayed 409 reload resolves", async () => {
+    const winner: Flock = { ...FLOCK_V2, breed: "Rhode Island Red", version: 3 };
+    const reload = deferred<Flock[]>();
+    mockUpdate.mockRejectedValueOnce(new ApiError(409, "Flock.VersionMismatch", "stale"));
+    await renderReady();
+    mockListFlocks.mockReturnValueOnce(reload.promise);
+
+    fireEvent.click(within(screen.getByRole("row", { name: /Hen House 1/ })).getByRole("button", { name: "edit" }));
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mockListFlocks).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await act(async () => {
+      reload.resolve([winner, SECOND_FLOCK]);
+      await reload.promise;
+    });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(i18n.t("flocks:conflictRebindMessage"))).toBeNull();
+  });
+
+  it.each([
+    ["resolves", "resolve"],
+    ["rejects", "reject"],
+  ] as const)("keeps New flock open with no stale error when a dismissed edit's 409 reload %s", async (_label, outcome) => {
+    const winner: Flock = { ...FLOCK_V2, breed: "Rhode Island Red", version: 3 };
+    const reload = deferred<Flock[]>();
+    mockUpdate.mockRejectedValueOnce(new ApiError(409, "Flock.VersionMismatch", "stale"));
+    await renderReady();
+    mockListFlocks.mockReturnValueOnce(reload.promise);
+
+    fireEvent.click(within(screen.getByRole("row", { name: /Hen House 1/ })).getByRole("button", { name: "edit" }));
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mockListFlocks).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /New flock/i }));
+    expect(screen.getByRole("dialog", { name: i18n.t("flocks:newFlockDialogTitle") })).toBeInTheDocument();
+
+    await act(async () => {
+      if (outcome === "resolve") {
+        reload.resolve([winner, SECOND_FLOCK]);
+        await reload.promise;
+      } else {
+        reload.reject(new ApiError(500, "Server error", "offline"));
+        await reload.promise.catch(() => undefined);
+      }
+    });
+
+    expect(screen.queryByRole("heading", { name: i18n.t("flocks:editFlockDialogTitle") })).toBeNull();
+    expect(screen.getByRole("dialog", { name: i18n.t("flocks:newFlockDialogTitle") })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps non-version 409 as a plain error with form inputs and idempotency key intact", async () => {
@@ -212,21 +307,32 @@ describe("FlocksPage edit version guard (#1577)", () => {
     expect(mockUpdate.mock.calls[1][2]).toBe(mockUpdate.mock.calls[0][2]);
   });
 
-  it("preserves the exact body (including observed version) and idempotency key when the write commits but the refresh fails", async () => {
+  it("disables edit inputs while a follow-up refresh is pending and preserves exact body and key on unchanged retry", async () => {
+    const refresh = deferred<Flock[]>();
     await renderReady([FLOCK_V2, SECOND_FLOCK]);
     mockUpdate.mockResolvedValueOnce(undefined); // write commits
-    mockListFlocks.mockRejectedValueOnce(new ApiError(500, "Server error", "refresh boom")); // refresh fails
+    mockListFlocks.mockReturnValueOnce(refresh.promise);
 
     fireEvent.click(within(screen.getByRole("row", { name: /Hen House 1/ })).getByRole("button", { name: "edit" }));
     fireEvent.change(within(dialog()).getByLabelText("Edit breed"), { target: { value: "Committed Breed" } });
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(mockListFlocks).toHaveBeenCalledTimes(2));
+
+    expect(within(dialog()).getByLabelText("Edit name")).toBeDisabled();
+    expect(within(dialog()).getByLabelText("Edit breed")).toBeDisabled();
+    expect(within(dialog()).getByLabelText("Edit placement date")).toBeDisabled();
+    expect(within(dialog()).getByRole("spinbutton", { name: "Edit bird count" })).toBeDisabled();
+
     await act(async () => {
-      fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+      refresh.reject(new ApiError(500, "Server error", "refresh boom"));
+      await refresh.promise.catch(() => undefined);
     });
 
-    expect(within(dialog()).getByText(/refresh boom/)).toBeInTheDocument();
+    expect(within(dialog()).queryByRole("alert")?.textContent).toContain("refresh boom");
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(dialog()).getByLabelText("Edit breed")).toBeEnabled();
 
-    // Retry replays the identical body (same version: 2) and identical key.
+    // Unchanged retry replays the identical body (same version: 2) and identical key.
     mockUpdate.mockResolvedValueOnce(undefined);
     mockListFlocks.mockResolvedValueOnce([{ ...FLOCK_V2, breed: "Committed Breed", version: 3 }, SECOND_FLOCK]);
     await act(async () => {
@@ -238,5 +344,33 @@ describe("FlocksPage edit version guard (#1577)", () => {
     expect(mockUpdate.mock.calls[1][1]).toMatchObject({ version: 2, breed: "Committed Breed" });
     expect(mockUpdate.mock.calls[1][2]).toBe(mockUpdate.mock.calls[0][2]);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("rotates the idempotency key when the user changes a field after a failed refresh so 409 rebind recovers cleanly", async () => {
+    const committed: Flock = { ...FLOCK_V2, breed: "Committed Breed", version: 3 };
+    await renderReady([FLOCK_V2, SECOND_FLOCK]);
+    mockUpdate.mockResolvedValueOnce(undefined); // first save commits
+    mockListFlocks.mockRejectedValueOnce(new ApiError(500, "Server error", "refresh boom"));
+
+    fireEvent.click(within(screen.getByRole("row", { name: /Hen House 1/ })).getByRole("button", { name: "edit" }));
+    fireEvent.change(within(dialog()).getByLabelText("Edit breed"), { target: { value: "Committed Breed" } });
+    await act(async () => {
+      fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+    });
+    expect(within(dialog()).queryByRole("alert")?.textContent).toContain("refresh boom");
+
+    // Changing the draft mints a fresh key instead of reusing the committed request's key.
+    fireEvent.change(within(dialog()).getByLabelText("Edit breed"), { target: { value: "Amended Breed" } });
+    mockUpdate.mockRejectedValueOnce(new ApiError(409, "Flock.VersionMismatch", "stale"));
+    mockListFlocks.mockResolvedValueOnce([committed, SECOND_FLOCK]);
+    await act(async () => {
+      fireEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+    });
+
+    expect(mockUpdate).toHaveBeenCalledTimes(2);
+    expect(mockUpdate.mock.calls[1][1]).toMatchObject({ version: 2, breed: "Amended Breed" });
+    expect(mockUpdate.mock.calls[1][2]).not.toBe(mockUpdate.mock.calls[0][2]);
+    expect(within(dialog()).queryByRole("alert")?.textContent).toBe(i18n.t("flocks:conflictRebindMessage"));
+    expect(within(dialog()).getByLabelText("Edit breed")).toHaveValue("Committed Breed");
   });
 });

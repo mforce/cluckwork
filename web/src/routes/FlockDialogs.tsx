@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { DialogActions, Stack, TextField } from "@mui/material";
 import { createFlock, recordBirdMovement, updateFlock } from "../api/cluckwork";
 import type { BirdMovement, Flock } from "../api/cluckwork";
-import { ApiError } from "../api/client";
+import { isVersionConflict } from "../api/client";
 import { BusyButton } from "../components/BusyButton";
 import { Dialog } from "../components/Dialog";
 import { DialogError } from "../components/DialogError";
@@ -32,10 +32,6 @@ export const toEditForm = (f: Flock): FlockEditForm => ({
   initialCount: f.initialCount,
 });
 
-const VERSION_CONFLICT_TITLES = new Set(["Flock.VersionMismatch", "Concurrency conflict"]);
-const isVersionConflict = (err: unknown) =>
-  err instanceof ApiError && err.status === 409 && VERSION_CONFLICT_TITLES.has(err.title);
-
 // The three write dialogs of the flocks screen (F131/#703) and their submit
 // handlers. All dialog state, the flight guard and the write discipline stay
 // on FlocksPage — this renders from it, so the dialogs share the page's one
@@ -51,7 +47,6 @@ export function FlockDialogs({
   errors,
   run,
   commit,
-  keyFor,
   clearKey,
   refreshFlocks,
   ledger,
@@ -77,8 +72,7 @@ export function FlockDialogs({
   isPending: (scope: string) => boolean;
   errors: DialogErrors;
   run: <T>(scope: string, action: (current: () => boolean) => Promise<T>) => Promise<T | undefined>;
-  commit: (keyScope: string, action: (key: string) => Promise<unknown>) => Promise<void>;
-  keyFor: (scope: string) => string;
+  commit: (keyScope: string, action: (key: string) => Promise<unknown>, fingerprint?: string) => Promise<void>;
   clearKey: (scope: string) => void;
   refreshFlocks: () => Promise<Flock[]>;
   ledger: ReturnType<typeof usePagedList<BirdMovement>>;
@@ -101,6 +95,8 @@ export function FlockDialogs({
   // NumberField owns its own input, so labels point at it by id (#250).
   const fieldId = useId();
   const idFor = (name: string) => `${fieldId}-${name}`;
+  const patch = (fields: Partial<FlockEditForm>) =>
+    setEditForm((prev) => (prev ? { ...prev, ...fields } : prev));
 
   async function onCreate(e: FormEvent) {
     e.preventDefault();
@@ -122,36 +118,36 @@ export function FlockDialogs({
     e.preventDefault();
     const target = editForm;
     if (target === null) return;
-    const keyScope = `update:${target.id}`;
-    // The run scope is the dialog's; the idempotency key stays per flock.
+    const { id, ...body } = target;
+    const keyScope = `update:${id}`;
+    // Defer the rebind state update until `run` clears `busy`: with inputs
+    // disabled while `busy`, flipping `focusKey` inside `run` fires Dialog's
+    // focus effect before the inputs re-enable and parks focus on Cancel.
+    let rebound: FlockEditForm | null = null;
+    // The run scope is the dialog's; the idempotency key stays per flock and
+    // payload fingerprint so an unchanged retry replays after a failed refresh,
+    // while an edited draft mints a fresh key instead of hitting key mismatch.
     await run("edit", async (current) => {
       try {
-        await updateFlock(target.id, {
-          version: target.version,
-          name: target.name,
-          breed: target.breed,
-          placementDate: target.placementDate,
-          initialCount: target.initialCount,
-        }, keyFor(keyScope));
+        await commit(keyScope, (key) => updateFlock(id, body, key), JSON.stringify(body));
       } catch (err) {
-        if (!isVersionConflict(err)) throw err;
+        if (!isVersionConflict(err, "Flock.VersionMismatch")) throw err;
         clearKey(keyScope);
         let fresh: Flock | undefined;
         try {
-          fresh = (await refreshFlocks()).find((f) => f.id === target.id);
+          fresh = (await refreshFlocks()).find((f) => f.id === id);
         } catch {
           throw new Error(i18n.t("flocks:conflictRebindFailedMessage"));
         }
         if (!fresh) throw new Error(i18n.t("flocks:conflictRebindFailedMessage"));
         if (!current()) return;
-        setEditForm(toEditForm(fresh));
+        rebound = toEditForm(fresh);
         throw new Error(i18n.t("flocks:conflictRebindMessage"));
       }
-      await refreshFlocks();
-      clearKey(keyScope);
       if (!current()) return;
       setEditForm(null);
     });
+    if (rebound !== null) setEditForm(rebound);
   }
 
   async function onRecordMovement(e: FormEvent) {
@@ -241,26 +237,30 @@ export function FlockDialogs({
           <TextField
             label={t("editNameLabel")}
             value={editForm?.name ?? ""}
+            disabled={busy}
             slotProps={{ htmlInput: { maxLength: 100 } }}
-            onChange={(e) => setEditForm((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
+            onChange={(e) => patch({ name: e.target.value })}
           />
           <TextField
             label={t("editBreedLabel")}
             value={editForm?.breed ?? ""}
+            disabled={busy}
             slotProps={{ htmlInput: { maxLength: 100 } }}
-            onChange={(e) => setEditForm((prev) => (prev ? { ...prev, breed: e.target.value } : prev))}
+            onChange={(e) => patch({ breed: e.target.value })}
           />
           <TextField
             label={t("editPlacedLabel")}
             type="date"
             value={editForm?.placementDate ?? ""}
+            disabled={busy}
             slotProps={{ htmlInput: { max: today }, inputLabel: { shrink: true } }}
-            onChange={(e) => setEditForm((prev) => (prev ? { ...prev, placementDate: e.target.value } : prev))}
+            onChange={(e) => patch({ placementDate: e.target.value })}
           />
           <div className="numfield-field">
             <label htmlFor={idFor("edit-count")}>{t("editCountLabel")}</label>
             <NumberField id={idFor("edit-count")} label={t("editCountLabel").toLowerCase()}
               value={editForm?.initialCount ?? 0}
+              disabled={busy}
               onChange={(v) => setEditForm((prev) => (prev
                 ? { ...prev, initialCount: typeof v === "function" ? v(prev.initialCount) : v }
                 : prev))}

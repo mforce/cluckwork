@@ -96,13 +96,16 @@ export function FlocksPage() {
 
   // Stable idempotency keys per logical mutation, rotated only after the full
   // action (write + refresh) succeeds — same contract as the other screens.
-  const keys = useRef(new Map<string, string>());
-  const keyFor = (scope: string) => {
+  // When a caller passes a payload fingerprint (flock edits), editing the draft
+  // after a failed refresh rotates the key so the retry does not collide on the
+  // committed request's key with a different body.
+  const keys = useRef(new Map<string, { key: string; fingerprint?: string }>());
+  const keyFor = (scope: string, fingerprint?: string) => {
     const existing = keys.current.get(scope);
-    if (existing) return existing;
-    const fresh = newId();
+    if (existing && existing.fingerprint === fingerprint) return existing.key;
+    const fresh = { key: newId(), fingerprint };
     keys.current.set(scope, fresh);
-    return fresh;
+    return fresh.key;
   };
   const clearKey = (scope: string) => keys.current.delete(scope);
 
@@ -131,8 +134,12 @@ export function FlocksPage() {
     return latest;
   };
 
-  async function commit(keyScope: string, action: (key: string) => Promise<unknown>): Promise<void> {
-    await action(keyFor(keyScope));
+  async function commit(
+    keyScope: string,
+    action: (key: string) => Promise<unknown>,
+    fingerprint?: string,
+  ): Promise<void> {
+    await action(keyFor(keyScope, fingerprint));
     await refreshFlocks();
     clearKey(keyScope);
   }
@@ -279,7 +286,7 @@ export function FlocksPage() {
         recording={recording} setRecording={setRecording}
         busy={busy} isPending={isPending} errors={errors}
         run={run} commit={commit}
-        keyFor={keyFor} clearKey={clearKey} refreshFlocks={refreshFlocks}
+        clearKey={clearKey} refreshFlocks={refreshFlocks}
         ledger={ledger} ledgerFlockId={ledgerFlockId} today={today}
         name={name} setName={setName} breed={breed} setBreed={setBreed}
         placed={placed} setPlaced={setPlaced} count={count} setCount={setCount}

@@ -3107,7 +3107,7 @@ export const es = {
       + "historial permanece, se permite retroactivo) → <strong>Archivado</strong> (oculto del trabajo "
       + "diario). Agotar y archivar piden confirmación; ambos son reversibles con <strong>Reactivar</strong>.",
     flocksEditing:
-      "Al editar un lote (<strong>editar</strong> en la fila o en el inspector de registros) se comprueba si "
+      "Al editar un lote (<strong>editar</strong> en la fila o en el inspector del registro) se comprueba si "
       + "hubo cambios simultáneos. Si otra persona guardó antes, el guardado se rechaza y el formulario "
       + "recarga sus valores para que vuelva a aplicar sus cambios.",
     flocksPermissions:
