@@ -63,4 +63,45 @@ describe("CustomersPage balances read on demotion (#1593)", () => {
     expect(screen.getByText("KWD 0.700")).toBeInTheDocument();
     expect(screen.queryByText("KWD 0.500")).not.toBeInTheDocument();
   });
+
+  it("clears prior balances on demotion so stale amounts do not reappear while re-promotion loads (#1606)", async () => {
+    const balances = (outstandingMinorUnits: number): CustomerBalances => ({
+      items: [{ customerId: "c1", confirmedTotalMinorUnits: 1000, paidMinorUnits: 0, outstandingMinorUnits }],
+      currencyCode: "KWD", currencyMinorUnit: 3,
+    });
+    let resolveNext!: (b: CustomerBalances) => void;
+    vi.mocked(listCustomerBalances)
+      .mockResolvedValueOnce(balances(500))
+      .mockReturnValueOnce(new Promise((r) => { resolveNext = r; }));
+
+    const view = render(<MemoryRouter><CustomersPage /></MemoryRouter>);
+    await screen.findByText("KWD 0.500");
+
+    auth.isAdmin = false; view.rerender(<MemoryRouter><CustomersPage /></MemoryRouter>);
+    auth.isAdmin = true; view.rerender(<MemoryRouter><CustomersPage /></MemoryRouter>);
+
+    expect(screen.queryByText("KWD 0.500")).not.toBeInTheDocument();
+
+    await act(async () => { resolveNext(balances(900)); });
+    expect(await screen.findByText("KWD 0.900")).toBeInTheDocument();
+  });
+
+  it("does not retain prior balances if the post-re-promotion load fails (#1606)", async () => {
+    const balances: CustomerBalances = {
+      items: [{ customerId: "c1", confirmedTotalMinorUnits: 1000, paidMinorUnits: 0, outstandingMinorUnits: 500 }],
+      currencyCode: "KWD", currencyMinorUnit: 3,
+    };
+    vi.mocked(listCustomerBalances)
+      .mockResolvedValueOnce(balances)
+      .mockRejectedValueOnce(new Error("offline"));
+
+    const view = render(<MemoryRouter><CustomersPage /></MemoryRouter>);
+    await screen.findByText("KWD 0.500");
+
+    auth.isAdmin = false; view.rerender(<MemoryRouter><CustomersPage /></MemoryRouter>);
+    auth.isAdmin = true; view.rerender(<MemoryRouter><CustomersPage /></MemoryRouter>);
+
+    expect(await screen.findByText(en.customers.loadBalancesErrorMessage)).toBeInTheDocument();
+    expect(screen.queryByText("KWD 0.500")).not.toBeInTheDocument();
+  });
 });

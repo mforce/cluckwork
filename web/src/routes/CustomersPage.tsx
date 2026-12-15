@@ -116,6 +116,7 @@ export function CustomersPage() {
   };
   const clearEditKey = (id: string) => editKeys.current.delete(id);
   useLatestLoad([isAdmin], (signal) => {
+    setBalances(null);
     if (!isAdmin) return Promise.resolve();
     // The balances read sets no `busy` and the New customer trigger is not
     // gated on it, so this can reject with the form already open. Its failure
