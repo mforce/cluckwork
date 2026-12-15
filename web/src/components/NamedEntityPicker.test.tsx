@@ -1640,6 +1640,80 @@ describe("T035: exact-ID transitions and admission (FR-019/FR-033)", () => {
     await waitFor(() => { expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("committed"); });
     expect(onSnapshot.mock.calls.at(-1)?.[0]?.committed).toBe(recovered);
   });
+
+  it("keeps the resolved entity committed when requestedId clears after mirroring to controlledCommitted (#1605)", async () => {
+    vi.mocked(getFlock).mockReset();
+    const resolved = F("f-handoff", "Archived House", "Archived");
+    mockGetFlock.mockResolvedValueOnce(resolved);
+    mockListFlocks.mockReset();
+    mockListFlocks.mockResolvedValue([FLOCKS[0]]);
+    const onSnapshot = vi.fn();
+
+    function Harness() {
+      const [controlled, setControlled] = useState<Flock | null>(null);
+      const [reqId, setReqId] = useState<string | null>("f-handoff");
+      return (
+        <FlockPicker label="Pick" eligibility="all" required open
+          controlledCommitted={controlled}
+          controlledGeneration={1}
+          requestedId={reqId}
+          onSnapshot={(snap) => {
+            onSnapshot(snap);
+            if (snap.committed && reqId && snap.committed.id === reqId) {
+              setControlled(snap.committed);
+              setReqId(null);
+            }
+          }} />
+      );
+    }
+
+    render(<Harness />);
+    await waitFor(() => expect(mockGetFlock).toHaveBeenCalledWith("f-handoff"));
+    await act(async () => {});
+    await act(async () => {});
+
+    const last = onSnapshot.mock.calls.at(-1)?.[0];
+    expect(last?.selectionPhase).toBe("committed");
+    expect(last?.committed).toBe(resolved);
+    expect(last?.canSubmit).toBe(true);
+    expect(screen.getByRole("combobox")).toHaveValue("Archived House");
+  });
+
+  it("keeps a same-commit controlledCommitted transition when clearing a pending requestedId and invalidates the late exact read (#1605)", async () => {
+    vi.mocked(getFlock).mockReset();
+    let resolveExact!: (flock: Flock) => void;
+    mockGetFlock.mockReturnValueOnce(new Promise((r) => { resolveExact = r; }));
+    mockListFlocks.mockReset();
+    mockListFlocks.mockResolvedValue([FLOCKS[0]]);
+    const onSnapshot = vi.fn();
+    const fallback = F("a0", "Flock 01");
+    const view = (props: { controlled: Flock | null; gen: number; reqId: string | null }) => (
+      <FlockPicker label="Pick" eligibility="all" required open={false}
+        controlledCommitted={props.controlled}
+        controlledGeneration={props.gen}
+        requestedId={props.reqId}
+        onSnapshot={onSnapshot}
+        trigger={<button type="button">trigger</button>} />
+    );
+
+    const r = render(view({ controlled: null, gen: 1, reqId: "f-late" }));
+    await waitFor(() => expect(mockGetFlock).toHaveBeenCalledWith("f-late"));
+
+    r.rerender(view({ controlled: fallback, gen: 2, reqId: null }));
+    await act(async () => {});
+    await act(async () => {});
+
+    let last = onSnapshot.mock.calls.at(-1)?.[0];
+    expect(last?.selectionPhase).toBe("committed");
+    expect(last?.committed).toBe(fallback);
+    expect(last?.canSubmit).toBe(true);
+
+    await act(async () => { resolveExact(F("f-late", "Late House", "Archived")); });
+    last = onSnapshot.mock.calls.at(-1)?.[0];
+    expect(last?.selectionPhase).toBe("committed");
+    expect(last?.committed).toBe(fallback);
+    expect(last?.canSubmit).toBe(true);
+  });
 });
 
 // #916 — `pinnedChoice` lets a caller pin fixed content (Dashboard's "All

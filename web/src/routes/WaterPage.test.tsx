@@ -792,6 +792,63 @@ describe("WaterPage lifecycle (#512 T031/T037)", () => {
     expect(mockUpdateWaterUsage).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole("button", { name: i18n.t("water:saveCorrectionButton") })).toBeEnabled());
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => {});
+    const recoveredSave = screen.getByRole("button", { name: i18n.t("water:saveCorrectionButton") });
+    expect(recoveredSave).toBeEnabled();
+    mockUpdateWaterUsage.mockResolvedValueOnce(undefined);
+    await act(async () => { fireEvent.click(recoveredSave); });
+    expect(mockUpdateWaterUsage).toHaveBeenCalledWith(
+      ARCHIVED_ROW.id,
+      expect.objectContaining({ version: ARCHIVED_ROW.version, quantity: ARCHIVED_ROW.quantity }),
+      expect.any(String),
+    );
+  });
+
+  it("keeps an off-list row-owned flock committed and submittable after initial exact GET resolution (#1605)", async () => {
+    mockListWaterUsage.mockResolvedValue([ARCHIVED_ROW]);
+    mockListFlocks.mockResolvedValue([FLOCK_A]);
+    const getFlockMock = vi.mocked(getFlock);
+    getFlockMock.mockResolvedValueOnce(ARCHIVED);
+    mockUpdateWaterUsage.mockResolvedValueOnce(undefined);
+
+    renderWithProviders(<WaterPage />, { token: ADMIN });
+    await waitFor(() => expect(captureFlockTrigger()).toHaveValue(FLOCK_A.name));
+    fireEvent.click(await screen.findByRole("button", { name: i18n.t("water:correctButton") }));
+
+    await waitFor(() => expect(getFlockMock).toHaveBeenCalledWith("fx"));
+    await act(async () => {});
+    await act(async () => {});
+
+    expect(captureFlockTrigger()).toHaveValue(ARCHIVED.name);
+    const save = screen.getByRole("button", { name: i18n.t("water:saveCorrectionButton") });
+    expect(save).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText(/Quantity/), { target: { value: "42" } });
+    await act(async () => { fireEvent.click(save); });
+
+    expect(mockUpdateWaterUsage).toHaveBeenCalledWith(
+      ARCHIVED_ROW.id,
+      expect.objectContaining({ version: ARCHIVED_ROW.version, quantity: 42 }),
+      expect.any(String),
+    );
+  });
+
+  it("keeps Record water enabled after cancelling an off-list edit (#1605)", async () => {
+    mockListWaterUsage.mockResolvedValue([ARCHIVED_ROW]);
+    mockListFlocks.mockResolvedValue([FLOCK_A]);
+    vi.mocked(getFlock).mockReturnValueOnce(new Promise<Flock>(() => {}));
+
+    renderWithProviders(<WaterPage />, { token: ADMIN });
+    await waitFor(() => expect(captureFlockTrigger()).toHaveValue(FLOCK_A.name));
+    fireEvent.click(await screen.findByRole("button", { name: i18n.t("water:correctButton") }));
+    await waitFor(() => expect(vi.mocked(getFlock)).toHaveBeenCalledWith("fx"));
+
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("water:cancelEditButton") }));
+    await act(async () => {});
+    await act(async () => {});
+
+    expect(captureFlockTrigger()).toHaveValue(FLOCK_A.name);
+    expect(screen.getByRole("button", { name: i18n.t("water:recordWaterButton") })).toBeEnabled();
   });
 });
 

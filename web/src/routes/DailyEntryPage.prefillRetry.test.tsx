@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, within, fireEvent, waitFor, act } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { DailyEntryPage } from "./DailyEntryPage";
 import {
-  listFlocks, listEggGrades, listEggUnitConversions, listDailyEntries,
+  listFlocks, listEggGrades, listEggUnitConversions, listDailyEntries, createFlock,
   listFeedUsage, listWaterUsage, recordDailyEntry, getFlock,
 } from "../api/cluckwork";
 import type { Flock, EggGrade, DailyEntry } from "../api/cluckwork";
@@ -40,6 +40,7 @@ const mockListDailyEntries = vi.mocked(listDailyEntries);
 const mockListFeedUsage = vi.mocked(listFeedUsage);
 const mockListWaterUsage = vi.mocked(listWaterUsage);
 const mockRecordDailyEntry = vi.mocked(recordDailyEntry);
+const mockCreateFlock = vi.mocked(createFlock);
 
 const FLOCK: Flock = {
   ...NO_RECORD_HISTORY,
@@ -157,6 +158,37 @@ describe("DailyEntryPage prefill retry after switching days (#1605)", () => {
         mortalityCount: 0,
         grades: undefined,
       }),
+      expect.any(String),
+    );
+  });
+
+  it("keeps Save draft enabled and submittable after creating a new flock via exact GET hydration", async () => {
+    const CREATED: Flock = { ...FLOCK, id: "f2", name: "Rhode Reds", breed: "Rhode Island Red" };
+    mockCreateFlock.mockResolvedValueOnce({ id: "f2" });
+    vi.mocked(getFlock).mockImplementation(async (id: string) => (id === "f2" ? CREATED : FLOCK));
+
+    render(<MemoryRouter><DailyEntryPage /></MemoryRouter>);
+    await screen.findByLabelText("Grade A");
+    await waitFor(() => expect(saveDraftBtn()).toBeEnabled());
+
+    fireEvent.click(screen.getByRole("button", { name: "+ new flock" }));
+    const dlg = screen.getByRole("dialog");
+    fireEvent.change(within(dlg).getByLabelText("Name"), { target: { value: "Rhode Reds" } });
+    fireEvent.change(within(dlg).getByLabelText("Breed"), { target: { value: "Rhode Island Red" } });
+    await act(async () => {
+      fireEvent.click(within(dlg).getByRole("button", { name: "Create flock" }));
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Flock" })).toHaveValue("Rhode Reds (Rhode Island Red)"),
+    );
+    await act(async () => {});
+
+    expect(saveDraftBtn()).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Total eggs"), { target: { value: "12" } });
+    await act(async () => { fireEvent.click(saveDraftBtn()); });
+    expect(mockRecordDailyEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ flockId: "f2", totalEggs: 12 }),
       expect.any(String),
     );
   });
