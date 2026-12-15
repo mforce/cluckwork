@@ -3300,6 +3300,21 @@ describe("SalesPage in-dialog errors (#474)", () => {
     expect(screen.queryByRole("button", { name: "void" })).not.toBeInTheDocument();
   });
 
+  it("does not report the previous order's payments failure under the next order", async () => {
+    let rejectFirst!: (e: unknown) => void;
+    mockListOrderPayments.mockReturnValueOnce(new Promise((_, rej) => { rejectFirst = rej; }) as never);
+    await openOrder(CONFIRMED_9, /Grade A Dozen/);
+
+    mockGetOrder.mockResolvedValue({ ...CONFIRMED_9, id: "o10", referenceNumber: "SO-10" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "open" }));
+    });
+    await screen.findByRole("heading", { name: /SO-10/ });
+
+    await act(async () => { rejectFirst(new Error("boom")); });
+    expect(screen.queryByText("Could not load this order's payments.")).not.toBeInTheDocument();
+  });
+
   it("opens the next order's payment form without the last order's failure", async () => {
     // #479 — until now the trigger cleared the slot on the way in, so this was
     // covered by accident. The clear moved onto the dismissal, and the screen

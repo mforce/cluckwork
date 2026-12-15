@@ -1390,6 +1390,27 @@ describe("T035: exact-ID transitions and admission (FR-019/FR-033)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("an exact read that resolves after requestedId was cleared does not commit its entity", async () => {
+    let resolveExact!: (flock: Flock) => void;
+    mockGetFlock.mockReturnValue(new Promise((resolve) => { resolveExact = resolve; }));
+    const onSnapshot = vi.fn();
+    const view = (requestedId: string | null) => (
+      <FlockPicker label="Pick" eligibility="all" open={false}
+        requestedId={requestedId} controlledGeneration={1} onSnapshot={onSnapshot}
+        trigger={<button type="button">trigger</button>} />
+    );
+    const r = render(view("f-stale"));
+    await waitFor(() => expect(mockGetFlock).toHaveBeenCalledWith("f-stale"));
+
+    r.rerender(view(null));
+    await waitFor(() => expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("blank"));
+
+    await act(async () => { resolveExact(F("f-stale", "Late Row Flock", "Archived")); });
+    const last = onSnapshot.mock.calls.at(-1)?.[0];
+    expect(last.selectionPhase).toBe("blank");
+    expect(last.committed).toBeNull();
+  });
+
   it("Escape while requestedId resolution is pending closes the picker without stranding the exact read", async () => {
     let resolveExact!: (flock: Flock) => void;
     mockGetFlock.mockReturnValue(new Promise((resolve) => { resolveExact = resolve; }));
