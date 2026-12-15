@@ -128,7 +128,7 @@ public sealed class ConfirmSaleOrderBoundaryTests(CluckworkWebApplicationFactory
 
 internal sealed class ConfirmCommands : DbCommandInterceptor
 {
-    private readonly ConcurrentQueue<(string Step, DbContext? Context, DbTransaction Transaction)> commands = new();
+    private readonly ConcurrentQueue<(string Step, DbContext? Context, Guid? TransactionId)> commands = new();
 
     public WebApplicationFactory<Program> Observe(CluckworkWebApplicationFactory factory) =>
         factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
@@ -140,10 +140,11 @@ internal sealed class ConfirmCommands : DbCommandInterceptor
         Assert.Equal(expected, observed.Select(c => c.Step));
         var accountLock = observed[0];
         Assert.NotNull(accountLock.Context);
+        Assert.NotNull(accountLock.TransactionId);
         Assert.All(observed, command =>
         {
             Assert.Same(accountLock.Context, command.Context);
-            Assert.Same(accountLock.Transaction, command.Transaction);
+            Assert.Equal(accountLock.TransactionId, command.TransactionId);
         });
     }
 
@@ -165,7 +166,8 @@ internal sealed class ConfirmCommands : DbCommandInterceptor
                 && sql.Contains("FOR UPDATE", StringComparison.Ordinal) => "stock lock",
             _ => null,
         };
-        if (step is not null) commands.Enqueue((step, eventData.Context, command.Transaction));
+        if (step is not null)
+            commands.Enqueue((step, eventData.Context, eventData.Context?.Database.CurrentTransaction?.TransactionId));
         return ValueTask.FromResult(result);
     }
 }
