@@ -8,6 +8,6 @@ public interface ISaleActorLookup
     // Null means the actor is not an active member of this account.
     Task<EffectiveAccountRole?> GetEffectiveRoleAsync(Guid accountId, Guid actingUserId, CancellationToken ct);
 
-    // Only for a verified Worker who passed the ceiling check. Null means unrestricted.
+    // Only for a verified Worker. Null means unrestricted.
     Task<IReadOnlySet<Guid>?> GetAssignedFlocksAsync(Guid actingUserId, CancellationToken ct);
 }
