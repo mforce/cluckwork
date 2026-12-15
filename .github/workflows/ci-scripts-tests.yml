@@ -33,8 +33,9 @@ name: CI scripts and guards
 # `release-please.yml`'s `promote` permissions, step structure, cosign
 # verification gate, public keys and cross-workflow cosign pin,
 # `publish-sign.test.mjs` pins `ci.yml`'s `publish` cosign signing step,
-# environment and permissions, and `git_guard_test.py` loads the Hermes plugin
-# directly.
+# environment and permissions, `release-runner-isolation.test.mjs` pins
+# `ci.yml`'s release-image, fork and Dependabot runner isolation, and
+# `git_guard_test.py` loads the Hermes plugin directly.
 
 on:
   pull_request:
@@ -97,6 +98,8 @@ jobs:
         run: node --test .github/scripts/promote-verify.test.mjs
       - name: Run the publish cosign signing self-tests
         run: node --test .github/scripts/publish-sign.test.mjs
+      - name: Run the release runner isolation self-tests
+        run: node --test .github/scripts/release-runner-isolation.test.mjs
       - name: Run the Aspire bundle fingerprint self-tests
         run: node --test .github/scripts/aspire-bundle-fingerprint.test.mjs
       - name: Run the agent git-guard table test
