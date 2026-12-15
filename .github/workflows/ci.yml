@@ -185,17 +185,12 @@ jobs:
   # Infrastructure. Measured cold: Domain 5s, Application 10s, AppHost 5.5s.
   tests:
     name: Tests (${{ matrix.group }})
-    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && github.repository != '' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != '' && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != '' && github.event.pull_request.user.login != 'dependabot[bot]' && github.head_ref != '' && !startsWith(github.head_ref, 'dependabot/'))))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
     timeout-minutes: ${{ matrix.timeout }}
     env:
-      NUGET_PACKAGES: ${{ runner.temp }}/nuget-packages
-      ASPIRE_HOME: ${{ runner.temp }}/aspire
-      AspireCliBundlePath: ${{ matrix.group == 'apphost' && format('{0}/aspire/bundle', runner.temp) || '' }}
-      DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: "1"
+      DOTNET_CLI_USE_MSBUILD_SERVER: "0"
       MSBUILDDISABLENODEREUSE: "1"
       UseSharedCompilation: "false"
-      DOTNET_NOLOGO: "1"
-      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
     strategy:
       fail-fast: true
       matrix:
@@ -220,6 +215,22 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
+
+      - name: Isolate per-job .NET paths
+        env:
+          MATRIX_GROUP: ${{ matrix.group }}
+        run: |
+          runner_slug="$(printf '%s' "${RUNNER_NAME:-runner}" | tr -c 'A-Za-z0-9._-' '_')"
+          {
+            echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet/$runner_slug"
+            echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-home"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-packages"
+            echo "ASPIRE_HOME=$RUNNER_TEMP/aspire"
+          } >> "$GITHUB_ENV"
+          if [ "$MATRIX_GROUP" = "apphost" ]; then
+            echo "AspireCliBundlePath=$RUNNER_TEMP/aspire/bundle" >> "$GITHUB_ENV"
+          fi
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
@@ -246,16 +257,14 @@ jobs:
         id: aspire
         run: |
           version=$(grep -oP '"Aspire\.Hosting\.AppHost" Version="\K[^"]+' Directory.Packages.props)
-          temp_hash=$(printf '%s' "$RUNNER_TEMP" | sha256sum | cut -c1-12)
           echo "version=$version" >>"$GITHUB_OUTPUT"
-          echo "temp_hash=$temp_hash" >>"$GITHUB_OUTPUT"
 
       - name: Cache Aspire CLI bundle
         if: matrix.group == 'apphost'
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/aspire
-          key: aspire-bundle-${{ runner.os }}-${{ steps.aspire.outputs.temp_hash }}-${{ steps.aspire.outputs.version }}
+          key: aspire-bundle-${{ runner.os }}-${{ steps.aspire.outputs.version }}
 
       # Sets up the bundle here, not inside the build, so the fingerprint check
       # below runs before anything uses it.
@@ -313,17 +322,12 @@ jobs:
   # load-bearing on a markdown-only change.
   build-and-test:
     name: Build, audit and schema docs
-    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && github.repository != '' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != '' && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != '' && github.event.pull_request.user.login != 'dependabot[bot]' && github.head_ref != '' && !startsWith(github.head_ref, 'dependabot/'))))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
     timeout-minutes: 20
     env:
-      NUGET_PACKAGES: ${{ runner.temp }}/nuget-packages
-      ASPIRE_HOME: ${{ runner.temp }}/aspire
-      AspireCliBundlePath: ${{ runner.temp }}/aspire/bundle
-      DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: "1"
+      DOTNET_CLI_USE_MSBUILD_SERVER: "0"
       MSBUILDDISABLENODEREUSE: "1"
       UseSharedCompilation: "false"
-      DOTNET_NOLOGO: "1"
-      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
 
     steps:
       - name: Check out repository
@@ -332,6 +336,18 @@ jobs:
           # On a repair dispatch, gate the commit that was asked for. Empty on
           # push/PR, which actions/checkout treats as "use the default ref".
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
+
+      - name: Isolate per-job .NET paths
+        run: |
+          runner_slug="$(printf '%s' "${RUNNER_NAME:-runner}" | tr -c 'A-Za-z0-9._-' '_')"
+          {
+            echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet/$runner_slug"
+            echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-home"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "NUGET_PACKAGES=$RUNNER_TEMP/nuget-packages"
+            echo "ASPIRE_HOME=$RUNNER_TEMP/aspire"
+            echo "AspireCliBundlePath=$RUNNER_TEMP/aspire/bundle"
+          } >> "$GITHUB_ENV"
 
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
@@ -373,15 +389,13 @@ jobs:
         id: aspire
         run: |
           version=$(grep -oP '"Aspire\.Hosting\.AppHost" Version="\K[^"]+' Directory.Packages.props)
-          temp_hash=$(printf '%s' "$RUNNER_TEMP" | sha256sum | cut -c1-12)
           echo "version=$version" >>"$GITHUB_OUTPUT"
-          echo "temp_hash=$temp_hash" >>"$GITHUB_OUTPUT"
 
       - name: Cache Aspire CLI bundle
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/aspire
-          key: aspire-bundle-${{ runner.os }}-${{ steps.aspire.outputs.temp_hash }}-${{ steps.aspire.outputs.version }}
+          key: aspire-bundle-${{ runner.os }}-${{ steps.aspire.outputs.version }}
 
       # Sets up the bundle here, not inside the build, so the fingerprint check
       # below runs before anything uses it.
@@ -406,7 +420,7 @@ jobs:
 
   web:
     name: Web typecheck, test, and build
-    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') || (github.event_name == 'pull_request' && github.repository != '' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != '' && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != '' && github.event.pull_request.user.login != 'dependabot[bot]' && github.head_ref != '' && !startsWith(github.head_ref, 'dependabot/'))))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
+    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
     needs: [changes]
     # #782 — skipped only when the pull request changed nothing but documentation.
     # `!= 'true'` and not `== 'false'` is load-bearing: if `changes` fails, its
@@ -422,8 +436,6 @@ jobs:
     # happened on 2026-09-04 (job cancelled at 10m16s with npm audit still
     # hanging, PRs #685 and #687, neither of which touched web/).
     timeout-minutes: 20
-    env:
-      npm_config_cache: ${{ runner.temp }}/npm-cache
     defaults:
       run:
         working-directory: web
@@ -433,6 +445,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
+
+      - name: Isolate per-job npm cache
+        run: echo "npm_config_cache=$RUNNER_TEMP/npm-cache" >> "$GITHUB_ENV"
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -684,7 +699,7 @@ jobs:
   # reports on the published image after the fact.
   image:
     name: Image build + smoke test (${{ matrix.arch }})
-    runs-on: ${{ matrix.arch == 'amd64' && vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.repository != '' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != '' && github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != '' && github.event.pull_request.user.login != 'dependabot[bot]' && github.head_ref != '' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-image"]') || matrix.runner }}
+    runs-on: ${{ matrix.arch == 'amd64' && vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-image"]') || matrix.runner }}
     timeout-minutes: 20
     needs: [changes]
     # #782 — skipped when the pull request changed nothing but documentation
@@ -913,7 +928,7 @@ jobs:
       - name: Tear down smoke-test containers
         if: always()
         run: |
-          docker rm -f ci-app ci-db >/dev/null 2>&1 || true
+          docker rm -fv ci-app ci-db >/dev/null 2>&1 || true
           docker network rm cluckwork-ci >/dev/null 2>&1 || true
           docker buildx rm -f ci-builder >/dev/null 2>&1 || true
           rm -rf /tmp/.buildx-cache-new

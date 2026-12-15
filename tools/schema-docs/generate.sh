@@ -33,7 +33,7 @@ NET="schema-docs-net-$$"
 PG="schema-docs-pg-$$"
 TMP_OUT=""
 cleanup() {
-  docker rm -f "$PG" >/dev/null 2>&1 || true
+  docker rm -fv "$PG" >/dev/null 2>&1 || true
   docker network rm "$NET" >/dev/null 2>&1 || true
   if [ -n "$TMP_OUT" ]; then rm -rf "$TMP_OUT"; fi
 }
