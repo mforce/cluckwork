@@ -3,7 +3,7 @@
 // with the requestedId effect) and the unavailable-identity retry. The shared
 // refs (state, the committed text, the generation token, the exact-read ref)
 // are created once in the component and passed in, so every callback lists
-// them explicitly. The controlled-sync, requestedId and outside-click effects
+// them explicitly. The unified selection-sync and outside-click effects
 // live in NamedEntityPicker.tsx, which owns those refs.
 
 import { useCallback, useRef } from "react";

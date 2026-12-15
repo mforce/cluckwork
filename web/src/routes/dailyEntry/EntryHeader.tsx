@@ -31,10 +31,9 @@ export function EntryHeader({
   // The prefill found a draft for this flock+date: the form is EDITING it,
   // not starting fresh, and nothing said so before (#134).
   //
-  // Gated on a SETTLED prefill. existingStatus still holds the previous
-  // flock+date's value while a new one is in flight, and is never cleared if
-  // that fetch fails — so without this the badge claims "editing draft" for a
-  // day it knows nothing about, and keeps claiming it (codex review).
+  // Gated on a SETTLED prefill: target switches clear existingStatus in the
+  // prefill effect, so this also covers the render before that effect runs
+  // and keeps the badge off while any prefill is pending or failed.
   const editingDraft = existingStatus === "Draft" && !prefillPending && !prefillFailed;
 
   // #830 — farm-local, formatted once; null when the prefetched record has

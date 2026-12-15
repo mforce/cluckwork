@@ -206,6 +206,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
   useLayoutEffect(() => {
     controlledCommittedRef.current = controlledCommitted;
   }, [controlledCommitted]);
+  // Starts at -1 so a caller's first controlledGeneration (0 or 1) always syncs.
   const lastControlledGenRef = useRef(-1);
   const previousRequestedIdRef = useRef(requestedId ?? null);
   useEffect(() => {
@@ -218,7 +219,9 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
       selectionGenRef.current += 1;
       setCommittedText(entity?.name ?? null);
       setState((prev) => {
+        // Same entity: keep the loaded discovery window instead of forcing a re-search.
         const sameEntity = prev.selection.entity?.id === entity?.id;
+        // Cancelling a pending/unavailable requestedId to null still clears typed text.
         const clearingRequested = entity === null && prev.selection.requestedId !== null;
         return {
           ...prev,

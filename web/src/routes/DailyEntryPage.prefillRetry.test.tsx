@@ -48,6 +48,11 @@ const FLOCK: Flock = {
   placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status: "Active",
 };
 
+const FLOCK_2: Flock = {
+  ...FLOCK,
+  id: "f2", name: "Coop 2", breed: "Lohmann",
+};
+
 const GRADES: EggGrade[] = [
   { ...NO_RECORD_HISTORY, id: "gr1", farmId: "farm1", name: "Grade A", gradeType: "Size", sortOrder: 1, isSaleable: true, dailyEntryKind: "Manual", active: true, lowStockFloor: null },
   { ...NO_RECORD_HISTORY, id: "gr2", farmId: "farm1", name: "Grade B", gradeType: "Size", sortOrder: 2, isSaleable: true, dailyEntryKind: "Manual", active: true, lowStockFloor: null },
@@ -68,7 +73,7 @@ function saveDraftBtn() {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   clearBoundAccount();
   localStorage.clear();
   mockListFlocks.mockResolvedValue([FLOCK]);
@@ -162,6 +167,60 @@ describe("DailyEntryPage prefill retry after switching days (#1605)", () => {
     );
   });
 
+  it("clears the prior flock's counts when switching flocks on the same date, failing prefill, and retrying into an empty day", async () => {
+    mockListFlocks.mockResolvedValue([FLOCK, FLOCK_2]);
+    mockListDailyEntries.mockResolvedValueOnce([entryFor(todayIso(), "Draft")]);
+    render(<MemoryRouter><DailyEntryPage /></MemoryRouter>);
+    await screen.findByLabelText("Grade A");
+    await waitFor(() => expect(screen.getByLabelText("Total eggs")).toHaveValue(100));
+
+    mockListDailyEntries.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(screen.getByRole("textbox", { name: "Flock" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Coop 2/ }));
+    expect(await screen.findByText(/Could not check whether this day/)).toBeInTheDocument();
+    expect(saveDraftBtn()).toBeDisabled();
+
+    mockListDailyEntries.mockResolvedValueOnce([]);
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("common:retry") }));
+    await waitFor(() => expect(saveDraftBtn()).toBeEnabled());
+
+    expect(screen.getByLabelText("Total eggs")).toHaveValue(0);
+    expect(screen.getByLabelText("Grade A")).toHaveValue(0);
+    expect(screen.queryByText(/Draft, saved|Editing draft/)).toBeNull();
+
+    await act(async () => { fireEvent.click(saveDraftBtn()); });
+    expect(mockRecordDailyEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        flockId: "f2",
+        date: todayIso(),
+        totalEggs: 0,
+        grades: undefined,
+      }),
+      expect.any(String),
+    );
+  });
+
+  it("hides the previous day's failure banner before the new target's prefill settles", async () => {
+    mockListDailyEntries.mockRejectedValueOnce(new Error("offline"));
+    render(<MemoryRouter><DailyEntryPage /></MemoryRouter>);
+    expect(await screen.findByText(/Could not check whether this day/)).toBeInTheDocument();
+
+    let settleNext!: (entries: DailyEntry[]) => void;
+    mockListDailyEntries.mockReturnValueOnce(new Promise((r) => { settleNext = r; }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-01" } });
+
+    await waitFor(() =>
+      expect(mockListDailyEntries).toHaveBeenCalledWith(expect.objectContaining({ from: "2026-07-01" })),
+    );
+    expect(screen.queryByText(/Could not check whether this day/)).toBeNull();
+    expect(saveDraftBtn()).toBeDisabled();
+
+    await act(async () => { settleNext([]); });
+    await waitFor(() => expect(saveDraftBtn()).toBeEnabled());
+  });
+});
+
+describe("DailyEntryPage new-flock picker handoff (#1605)", () => {
   it("keeps Save draft enabled and submittable after creating a new flock via exact GET hydration", async () => {
     const CREATED: Flock = { ...FLOCK, id: "f2", name: "Rhode Reds", breed: "Rhode Island Red" };
     mockCreateFlock.mockResolvedValueOnce({ id: "f2" });

@@ -850,6 +850,44 @@ describe("WaterPage lifecycle (#512 T031/T037)", () => {
     expect(captureFlockTrigger()).toHaveValue(FLOCK_A.name);
     expect(screen.getByRole("button", { name: i18n.t("water:recordWaterButton") })).toBeEnabled();
   });
+
+  it("re-resolves via exact GET and keeps Save correction enabled when editing a second row with the same off-list flock (#1605)", async () => {
+    const SECOND_ARCHIVED_ROW: WaterUsage = {
+      ...ARCHIVED_ROW, id: "wArch2", date: "2026-07-06", quantity: 15, note: "second haul", version: 4,
+    };
+    mockListWaterUsage.mockResolvedValue([ARCHIVED_ROW, SECOND_ARCHIVED_ROW]);
+    mockListFlocks.mockResolvedValue([FLOCK_A]);
+    const getFlockMock = vi.mocked(getFlock);
+    getFlockMock.mockResolvedValue(ARCHIVED);
+    mockUpdateWaterUsage.mockResolvedValueOnce(undefined);
+
+    renderWithProviders(<WaterPage />, { token: ADMIN });
+    await waitFor(() => expect(captureFlockTrigger()).toHaveValue(FLOCK_A.name));
+
+    const firstRow = await screen.findByRole("row", { name: /last haul/ });
+    fireEvent.click(within(firstRow).getByRole("button", { name: i18n.t("water:correctButton") }));
+    await waitFor(() => expect(getFlockMock).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: i18n.t("water:saveCorrectionButton") })).toBeEnabled();
+
+    const secondRow = screen.getByRole("row", { name: /second haul/ });
+    fireEvent.click(within(secondRow).getByRole("button", { name: i18n.t("water:correctButton") }));
+    await waitFor(() => expect(getFlockMock).toHaveBeenCalledTimes(2));
+    expect(getFlockMock).toHaveBeenLastCalledWith("fx");
+    await act(async () => {});
+    await act(async () => {});
+
+    expect(captureFlockTrigger()).toHaveValue(ARCHIVED.name);
+    const save = screen.getByRole("button", { name: i18n.t("water:saveCorrectionButton") });
+    expect(save).toBeEnabled();
+    await act(async () => { fireEvent.click(save); });
+    expect(mockUpdateWaterUsage).toHaveBeenCalledWith(
+      SECOND_ARCHIVED_ROW.id,
+      expect.objectContaining({ version: SECOND_ARCHIVED_ROW.version, quantity: SECOND_ARCHIVED_ROW.quantity }),
+      expect.any(String),
+    );
+  });
 });
 
 describe("WaterPage list races (#469)", () => {
