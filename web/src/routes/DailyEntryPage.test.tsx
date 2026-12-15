@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -310,6 +311,29 @@ describe("DailyEntryPage prefill gating", () => {
 
     await act(async () => resolvePrefill([]));
     expect(saveDraftBtn()).toBeEnabled();
+  });
+
+  // The banner's Retry reads the SAME flock and day again, keeps saving blocked
+  // until that read answers, and keeps what was typed while the banner was up.
+  it("retries a failed prefill for the same flock and day, and keeps what was typed", async () => {
+    mockListDailyEntries.mockRejectedValueOnce(new Error("offline"));
+    render(<MemoryRouter><DailyEntryPage /></MemoryRouter>);
+    expect(await screen.findByText(/Could not check whether this day/)).toBeInTheDocument();
+    setNum("Total eggs", 23);
+    const firstRequest = mockListDailyEntries.mock.calls[0]?.[0];
+    expect(firstRequest).toMatchObject({ flockId: "f1" });
+
+    let settleRetry!: (entries: DailyEntry[]) => void;
+    mockListDailyEntries.mockReturnValueOnce(new Promise((r) => { settleRetry = r; }));
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("common:retry") }));
+    await waitFor(() => expect(mockListDailyEntries).toHaveBeenCalledTimes(2));
+    expect(mockListDailyEntries).toHaveBeenLastCalledWith(firstRequest);
+    expect(saveDraftBtn()).toBeDisabled();
+
+    await act(async () => settleRetry([]));
+    await waitFor(() => expect(saveDraftBtn()).toBeEnabled());
+    expect(screen.getByLabelText("Total eggs")).toHaveValue(23);
+    expect(screen.queryByText(/Could not check whether this day/)).toBeNull();
   });
 
   it("locks the form when the day already has a submitted entry", async () => {
@@ -764,6 +788,42 @@ describe("DailyEntryPage draft badge", () => {
 
     expect(await screen.findByText(/Could not check whether this day/)).toBeInTheDocument();
     expect(screen.queryByText("Editing draft")).toBeNull();
+  });
+
+  // A late answer for the day left would put that day's counts under the new
+  // date, one Save away from being written to it.
+  it("never fills the form from a prefill for a day the user has left", async () => {
+    await renderReady();
+    let settleLeft!: (entries: DailyEntry[]) => void;
+    mockListDailyEntries.mockReturnValueOnce(new Promise((r) => { settleLeft = r; }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-01" } });
+    await waitFor(() => expect(mockListDailyEntries).toHaveBeenCalledWith(
+      expect.objectContaining({ from: "2026-07-01" })));
+
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-02" } });
+    await waitFor(() => expect(saveDraftBtn()).toBeEnabled()); // the newer day's own prefill settled
+
+    await act(async () => settleLeft([draftFor("2026-07-01")]));
+    expect(screen.getByLabelText("Total eggs")).not.toHaveValue(40);
+    expect(screen.queryByText("Editing draft")).toBeNull();
+  });
+
+  // The failure path writes the save gate itself, so it needs the same check
+  // as the success path: a day the user left must not block the day in view.
+  it("never blocks saving when the prefill for a day the user has left fails late", async () => {
+    await renderReady();
+    let failLeft!: (reason: Error) => void;
+    mockListDailyEntries.mockReturnValueOnce(new Promise((_resolve, reject) => { failLeft = reject; }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-01" } });
+    await waitFor(() => expect(mockListDailyEntries).toHaveBeenCalledWith(
+      expect.objectContaining({ from: "2026-07-01" })));
+
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-02" } });
+    await waitFor(() => expect(saveDraftBtn()).toBeEnabled());
+
+    await act(async () => failLeft(new Error("offline")));
+    expect(saveDraftBtn()).toBeEnabled();
+    expect(screen.queryByText(/Could not check whether this day/)).toBeNull();
   });
 
   it("stays absent on a locked day, which has its own banner", async () => {
@@ -1612,6 +1672,25 @@ describe("DailyEntryPage feed/water day summary (#446)", () => {
     setNum("Total eggs", 5);
     expect(screen.getByLabelText("Total eggs")).toHaveValue(5);
   });
+
+  it("hides the strip while a newer day's summary loads, and drops a late answer for the day left", async () => {
+    mockListFeedUsage.mockResolvedValue([feedRow()]);
+    await renderReady();
+    expect(await screen.findByText(/^Feed: 1 record/)).toBeInTheDocument();
+
+    let settleLeft!: (rows: ReturnType<typeof feedRow>[]) => void;
+    mockListFeedUsage.mockReturnValueOnce(new Promise((r) => { settleLeft = r; }));
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-01" } });
+    // The first day's counts must not stand under the new date.
+    await waitFor(() => expect(screen.queryByText(/^Feed: /)).not.toBeInTheDocument());
+
+    mockListFeedUsage.mockResolvedValue([]);
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-07-02" } });
+    expect(await screen.findByText("Feed: 0 records")).toBeInTheDocument();
+
+    await act(async () => settleLeft([feedRow(), feedRow({ id: "fu2" })]));
+    expect(screen.getByText("Feed: 0 records")).toBeInTheDocument();
+  });
 });
 
 // #535 — the remembered flock is namespaced by account so farm A's selection
@@ -1779,6 +1858,38 @@ describe("DailyEntryPage picker lifecycle races (#512 T031)", () => {
     } finally {
       restore();
     }
+  });
+
+  // StrictMode runs the mount load twice and abandons the first run, whose
+  // reads can still answer after the second run has set the screen up.
+  it("ignores the answer to a mount load that React replayed and abandoned", async () => {
+    let releaseAbandoned!: (rows: Flock[]) => void;
+    mockListFlocks.mockReturnValueOnce(new Promise((r) => { releaseAbandoned = r; }));
+    const restore = withQuery(`?flockId=f1&date=${todayIso()}`);
+    try {
+      render(<StrictMode><MemoryRouter><DailyEntryPage /></MemoryRouter></StrictMode>);
+      await screen.findByLabelText("Grade A");
+      await waitFor(() => expect(saveDraftBtn()).toBeEnabled());
+      setNum("Total eggs", 17);
+
+      await act(async () => releaseAbandoned([{ ...FLOCK, id: "abandoned", name: "Abandoned coop" }]));
+      expect(screen.getByRole("textbox", { name: "Flock" })).toHaveValue("Hen House 1 (ISA)");
+      expect(screen.getByLabelText("Total eggs")).toHaveValue(17);
+      expect(screen.queryByText(i18n.t("dailyEntry:deepLinkUnavailable"))).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it("starts no further read when the page is left before its first reads answer", async () => {
+    let release!: (rows: Flock[]) => void;
+    mockListFlocks.mockReturnValueOnce(new Promise((r) => { release = r; }));
+    const { unmount } = render(<MemoryRouter><DailyEntryPage /></MemoryRouter>);
+    unmount();
+
+    // With no flock on the page, choosing a default would ask the server for one.
+    await act(async () => release([]));
+    expect(mockListFlocks).toHaveBeenCalledTimes(1);
   });
 });
 
