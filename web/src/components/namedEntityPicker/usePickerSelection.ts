@@ -1,11 +1,10 @@
 // #1215 file split — the committed-selection lifecycle callbacks: commit,
 // clear, exploration cancellation, the exact-identity read (#1593, shared
-// with the requestedId effect) and the unavailable-identity retry. Bodies
-// moved verbatim out of NamedEntityPicker.tsx; the shared refs (state, the
-// committed text, the generation token, the exact-read ref) are created once
-// in the component and passed in, so every callback lists them explicitly.
-// The controlled-sync, requestedId and outside-click effects live in
-// NamedEntityPicker.tsx, which owns those refs.
+// with the requestedId effect) and the unavailable-identity retry. The shared
+// refs (state, the committed text, the generation token, the exact-read ref)
+// are created once in the component and passed in, so every callback lists
+// them explicitly. The controlled-sync, requestedId and outside-click effects
+// live in NamedEntityPicker.tsx, which owns those refs.
 
 import { useCallback, useRef } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
@@ -63,11 +62,11 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
   }, [setCommittedText, setState, debounceRef, selectionGenRef]);
 
   // The exact-identity read behind the requestedId effect and Retry. The
-  // caller claims `gen` and has checked the read exists. A read that no longer
-  // owns the selection when it settles touches nothing and answers false.
-  const resolveExact = useCallback(async (reqId: string, gen: number): Promise<boolean> => {
+  // caller claims `gen` and passes the read. A read that no longer owns the
+  // selection when it settles touches nothing and answers false.
+  const resolveExact = useCallback(async (reqId: string, gen: number, fetchExact: (id: string) => Promise<T>): Promise<boolean> => {
     try {
-      const resolved = await fetchExactRef.current!(reqId);
+      const resolved = await fetchExact(reqId);
       if (selectionGenRef.current !== gen) return false;
       // Sync the discovery window to the resolved identity: the input value IS
       // rawQuery, so committing without it leaves stale text painted and
@@ -89,7 +88,7 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
       }));
     }
     return true;
-  }, [setCommittedText, setState, fetchExactRef, selectionGenRef]);
+  }, [setCommittedText, setState, selectionGenRef]);
 
   // US3 (T034/T038): Retry the FAILED exact-identity read. The unavailable
   // identity is remembered (selection.requestedId); the read is re-issued
@@ -102,8 +101,9 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
     // id whose exact read failed.
     const reqId = stateRef.current.selection.requestedId;
     const inputEl = document.getElementById(id);
-    if (!reqId || !fetchExactRef.current) return;
-    if (await resolveExact(reqId, ++selectionGenRef.current)) inputEl?.focus();
+    const fetchExact = fetchExactRef.current;
+    if (!reqId || !fetchExact) return;
+    if (await resolveExact(reqId, ++selectionGenRef.current, fetchExact)) inputEl?.focus();
   }, [id, resolveExact, fetchExactRef, selectionGenRef, stateRef]);
 
   // US2: cancel exploration and restore committed/blank text — shared by

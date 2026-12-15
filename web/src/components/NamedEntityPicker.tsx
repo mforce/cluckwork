@@ -279,7 +279,8 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
       }));
       return;
     }
-    if (!fetchExactRef.current) return;
+    const exactRead = fetchExactRef.current;
+    if (!exactRead) return;
     // Already committed to this exact id, or it is in the window: admit as-is.
     const inWindow = stateRef.current.discovery.items.some((x) => x.id === reqId);
     const alreadyCommitted = stateRef.current.selection.entity?.id === reqId;
@@ -293,7 +294,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
       ...prev,
       selection: { entity: null, requestedId: reqId, phase: "resolving", transitionGeneration: gen },
     }));
-    void resolveExact(reqId, gen);
+    void resolveExact(reqId, gen, exactRead);
   }, [requestedId, controlledGeneration, resolveExact]);
 
   // US2: outside-click cancellation. When the picker is open and the user

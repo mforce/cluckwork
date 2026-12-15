@@ -4,11 +4,13 @@ import { MemoryRouter } from "react-router";
 import { CustomersPage } from "./CustomersPage";
 import { listCustomerBalances, listCustomers } from "../api/cluckwork";
 import type { CustomerBalances } from "../api/cluckwork";
+import { en } from "../i18n/en";
 
 // #1593 — the balances read is admin-only, so a result that lands after the
-// role dropped belongs to nobody. The role has to flip MID-RENDER for that to
-// be observable, which the token-seeded AuthProvider cannot do, so this file
-// mocks useAuth directly (StockPage.roleChange.test.tsx's technique).
+// role dropped belongs to nobody. The role has to change while the read is
+// pending for that to be observable, which the token-seeded AuthProvider
+// cannot do, so this file mocks useAuth directly
+// (StockPage.roleChange.test.tsx's technique).
 const auth = vi.hoisted(() => ({ isAdmin: true }));
 vi.mock("../auth/useAuth", () => ({
   useAuth: () => ({ isAdmin: auth.isAdmin, role: auth.isAdmin ? "Admin" : "Worker" }),
@@ -38,7 +40,7 @@ describe("CustomersPage balances read on demotion (#1593)", () => {
     auth.isAdmin = false; view.rerender(<MemoryRouter><CustomersPage /></MemoryRouter>); // demote
     await act(async () => { reject(new Error("boom")); });
 
-    expect(screen.queryByText("Could not load customer balances.")).not.toBeInTheDocument();
+    expect(screen.queryByText(en.customers.loadBalancesErrorMessage)).not.toBeInTheDocument();
   });
 
   it("keeps the newer balances when a read from before the demotion resolves late", async () => {
