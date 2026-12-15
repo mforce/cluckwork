@@ -31,9 +31,9 @@ export function EntryHeader({
   // The prefill found a draft for this flock+date: the form is EDITING it,
   // not starting fresh, and nothing said so before (#134).
   //
-  // Gated on a SETTLED prefill: target switches clear existingStatus in the
-  // prefill effect, so this also covers the render before that effect runs
-  // and keeps the badge off while any prefill is pending or failed.
+  // Gated on a SETTLED prefill: target switches clear existingStatus when the
+  // prefill effect runs, and this gate keeps the badge hidden while a load is
+  // pending or failed.
   const editingDraft = existingStatus === "Draft" && !prefillPending && !prefillFailed;
 
   // #830 — farm-local, formatted once; null when the prefetched record has
@@ -52,13 +52,10 @@ export function EntryHeader({
   // ledger — not a write, and not the write's own guard (FR-009 stays on the
   // handler). Only while the mortality this DAY would still apply on submit.
   //
-  // `!prefillPending && !prefillFailed` (CodeRabbit review of #888, ff274b0):
-  // `selectedFlock` is derived and updates the instant `flockId` changes, but
-  // `mortality` is state that only catches up once the prefill for the NEW
-  // flock+date resolves — so retargeting without this guard kept projecting
-  // the OLD target's mortality count against the NEW flock's `currentBirds`
-  // for the whole prefill window, not just its first render. `canAssign` and
-  // `editingDraft` above already carry this same guard for the same reason.
+  // `!prefillPending && !prefillFailed`: target switches clear `mortality` when
+  // the prefill effect runs, and this gate keeps the projection off while any
+  // prefill is pending or failed (including edits typed under a retry banner).
+  // `canAssign` and `editingDraft` carry the same gate.
   if (!entryLocked && mortality > 0 && selectedFlock && !prefillPending && !prefillFailed) {
     attentionItems.push(t("attentionMortalityItem", {
       count: mortality,

@@ -84,13 +84,12 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
   // text, retain the discovery window, call the page's `onEscape`).
   const highlightedIdRef = useRef<string | null>(null);
 
-  // US3 (T035): exact-identity resolution. The controlled sync may hand the
-  // engine a full typed entity the DISCOVERY window never contained (a row-
-  // owned or late-sorting identity). The engine commits it directly AND, when
-  // an exact read is available, validates it through that read — a scoped 404
-  // or transport failure enters `unavailable` (never a first-result
-  // substitution). The read is generation-owned like every other request: a
-  // superseded transition's resolution is dropped.
+  // US3 (T035): exact-identity read for `requestedId` (row-owned or late-
+  // sorting ids the page does not already hold as a full entity). Controlled
+  // sync commits `controlledCommitted` directly without calling `fetchExact`.
+  // A scoped 404 or transport failure enters `unavailable` (never a first-
+  // result substitution), and each read is generation-owned so superseded
+  // transitions drop late resolutions.
   const fetchExactRef = useRef(fetchExact);
   fetchExactRef.current = fetchExact;
 

@@ -1,6 +1,6 @@
 // #1215 file split — the committed-selection lifecycle callbacks: commit,
 // clear, exploration cancellation, the exact-identity read (#1593, shared
-// with the requestedId effect) and the unavailable-identity retry. The shared
+// with the selection-sync effect) and the unavailable-identity retry. The shared
 // refs (state, the committed text, the generation token, the exact-read ref)
 // are created once in the component and passed in, so every callback lists
 // them explicitly. The unified selection-sync and outside-click effects
@@ -61,7 +61,7 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
     onCommitRef.current?.(entity);
   }, [setCommittedText, setState, debounceRef, selectionGenRef]);
 
-  // The exact-identity read behind the requestedId effect and Retry. The
+  // The exact-identity read behind the selection-sync effect and Retry. The
   // caller claims `gen` and passes the read. A read that no longer owns the
   // selection when it settles touches nothing and answers false.
   const resolveExact = useCallback(async (reqId: string, gen: number, fetchExact: (id: string) => Promise<T>): Promise<boolean> => {
