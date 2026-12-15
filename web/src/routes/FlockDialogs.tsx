@@ -3,14 +3,38 @@ import type { Dispatch, FormEvent, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogActions, Stack, TextField } from "@mui/material";
 import { createFlock, recordBirdMovement, updateFlock } from "../api/cluckwork";
-import type { BirdMovement } from "../api/cluckwork";
+import type { BirdMovement, Flock } from "../api/cluckwork";
+import { ApiError } from "../api/client";
 import { BusyButton } from "../components/BusyButton";
 import { Dialog } from "../components/Dialog";
 import { DialogError } from "../components/DialogError";
 import { NumberField } from "../components/NumberField";
 import type { DialogErrors } from "../components/useDialogErrors";
 import { usePagedList } from "../components/usePagedList";
+import i18n from "../i18n";
 import { flockMovementLabel } from "../i18n/enums";
+
+export interface FlockEditForm {
+  id: string;
+  version: number;
+  name: string;
+  breed: string;
+  placementDate: string;
+  initialCount: number;
+}
+
+export const toEditForm = (f: Flock): FlockEditForm => ({
+  id: f.id,
+  version: f.version,
+  name: f.name,
+  breed: f.breed,
+  placementDate: f.placementDate,
+  initialCount: f.initialCount,
+});
+
+const VERSION_CONFLICT_TITLES = new Set(["Flock.VersionMismatch", "Concurrency conflict"]);
+const isVersionConflict = (err: unknown) =>
+  err instanceof ApiError && err.status === 409 && VERSION_CONFLICT_TITLES.has(err.title);
 
 // The three write dialogs of the flocks screen (F131/#703) and their submit
 // handlers. All dialog state, the flight guard and the write discipline stay
@@ -19,7 +43,7 @@ import { flockMovementLabel } from "../i18n/enums";
 // failure through its own slot (#479).
 export function FlockDialogs({
   creating, setCreating,
-  editingId, setEditingId,
+  editForm, setEditForm,
   isAdmin,
   recording, setRecording,
   busy,
@@ -27,6 +51,9 @@ export function FlockDialogs({
   errors,
   run,
   commit,
+  keyFor,
+  clearKey,
+  refreshFlocks,
   ledger,
   ledgerFlockId,
   today,
@@ -34,10 +61,6 @@ export function FlockDialogs({
   breed, setBreed,
   placed, setPlaced,
   count, setCount,
-  editName, setEditName,
-  editBreed, setEditBreed,
-  editPlaced, setEditPlaced,
-  editCount, setEditCount,
   mvDate, setMvDate,
   mvType, setMvType,
   mvQty, setMvQty,
@@ -47,7 +70,7 @@ export function FlockDialogs({
   closeRecordMovement,
 }: {
   creating: boolean; setCreating: Dispatch<SetStateAction<boolean>>;
-  editingId: string | null; setEditingId: Dispatch<SetStateAction<string | null>>;
+  editForm: FlockEditForm | null; setEditForm: Dispatch<SetStateAction<FlockEditForm | null>>;
   isAdmin: boolean;
   recording: boolean; setRecording: Dispatch<SetStateAction<boolean>>;
   busy: boolean;
@@ -55,6 +78,9 @@ export function FlockDialogs({
   errors: DialogErrors;
   run: <T>(scope: string, action: (current: () => boolean) => Promise<T>) => Promise<T | undefined>;
   commit: (keyScope: string, action: (key: string) => Promise<unknown>) => Promise<void>;
+  keyFor: (scope: string) => string;
+  clearKey: (scope: string) => void;
+  refreshFlocks: () => Promise<Flock[]>;
   ledger: ReturnType<typeof usePagedList<BirdMovement>>;
   ledgerFlockId: string | null;
   today: string;
@@ -62,10 +88,6 @@ export function FlockDialogs({
   breed: string; setBreed: Dispatch<SetStateAction<string>>;
   placed: string; setPlaced: Dispatch<SetStateAction<string>>;
   count: number; setCount: Dispatch<SetStateAction<number>>;
-  editName: string; setEditName: Dispatch<SetStateAction<string>>;
-  editBreed: string; setEditBreed: Dispatch<SetStateAction<string>>;
-  editPlaced: string; setEditPlaced: Dispatch<SetStateAction<string>>;
-  editCount: number; setEditCount: Dispatch<SetStateAction<number>>;
   mvDate: string; setMvDate: Dispatch<SetStateAction<string>>;
   mvType: string; setMvType: Dispatch<SetStateAction<string>>;
   mvQty: number; setMvQty: Dispatch<SetStateAction<number>>;
@@ -98,17 +120,37 @@ export function FlockDialogs({
 
   async function onSaveEdit(e: FormEvent) {
     e.preventDefault();
-    const id = editingId;
-    if (id === null) return;
+    const target = editForm;
+    if (target === null) return;
+    const keyScope = `update:${target.id}`;
     // The run scope is the dialog's; the idempotency key stays per flock.
     await run("edit", async (current) => {
-      await commit(`update:${id}`, (key) =>
-        updateFlock(id, {
-          name: editName, breed: editBreed,
-          placementDate: editPlaced, initialCount: editCount,
-        }, key));
+      try {
+        await updateFlock(target.id, {
+          version: target.version,
+          name: target.name,
+          breed: target.breed,
+          placementDate: target.placementDate,
+          initialCount: target.initialCount,
+        }, keyFor(keyScope));
+      } catch (err) {
+        if (!isVersionConflict(err)) throw err;
+        clearKey(keyScope);
+        let fresh: Flock | undefined;
+        try {
+          fresh = (await refreshFlocks()).find((f) => f.id === target.id);
+        } catch {
+          throw new Error(i18n.t("flocks:conflictRebindFailedMessage"));
+        }
+        if (!fresh) throw new Error(i18n.t("flocks:conflictRebindFailedMessage"));
+        if (!current()) return;
+        setEditForm(toEditForm(fresh));
+        throw new Error(i18n.t("flocks:conflictRebindMessage"));
+      }
+      await refreshFlocks();
+      clearKey(keyScope);
       if (!current()) return;
-      setEditingId(null);
+      setEditForm(null);
     });
   }
 
@@ -178,7 +220,11 @@ export function FlockDialogs({
       </Dialog>
 
       {/* Editing is admin-only, so a role change mid-edit closes it. */}
-      <Dialog open={editingId !== null && isAdmin} title={t("editFlockDialogTitle")} onClose={closeEdit}
+      <Dialog
+        open={editForm !== null && isAdmin}
+        title={t("editFlockDialogTitle")}
+        onClose={closeEdit}
+        focusKey={editForm ? `${editForm.id}:${editForm.version}` : null}
         actions={(
           <DialogActions>
             <button type="button" className="link" onClick={closeEdit}>{tc("cancel")}</button>
@@ -194,27 +240,31 @@ export function FlockDialogs({
         <Stack spacing={2}>
           <TextField
             label={t("editNameLabel")}
-            value={editName}
+            value={editForm?.name ?? ""}
             slotProps={{ htmlInput: { maxLength: 100 } }}
-            onChange={(e) => setEditName(e.target.value)}
+            onChange={(e) => setEditForm((prev) => (prev ? { ...prev, name: e.target.value } : prev))}
           />
           <TextField
             label={t("editBreedLabel")}
-            value={editBreed}
+            value={editForm?.breed ?? ""}
             slotProps={{ htmlInput: { maxLength: 100 } }}
-            onChange={(e) => setEditBreed(e.target.value)}
+            onChange={(e) => setEditForm((prev) => (prev ? { ...prev, breed: e.target.value } : prev))}
           />
           <TextField
             label={t("editPlacedLabel")}
             type="date"
-            value={editPlaced}
+            value={editForm?.placementDate ?? ""}
             slotProps={{ htmlInput: { max: today }, inputLabel: { shrink: true } }}
-            onChange={(e) => setEditPlaced(e.target.value)}
+            onChange={(e) => setEditForm((prev) => (prev ? { ...prev, placementDate: e.target.value } : prev))}
           />
           <div className="numfield-field">
             <label htmlFor={idFor("edit-count")}>{t("editCountLabel")}</label>
             <NumberField id={idFor("edit-count")} label={t("editCountLabel").toLowerCase()}
-              value={editCount} onChange={setEditCount} min={1} />
+              value={editForm?.initialCount ?? 0}
+              onChange={(v) => setEditForm((prev) => (prev
+                ? { ...prev, initialCount: typeof v === "function" ? v(prev.initialCount) : v }
+                : prev))}
+              min={1} />
           </div>
           <DialogError errors={errors} scope="edit" />
         </Stack>

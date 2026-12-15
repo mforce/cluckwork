@@ -2058,6 +2058,13 @@ export const en = {
     // CONTRIBUTING-i18n.md's imperative i18n.t() pattern).
     loadFlocksFailed: "Could not load flocks. Is the API up?",
     loadMovementsFailed: "Could not load movements.",
+    // A 409 on save: the dialog is rebound to the other admin's values.
+    conflictRebindMessage:
+      "This flock was changed by someone else — the form now shows the "
+      + "latest values; re-apply your changes.",
+    conflictRebindFailedMessage:
+      "This flock was changed by someone else, and its latest values could "
+      + "not be loaded — close the form and try again.",
 
     newFlockButton: "New flock",
     intro:
@@ -3809,6 +3816,10 @@ export const en = {
       "Lifecycle: <strong>Active</strong> (normal) → <strong>Depleted</strong> (birds gone; history stays, "
       + "backfill allowed) → <strong>Archived</strong> (hidden from daily work). Depleting and archiving ask "
       + "for confirmation; both are reversible with <strong>Reactivate</strong>.",
+    flocksEditing:
+      "Editing a flock (<strong>edit</strong> on the row or in the record inspector) checks for concurrent "
+      + "changes. If someone else saved first, the save is refused and the form reloads their values so you "
+      + "can re-apply your changes.",
     flocksPermissions:
       "Owner and Manager create flocks. Everyone can view the flocks they're permitted to see and their bird "
       + "ledgers. Editing a flock, lifecycle changes, and recording culls/adjustments are admin-only.",

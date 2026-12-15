@@ -1642,6 +1642,12 @@ export const tl = {
     // Imperative messages
     loadFlocksFailed: "Hindi na-load ang mga kawan. Gumagana ba ang API?",
     loadMovementsFailed: "Hindi na-load ang mga galaw.",
+    conflictRebindMessage:
+      "Binago ng ibang tao ang kawang ito — ipinapakita na ngayon ng "
+      + "form ang pinakabagong mga value; i-apply ulit ang iyong mga pagbabago.",
+    conflictRebindFailedMessage:
+      "Binago ng ibang tao ang kawang ito at hindi na-load ang "
+      + "pinakabagong halaga nito — isara ang form at subukan ulit.",
 
     newFlockButton: "Bagong kawan",
     intro:
@@ -3196,6 +3202,10 @@ export const tl = {
       + "ang history, pinapayagan ang backfill) → <strong>Naka-archive</strong> (nakatago mula sa "
       + "pang-araw-araw na trabaho). Humihingi ng kumpirmasyon ang pag-ubos at pag-archive; parehong "
       + "puwedeng i-reverse gamit ang <strong>Reactivate</strong>.",
+    flocksEditing:
+      "Sinusuri ng pag-edit ng kawan (<strong>i-edit</strong> sa row o sa record inspector) kung may "
+      + "kasabay na pagbabago. Kung naunang nag-save ang iba, tinatanggihan ang pag-save at nire-reload ng "
+      + "form ang kanilang mga value para mai-apply mo ulit ang iyong mga pagbabago.",
     flocksPermissions:
       "Gumagawa ng kawan ang May-ari at Manager. Kahit sino ay puwedeng tumingin sa mga kawan na "
       + "pinapayagan niyang makita at sa kanilang talaan ng ibon. Ang pag-edit ng kawan, mga "

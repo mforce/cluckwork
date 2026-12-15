@@ -83,10 +83,16 @@ describe("HelpPage", () => {
   });
 
   // #1284 — passkeys on Account, and an Owner's removal of another user's.
-  it.each(["accountPasskeys", "rolesRemovePasskeys"] as const)("shows the %s paragraph", (key) => {
+  it.each(["accountPasskeys", "rolesRemovePasskeys", "flocksEditing"] as const)("shows the %s paragraph", (key) => {
     render(<HelpPage />);
     const text = en.help[key].replace(/<\/?strong>/g, "");
     expect(screen.getAllByRole("listitem").some((item) => item.textContent === text)).toBe(true);
+  });
+
+  it("pairs help.flocksEditing with each locale's flocks edit button label (#688)", () => {
+    for (const pack of [en, es, tl]) {
+      expect(pack.help.flocksEditing).toContain(`<strong>${pack.flocks.editButton}</strong>`);
+    }
   });
 
   it("documents Owner-only farm settings, the currency lock and the logo (#123/#729)", () => {

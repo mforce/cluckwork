@@ -16,7 +16,7 @@ const mockListFlocks = vi.mocked(listFlocks);
 const flock = (id: string, name: string, status: string): Flock => ({
   ...NO_RECORD_HISTORY,
   id, farmId: "farm1", houseId: "h1", name, breed: "ISA",
-  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status,
+  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status, version: 0,
 });
 
 const ACTIVE = flock("fl1", "Coop A", "Active");

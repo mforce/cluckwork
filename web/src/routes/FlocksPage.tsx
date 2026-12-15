@@ -17,7 +17,8 @@ import {
   STICKY_TABLE_HEAD_SX, selectableRowProps, useClampSelection,
 } from "../components/FieldConsole";
 import { EmptyState } from "../components/EmptyState";
-import { FlockDialogs } from "./FlockDialogs";
+import { FlockDialogs, toEditForm } from "./FlockDialogs";
+import type { FlockEditForm } from "./FlockDialogs";
 import { ProvenanceCell } from "../components/ProvenanceCell";
 import { StatusBadge } from "../components/StatusBadge";
 import { useConfirm } from "../components/useConfirm";
@@ -82,12 +83,8 @@ export function FlocksPage() {
   const [breed, setBreed] = useState("");
   const [placed, setPlaced] = useState(today);
   const [count, setCount] = useState(100);
-  // edit — dialog seeded from the row
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editBreed, setEditBreed] = useState("");
-  const [editPlaced, setEditPlaced] = useState("");
-  const [editCount, setEditCount] = useState(0);
+  // edit — dialog seeded atomically from the clicked row (table or inspector)
+  const [editForm, setEditForm] = useState<FlockEditForm | null>(null);
 
   // bird ledger (#54): one flock's movements open at a time
   const [ledgerFlockId, setLedgerFlockId] = useState<string | null>(null);
@@ -128,9 +125,15 @@ export function FlocksPage() {
   // flight guard, the failure routing and the success gate are the hook's;
   // this helper is called INSIDE `run`, and anything it throws lands in the
   // slot `run` was given.
+  const refreshFlocks = async () => {
+    const latest = await fetchFlocks();
+    setFlocks(latest);
+    return latest;
+  };
+
   async function commit(keyScope: string, action: (key: string) => Promise<unknown>): Promise<void> {
     await action(keyFor(keyScope));
-    setFlocks(await fetchFlocks());
+    await refreshFlocks();
     clearKey(keyScope);
   }
 
@@ -161,7 +164,7 @@ export function FlocksPage() {
   // reopened, and ends the session, so a late success cannot act on it.
   const closeCreate = () => { setCreating(false); dismissDialog("create"); };
 
-  const closeEdit = () => { setEditingId(null); dismissDialog("edit"); };
+  const closeEdit = () => { setEditForm(null); dismissDialog("edit"); };
 
   function startEdit(f: Flock) {
     closeCreate(); // defensive: New flock and Edit are mutually exclusive triggers
@@ -171,11 +174,7 @@ export function FlocksPage() {
     // over, its attempt still out muted and its success unable to touch this
     // one. That is what used to need a displacement check here.
     openDialog("edit");
-    setEditingId(f.id);
-    setEditName(f.name);
-    setEditBreed(f.breed);
-    setEditPlaced(f.placementDate);
-    setEditCount(f.initialCount);
+    setEditForm(toEditForm(f));
   }
 
   // #511 — the ledger is server-paged; the open flock IS the fetch identity, so
@@ -275,16 +274,15 @@ export function FlocksPage() {
 
       <FlockDialogs
         creating={creating} setCreating={setCreating}
-        editingId={editingId} setEditingId={setEditingId}
+        editForm={editForm} setEditForm={setEditForm}
         isAdmin={isAdmin}
         recording={recording} setRecording={setRecording}
         busy={busy} isPending={isPending} errors={errors}
         run={run} commit={commit}
+        keyFor={keyFor} clearKey={clearKey} refreshFlocks={refreshFlocks}
         ledger={ledger} ledgerFlockId={ledgerFlockId} today={today}
         name={name} setName={setName} breed={breed} setBreed={setBreed}
         placed={placed} setPlaced={setPlaced} count={count} setCount={setCount}
-        editName={editName} setEditName={setEditName} editBreed={editBreed} setEditBreed={setEditBreed}
-        editPlaced={editPlaced} setEditPlaced={setEditPlaced} editCount={editCount} setEditCount={setEditCount}
         mvDate={mvDate} setMvDate={setMvDate} mvType={mvType} setMvType={setMvType}
         mvQty={mvQty} setMvQty={setMvQty} mvNote={mvNote} setMvNote={setMvNote}
         closeCreate={closeCreate} closeEdit={closeEdit} closeRecordMovement={closeRecordMovement}
