@@ -1,6 +1,6 @@
+using Cluckwork.Api.Cli;
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Application.Modules.Access.Contracts;
-using Cluckwork.Infrastructure.Modules.Access.Identity;
 using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;

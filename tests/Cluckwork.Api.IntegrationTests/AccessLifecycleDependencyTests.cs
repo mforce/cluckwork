@@ -2,7 +2,6 @@ using Cluckwork.Api.Cli;
 using Cluckwork.Api.Hosting;
 using Cluckwork.Api.Hosting.Modules;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
-using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Builder;
@@ -25,8 +24,8 @@ public sealed class AccessLifecycleDependencyTests(CluckworkWebApplicationFactor
         var slug = "outcome-" + suffix[..12];
         var email = $"outcome-{suffix}@test.local";
         using var scope = factory.Services.CreateScope();
-        var operations = scope.ServiceProvider.GetRequiredService<IAccessOperations>();
-        var result = await operations.ProvisionAccountAsync(
+        var provisioner = scope.ServiceProvider.GetRequiredService<AccountProvisioner>();
+        var result = await provisioner.ProvisionAsync(
             "Outcome Farm", slug, email, "en-US", "USD", "UTC", CancellationToken.None);
         Assert.True(result.IsSuccess);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

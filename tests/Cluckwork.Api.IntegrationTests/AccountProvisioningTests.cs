@@ -1,3 +1,4 @@
+using Cluckwork.Api.Cli;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Modules.Commerce.Catalog;
 using Cluckwork.Domain.Modules.EggOperations.Eggs;
@@ -141,6 +142,30 @@ public sealed class AccountProvisioningTests(AccountProvisioningFactory factory)
         Assert.True(result.IsFailure);
         Assert.Equal("Users.CreateFailed", result.Error.Code);
         Assert.Equal(countsBefore, await WriteCountsAsync());
+    }
+
+    [Fact]
+    public async Task Provision_JoinsTheCallersTransaction_AndRollsBackWithIt()
+    {
+        var before = await WriteCountsAsync();
+        var suffix = Guid.NewGuid().ToString("N")[..12];
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var provisioner = scope.ServiceProvider.GetRequiredService<AccountProvisioner>();
+
+        await AmbientTransaction.RunAsync(db.Database, async (transaction, ct) =>
+        {
+            var result = await provisioner.ProvisionAsync(
+                "Rollback Farm", $"rollback-{suffix}", $"owner-{suffix}@example.test", ct: ct);
+            Assert.True(result.IsSuccess);
+            var id = result.Value.AccountId;
+            Assert.True(await db.Users.AnyAsync(user => user.AccountId == id, ct));
+            Assert.Equal(2, await db.AuditEvents.CountAsync(a => a.AccountId == id, ct));
+            await transaction.RollbackAsync(ct);
+            return 0;
+        });
+
+        Assert.Equal(before, await WriteCountsAsync());
     }
 
     [Fact]
@@ -290,7 +315,7 @@ public sealed class AccountProvisioningTests(AccountProvisioningFactory factory)
             "detail", "hint", 0, 0, "query", "where", "public", "AspNetRoles",
             "NormalizedName", "text", "RoleNameIndex", "file", "1", "routine");
 
-        Assert.False(AccountProvisioner.IsSlugConflict(new DbUpdateException("failed", postgres)));
+        Assert.False(UniqueViolation.IsSlugConflict(new DbUpdateException("failed", postgres)));
     }
 
     [Fact]

@@ -21,7 +21,13 @@ internal static partial class RealModuleLedger
         new("Cluckwork.Api.Cli.ClearPasskeysCliCommand.RunAsync", ["Access", "Farm"]),
         new("Cluckwork.Api.Cli.BootstrapAdminCliCommand.RunAsync", ["Access"]),
         new("Cluckwork.Api.Cli.ListAccountsCliCommand.RunAsync", ["Farm"]),
-        new("Cluckwork.Api.Cli.ProvisionAccountCliCommand.RunAsync", ["Access"]),
+        new("Cluckwork.Api.Cli.AccountProvisioner.ctor", [
+            "Access",
+            "Commerce",
+            "EggOperations",
+            "Farm",
+        ]),
+        new("Cluckwork.Api.Cli.AccountProvisioner.ExistingSlugFailureAsync", ["Farm"]),
         new("Cluckwork.Api.Cli.ReactivateAccountCliCommand.RunAsync", [
             "Access",
             "Farm",
@@ -219,6 +225,7 @@ internal static partial class RealModuleLedger
         new("Cluckwork.Api.Modules.Access.Me.MeEndpoints.ListConnectedApps", ["Access"]),
         new("Cluckwork.Api.Modules.Access.Me.MeEndpoints.SetLanguage", ["Access"]),
         new("Cluckwork.Api.Modules.Access.Me.MeEndpoints.SetStepperUnit", ["Access"]),
+        new("Cluckwork.Api.Modules.Access.Me.StepperUnitPolicy.ctor", ["Commerce"]),
         new("Cluckwork.Api.Modules.Access.OAuth.OAuthEndpoints.Authorize", ["Access", "Farm"]),
         new("Cluckwork.Api.Modules.Insights.Reports.ReportEndpoints.Expenses", ["Insights"]),
         new("Cluckwork.Api.Modules.Insights.Reports.ReportEndpoints.Production", [

@@ -29,19 +29,9 @@
       "count": 1
     }
   },
-  "src/routes/DailyEntryPage.tsx": {
-    "no-restricted-syntax": {
-      "count": 5
-    }
-  },
   "src/routes/Dashboard.test.tsx": {
     "max-lines": {
       "count": 1
-    }
-  },
-  "src/routes/Dashboard.tsx": {
-    "no-restricted-syntax": {
-      "count": 7
     }
   },
   "src/routes/ExpensesPage.test.tsx": {

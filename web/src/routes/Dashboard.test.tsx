@@ -1755,6 +1755,27 @@ describe("Dashboard degrades one panel at a time (#654, INV-1)", () => {
     expect(within(await panel("Today")).getByText("Could not load.")).toBeInTheDocument();
   });
 
+  // "Everything failed" is a verdict on a FINISHED batch. With the retried
+  // batch still in flight, the previous batch's verdict must not be paired
+  // with a production read that fails in the gap.
+  it("reaches no page-level verdict while a Retry batch is still in flight", async () => {
+    const user = userEvent.setup();
+    for (const m of [mockFlocks, mockEntries, mockStock, mockOrders]) m.mockImplementation(boom);
+    renderWithProviders(<Dashboard />, asSales);
+    expect(await screen.findByText("87.4%")).toBeInTheDocument();
+    const trendPanel = await panel("Lay rate trend");
+    await within(trendPanel).findByText("Could not load the flock list.");
+
+    mockFlocks.mockResolvedValueOnce([flock("f1", "Active")]); // one flock, so production is read again for it
+    mockStock.mockImplementation(() => new Promise(() => {})); // and the batch never finishes
+    mockReport.mockImplementation(boom);
+    await user.click(within(trendPanel).getByRole("button", { name: "Retry" }));
+
+    await waitFor(async () =>
+      expect(within(await panel("Lay rate trend")).getByText("Could not load.")).toBeInTheDocument());
+    expect(screen.queryByText("Could not load dashboard. Is the API up?")).not.toBeInTheDocument();
+  });
+
   it("every issued fetch failed for a ReadOnly user too — the inert sales placeholder does not count as a success", async () => {
     for (const m of [mockFlocks, mockEntries, mockStock]) m.mockImplementation(boom);
     mockReport.mockImplementation(boom);
@@ -2444,5 +2465,29 @@ describe("Dashboard expanded Lay rate chart (#941)", () => {
     await waitFor(() => expect(expandedBars()).toHaveLength(60));
     await user.click(screen.getByRole("button", { name: "Back to dashboard" }));
     expect(within(await panel("Lay rate trend")).getByLabelText("Range")).toHaveValue("14");
+  });
+
+  it("shows the chart loading, not the window being left, while a newer window is read", async () => {
+    const user = userEvent.setup();
+    await open(user);
+    await waitFor(() => expect(expandedBars()).toHaveLength(30));
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    mockReport.mockImplementation(async (from: string, to: string) => {
+      if (from === daysBefore(today, 60)) await held;
+      return anyWindow(from, to);
+    });
+
+    const dialog = screen.getByRole("dialog");
+    await user.selectOptions(within(dialog).getByLabelText("Range"), "custom");
+    fireEvent.change(within(dialog).getByLabelText("From"), { target: { value: daysBefore(today, 60) } });
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: daysBefore(today, 1) } });
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+
+    expect(await within(dialog).findByRole("progressbar", { name: "Lay rate trend" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("group", { name: /^Eggs per day, / })).not.toBeInTheDocument();
+
+    release();
+    await waitFor(() => expect(expandedBars()).toHaveLength(60));
   });
 });

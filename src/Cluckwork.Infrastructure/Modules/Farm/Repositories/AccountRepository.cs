@@ -52,7 +52,7 @@ public sealed class AccountRepository(AppDbContext db, TenantContext tenant) : I
     public void DiscardChanges(Account account) =>
         db.Entry(account).State = EntityState.Unchanged;
 
-    // The three IFarmDirectory reads run with no tenant resolved, so the account
+    // The IFarmDirectory reads run with no tenant resolved, so the account
     // filter would match Guid.Empty and return nothing: IgnoreQueryFilters is
     // required, not defensive.
     public async Task<IReadOnlyList<FarmTimeZone>> ListTimeZonesAsync(CancellationToken ct = default) =>
@@ -68,6 +68,12 @@ public sealed class AccountRepository(AppDbContext db, TenantContext tenant) : I
             .OrderBy(a => a.Slug)
             .Select(a => new FarmListing(a.Id, a.Slug, a.Name, a.IsActive))
             .ToListAsync(ct);
+
+    public Task<FarmListing?> FindListingBySlugAsync(string slug, CancellationToken ct = default) =>
+        db.Accounts.IgnoreQueryFilters().AsNoTracking()
+            .Where(account => account.Slug == slug)
+            .Select(account => new FarmListing(account.Id, account.Slug, account.Name, account.IsActive))
+            .SingleOrDefaultAsync(ct);
 
     public async Task<Guid?> FindIdBySlugAsync(string slug, CancellationToken ct = default)
     {

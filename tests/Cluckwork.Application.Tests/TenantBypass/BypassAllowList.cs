@@ -33,13 +33,6 @@ internal static class BypassAllowList
     [
         new()
         {
-            Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.AccountProvisioner.ProvisionAsync(string? name, string? slug, string? ownerEmail, string? locale, string? currencyCode, string? timeZoneId, CancellationToken ct)",
-            File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/AccountProvisioner.cs",
-            Hash = "e99bb5a2",
-            Justification = "Provisions a NEW account; checks the global slug for a collision before any tenant exists. Runs at unresolved tenant by design (#533).",
-        },
-        new()
-        {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.CredentialEpochVerifier.VerifyAsync(Guid userId, Guid accountId, int tokenEpoch, bool connectedApp, CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/CredentialEpochVerifier.cs",
             Hash = "83fa8bb4",
@@ -170,6 +163,13 @@ internal static class BypassAllowList
             File = "src/Cluckwork.Infrastructure/Modules/Farm/Repositories/AccountRepository.cs",
             Hash = "9c1c3443",
             Justification = "IFarmDirectory (#858): list-accounts prints every farm's code, name and active state for the operator, and clear-passkeys --all reads each farm's id; no tenant is resolved. Only the operator verbs and jobs may call the directory (FarmDirectoryCallerTests).",
+        },
+        new()
+        {
+            Symbol = "Cluckwork.Infrastructure.Modules.Farm.Repositories.AccountRepository.FindListingBySlugAsync(string slug, CancellationToken ct)",
+            File = "src/Cluckwork.Infrastructure/Modules/Farm/Repositories/AccountRepository.cs",
+            Hash = "c4504666",
+            Justification = "Before resolving a new tenant, provision-account checks the exact global slug and needs the existing farm's active state for recovery advice. FarmDirectoryCallerTests limits IFarmDirectory to operator verbs and jobs.",
         },
         new()
         {
@@ -343,7 +343,7 @@ internal static class BypassAllowList
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.AccountRenameService.RenameAsync(string currentSlug, string? newSlug, string? reason, CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/AccountRenameService.cs",
-            Hash = "b43347b9",
+            Hash = "3b1b1823",
             Justification = "Caller of ResolveSlugsAsync (a forwarding wrapper). Operator CLI resolves the source farm by its globally unique code AND checks the destination code's availability in that one read, before any tenant is resolved. The service's locked read is tenant-keyed; the global IX_Accounts_Slug index and its unique-violation catch remain authoritative for the destination (#732). Same justified call site as AccountSlugLookup.ResolveAsync (#536).",
         },
         new()

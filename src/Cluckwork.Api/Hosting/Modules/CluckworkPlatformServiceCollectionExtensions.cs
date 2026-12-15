@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Cluckwork.Api.Cli;
 using Cluckwork.Api.Middleware;
 using Cluckwork.Application.Common;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
@@ -17,6 +18,7 @@ internal static class CluckworkPlatformServiceCollectionExtensions
     public static IServiceCollection AddCluckworkPlatformServices(
         this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddScoped<AccountProvisioner>();
         services.AddScoped<IAuditWriter, AuditWriter>();
         services.AddScoped<IFlockScopeGuard, FlockScopeGuard>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

@@ -1,6 +1,11 @@
 using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
+using Cluckwork.Api.Modules.Commerce.Catalog;
+using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
+using Cluckwork.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -172,14 +177,102 @@ public sealed class MeEndpointsTests(CluckworkWebApplicationFactory factory)
     }
 
     [Fact]
+    public async Task Stepper_unit_is_stored_and_returned_by_canonical_name()
+    {
+        var email = $"o-{Guid.NewGuid():N}@test.local";
+        var accountId = await factory.SeedAccountWithUserAsync(email);
+        var client = factory.CreateAuthedClient(await factory.LoginForAccessTokenAsync(email));
+
+        var put = await client.PutWithKeyAsync(
+            "/api/v1/me/stepper-unit", Guid.NewGuid().ToString(), new { unit = "  tRaY  " });
+        Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+
+        var me = await client.GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/me");
+        Assert.Equal("Tray", me.GetProperty("preferredStepperUnit").GetString());
+        var stored = await factory.WithTenantScopeAsync(accountId, db =>
+            db.Users.Where(u => u.AccountId == accountId && u.Email == email)
+                .Select(u => u.PreferredStepperUnit).SingleAsync());
+        Assert.Equal("Tray", stored);
+    }
+
+    [Fact]
+    public async Task Deactivation_preserves_the_override_but_blocks_reselection_only_on_that_farm()
+    {
+        var email = $"o-{Guid.NewGuid():N}@test.local";
+        var accountId = await factory.SeedAccountWithUserAsync(email);
+        var client = factory.CreateAuthedClient(await factory.LoginForAccessTokenAsync(email));
+        var otherEmail = $"o-{Guid.NewGuid():N}@test.local";
+        await factory.SeedAccountWithUserAsync(otherEmail);
+        var other = factory.CreateAuthedClient(await factory.LoginForAccessTokenAsync(otherEmail));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await SetUnit(client, "Tray")).StatusCode);
+        var conversions = await client.GetFromJsonAsync<EggUnitConversionResponse[]>("/api/v1/egg-unit-conversions");
+        var tray = conversions!.Single(c => c.UnitCode == "Tray");
+        var update = await client.PutWithKeyAsync(
+            $"/api/v1/egg-unit-conversions/{tray.Id}", Guid.NewGuid().ToString(),
+            new { tray.Version, tray.EggsPerUnit, active = false });
+        Assert.Equal(HttpStatusCode.NoContent, update.StatusCode);
+
+        var me = await client.GetFromJsonAsync<MeRow>("/api/v1/me");
+        Assert.Equal("Tray", me!.PreferredStepperUnit);
+        Assert.Equal(HttpStatusCode.NoContent, (await SetUnit(client, "Dozen")).StatusCode);
+        var refused = await SetUnit(client, "Tray");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.Equal("Me.StepperUnit.NoUnitConversion", problem.GetProperty("title").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await SetUnit(other, "Tray")).StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
+        var profiles = scope.ServiceProvider.GetRequiredService<IUserProfileContract>();
+        var inactive = await profiles.SetStepperUnitAsync(new("Tray"), accountId, me.Id, default);
+        Assert.Equal("Me.StepperUnit.NoUnitConversion", inactive.Error.Code);
+        Assert.Equal("Dozen", (await client.GetFromJsonAsync<MeRow>("/api/v1/me"))!.PreferredStepperUnit);
+
+        static Task<HttpResponseMessage> SetUnit(HttpClient client, string unit) =>
+            client.PutWithKeyAsync("/api/v1/me/stepper-unit", Guid.NewGuid().ToString(), new { unit });
+    }
+
+    [Fact]
+    public async Task Profile_contract_rejects_malformed_units_and_foreign_users_without_writing()
+    {
+        var email = $"o-{Guid.NewGuid():N}@test.local";
+        var accountId = await factory.SeedAccountWithUserAsync(email);
+        var otherAccountId = await factory.SeedAccountWithUserAsync($"o-{Guid.NewGuid():N}@test.local");
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
+        var profiles = scope.ServiceProvider.GetRequiredService<IUserProfileContract>();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var userId = await db.Users.Where(u => u.AccountId == accountId).Select(u => u.Id).SingleAsync();
+        var otherId = await factory.WithTenantScopeAsync(otherAccountId, otherDb =>
+            otherDb.Users.Where(u => u.AccountId == otherAccountId).Select(u => u.Id).SingleAsync());
+
+        foreach (var unit in new[] { "0", "9", "Individual,Dozen" })
+        {
+            var malformed = await profiles.SetStepperUnitAsync(new(unit), accountId, userId, default);
+            Assert.Equal("Me.StepperUnit.Format", malformed.Error.Code);
+        }
+
+        var foreign = await profiles.SetStepperUnitAsync(new("Tray"), accountId, otherId, default);
+        Assert.Equal("Users.NotFound", foreign.Error.Code);
+        Assert.Null(await profiles.GetUserAsync(accountId, otherId, default));
+        Assert.Null((await profiles.GetUserAsync(accountId, userId, default))!.PreferredStepperUnit);
+        var otherUnit = await factory.WithTenantScopeAsync(otherAccountId, otherDb =>
+            otherDb.Users.Where(u => u.AccountId == otherAccountId && u.Id == otherId)
+                .Select(u => u.PreferredStepperUnit).SingleAsync());
+        Assert.Null(otherUnit);
+    }
+
+    [Fact]
     public async Task Null_clears_the_stepper_unit()
     {
         var email = $"o-{Guid.NewGuid():N}@test.local";
         var accountId = await factory.SeedAccountWithUserAsync(email);
         var client = factory.CreateAuthedClient(await factory.LoginForAccessTokenAsync(email));
 
-        await client.PutWithKeyAsync(
+        var set = await client.PutWithKeyAsync(
             "/api/v1/me/stepper-unit", Guid.NewGuid().ToString(), new { unit = "Tray" });
+        Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
         var clearRes = await client.PutWithKeyAsync(
             "/api/v1/me/stepper-unit", Guid.NewGuid().ToString(), new { unit = (string?)null });
         Assert.Equal(HttpStatusCode.NoContent, clearRes.StatusCode);
@@ -192,6 +285,8 @@ public sealed class MeEndpointsTests(CluckworkWebApplicationFactory factory)
     [InlineData("")]
     [InlineData("Bushel")]     // not a defined EggUnit name
     [InlineData("0")]          // numeric enum values are not the wire contract
+    [InlineData("9")]          // undefined numeric values round-trip as numbers
+    [InlineData("Individual,Dozen")] // parses to a defined unit, Dozen
     [InlineData("Tray,Case")]  // Enum.TryParse ORs comma lists together (#159-class)
     public async Task Malformed_unit_is_a_coded_400(string bad)
     {

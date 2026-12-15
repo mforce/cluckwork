@@ -9,8 +9,10 @@ namespace Cluckwork.Infrastructure.Persistence;
 // DbUpdateException; ExecuteUpdate, ExecuteDelete and raw SQL throw the PostgresException itself, and a catch on one
 // of those needs this helper widened first, together with the signature CW1005 exempts (UniqueViolationAnalyzer) and
 // UniqueViolationConstraintTests.Helper.
-internal static class UniqueViolation
+public static class UniqueViolation
 {
+    public static bool IsSlugConflict(DbUpdateException exception) => IsOn(exception, "IX_Accounts_Slug");
+
     internal static bool IsOn(DbUpdateException exception, string constraint) =>
         exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } violation
         && violation.ConstraintName == constraint;

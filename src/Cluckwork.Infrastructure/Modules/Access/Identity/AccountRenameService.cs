@@ -146,7 +146,7 @@ public sealed class AccountRenameService(
                 return Result.Success(new AccountRenameOutcome(changed));
             }, ct);
         }
-        catch (DbUpdateException ex) when (AccountProvisioner.IsSlugConflict(ex))
+        catch (DbUpdateException ex) when (UniqueViolation.IsSlugConflict(ex))
         {
             return SlugTaken(target);
         }

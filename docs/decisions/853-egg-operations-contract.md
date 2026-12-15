@@ -154,6 +154,7 @@ order and the outcomes while #854 moves those calls.
   `Domain.Accounts.Roles` stays an Egg Operations to Farm `R` edge for #857.
 - `AccountProvisioner` still inserts a new farm's default grades inside its own
   transaction, through the declared Access to Egg Operations `W` edge (#857).
+  **Amendment.** [#1594](https://github.com/mforce/cluckwork/issues/1594) moved `AccountProvisioner` to the Platform CLI (`Cluckwork.Api.Cli`) and removed the Access → EggOperations edge. See the [farm provisioning amendment in decision 857](857-access-contract.md#amendment--farm-provisioning-1594).
 - Seeder reads. Five seeder methods read Egg Operations tables to clean up a partial
   seed, check base data, count the manifest and converge on a re-run. They are
   compatibility exceptions that #858 deletes; the contract does not grow reads only

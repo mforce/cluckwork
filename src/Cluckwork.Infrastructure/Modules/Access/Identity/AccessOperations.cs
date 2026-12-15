@@ -7,7 +7,6 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 public sealed class AccessOperations(
     FirstRunAdminService firstRunAdmin,
     AdminRecoveryService recovery,
-    AccountProvisioner provisioner,
     IUserAdministrationService identity,
     IPasskeyService passkeys) : IAccessOperations
 {
@@ -17,11 +16,6 @@ public sealed class AccessOperations(
     public Task<Result<AdminRecoveryResult>> RecoverAdminAsync(
         string? email, Guid? accountId, string? reason, CancellationToken ct) =>
         recovery.RecoverAsync(email, accountId, reason, ct);
-
-    public Task<Result<AccountProvisionOutcome>> ProvisionAccountAsync(
-        string? name, string? slug, string? ownerEmail,
-        string? locale, string? currencyCode, string? timeZoneId, CancellationToken ct)
-        => provisioner.ProvisionAsync(name, slug, ownerEmail, locale, currencyCode, timeZoneId, ct);
 
     public Task<int> ClearPasskeysAsync(Guid accountId, string? reason, CancellationToken ct) =>
         passkeys.ClearPasskeysAsync(accountId, reason, ct);
