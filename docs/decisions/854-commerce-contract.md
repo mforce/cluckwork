@@ -37,6 +37,7 @@ Commerce has two contract interfaces:
   endpoints and both seeders call it.
 - `IEggUnitConversionLookup` is the packed-unit read port. Farm's settings
   handler and Access's stepper-unit handler read through it.
+  **Amendment.** [#1594](https://github.com/mforce/cluckwork/issues/1594) moved the [personal counting unit lookup](#amendment--personal-counting-units-1594) from Access's handler to Platform's `StepperUnitPolicy` behind `IStepperUnitPolicy`.
 
 Reads return `ProductDetails`, `EggUnitConversionDetails`, `CustomerDetails`,
 `SalesOrderDetails` with `SalesOrderItemDetails`, `SalesOrderListItem` and
