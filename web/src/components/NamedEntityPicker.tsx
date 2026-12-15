@@ -10,7 +10,7 @@
 //
 // COMPOSITION ROOT: owns the engine's refs/setters and every effect in base order; hooks hold callbacks; internals: ./namedEntityPicker/.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { FLOCK_ELIGIBILITIES } from "./namedEntityPicker/types";
@@ -84,13 +84,12 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
   // text, retain the discovery window, call the page's `onEscape`).
   const highlightedIdRef = useRef<string | null>(null);
 
-  // US3 (T035): exact-identity resolution. The controlled sync may hand the
-  // engine a full typed entity the DISCOVERY window never contained (a row-
-  // owned or late-sorting identity). The engine commits it directly AND, when
-  // an exact read is available, validates it through that read — a scoped 404
-  // or transport failure enters `unavailable` (never a first-result
-  // substitution). The read is generation-owned like every other request: a
-  // superseded transition's resolution is dropped.
+  // US3 (T035): exact-identity read for `requestedId` (row-owned or late-
+  // sorting ids the page does not already hold as a full entity). Controlled
+  // sync commits `controlledCommitted` directly without calling `fetchExact`.
+  // A scoped 404 or transport failure enters `unavailable` (never a first-
+  // result substitution), and each read is generation-owned so superseded
+  // transitions drop late resolutions.
   const fetchExactRef = useRef(fetchExact);
   fetchExactRef.current = fetchExact;
 
@@ -199,77 +198,58 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
     onSnapshotRef.current({ committed: state.selection.entity, selectionPhase: state.selection.phase, exploring, canSubmit });
   });
 
-  // US2: controlled committed state. When the page externally resets its
-  // selection (deep link, URL change, dialog reset, create-then-hydrate),
-  // it passes a new entity or null via `controlledCommitted` and bumps
-  // `controlledGeneration`. The engine synchronizes its internal committed
-  // state so that a later Escape or exploration cannot resurrect a stale ID.
-  //
-  // INITIAL VALUE: 0, not -1. The page's first controlled sync (mount-time
-  // default, deep link, remembered) passes `controlledGeneration={1}` (or
-  // higher). Starting at -1 would skip the FIRST sync when the page passes
-  // 0 (a legitimate "no change yet" value) — but more importantly, the page
-  // often passes 1 as its first bump, and the engine's `=== lastControlledGenRef.current`
-  // check would then skip it if lastControlledGenRef started at 0 (a common
-  // off-by-one). Starting at -1 makes the first sync (gen 0 or 1) always fire.
-  // The page's own gen counter starts at 0 and bumps to 1 on its first
-  // external reset, so the engine's -1 start guarantees the page's gen-1
-  // sync is always observed.
+  // US2/US3: controlled selection sync and row-owned `requestedId` exact
+  // resolution share one effect so a same-commit controlled transition or a
+  // post-resolution handoff never races a `requestedId -> null` reset.
+  const controlledCommittedRef = useRef(controlledCommitted);
+  useLayoutEffect(() => {
+    controlledCommittedRef.current = controlledCommitted;
+  }, [controlledCommitted]);
+  // Starts at -1 so a caller's first controlledGeneration (0 or 1) always syncs.
   const lastControlledGenRef = useRef(-1);
-  useEffect(() => {
-    if (controlledGeneration === undefined || controlledGeneration === lastControlledGenRef.current) return;
-    lastControlledGenRef.current = controlledGeneration;
-    const entity = controlledCommitted ?? null;
-    // A SELECTION transition: never bumps the discovery generation (an
-    // in-flight replacement keeps its own generation and still settles) and
-    // never wipes the discovery window.
-    selectionGenRef.current += 1;
-    setCommittedText(entity?.name ?? null);
-    setState((prev) => {
-      // If the picker is already showing results for this same entity, preserve
-      // the discovery window (items, cursor, hasMore) — only sync the selection.
-      // This avoids clearing a loaded list when the page re-hydrates the same
-      // flock (e.g. the controlled-gen effect fires on mount after the picker
-      // already discovered).
-      const sameEntity = prev.selection.entity?.id === entity?.id;
-      return {
-        ...prev,
-        selection: { entity, requestedId: null, phase: entity ? "committed" : "blank", transitionGeneration: prev.selection.transitionGeneration },
-        discovery: sameEntity
-          ? prev.discovery
-          : { ...prev.discovery, rawQuery: entity?.name ?? "", items: [], hasMore: false, cursor: 0 },
-      };
-    });
-    // Exact-identity validation: only when an exact read is provided AND the
-    // entity is NOT already known (in the discovery window OR already the
-    // committed selection from a genuine commit). A list-known or already-
-    // committed entity is admitted as-is — no spurious GET on every page mount
-    // or on every commit round-trip. The read is generation-owned; a failure
-    // enters `unavailable` (committed stays null, canSubmit false) — never the
-    // first result.
-    // A full typed entity (with a real name) is admitted as-is: pages commit
-    // the full entity from a genuine pick or from a page-owned source, and
-    // re-validating every such commit with a GET would be a spurious round-
-    // trip. Row-owned / late-sorting identity resolution (exact GET) is handled
-    // by the `requestedId` effect below (T038), which fires only when the page
-    // explicitly names an ID it does not have the full entity for.
-    // The controlledCommitted path admits the entity as-is (US1/US2 behavior).
-    // Row-owned / late-sorting identity resolution (exact GET) is handled by
-    // the `requestedId` effect below (T038), which fires only when the page
-    // explicitly names an ID it does not have the full entity for.
-  }, [controlledCommitted, controlledGeneration]);
-
-  // US3 (T038): a page-named row-owned ID the engine does not yet have the
-  // full entity for (not in the discovery window, not the current committed
-  // selection). Resolved through the exact read; a failure enters
-  // `unavailable` (never a first-result substitution). Generation-owned.
   const previousRequestedIdRef = useRef(requestedId ?? null);
   useEffect(() => {
+    const controlledChanged =
+      controlledGeneration !== undefined && controlledGeneration !== lastControlledGenRef.current;
+    const entity = controlledCommittedRef.current ?? null;
+    if (controlledChanged) {
+      lastControlledGenRef.current = controlledGeneration;
+      // A SELECTION transition never bumps discoveryGenRef.
+      selectionGenRef.current += 1;
+      setCommittedText(entity?.name ?? null);
+      setState((prev) => {
+        // Same entity: keep the loaded discovery window instead of forcing a re-search.
+        const sameEntity = prev.selection.entity?.id === entity?.id;
+        // Cancelling a pending/unavailable requestedId to null still clears typed text.
+        const clearingRequested = entity === null && prev.selection.requestedId !== null;
+        return {
+          ...prev,
+          selection: {
+            entity,
+            requestedId: null,
+            phase: entity ? "committed" : "blank",
+            transitionGeneration: prev.selection.transitionGeneration,
+          },
+          discovery: sameEntity
+            ? (clearingRequested ? { ...prev.discovery, rawQuery: "" } : prev.discovery)
+            : { ...prev.discovery, rawQuery: entity?.name ?? "", items: [], hasMore: false, cursor: 0 },
+        };
+      });
+    }
+
     const reqId = requestedId ?? null;
     const previousRequestedId = previousRequestedIdRef.current;
     previousRequestedIdRef.current = reqId;
     if (!reqId) {
-      if (previousRequestedId === null) return;
+      if (previousRequestedId === null || controlledChanged) return;
+      const current = stateRef.current.selection;
+      if (
+        current.phase === "committed"
+        && current.entity?.id === previousRequestedId
+        && entity?.id === previousRequestedId
+      ) {
+        return;
+      }
       const gen = ++selectionGenRef.current;
       setCommittedText(null);
       setState((prev) => ({
@@ -279,15 +259,12 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
       }));
       return;
     }
+
     const exactRead = fetchExactRef.current;
     if (!exactRead) return;
-    // Already committed to this exact id, or it is in the window: admit as-is.
-    const inWindow = stateRef.current.discovery.items.some((x) => x.id === reqId);
-    const alreadyCommitted = stateRef.current.selection.entity?.id === reqId;
-    if (inWindow || alreadyCommitted) return;
-    // Debounce by the controlled generation so a rapid open/close doesn't
-    // double-fire; the read is owned by the SELECTION-transition generation
-    // (it never gates discovery requests).
+    const committedId = controlledChanged ? entity?.id : stateRef.current.selection.entity?.id;
+    const inWindow = !controlledChanged && stateRef.current.discovery.items.some((x) => x.id === reqId);
+    if (inWindow || committedId === reqId) return;
     const gen = ++selectionGenRef.current;
     setCommittedText(null);
     setState((prev) => ({
@@ -295,7 +272,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
       selection: { entity: null, requestedId: reqId, phase: "resolving", transitionGeneration: gen },
     }));
     void resolveExact(reqId, gen, exactRead);
-  }, [requestedId, controlledGeneration, resolveExact]);
+  }, [controlledGeneration, requestedId, resolveExact]);
 
   // US2: outside-click cancellation. When the picker is open and the user
   // clicks outside the picker container: cancel exploration (restore committed

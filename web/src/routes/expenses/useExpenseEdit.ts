@@ -100,10 +100,9 @@ export function useExpenseEdit({
     const listSettled = flocks.length > 0;
     if (owned && listSettled) {
       // Already a full entity from the page's own mount list: admitted via
-      // controlledCommitted, as-is. `editRequestedId` MUST be null here — the
-      // picker's requestedId effect fires independently of the controlled
-      // sync (same render, same generation bump), and a stale non-null id
-      // would issue a spurious exact GET for data the page already has.
+      // controlledCommitted, as-is. `editRequestedId` MUST be null here — a
+      // stale non-null id from a prior row would trigger an exact GET in the
+      // picker's selection-sync effect whenever it differs from `owned.id`.
       setEditRequestedId(null);
       setEditFlockEntity(owned);
       setEditFlockId(null);
