@@ -8,13 +8,14 @@ import { stubMatchMedia } from "../../test/matchMedia";
 import { account, farmState, NO_RECORD_HISTORY, RECORD_HISTORY } from "../../test/fixtures";
 import { FarmContext } from "../../farm/FarmContext";
 import i18n from "../../i18n";
+import { en } from "../../i18n/en";
 import type { DiscountReasonValue } from "../../i18n/enums";
 import {
   addOrderItem, cancelOrder, confirmOrder, createOrder, getCustomer, getOrder, listCustomers, listEggGrades,
   listEggUnitConversions, listOrderPayments, listOrders, listProducts, recordPayment,
   removeOrderItem, updateOrderItem, voidOrder, voidPayment,
 } from "../../api/cluckwork";
-import type { Account, Customer, EggGrade, EggUnitConversion, OrderItem, Product, SalesOrder } from "../../api/cluckwork";
+import type { Account, Customer, EggGrade, EggUnitConversion, OrderItem, OrderPayments, Product, SalesOrder } from "../../api/cluckwork";
 import { ApiError } from "../../api/client";
 import { cssVar } from "../../test/cssVar";
 import { responsiveStyle } from "../../test/renderedStyle";
@@ -289,6 +290,20 @@ describe("SalesPage i18n", () => {
       expect(option.value).toBe("Confirmed");
       expect(screen.queryByRole("option", { name: "Confirmed" })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("SalesPage setup read failure (#1593)", () => {
+  it("closes the workspace and shows the load error when a setup read fails after the orders loaded", async () => {
+    let rejectProducts!: (e: Error) => void;
+    mockListProducts.mockReturnValue(new Promise<never>((_, reject) => { rejectProducts = reject; }));
+    renderWithProviders(<SalesPage />, { token: ADMIN });
+    await screen.findByRole("heading", { name: en.sales.ordersHeading });
+
+    await act(async () => { rejectProducts(new Error("boom")); });
+    expect(screen.getByText(en.sales.loadSalesDataFailed)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: en.sales.ordersHeading })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: en.sales.newOrder })).not.toBeInTheDocument();
   });
 });
 
@@ -3270,6 +3285,54 @@ describe("SalesPage in-dialog errors (#474)", () => {
     expect(screen.queryByText("Payment exceeds the outstanding balance.")).not.toBeInTheDocument();
     // …and the form itself does not reopen on the new order either.
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  // #1593 — SO-9's payments read is still out when SO-10 opens. Landing
+  // afterwards, it would put SO-9's payment, or SO-9's failure, under SO-10's
+  // heading. Each order is its own row, read by id, and SO-10 has a payment of
+  // its own that has to survive the late answer.
+  const CONFIRMED_10: SalesOrder = { ...CONFIRMED_9, id: "o10", referenceNumber: "SO-10" };
+  const onePayment = (salesOrderId: string, referenceNumber: string): OrderPayments => ({
+    items: [{
+      id: `pay-${salesOrderId}`, salesOrderId, customerId: "c1", amountMinorUnits: 500, currencyCode: "USD",
+      currencyMinorUnit: 2, method: "Cash", paymentDate: "2026-07-20",
+      referenceNumber, note: null, voided: false, voidReason: null, version: 3,
+    }],
+    paidMinorUnits: 500, outstandingMinorUnits: 2400, totalMinorUnits: 2900,
+    currencyCode: "USD", currencyMinorUnit: 2,
+  });
+  async function openNineThenTen(heldReadForNine: Promise<OrderPayments>) {
+    mockListOrders.mockResolvedValue([CONFIRMED_9, CONFIRMED_10]);
+    mockGetOrder.mockImplementation(async (id) => id === CONFIRMED_10.id ? CONFIRMED_10 : CONFIRMED_9);
+    mockListOrderPayments.mockImplementation((id) =>
+      id === CONFIRMED_9.id ? heldReadForNine : Promise.resolve(onePayment(CONFIRMED_10.id, "PAY-TEN")));
+    await renderReady();
+    for (const order of [CONFIRMED_9, CONFIRMED_10]) {
+      await act(async () => {
+        fireEvent.click(within(screen.getByRole("row", { name: new RegExp(order.referenceNumber) }))
+          .getByRole("button", { name: en.sales.open }));
+      });
+      await screen.findByRole("heading", { name: new RegExp(order.referenceNumber) });
+    }
+    await screen.findByText("PAY-TEN");
+  }
+
+  it("does not paint the previous order's payments under the next order", async () => {
+    let resolveNine!: (p: OrderPayments) => void;
+    await openNineThenTen(new Promise((resolve) => { resolveNine = resolve; }));
+
+    await act(async () => { resolveNine(onePayment(CONFIRMED_9.id, "PAY-STALE")); });
+    expect(screen.getByText("PAY-TEN")).toBeInTheDocument();
+    expect(screen.queryByText("PAY-STALE")).not.toBeInTheDocument();
+  });
+
+  it("does not report the previous order's payments failure under the next order", async () => {
+    let rejectNine!: (e: unknown) => void;
+    await openNineThenTen(new Promise<never>((_, reject) => { rejectNine = reject; }));
+
+    await act(async () => { rejectNine(new Error("boom")); });
+    expect(screen.getByText("PAY-TEN")).toBeInTheDocument();
+    expect(screen.queryByText(en.sales.loadPaymentsFailed)).not.toBeInTheDocument();
   });
 
   it("opens the next order's payment form without the last order's failure", async () => {

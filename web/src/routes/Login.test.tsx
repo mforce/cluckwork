@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, fireEvent, act, cleanup, waitFor } from "@testing-library/react";
-import { Routes, Route, useLocation } from "react-router";
+import { Routes, Route, useLocation, useNavigate } from "react-router";
 import { Login } from "./Login";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { renderWithProviders } from "../test/renderWithProviders";
@@ -153,6 +153,29 @@ describe("Login", () => {
     renderWithProviders(tree(), { route: "/connect?client_id=abc", token: null });
 
     expect(await screen.findAllByText("Next: approve Claude Code from claude.ai")).toHaveLength(2);
+  });
+
+  // #1593 — the return target can change while the first preview is in flight;
+  // the older answer must not rename the app the sign-in now continues to.
+  it("keeps the newer app's name when an older consent preview resolves late", async () => {
+    function ChangeTarget() {
+      const navigate = useNavigate();
+      const toAppB = { state: { from: { pathname: "/connect", search: "?client_id=b" } } };
+      return <button type="button" onClick={() => void navigate("/login", toAppB)}>change target</button>;
+    }
+    let resolveA!: (preview: { clientName: string; verifiedDomain: null }) => void;
+    vi.mocked(previewConsent)
+      .mockReturnValueOnce(new Promise((resolve) => { resolveA = resolve; }))
+      .mockResolvedValueOnce({ clientName: "App B", verifiedDomain: null });
+    renderWithProviders(<>{tree()}<ChangeTarget /></>, { route: "/connect?client_id=a", token: null });
+    await waitFor(() => expect(previewConsent).toHaveBeenCalledWith("?client_id=a"));
+
+    fireEvent.click(screen.getByRole("button", { name: "change target" }));
+    expect(await screen.findAllByText("Next: approve App B")).toHaveLength(2);
+
+    await act(async () => { resolveA({ clientName: "App A", verifiedDomain: null }); });
+    expect(screen.getAllByText("Next: approve App B")).toHaveLength(2);
+    expect(screen.queryByText("Next: approve App A")).not.toBeInTheDocument();
   });
 
   it("says an app is next even when the app has no name", async () => {

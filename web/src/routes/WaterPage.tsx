@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { FilterX, Inbox, Plus } from "lucide-react";
@@ -18,6 +18,7 @@ import { FilterBar, FilterDateField, FILTER_PICKER_SX } from "../components/Filt
 import { readLastFlockId, rememberFlockId, resolveDefaultFlock } from "../lib/flockDefault";
 import { FlockPicker } from "../components/FlockPicker";
 import type { PickerSnapshot } from "../components/NamedEntityPicker";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { usePagedList } from "../components/usePagedList";
 import { usePendingAction } from "../components/usePendingAction";
 import { useFarmToday } from "../farm/useFarm";
@@ -131,10 +132,11 @@ export function WaterPage() {
     ? usage.rows?.find((r) => r.id === editingId) ?? null
     : null;
 
-  useEffect(() => {
+  useLatestLoad([], (signal) => {
     const gen = defaultGenRef.current;
-    listFlocks({ includeArchived: true })
+    return listFlocks({ includeArchived: true })
       .then(async (all) => {
+        if (signal.aborted) return;
         // Display names need archived too, so keep the full list for the
         // records table; the picker's discovery owns the capture options.
         setFlocks(all);
@@ -163,16 +165,15 @@ export function WaterPage() {
         // only on entry would let this late default overwrite the row the
         // user is correcting — the exact failure the pre-await check exists
         // to prevent, reintroduced by making the work asynchronous.
-        if (defaultGenRef.current !== gen) return;
+        if (signal.aborted || defaultGenRef.current !== gen) return;
         defaultFlockRef.current = resolved;
         if (resolved) {
           setCaptureFlock(resolved);
           setCaptureFlockGen((g) => g + 1);
         }
       })
-      .catch(() => setError(i18n.t("water:loadFlocksFailed")));
-  }, [setCaptureFlock, setCaptureFlockGen]);
-
+      .catch(() => { if (!signal.aborted) setError(i18n.t("water:loadFlocksFailed")); });
+  });
 
   // #512 (T037) — the filter's displayed name prefers the EXACT committed
   // entity (the row-owned identity, resolved by GET even when it is outside

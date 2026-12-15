@@ -98,7 +98,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
   const pendingEligibilityKeyRef = useRef<FlockEligibilityKey | null>(null);
 
   const { retry, loadMore, onQueryChange, runReplacement } = usePickerDiscovery({ stateRef, setState, debounceRef, highlightedIdRef, discoveryGenRef, pendingEligibilityKeyRef, fetchPage, disabled, id, open, eligibilityKey });
-  const { commit, retryUnavailable, cancelExploration, clearSelection } = usePickerSelection({ stateRef, setState, setCommittedText, selectionGenRef, debounceRef, highlightedIdRef, fetchExactRef, id, onCommit, onClear });
+  const { commit, resolveExact, retryUnavailable, cancelExploration, clearSelection } = usePickerSelection({ stateRef, setState, setCommittedText, selectionGenRef, debounceRef, highlightedIdRef, fetchExactRef, id, onCommit, onClear });
 
   // Open (or first discovery): fetch the unfiltered first page. The eligibility
   // key is read from stateRef (not a closure) so that a closed-then-reopened
@@ -279,7 +279,8 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
       }));
       return;
     }
-    if (!fetchExactRef.current) return;
+    const exactRead = fetchExactRef.current;
+    if (!exactRead) return;
     // Already committed to this exact id, or it is in the window: admit as-is.
     const inWindow = stateRef.current.discovery.items.some((x) => x.id === reqId);
     const alreadyCommitted = stateRef.current.selection.entity?.id === reqId;
@@ -293,26 +294,8 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
       ...prev,
       selection: { entity: null, requestedId: reqId, phase: "resolving", transitionGeneration: gen },
     }));
-    void fetchExactRef.current(reqId).then((resolved) => {
-      if (selectionGenRef.current !== gen) return;
-      // Sync the discovery window to the resolved identity (same contract as
-      // retryUnavailable): without it, the committed picker still reports
-      // exploring=true and withholds a safe write.
-      setCommittedText(resolved.name);
-      setState((prev) => ({
-        ...prev,
-        selection: { entity: resolved, requestedId: null, phase: "committed", transitionGeneration: gen },
-        discovery: { ...prev.discovery, rawQuery: resolved.name },
-      }));
-    }).catch(() => {
-      if (selectionGenRef.current !== gen) return;
-      setCommittedText(null);
-      setState((prev) => ({
-        ...prev,
-        selection: { entity: null, requestedId: reqId, phase: "unavailable", transitionGeneration: gen },
-      }));
-    });
-  }, [requestedId, controlledGeneration]);
+    void resolveExact(reqId, gen, exactRead);
+  }, [requestedId, controlledGeneration, resolveExact]);
 
   // US2: outside-click cancellation. When the picker is open and the user
   // clicks outside the picker container: cancel exploration (restore committed

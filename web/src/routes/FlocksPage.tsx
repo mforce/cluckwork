@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Bird, FilterX, Plus, TriangleAlert } from "lucide-react";
@@ -22,6 +22,7 @@ import { ProvenanceCell } from "../components/ProvenanceCell";
 import { StatusBadge } from "../components/StatusBadge";
 import { useConfirm } from "../components/useConfirm";
 import { useDialogAction } from "../components/useDialogAction";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { usePagedList } from "../components/usePagedList";
 import { useAuth } from "../auth/useAuth";
 import { ageWeeks } from "../lib/dates";
@@ -113,11 +114,10 @@ export function FlocksPage() {
     [],
   );
 
-  useEffect(() => {
+  useLatestLoad([], (signal) =>
     fetchFlocks()
-      .then(setFlocks)
-      .catch(() => setPageError(i18n.t("flocks:loadFlocksFailed")));
-  }, [fetchFlocks, setPageError]);
+      .then((f) => { if (!signal.aborted) setFlocks(f); })
+      .catch(() => { if (!signal.aborted) setPageError(i18n.t("flocks:loadFlocksFailed")); }));
 
   // The write discipline every mutation on this screen shares: the write under
   // its idempotency key, the list refresh, and only THEN the key rotation — if

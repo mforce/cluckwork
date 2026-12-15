@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -23,6 +23,7 @@ import { DialogError } from "../components/DialogError";
 import { ProvenanceCell } from "../components/ProvenanceCell";
 import { StatusBadge } from "../components/StatusBadge";
 import { useDialogAction } from "../components/useDialogAction";
+import { useLatestLoad } from "../components/useLatestLoad";
 import { newId } from "../lib/ids";
 import i18n from "../i18n";
 import { gradeTypeLabel, statusLabel } from "../i18n/enums";
@@ -104,11 +105,10 @@ export function GradesPage() {
 
   const fetchGrades = () => listEggGrades({ includeInactive: true });
 
-  useEffect(() => {
+  useLatestLoad([], (signal) =>
     fetchGrades()
-      .then(setGrades)
-      .catch(() => setPageError(i18n.t("grades:loadGradesFailed")));
-  }, [setPageError]);
+      .then((g) => { if (!signal.aborted) setGrades(g); })
+      .catch(() => { if (!signal.aborted) setPageError(i18n.t("grades:loadGradesFailed")); }));
 
   // The write discipline every mutation on this screen shares: the write under
   // its idempotency key, the list refresh, and only THEN the key rotation — if
