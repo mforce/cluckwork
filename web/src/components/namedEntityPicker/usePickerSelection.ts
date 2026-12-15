@@ -1,5 +1,6 @@
 // #1215 file split — the committed-selection lifecycle callbacks: commit,
-// clear, exploration cancellation and the unavailable-identity retry. Bodies
+// clear, exploration cancellation, the exact-identity read (#1593, shared
+// with the requestedId effect) and the unavailable-identity retry. Bodies
 // moved verbatim out of NamedEntityPicker.tsx; the shared refs (state, the
 // committed text, the generation token, the exact-read ref) are created once
 // in the component and passed in, so every callback lists them explicitly.
@@ -61,22 +62,13 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
     onCommitRef.current?.(entity);
   }, [setCommittedText, setState, debounceRef, selectionGenRef]);
 
-  // US3 (T034/T038): Retry the FAILED exact-identity read. The unavailable
-  // identity is remembered (selection.requestedId); the read is re-issued
-  // under a fresh generation, and focus returns to the input on success.
-  const retryUnavailable = useCallback(async () => {
-    // Deliberately NOT gated on `disabled` (US3 remediation): this re-resolves
-    // a FIXED external identity via the exact GET, not ordinary discovery or
-    // selection — a picker disabled for other reasons (e.g. Water's
-    // edit-locked capture picker) must still be able to recover a row-owned
-    // id whose exact read failed.
-    const reqId = stateRef.current.selection.requestedId;
-    const inputEl = document.getElementById(id);
-    if (!reqId || !fetchExactRef.current) return;
-    const gen = ++selectionGenRef.current;
+  // The exact-identity read behind the requestedId effect and Retry. The
+  // caller claims `gen` and has checked the read exists. A read that no longer
+  // owns the selection when it settles touches nothing and answers false.
+  const resolveExact = useCallback(async (reqId: string, gen: number): Promise<boolean> => {
     try {
-      const resolved = await fetchExactRef.current(reqId);
-      if (selectionGenRef.current !== gen) return;
+      const resolved = await fetchExactRef.current!(reqId);
+      if (selectionGenRef.current !== gen) return false;
       // Sync the discovery window to the resolved identity: the input value IS
       // rawQuery, so committing without it leaves stale text painted and
       // `exploring` true (canSubmit false) after a successful exact read.
@@ -89,14 +81,30 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
         discovery: { ...prev.discovery, rawQuery: resolved.name },
       }));
     } catch {
-      if (selectionGenRef.current !== gen) return;
+      if (selectionGenRef.current !== gen) return false;
+      setCommittedText(null);
       setState((prev) => ({
         ...prev,
         selection: { entity: null, requestedId: reqId, phase: "unavailable", transitionGeneration: gen },
       }));
     }
-    inputEl?.focus();
-  }, [id, setCommittedText, setState, fetchExactRef, selectionGenRef, stateRef]);
+    return true;
+  }, [setCommittedText, setState, fetchExactRef, selectionGenRef]);
+
+  // US3 (T034/T038): Retry the FAILED exact-identity read. The unavailable
+  // identity is remembered (selection.requestedId); the read is re-issued
+  // under a fresh generation, and focus returns to the input once it settles.
+  const retryUnavailable = useCallback(async () => {
+    // Deliberately NOT gated on `disabled` (US3 remediation): this re-resolves
+    // a FIXED external identity via the exact GET, not ordinary discovery or
+    // selection — a picker disabled for other reasons (e.g. Water's
+    // edit-locked capture picker) must still be able to recover a row-owned
+    // id whose exact read failed.
+    const reqId = stateRef.current.selection.requestedId;
+    const inputEl = document.getElementById(id);
+    if (!reqId || !fetchExactRef.current) return;
+    if (await resolveExact(reqId, ++selectionGenRef.current)) inputEl?.focus();
+  }, [id, resolveExact, fetchExactRef, selectionGenRef, stateRef]);
 
   // US2: cancel exploration and restore committed/blank text — shared by
   // Escape (`Autocomplete`'s `onClose` with reason "escape", in NamedEntityPicker.tsx). The
@@ -142,5 +150,5 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
     onClearRef.current?.();
   }, [setCommittedText, setState, debounceRef, selectionGenRef]);
 
-  return { commit, retryUnavailable, cancelExploration, clearSelection };
+  return { commit, resolveExact, retryUnavailable, cancelExploration, clearSelection };
 }
