@@ -263,8 +263,23 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
     const exactRead = fetchExactRef.current;
     if (!exactRead) return;
     const committedId = controlledChanged ? entity?.id : stateRef.current.selection.entity?.id;
-    const inWindow = !controlledChanged && stateRef.current.discovery.items.some((x) => x.id === reqId);
-    if (inWindow || committedId === reqId) return;
+    if (committedId === reqId) {
+      selectionGenRef.current += 1;
+      return;
+    }
+    const windowMatch = !controlledChanged
+      ? stateRef.current.discovery.items.find((x) => x.id === reqId) ?? null
+      : null;
+    if (windowMatch) {
+      const gen = ++selectionGenRef.current;
+      setCommittedText(windowMatch.name);
+      setState((prev) => ({
+        ...prev,
+        selection: { entity: windowMatch, requestedId: null, phase: "committed", transitionGeneration: gen },
+        discovery: { ...prev.discovery, rawQuery: windowMatch.name },
+      }));
+      return;
+    }
     const gen = ++selectionGenRef.current;
     setCommittedText(null);
     setState((prev) => ({

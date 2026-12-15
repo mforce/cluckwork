@@ -169,4 +169,65 @@ describe("NamedEntityPicker unified selection sync (#1605)", () => {
     expect(screen.queryAllByRole("option").map((el) => el.textContent)).toEqual(["Flock 01", "Flock 02"]);
     expect(mockListFlocks).toHaveBeenCalledTimes(1);
   });
+
+  it("invalidates a pending exact read and commits the in-window entity on Back navigation (#1606)", async () => {
+    const f1 = F("f1", "Flock 01");
+    const f2 = F("f2", "Flock 02");
+    mockListFlocks.mockResolvedValue([f1, f2]);
+    let resolveOfflist!: (flock: Flock) => void;
+    mockGetFlock.mockReturnValueOnce(new Promise((r) => { resolveOfflist = r; }));
+    const onSnapshot = vi.fn();
+
+    const view = (reqId: string | null) => (
+      <FlockPicker label="Pick" eligibility="all" open
+        requestedId={reqId}
+        onSnapshot={onSnapshot} />
+    );
+
+    const r = render(view(null));
+    await screen.findByRole("option", { name: "Flock 01" });
+
+    r.rerender(view("f-off"));
+    await waitFor(() => expect(mockGetFlock).toHaveBeenCalledWith("f-off"));
+    await waitFor(() => expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("resolving"));
+
+    r.rerender(view("f1"));
+    await waitFor(() => expect(onSnapshot.mock.calls.at(-1)?.[0]?.committed).toBe(f1));
+    expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("committed");
+    expect(onSnapshot.mock.calls.at(-1)?.[0]?.canSubmit).toBe(true);
+    expect(mockGetFlock).toHaveBeenCalledTimes(1);
+
+    await act(async () => { resolveOfflist(F("f-off", "Late Offlist", "Archived")); });
+
+    expect(onSnapshot.mock.calls.at(-1)?.[0]?.committed).toBe(f1);
+    expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("committed");
+  });
+
+  it("drops a late exact rejection after Back navigation to an in-window entity (#1606)", async () => {
+    const f1 = F("f1", "Flock 01");
+    mockListFlocks.mockResolvedValue([f1, F("f2", "Flock 02")]);
+    let rejectOfflist!: (err: Error) => void;
+    mockGetFlock.mockReturnValueOnce(new Promise((_, rej) => { rejectOfflist = rej; }));
+    const onSnapshot = vi.fn();
+
+    const view = (reqId: string | null) => (
+      <FlockPicker label="Pick" eligibility="all" open
+        requestedId={reqId}
+        onSnapshot={onSnapshot} />
+    );
+
+    const r = render(view(null));
+    await screen.findByRole("option", { name: "Flock 01" });
+
+    r.rerender(view("f-off"));
+    await waitFor(() => expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("resolving"));
+
+    r.rerender(view("f1"));
+    await waitFor(() => expect(onSnapshot.mock.calls.at(-1)?.[0]?.committed).toBe(f1));
+
+    await act(async () => { rejectOfflist(new Error("404")); });
+
+    expect(onSnapshot.mock.calls.at(-1)?.[0]?.committed).toBe(f1);
+    expect(onSnapshot.mock.calls.at(-1)?.[0]?.selectionPhase).toBe("committed");
+  });
 });
