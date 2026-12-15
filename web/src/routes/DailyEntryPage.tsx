@@ -101,6 +101,7 @@ export function DailyEntryPage() {
   const [prefillPending, setPrefillPending] = useState(false);
   const [prefillRetry, setPrefillRetry] = useState(0);
   const failedTarget = useRef<string | null>(null);
+  const loadedTarget = useRef<string | null>(null);
 
   // One shared flight for save/submit/create-flock (#236), plus the per-place
   // message slots (#479) and the new-flock dialog session (#477 part 2), from
@@ -183,15 +184,29 @@ export function DailyEntryPage() {
         }
       }));
 
+  function clearForm() {
+    setTotalEggs(0); setCracked(0); setDirty(0); setDiscarded(0); setMortality(0);
+    setGradeQty({});
+    setGradesTouched(false);
+    setExistingStatus(null);
+    setExistingSavedAt(null);
+  }
+
   // Edit-awareness: when flock+date match an existing entry, prefill the form
   // so a re-save updates what's really there instead of clobbering it.
   useLatestLoad([flockId, date, prefillRetry], (signal) => {
     if (!flockId || !date) return Promise.resolve();
+    const target = `${flockId}|${date}`;
+    if (loadedTarget.current !== target) {
+      loadedTarget.current = target;
+      failedTarget.current = null;
+      setPrefillFailed(false);
+      clearForm();
+    }
     // Saves stay blocked from the moment a prefill is in flight until it
     // SUCCEEDS — clearing the flag optimistically would reopen the exact
     // overwrite window this guard closes (#61 review).
     setPrefillPending(true);
-    const target = `${flockId}|${date}`;
     // Voided entries vacate their day (#82): they must not prefill the form or
     // block a fresh save. limit > 1 because a re-recorded day keeps its voided
     // siblings on the same date and ordering between them is by id; 100 (the
@@ -215,11 +230,7 @@ export function DailyEntryPage() {
           setExistingStatus(existing.status);
           setExistingSavedAt(existing.lastChangedAtUtc ?? existing.createdAtUtc);
         } else if (!isRetryRecovery) {
-          setTotalEggs(0); setCracked(0); setDirty(0); setDiscarded(0); setMortality(0);
-          setGradeQty({});
-          setGradesTouched(false);
-          setExistingStatus(null);
-          setExistingSavedAt(null);
+          clearForm();
         }
         failedTarget.current = null;
         setPrefillFailed(false);
