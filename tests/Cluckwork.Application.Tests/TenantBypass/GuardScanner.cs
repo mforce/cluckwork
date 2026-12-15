@@ -82,14 +82,9 @@ public static class GuardScanner
             || (name.Length > 15 && name[14] == '_' && name[..14].All(char.IsAsciiDigit));
     }
 
-    // The real src/ tree must contain at least this many .cs files. The count
-    // is set below the current 456 (measured 2026-08-22) so that adding files
-    // does not break the gate, but a path-filter bug that silently excludes a
-    // subtree (e.g. a new top-level directory) drops the count below the floor
-    // and reds the build. Raise this when the tree grows substantially — the
-    // floor's job is to catch a walk that saw LESS than it should, not to track
-    // the exact count.
-    internal const int RealTreeFileFloor = 400;
+    // 802 source files on 2026-12-15. Leave headroom for consolidation while
+    // detecting a walk that skips Api, Application or Infrastructure.
+    internal const int RealTreeFileFloor = 700;
 
     private static bool IsRealRepo(string srcRoot) =>
         FindRepoRoot(AppContext.BaseDirectory) is string root

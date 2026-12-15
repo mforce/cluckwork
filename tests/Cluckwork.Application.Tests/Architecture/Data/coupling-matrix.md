@@ -4,15 +4,15 @@
 
 | from / to | Access | Farm | FlockManagement | EggOperations | Commerce | GeneralInventory | Finance | Insights | Platform |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Access | — | W (30) fk:1 | R (3) | — | R (7) | — | — | — | P |
+| Access | — | W (30) fk:1 | R (3) | — | — | — | — | — | P |
 | Farm | — | — | — | — | R (6) | — | — | — | P |
 | FlockManagement | — | R (1) | — | R (1) fk:1 | — | — | — | — | P |
 | EggOperations | — | R (4) | W (4) | — | — | — | — | — | P |
-| Commerce | R (1) | R (9) | — | W (9) fk:3 | — | — | — | — | P |
+| Commerce | — | R (10) | — | W (9) fk:3 | — | — | — | — | P |
 | GeneralInventory | — | R (6) | R (6) fk:3 | R (4) fk:2 | — | — | — | — | P |
 | Finance | — | R (4) | R (3) fk:1 | — | — | — | — | — | P |
 | Insights | — | R (1) | R (2) | R (2) | R (2) | R (2) | R (2) | — | P |
-| Platform | A (59) | A (33) | A (28) | A (30) | A (36) | A (19) | A (10) | A (25) | — |
+| Platform | A (60) | A (33) | A (28) | A (30) | A (37) | A (19) | A (10) | A (25) | — |
 
 ## Cross-owner foreign keys
 
@@ -35,10 +35,8 @@
 | from | to | hand-written | generated |
 |---|---|---|---|
 | Access | Farm | R | W (30) fk:1 |
-| Access | Commerce | — | R (7) |
 | Farm | Commerce | — | R (6) |
 | FlockManagement | EggOperations | — | R (1) fk:1 |
-| Commerce | Access | — | R (1) |
 | GeneralInventory | EggOperations | — | R (4) fk:2 |
 | Finance | Farm | W | R (4) |
 | Insights | Farm | — | R (1) |
@@ -62,11 +60,11 @@ After-commit events and read-model queries are not syntactically observable, and
 | GeneralInventory | Insights | E | — |
 | Finance | Insights | E | — |
 | Insights | Platform | Q/P | P |
-| Platform/adapters | Access | W | A (59) |
+| Platform/adapters | Access | W | A (60) |
 | Platform/adapters | Farm | W | A (33) |
 | Platform/adapters | FlockManagement | W | A (28) |
 | Platform/adapters | EggOperations | W | A (30) |
-| Platform/adapters | Commerce | W | A (36) |
+| Platform/adapters | Commerce | W | A (37) |
 | Platform/adapters | GeneralInventory | W | A (19) |
 | Platform/adapters | Finance | W | A (10) |
 | Platform/adapters | Insights | R | A (25) |

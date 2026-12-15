@@ -85,14 +85,8 @@ public sealed class TransactionDelegateShapeTests
         var root = RepoRoot();
         var files = EnumerateSrcFiles(root);
 
-        // A path-filter bug that silently excludes a subtree would otherwise
-        // read as "no violations". Measured 2026-09-10:
-        // `find src -name '*.cs' -not -path '*/bin/*' -not -path '*/obj/*' | wc -l`
-        // returns 454; the floor is 400 to match the sibling guard on the same
-        // tree, GuardScanner.RealTreeFileFloor, leaving headroom for growth
-        // while still catching a walk that silently excluded a whole subtree.
-        Assert.True(files.Count >= 400,
-            $"walk saw only {files.Count} .cs files under src/ — the floor is 400. The scanner is not seeing the tree.");
+        Assert.True(files.Count >= GuardScanner.RealTreeFileFloor,
+            $"source walk saw only {files.Count} files, expected at least {GuardScanner.RealTreeFileFloor}");
 
         var violations = FindViolations(files.Select(file =>
             (Path.GetRelativePath(root, file).Replace('\\', '/'), File.ReadAllText(file))), out var inScope);

@@ -225,6 +225,7 @@ internal static partial class RealModuleLedger
         new("Cluckwork.Api.Modules.Access.Me.MeEndpoints.ListConnectedApps", ["Access"]),
         new("Cluckwork.Api.Modules.Access.Me.MeEndpoints.SetLanguage", ["Access"]),
         new("Cluckwork.Api.Modules.Access.Me.MeEndpoints.SetStepperUnit", ["Access"]),
+        new("Cluckwork.Api.Modules.Access.Me.StepperUnitPolicy.ctor", ["Commerce"]),
         new("Cluckwork.Api.Modules.Access.OAuth.OAuthEndpoints.Authorize", ["Access", "Farm"]),
         new("Cluckwork.Api.Modules.Insights.Reports.ReportEndpoints.Expenses", ["Insights"]),
         new("Cluckwork.Api.Modules.Insights.Reports.ReportEndpoints.Production", [
@@ -241,6 +242,7 @@ internal static partial class RealModuleLedger
         new("Cluckwork.Api.Modules.Commerce.Sales.PaymentEndpoints.RecordPayment", ["Commerce"]),
         new("Cluckwork.Api.Modules.Commerce.Sales.PaymentEndpoints.ToResponse", ["Commerce"]),
         new("Cluckwork.Api.Modules.Commerce.Sales.PaymentEndpoints.VoidPayment", ["Commerce"]),
+        new("Cluckwork.Api.Modules.Commerce.Sales.SaleActorLookup.ctor", ["Access"]),
         new("Cluckwork.Api.Modules.Commerce.Sales.SaleEndpoints.AddOrderItem", ["Commerce"]),
         new("Cluckwork.Api.Modules.Commerce.Sales.SaleEndpoints.CancelSalesOrder", ["Commerce"]),
         new("Cluckwork.Api.Modules.Commerce.Sales.SaleEndpoints.ConfirmSale", ["Commerce"]),

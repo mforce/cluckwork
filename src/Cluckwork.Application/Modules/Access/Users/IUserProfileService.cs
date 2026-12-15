@@ -1,5 +1,4 @@
 using Cluckwork.Application.Modules.Access.Contracts;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 
 namespace Cluckwork.Application.Modules.Access.Users;
 
@@ -13,12 +12,9 @@ public interface IUserProfileService
     Task<Result> SetLanguageAsync(
         Guid accountId, Guid userId, string? language, CancellationToken ct = default);
 
-    // #444 — set/clear the user's Daily Entry stepper pack-unit override,
-    // account-scoped (foreign id -> NotFound). The caller (SetStepperUnitHandler)
-    // has already confirmed a non-null unit is still an active EggUnitConversion —
-    // this is a plain write, same shape as SetLanguageAsync.
+    // The handler supplies the canonical name of an active unit, or null to clear.
     Task<Result> SetStepperUnitAsync(
-        Guid accountId, Guid userId, EggUnit? unit, CancellationToken ct = default);
+        Guid accountId, Guid userId, string? unit, CancellationToken ct = default);
 
     // #165 — self-service change, proving the current password. Revokes every
     // refresh token for the user and returns a FRESH pair, so other devices are

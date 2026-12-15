@@ -28,7 +28,9 @@ line order, the shape `IEggLotRepository` warns deadlocks against a void, left
 
 ## The rule
 
-Commerce has two contract interfaces:
+Commerce originally had two contract interfaces. See the later
+[adapter split](#amendment--split-adapter-contracts-1489) and
+[sale actor lookup](#amendment--sale-confirmation-1594).
 
 - `ICommerceModule` in `Cluckwork.Application.Features.Sales` is the adapter
   surface. It lists, creates, updates and activates products; lists and updates
@@ -37,6 +39,7 @@ Commerce has two contract interfaces:
   endpoints and both seeders call it.
 - `IEggUnitConversionLookup` is the packed-unit read port. Farm's settings
   handler and Access's stepper-unit handler read through it.
+  **Amendment.** [#1594](https://github.com/mforce/cluckwork/issues/1594) moved the [personal counting unit lookup](#amendment--personal-counting-units-1594) from Access's handler to Platform's `StepperUnitPolicy` behind `IStepperUnitPolicy`.
 
 Reads return `ProductDetails`, `EggUnitConversionDetails`, `CustomerDetails`,
 `SalesOrderDetails` with `SalesOrderItemDetails`, `SalesOrderListItem` and
@@ -132,10 +135,13 @@ Infrastructure, the Platform hub, so the inversion adds no module edge.
   resolutions, as the adapter check does, not return types or method bodies. A
   Commerce method that returns `EggLot`, or calls `SaleAllocationPlanner.Plan`
   from its body, stays green.
-- `ConfirmSaleHandler`'s in-transaction role and assignment reads stay a
-  declared Commerce to Access edge for #857. `AccountProvisioner` still inserts a
-  new farm's default conversions, a declared Access to Commerce edge (#857).
+- `ConfirmSaleHandler` originally read the role and assignments directly
+  through Access. The [sale confirmation amendment](#amendment--sale-confirmation-1594)
+  removes that Commerce → Access edge.
+- `AccountProvisioner` originally inserted a new farm's default conversions,
+  a declared Access to Commerce edge (#857).
   **Amendment.** [#1594](https://github.com/mforce/cluckwork/issues/1594) moved `AccountProvisioner` to the Platform CLI (`Cluckwork.Api.Cli`) and changed the Access → Commerce edge to `R`. See the [farm provisioning amendment in decision 857](857-access-contract.md#amendment--farm-provisioning-1594).
+  [#1594](https://github.com/mforce/cluckwork/issues/1594)'s personal-counting-unit change removed that edge by moving the [personal counting unit lookup](#amendment--personal-counting-units-1594) to Platform.
 - Seeder reads. Eight seeder methods read Commerce tables to clean up a partial
   demo seed, count the manifest and converge on a re-run. They are compatibility
   exceptions that #858 deletes; the contract does not grow reads only a seeder
@@ -188,3 +194,28 @@ Infrastructure, the Platform hub, so the inversion adds no module edge.
 ## Amendment · split adapter contracts (#1489)
 
 The adapter ports are ICatalogContract, ICustomersContract, ISalesContract and IPaymentsContract. ISalesContract declares the audit entity type. Each implementation takes its own handlers and repositories. Peer lookup and provisioning ports retain their scope.
+
+## Amendment · personal counting units ([#1594](https://github.com/mforce/cluckwork/issues/1594))
+
+The Platform adapter `StepperUnitPolicy` now reads `IEggUnitConversionLookup`
+for personal preferences. It checks the name against Commerce's `EggUnit`
+and requires an active conversion on the current farm when the user selects
+a unit. Farm settings still use the lookup directly.
+
+Deactivating a conversion leaves saved preferences intact. The selector
+continues to show the saved unit and the steppers count by one until an
+active unit applies again. Commerce never reads or updates user profiles.
+This removes the Access to Commerce read dependency left after provisioning
+moved to the CLI. See the [Access contract](857-access-contract.md).
+
+## Amendment · sale confirmation ([#1594](https://github.com/mforce/cluckwork/issues/1594))
+
+Commerce defines `ISaleActorLookup`. Its role read returns Farm's
+`EffectiveAccountRole`. Platform's scoped `SaleActorLookup` forwards both
+reads to [Access](857-access-contract.md#amendment--sale-confirmation-1594).
+
+`ConfirmSaleHandler` reads the role after locking the account and order and
+checking the order. It applies the locked account's discount ceiling before
+reading a Worker's assignments. A ceiling refusal skips both assignments
+and the FIFO lock. `SalesDiscountCeilingTests` covers a Manager demoted to Worker
+while confirmation waits for the account lock.
