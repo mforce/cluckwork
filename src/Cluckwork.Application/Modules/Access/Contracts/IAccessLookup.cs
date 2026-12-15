@@ -1,9 +1,8 @@
 namespace Cluckwork.Application.Modules.Access.Contracts;
 
-// #857 — what peer modules need from Access about an actor. Both reads are
-// fresh, on the caller's scoped context, so a caller inside a transaction reads
-// inside it: ConfirmSaleHandler reads the role and the assignments after its
-// account and order locks (#612, #727). Nothing here is cached.
+// Both reads use the caller's scoped context and current transaction without caching.
+// Access and flock-scope middleware call this port directly. Platform's
+// SaleActorLookup calls it on Commerce's behalf.
 public interface IAccessLookup
 {
     // Null when the user is not an ACTIVE member of the account (#612).

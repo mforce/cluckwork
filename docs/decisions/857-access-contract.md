@@ -6,6 +6,8 @@
 No incident. Epic #514, Track C gives Access an aggregate-free contract and
 converts its adapters and peer authorization reads without changing token
 minting, middleware order, transaction boundaries or fixture attribution.
+The [sale confirmation amendment](#amendment--sale-confirmation-1594) moves
+Commerce's authorization reads behind a Platform adapter.
 
 ## Boundary
 
@@ -37,9 +39,10 @@ null-flock row, and the complete set otherwise. Null means unrestricted. Read
 failures must propagate. The tenant refusal precedes the untracked query. The
 port keeps the same scoped context as its callers and reads fresh committed
 assignments. Its caller supplies the resolved actor or a verified tenant member;
-an unknown or foreign user id has zero visible assignments too. Confirm's order
-remains account lock, order lock, effective role,
-assignments, FIFO stock lock. Assignment admission validates step-up before
+an unknown or foreign user id has zero visible assignments too.
+[Sale confirmation](#amendment--sale-confirmation-1594) keeps the account lock,
+order lock, effective role, discount ceiling, Worker assignments and FIFO
+stock lock in that order. Assignment admission validates step-up before
 target or effective-role reads and keeps the identity target-list read.
 
 `IAccessAccountLifecycle` contains only suspend, reactivate and rename. Its
@@ -163,3 +166,14 @@ non-null write, including direct calls through `IUserProfileContract`. Clearing
 the preference skips the lookup. A missing or inactive conversion returns
 422 on PUT. The [Platform adapter](854-commerce-contract.md) owns the
 Commerce lookup, so reading a profile needs no catalog query.
+
+## Amendment · sale confirmation ([#1594](https://github.com/mforce/cluckwork/issues/1594))
+
+Platform's `SaleActorLookup` implements [Commerce's port](854-commerce-contract.md#amendment--sale-confirmation-1594)
+through `IAccessLookup`. Both reads use the same scoped `AppDbContext` and
+transaction as the account lock. `ConfirmSaleOrderBoundaryTests` checks both
+identities and the query order.
+
+Role changes take a conflicting lock on the account. Assignment writes
+remain independent. Confirmation sees assignments committed by the time
+the assignment query starts. Later changes do not affect that sale.

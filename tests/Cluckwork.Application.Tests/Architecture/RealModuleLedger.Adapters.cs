@@ -242,6 +242,7 @@ internal static partial class RealModuleLedger
         new("Cluckwork.Api.Modules.Commerce.Sales.PaymentEndpoints.RecordPayment", ["Commerce"]),
         new("Cluckwork.Api.Modules.Commerce.Sales.PaymentEndpoints.ToResponse", ["Commerce"]),
         new("Cluckwork.Api.Modules.Commerce.Sales.PaymentEndpoints.VoidPayment", ["Commerce"]),
+        new("Cluckwork.Api.Modules.Commerce.Sales.SaleActorLookup.ctor", ["Access"]),
         new("Cluckwork.Api.Modules.Commerce.Sales.SaleEndpoints.AddOrderItem", ["Commerce"]),
         new("Cluckwork.Api.Modules.Commerce.Sales.SaleEndpoints.CancelSalesOrder", ["Commerce"]),
         new("Cluckwork.Api.Modules.Commerce.Sales.SaleEndpoints.ConfirmSale", ["Commerce"]),
