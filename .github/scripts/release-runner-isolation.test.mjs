@@ -24,10 +24,12 @@ const ALLOWED_CONTEXT_PATHS = new Set([
   "github.event.pull_request.user.login",
   "vars.CI_USE_SELF_HOSTED",
   "vars.CI_USE_SELF_HOSTED_DEPENDABOT",
+  "vars.CI_USE_SELF_HOSTED_ARM64",
 ]);
 const VAR_OFF = ["", "false", " true"];
 const VAR_ON = ["true", "TRUE"];
-const ALL_VAR_PAIRS = [...VAR_OFF, ...VAR_ON].flatMap((v1) => [...VAR_OFF, ...VAR_ON].map((v2) => [v1, v2]));
+const VAR_VALUES = [...VAR_OFF, ...VAR_ON];
+const ALL_VAR_TRIPLES = VAR_VALUES.flatMap((v1) => VAR_VALUES.flatMap((v2) => VAR_VALUES.map((v3) => [v1, v2, v3])));
 
 // Fail-closed evaluator for `${{ ... }}` runs-on expressions. Matches GitHub
 // case-insensitive string equality and throws on mismatched-type equality,
@@ -197,8 +199,6 @@ const prCtx = (overrides = {}) => ({
   "github.head_ref": "feat/example",
   "github.event.pull_request.head.repo.full_name": "mforce/cluckwork",
   "github.event.pull_request.user.login": "mforce",
-  "vars.CI_USE_SELF_HOSTED": "true",
-  "vars.CI_USE_SELF_HOSTED_DEPENDABOT": "",
   ...overrides,
 });
 
@@ -207,21 +207,27 @@ const nonPrCtx = (eventName) => prCtx({
   "github.event.pull_request.head.repo.full_name": "", "github.event.pull_request.user.login": "",
 });
 
+const isArm64Image = (job, matrix) => job.id === "image" && matrix.arch === "arm64";
+
 const expectedHosted = (job, matrix) =>
-  job.id === "image" && matrix.arch === "arm64" ? "ubuntu-26.04-arm" : "ubuntu-26.04";
+  isArm64Image(job, matrix) ? "ubuntu-26.04-arm" : "ubuntu-26.04";
 
 const expectedSelfHosted = (job, matrix) =>
   job.id === "image"
-    ? (matrix.arch === "arm64" ? "ubuntu-26.04-arm" : ["self-hosted", "Linux", "X64", "cluckwork-image"])
+    ? (matrix.arch === "arm64"
+      ? ["self-hosted", "Linux", "ARM64", "cluckwork-arm64"]
+      : ["self-hosted", "Linux", "X64", "cluckwork-image"])
     : ["self-hosted", "Linux", "X64", "cluckwork-x64"];
 
-function assertAllExprJobsMatch(exprJobs, cases, varPairs, expectFn) {
+function assertAllExprJobsMatch(exprJobs, cases, expectFn) {
+  assert.ok(cases.length >= 1, "expected at least one scenario");
+  assert.equal(ALL_VAR_TRIPLES.length, 125, "expected all 125 switch triples");
   for (const job of exprJobs) {
     for (const matrix of job.matrix) {
       for (const [desc, ctx] of cases) {
-        for (const [v1, v2] of varPairs) {
-          const got = evalRunsOnExpr(job.runsOn, { ...ctx, matrix, "vars.CI_USE_SELF_HOSTED": v1, "vars.CI_USE_SELF_HOSTED_DEPENDABOT": v2 });
-          assert.deepEqual(got, expectFn(job, matrix), `${job.file}:${job.id}[${matrix.arch ?? "x64"}] (${desc}) v1=${JSON.stringify(v1)} v2=${JSON.stringify(v2)}`);
+        for (const [v1, v2, v3] of ALL_VAR_TRIPLES) {
+          const got = evalRunsOnExpr(job.runsOn, { ...ctx, matrix, "vars.CI_USE_SELF_HOSTED": v1, "vars.CI_USE_SELF_HOSTED_DEPENDABOT": v2, "vars.CI_USE_SELF_HOSTED_ARM64": v3 });
+          assert.deepEqual(got, expectFn(job, matrix, v1, v2, v3), `${job.file}:${job.id}[${matrix.arch ?? "x64"}] (${desc}) v1=${JSON.stringify(v1)} v2=${JSON.stringify(v2)} v3=${JSON.stringify(v3)}`);
         }
       }
     }
@@ -259,7 +265,7 @@ test("every workflow job uses a plain GitHub-hosted label or an audited ci.yml e
     ...["push", "workflow_dispatch", "schedule", "release", "merge_group", ""].map((e) => [`event=${e}`, nonPrCtx(e)]),
     ...["pull_request_target", "pull_request_review"].map((e) => [`event=${e} (with PR payload)`, prCtx({ "github.event_name": e })]),
   ];
-  assertAllExprJobsMatch(exprJobs, nonPrCases, ALL_VAR_PAIRS, expectedHosted);
+  assertAllExprJobsMatch(exprJobs, nonPrCases, expectedHosted);
 });
 
 test("fork pull requests evaluate to a GitHub-hosted label for every expression job and variable combination", () => {
@@ -267,38 +273,41 @@ test("fork pull requests evaluate to a GitHub-hosted label for every expression 
   assertAllExprJobsMatch(exprJobs, [
     ["external fork", prCtx({ "github.event.pull_request.head.repo.full_name": "other/cluckwork" })],
     ["deleted fork", prCtx({ "github.event.pull_request.head.repo.full_name": "" })],
-  ], ALL_VAR_PAIRS, expectedHosted);
+  ], expectedHosted);
 });
 
-test("Dependabot pull requests use GitHub-hosted runners unless both switches match true, catching each clause independently", () => {
+test("Dependabot pull requests use GitHub-hosted runners unless both the leg switch and Dependabot switch match true, catching each clause independently", () => {
   const { exprJobs } = getWorkflows();
   const depCases = [
     ["actor is dependabot[bot]", prCtx({ "github.actor": "dependabot[bot]" })],
     ["PR author is dependabot[bot] (lockfix re-run)", prCtx({ "github.actor": "cluckwork-lockfix[bot]", "github.event.pull_request.user.login": "dependabot[bot]" })],
     ["head_ref starts with dependabot/", prCtx({ "github.head_ref": "dependabot/nuget/foo" })],
     ["head_ref starts with Dependabot/ (case-insensitive)", prCtx({ "github.head_ref": "Dependabot/npm/bar" })],
+    ["same-repo Dependabot PR", prCtx({
+      "github.actor": "dependabot[bot]", "github.event.pull_request.user.login": "dependabot[bot]", "github.head_ref": "dependabot/npm/web-minor",
+    })],
   ];
-  const notBothOn = ALL_VAR_PAIRS.filter(([v1, v2]) => !(VAR_ON.includes(v1) && VAR_ON.includes(v2)));
-  assertAllExprJobsMatch(exprJobs, depCases, notBothOn, expectedHosted);
-
-  assertAllExprJobsMatch(exprJobs, [["same-repo Dependabot PR", prCtx({
-    "github.actor": "dependabot[bot]", "github.event.pull_request.user.login": "dependabot[bot]", "github.head_ref": "dependabot/npm/web-minor",
-  })]], [["true", "true"], ["TRUE", "TRUE"]], expectedSelfHosted);
+  assertAllExprJobsMatch(exprJobs, depCases, (job, matrix, v1, v2, v3) => {
+    const archOn = VAR_ON.includes(isArm64Image(job, matrix) ? v3 : v1);
+    return archOn && VAR_ON.includes(v2) ? expectedSelfHosted(job, matrix) : expectedHosted(job, matrix);
+  });
 });
 
-test("CI_USE_SELF_HOSTED falls back when off and selects self-hosted labels on same-repo PRs when true or TRUE", () => {
+test("CI_USE_SELF_HOSTED and CI_USE_SELF_HOSTED_ARM64 fall back when off, route independently on same-repo PRs, and accept true or TRUE", () => {
   const { exprJobs } = getWorkflows();
-  const offPairs = VAR_OFF.flatMap((v1) => [...VAR_OFF, ...VAR_ON].map((v2) => [v1, v2]));
-  assertAllExprJobsMatch(exprJobs, [["same-repo PR", prCtx()]], offPairs, expectedHosted);
-  assertAllExprJobsMatch(exprJobs, [["same-repo PR", prCtx()]], VAR_ON.map((v1) => [v1, ""]), expectedSelfHosted);
+  assertAllExprJobsMatch(exprJobs, [["same-repo PR", prCtx()]], (job, matrix, v1, _v2, v3) =>
+    VAR_ON.includes(isArm64Image(job, matrix) ? v3 : v1) ? expectedSelfHosted(job, matrix) : expectedHosted(job, matrix),
+  );
 });
 
 test("evaluator, workflow walk, strategy parser and path check fail closed on disallowed forms", () => {
   for (const bad of [
     "${{ github.ref != 'refs/heads/main' && 'cluckwork-image' || 'ubuntu-26.04' }}",
     "${{ fromJSON(vars.CI_USE_SELF_HOSTED) }}",
+    "${{ fromJSON(vars.CI_USE_SELF_HOSTED_ARM64) }}",
     "${{ fromJSON('[]') == '' && 'a' || 'b' }}",
     "${{ inputs.runner || 'ubuntu-26.04' }}",
+    "${{ vars.CI_USE_SELF_HOSTED_UNKNOWN == 'true' && 'a' || 'b' }}",
     "${{ contains(github.head_ref, 'x') && 'a' || 'b' }}",
   ]) {
     assert.throws(() => evalRunsOnExpr(bad, prCtx()), `expected rejection: ${bad}`);

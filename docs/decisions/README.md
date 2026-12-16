@@ -98,7 +98,7 @@ Starting a new record: copy [`TEMPLATE.md`](TEMPLATE.md).
 | [Backend test coverage measurement, report only (#776)](776-backend-coverage.md) | src/AGENTS · Accepted risks |
 | [Skip the web and image jobs on documentation-only pull requests (#782)](782-ci-job-gating.md) | .github/AGENTS · Workflow rules |
 | [Require seven CI checks on `main`, tested against the latest `main` (#1182)](1182-required-checks.md) | .github/AGENTS · Workflow rules |
-| [Move heavy CI jobs to self-hosted x64 runners behind fail-closed switches (#1598)](1598-ci-self-hosted-runners.md) | .github/AGENTS · Workflow rules |
+| [Move heavy CI jobs to self-hosted runners behind fail-closed switches (#1598)](1598-ci-self-hosted-runners.md) | .github/AGENTS · Workflow rules |
 | [The test projects are a fail-fast matrix, not one `dotnet test` (#775)](775-ci-test-matrix.md) | AGENTS · Build / test / run; .github/AGENTS · Workflow rules |
 | [Adopt a UI component library, and which one: MUI (#674)](674-ui-component-library.md) | `web/README.md` · Stack · and `specs/technical/tech_spec.md` §8.1 |
 | [Type dialog session helpers and retain the runtime default (#703)](703-dialog-session-scope-types.md) | `web/src/components/useDialogAction.ts` |
