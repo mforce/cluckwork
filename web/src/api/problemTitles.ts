@@ -26,5 +26,15 @@ export const PROBLEM_TITLES = {
 
 export type ProblemTitle = (typeof PROBLEM_TITLES)[keyof typeof PROBLEM_TITLES];
 
+const CONCURRENCY_CONFLICT_TITLE = "Concurrency conflict";
+
 export const isProblem = (err: unknown, title: ProblemTitle, status?: number): err is ApiError =>
   err instanceof ApiError && err.title === title && (status === undefined || err.status === status);
+
+export const isVersionConflict = (
+  err: unknown,
+  ...entityTitles: string[]
+): err is ApiError =>
+  err instanceof ApiError
+  && err.status === 409
+  && (err.title === CONCURRENCY_CONFLICT_TITLE || entityTitles.includes(err.title));

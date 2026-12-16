@@ -14,6 +14,10 @@ public sealed class UpdateFlockHandler(
         var flock = await flocks.GetByIdAsync(command.FlockId, ct);
         if (flock is null)
             return Result.Failure(Error.NotFound(nameof(Flock), command.FlockId));
+        if (flock.Version != command.Version)
+            return Result.Failure(Error.Conflict(
+                "Flock.VersionMismatch",
+                "This flock was changed since you loaded it — reload and retry."));
 
         var result = flock.Update(
             command.Name, command.Breed, command.PlacementDate, command.InitialCount);

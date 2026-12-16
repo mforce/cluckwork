@@ -63,7 +63,7 @@ const mockReport = vi.mocked(getProductionReport);
 const flock = (id: string, status: string): Flock => ({
   ...NO_RECORD_HISTORY,
   id, farmId: "f", houseId: "h", name: `Flock ${id}`, breed: "ISA",
-  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status,
+  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status, version: 0,
 });
 const entry = (flockId: string, status: string, totalEggs: number): DailyEntry => ({
   ...NO_RECORD_HISTORY,

@@ -77,7 +77,7 @@ const INACTIVE: InventoryItem = { ...FEED, id: "it3", name: "Old Additive", cate
 const FLOCK: Flock = {
   ...NO_RECORD_HISTORY,
   id: "fl1", farmId: "f1", houseId: "h1", name: "Flock One", breed: "ISA",
-  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status: "Active",
+  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status: "Active", version: 0,
 };
 // A second Active flock so the usage "Flock" select offers TWO options: picking
 // the second proves the request carries the chosen flockId, not a hard-coded index.

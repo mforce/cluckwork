@@ -36,7 +36,7 @@ const mockUpdateWaterUsage = vi.mocked(updateWaterUsage);
 const FLOCK_A: Flock = {
   ...NO_RECORD_HISTORY,
   id: "f1", farmId: "farm1", houseId: "h1", name: "Hen House 1", breed: "ISA",
-  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status: "Active",
+  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status: "Active", version: 0,
 };
 const FLOCK_B: Flock = { ...FLOCK_A, id: "f2", name: "Coop 2" };
 
@@ -266,7 +266,7 @@ describe("WaterPage record water", () => {
     const OFF_PAGE: Flock = {
       ...NO_RECORD_HISTORY,
       id: "f-far", farmId: "farm1", houseId: "h1", name: "Zulu Coop", breed: "ISA",
-      placementDate: "2026-01-01", initialCount: 50, currentBirds: 50, status: "Active",
+      placementDate: "2026-01-01", initialCount: 50, currentBirds: 50, status: "Active", version: 0,
     };
     mockListFlocks.mockResolvedValue([OFF_PAGE]);
     fireEvent.click(captureFlockTrigger());

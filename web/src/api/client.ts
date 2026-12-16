@@ -7,4 +7,4 @@ export { adoptingWrite } from "./adoptingWrite";
 export { currentSessionGeneration, isSessionLive, isSignedOut, setOnUnauthenticated, setOnTokensChanged, setOnTwoFactorEnrolmentRequired } from "./sessionState";
 export { getLastTraceId } from "./trace";
 export { ApiError, CREDENTIALS_SUPERSEDED, isCredentialsSuperseded } from "./errors";
-export { isProblem, PROBLEM_TITLES, type ProblemTitle } from "./problemTitles";
+export { isProblem, isVersionConflict, PROBLEM_TITLES, type ProblemTitle } from "./problemTitles";

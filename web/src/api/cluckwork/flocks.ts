@@ -11,6 +11,7 @@ export interface Flock extends RecordHistory {
   initialCount: number;
   currentBirds: number;
   status: string;
+  version: number;
 }
 
 export interface BirdMovement {
@@ -51,6 +52,7 @@ export const listFlocks = (params?: {
 export const getFlock = (id: string) => apiGet<Flock>(`/flocks/${id}`);
 
 export const updateFlock = (id: string, body: {
+  version: number;
   name: string;
   breed: string;
   placementDate: string;

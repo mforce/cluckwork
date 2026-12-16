@@ -55,6 +55,9 @@ export function HelpScreenSections({ openLink }: { openLink: (sectionId: string)
         <li>
           <Trans ns="help" i18nKey="flocksLifecycle" components={{ strong: <strong /> }} />
         </li>
+        <li>
+          <Trans ns="help" i18nKey="flocksEditing" components={{ strong: <strong /> }} />
+        </li>
         <li>{t("flocksPermissions")}</li>
       </ul>
 

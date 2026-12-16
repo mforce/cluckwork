@@ -36,7 +36,7 @@ const mockListFlocks = vi.mocked(listFlocks);
 const NO_HISTORY = { createdByEmail: null, createdAtUtc: null, lastChangedByEmail: null, lastChangedAtUtc: null };
 const F = (id: string, name: string): Flock => ({
   ...NO_HISTORY, id, name, farmId: "farm", houseId: "h", breed: "B",
-  placementDate: "2026-01-01", initialCount: 10, currentBirds: 9, status: "Active",
+  placementDate: "2026-01-01", initialCount: 10, currentBirds: 9, status: "Active", version: 0,
 });
 const FLOCKS: Flock[] = Array.from({ length: 122 }, (_, i) => F(`f${i}`, `Flock ${String(i + 1).padStart(2, "0")}`));
 const serveFlocks = async (p: { search?: string | null; limit?: number; offset?: number } | undefined): Promise<Flock[]> => {

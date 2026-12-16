@@ -53,7 +53,7 @@ const DISABLED: User = {
 const FLOCK = {
   ...NO_RECORD_HISTORY,
   id: "fl-1", farmId: "farm-1", houseId: "h-1", name: "Coop B", breed: "Lohmann",
-  placementDate: "2026-01-01", initialCount: 100, currentBirds: 100, status: "Active",
+  placementDate: "2026-01-01", initialCount: 100, currentBirds: 100, status: "Active", version: 0,
 };
 const mockStepUp = vi.mocked(stepUp);
 const mockAssertPasskey = vi.mocked(assertStepUpPasskey);

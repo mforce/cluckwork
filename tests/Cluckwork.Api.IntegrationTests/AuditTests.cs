@@ -119,8 +119,11 @@ public sealed class AuditTests(CluckworkWebApplicationFactory factory)
         // Flock edit + cull + deplete → three distinct actions.
         var flockGet = await client.GetAsync($"/api/v1/flocks/{flockId}");
         Assert.Equal(HttpStatusCode.OK, flockGet.StatusCode);
+        using var flockDoc = System.Text.Json.JsonDocument.Parse(await flockGet.Content.ReadAsStringAsync());
+        var flockVersion = flockDoc.RootElement.GetProperty("version").GetInt32();
         var putBody = new
         {
+            version = flockVersion,
             name = "Audited flock", breed = "Test Breed",
             placementDate = Today.AddDays(-30), initialCount = 100
         };
