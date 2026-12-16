@@ -711,7 +711,7 @@ jobs:
   # reports on the published image after the fact.
   image:
     name: Image build + smoke test (${{ matrix.arch }})
-    runs-on: ${{ matrix.arch == 'amd64' && vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-image"]') || matrix.runner }}
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && ((matrix.arch == 'amd64' && vars.CI_USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux","X64","cluckwork-image"]')) || (matrix.arch == 'arm64' && vars.CI_USE_SELF_HOSTED_ARM64 == 'true' && fromJSON('["self-hosted","Linux","ARM64","cluckwork-arm64"]'))) || matrix.runner }}
     timeout-minutes: 20
     needs: [changes]
     # #782 — skipped when the pull request changed nothing but documentation
@@ -727,7 +727,8 @@ jobs:
     strategy:
       fail-fast: true
       # GitHub-hosted builds of both native image legs must use the same pinned
-      # runner OS; eligible PR amd64 builds may route to self-hosted Linux x64 (#1598).
+      # runner OS; eligible PR amd64 and arm64 builds may route to self-hosted
+      # runners behind independent switches (#1598).
       matrix:
         include:
           - arch: amd64
