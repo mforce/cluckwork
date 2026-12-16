@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Box, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
@@ -38,6 +38,8 @@ export function useWaterCaptureFields(today: string) {
   // onSubmit itself.
   const [captureFlock, setCaptureFlock] = useState<Flock | null>(null);
   const [captureFlockGen, setCaptureFlockGen] = useState(0);
+  // Any explicit capture-flock transition bumps this so the mount default stands down.
+  const defaultGenRef = useRef(0);
   // #512 (T037) — a row-owned capture flock id whose FULL entity is not in the
   // loaded list (typically an Archived flock the active/depleted discovery
   // never carries). While set, `captureFlock` stays null — nothing fabricated
@@ -62,6 +64,7 @@ export function useWaterCaptureFields(today: string) {
     editingVersion, setEditingVersion,
     captureFlock, setCaptureFlock,
     captureFlockGen, setCaptureFlockGen,
+    defaultGenRef,
     captureFlockRequestId, setCaptureFlockRequestId,
     captureFlockSnapshot, setCaptureFlockSnapshot,
     capturePickerOpen, setCapturePickerOpen,
@@ -97,6 +100,7 @@ export function WaterCaptureForm({
   const {
     captureFlock, setCaptureFlock,
     captureFlockGen, setCaptureFlockGen,
+    defaultGenRef,
     captureFlockRequestId, setCaptureFlockRequestId,
     captureFlockSnapshot, setCaptureFlockSnapshot,
     capturePickerOpen, setCapturePickerOpen,
@@ -148,6 +152,7 @@ export function WaterCaptureForm({
                 }
               }}
               onCommit={(f) => {
+                defaultGenRef.current += 1;
                 setCaptureFlock(f);
                 setCaptureFlockRequestId(null);
                 setCaptureFlockGen((g) => g + 1);

@@ -33,13 +33,22 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
   const onClearRef = useRef(onClear);
   onClearRef.current = onClear;
 
+  const commitEntity = useCallback((entity: T, gen: number) => {
+    setCommittedText(entity.name);
+    setState((prev) => ({
+      ...prev,
+      selection: { entity, requestedId: null, phase: "committed", transitionGeneration: gen },
+      discovery: { ...prev.discovery, rawQuery: entity.name },
+    }));
+  }, [setCommittedText, setState]);
+
   const commit = useCallback((entity: T) => {
     // Selection transition ONLY: the discovery window (rows, cursor, phase)
     // is retained for continued browsing, and a pending discovery keeps its
     // own generation — commit must not cancel or wedge it. The debounce is
     // still cancelled separately: a commit is a terminal selection intent for
     // the text being typed.
-    selectionGenRef.current += 1;
+    const gen = ++selectionGenRef.current;
     if (debounceRef.current !== null) {
       window.clearTimeout(debounceRef.current);
       debounceRef.current = null;
@@ -48,18 +57,10 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
     // The input value IS discovery.rawQuery; after commit, rawQuery ===
     // committedName so exploring is immediately false. The discovery window
     // (items, cursor, hasMore) is RETAINED for continued browsing.
-    setCommittedText(entity.name);
-    setState((prev) => ({
-      ...prev,
-      selection: { entity, requestedId: null, phase: "committed", transitionGeneration: selectionGenRef.current },
-      discovery: {
-        ...prev.discovery,
-        rawQuery: entity.name,
-      },
-    }));
+    commitEntity(entity, gen);
     // US2: fire the explicit commit signal (genuine user intent only).
     onCommitRef.current?.(entity);
-  }, [setCommittedText, setState, debounceRef, selectionGenRef]);
+  }, [commitEntity, debounceRef, selectionGenRef]);
 
   // The exact-identity read behind the selection-sync effect and Retry. The
   // caller claims `gen` and passes the read. A read that no longer owns the
@@ -73,12 +74,7 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
       // `exploring` true (canSubmit false) after a successful exact read.
       // Only rawQuery/activeId move — rows, cursor and error belong to the
       // discovery generation, which this transition never supersedes.
-      setCommittedText(resolved.name);
-      setState((prev) => ({
-        ...prev,
-        selection: { entity: resolved, requestedId: null, phase: "committed", transitionGeneration: gen },
-        discovery: { ...prev.discovery, rawQuery: resolved.name },
-      }));
+      commitEntity(resolved, gen);
     } catch {
       if (selectionGenRef.current !== gen) return false;
       setCommittedText(null);
@@ -88,7 +84,7 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
       }));
     }
     return true;
-  }, [setCommittedText, setState, selectionGenRef]);
+  }, [commitEntity, setCommittedText, setState, selectionGenRef]);
 
   // US3 (T034/T038): Retry the FAILED exact-identity read. The unavailable
   // identity is remembered (selection.requestedId); the read is re-issued
@@ -150,5 +146,5 @@ export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, 
     onClearRef.current?.();
   }, [setCommittedText, setState, debounceRef, selectionGenRef]);
 
-  return { commit, resolveExact, retryUnavailable, cancelExploration, clearSelection };
+  return { commit, commitEntity, resolveExact, retryUnavailable, cancelExploration, clearSelection };
 }

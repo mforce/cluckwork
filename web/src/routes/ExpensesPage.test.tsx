@@ -1796,3 +1796,41 @@ it("offers category management from the page and the expense paper header", asyn
   expect(screen.getByRole("heading", { name: "Expense categories" })).toBeInTheDocument();
   expect(screen.getByText("Corrections retain provenance")).toBeInTheDocument();
 });
+
+describe("ExpensesPage mount-vs-refresh category race (#1606)", () => {
+  it("does not let a slow initial mount read overwrite a newer post-create category refresh while still populating flocks", async () => {
+    const mountCategories = deferred<ExpenseCategory[]>();
+    mockListCategories
+      .mockReturnValueOnce(mountCategories.promise)
+      .mockResolvedValueOnce([CAT_FEED, CAT_UTIL]);
+    mockCreateCategory.mockResolvedValue(CAT_UTIL);
+    mockListExpenses.mockResolvedValue({
+      items: [{ ...EXP_BHD, flockId: FLOCK.id, flockName: FLOCK.name }],
+      totalMinorUnits: 1500, currencyCode: "BHD", currencyMinorUnit: 3,
+    });
+
+    renderWithProviders(<ExpensesPage />, { token: ADMIN });
+    fireEvent.click(await pageHeader().findByRole("button", { name: "Manage categories" }));
+    fireEvent.click(screen.getByRole("button", { name: "New category" }));
+    const dlg = screen.getByRole("dialog");
+    fireEvent.change(within(dlg).getByLabelText("Category name"), { target: { value: "Utilities" } });
+    await act(async () => {
+      fireEvent.click(within(dlg).getByRole("button", { name: "Add category" }));
+    });
+    expect(await screen.findByText("Utilities", { selector: "span" })).toBeInTheDocument();
+
+    await act(async () => { mountCategories.resolve([CAT_FEED]); });
+
+    expect(screen.queryByText("Utilities", { selector: "span" })).not.toBeNull();
+    const categoryOptions = Array.from(
+      (screen.getByLabelText("Category", { selector: "#expense-entry-form select" }) as HTMLSelectElement).options,
+    ).map((o) => o.textContent);
+    expect(categoryOptions).toContain("Utilities");
+
+    const row = await screen.findByRole("row", { name: /Layer feed/ });
+    fireEvent.click(within(row).getByRole("button", { name: "correct" }));
+    const editDialog = await screen.findByRole("dialog");
+    expect(mockGetFlock).not.toHaveBeenCalled();
+    expect(within(editDialog).getByRole("textbox", { name: "Flock (optional)" })).toHaveValue(FLOCK.name);
+  });
+});

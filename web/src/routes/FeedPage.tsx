@@ -72,6 +72,7 @@ export function FeedPage() {
   const {
     captureFlock, setCaptureFlock,
     setCaptureFlockGen,
+    defaultGenRef,
     captureFlockSnapshot,
     itemId, setItemId,
     date,
@@ -135,8 +136,9 @@ export function FeedPage() {
 
   // Mount-only on purpose: the deep link is read once; later navigation
   // within the page must not yank the picker back.
-  useLatestLoad([], (signal) =>
-    Promise.all([
+  useLatestLoad([], (signal) => {
+    const gen = defaultGenRef.current;
+    return Promise.all([
       listFlocks({ includeArchived: true }),
       listInventoryItems({ includeInactive: true }),
     ])
@@ -147,11 +149,13 @@ export function FeedPage() {
         // The capture default is committed as a full typed entity through the
         // picker's controlled sync — the engine admits an entity that is in
         // the discovery window as-is (no spurious exact GET).
-        const firstActive = allFlocks.find((f) => f.status === "Active")
-          ?? allFlocks.find((f) => f.status === "Depleted");
-        if (firstActive) {
-          setCaptureFlock(firstActive);
-          setCaptureFlockGen((g) => g + 1);
+        if (defaultGenRef.current === gen) {
+          const firstActive = allFlocks.find((f) => f.status === "Active")
+            ?? allFlocks.find((f) => f.status === "Depleted");
+          if (firstActive) {
+            setCaptureFlock(firstActive);
+            setCaptureFlockGen((g) => g + 1);
+          }
         }
         const feedable = allItems.filter(
           (x) => FEEDABLE_CATEGORIES.includes(x.category)
@@ -167,7 +171,8 @@ export function FeedPage() {
         const preselected = linked ?? feedable[0];
         if (preselected) setItemId(preselected.id);
       })
-      .catch(() => { if (!signal.aborted) setError(i18n.t("feed:loadFailed")); }));
+      .catch(() => { if (!signal.aborted) setError(i18n.t("feed:loadFailed")); });
+  });
 
   // #512 (T038) — the filter's displayed name prefers the EXACT committed
   // entity (the row-owned identity, resolved by GET even when it is outside

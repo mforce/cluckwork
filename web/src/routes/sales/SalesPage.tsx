@@ -208,6 +208,17 @@ export function SalesPage() {
   // only ever holds a scale React has committed.
   const farmScaleRef = useRef(farmScale);
   useLayoutEffect(() => { farmScaleRef.current = farmScale; }, [farmScale]);
+  const productsGenRef = useRef(0);
+  const refreshProducts = () => {
+    const gen = ++productsGenRef.current;
+    void Promise.all([listProducts({ includeInactive: true }), listEggGrades()])
+      .then(([p, g]) => {
+        if (productsGenRef.current !== gen) return;
+        setAllProducts(p);
+        setProducts(sellableProducts(p, g));
+      })
+      .catch(() => {});
+  };
   const applySetupRead = (c: Customer[], p: Product[], g: EggGrade[]) => {
     setCustomers(c);
     setAllProducts(p);
@@ -256,7 +267,7 @@ export function SalesPage() {
   // annotations), so a failed read degrades to the pre-#445 labels instead
   // of blocking the whole screen. A genuinely missing conversion still 422s
   // server-side at add time (SalesOrder.NoUnitConversion).
-  useLatestLoad([], (signal) =>
+  const conversionsLoad = useLatestLoad([], (signal) =>
     listEggUnitConversions().then((c) => { if (!signal.aborted) setConversions(c); }).catch(() => {}));
 
   const { payments, panel: paymentsPanel } = usePayments({
@@ -289,7 +300,8 @@ export function SalesPage() {
 
   const { onAddItem, onUpdateItem, onRemoveItem, onConfirm, onCancel, onVoid, onOpen } = useOrderCommands({
     action, orders, keyFor, clearKey, setMessage, dialogs: { confirm, askReason, askChoice },
-    activeOrder, addLine, products, productName, eggsPerUnit, listPriceFor, setConversions, setAllProducts, setProducts,
+    activeOrder, addLine, products, productName, eggsPerUnit, listPriceFor,
+    refreshConversions: conversionsLoad.retry, refreshProducts,
   });
 
   // A list failure no longer replaces the workspace: it renders as a banner

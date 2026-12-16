@@ -56,7 +56,7 @@ export function WaterPage() {
   const fields = useWaterCaptureFields(today);
   const {
     editingId, setEditingId, editingVersion, setEditingVersion,
-    captureFlock, setCaptureFlock, setCaptureFlockGen, setCaptureFlockRequestId,
+    captureFlock, setCaptureFlock, setCaptureFlockGen, defaultGenRef, setCaptureFlockRequestId,
     captureFlockSnapshot, date, setDate, source, setSource, unit, setUnit, useMeters, setUseMeters,
     quantity, setQuantity, meterStart, setMeterStart, meterEnd, setMeterEnd, note, setNote,
   } = fields;
@@ -80,14 +80,6 @@ export function WaterPage() {
   const [from, setFrom] = useState(initialParams.get("from") ?? "");
   const [to, setTo] = useState(initialParams.get("to") ?? "");
 
-  // #512 (P2) — mount-default generation token. The mount-time listFlocks
-  // effect commits the first Active/Depleted flock as the capture default.
-  // If the user started editing a row (startEdit) or reset the form
-  // (resetForm) BEFORE that promise resolved, the late default must NOT
-  // overwrite the row-owned transition. A useRef token (not state) avoids
-  // the closure-staleness problem: the effect's .then() reads the ref's
-  // current value at resolution time, not the mount-time value.
-  const defaultGenRef = useRef(0);
   // #646 — what the mount-time resolution settled on, so the synchronous
   // resetForm can restore the same flock without a round trip.
   const defaultFlockRef = useRef<Flock | null>(null);
@@ -149,8 +141,8 @@ export function WaterPage() {
         // the off-list requestedId path) and this late default must NOT
         // overwrite it — committing it would replace the row's flock with the
         // first Active one. The gen token (a ref, not state) is read at
-        // resolution time: if startEdit or resetForm incremented it, this
-        // default is stale and must stand down.
+        // resolution time: if an explicit capture-flock pick, startEdit, or
+        // resetForm incremented it, this default is stale and must stand down.
         if (defaultGenRef.current !== gen) return;
         // #646 — the default is resolved rather than scanned off this page:
         // `listFlocks` answers 100 rows ordered by NAME, so on a big farm the
@@ -160,11 +152,11 @@ export function WaterPage() {
         // only then a depleted one.
         const resolved = await resolveDefaultFlock(all);
         // The gen token is re-read AFTER the await, not just before it: the
-        // resolution can now take a round trip, and startEdit or resetForm
-        // may have committed a different flock inside that window. Checking
-        // only on entry would let this late default overwrite the row the
-        // user is correcting — the exact failure the pre-await check exists
-        // to prevent, reintroduced by making the work asynchronous.
+        // resolution can now take a round trip, and an explicit capture-flock
+        // pick, startEdit, or resetForm may have committed a different flock
+        // inside that window. Checking only on entry would let this late
+        // default overwrite that choice — the exact failure the pre-await check
+        // exists to prevent, reintroduced by making the work asynchronous.
         if (signal.aborted || defaultGenRef.current !== gen) return;
         defaultFlockRef.current = resolved;
         if (resolved) {
