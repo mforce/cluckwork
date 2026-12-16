@@ -44,6 +44,7 @@ const F = (id: string, name: string, status = "Active"): Flock => ({
   initialCount: 100,
   currentBirds: 90,
   status,
+  version: 0,
   createdByEmail: null,
   createdAtUtc: null,
   lastChangedByEmail: null,
@@ -606,7 +607,7 @@ describe("US2 stale-state: commit B → external reset → explore → Escape (n
     const snapshots: Array<{ committed: { id: string; name: string } | null; exploring: boolean; canSubmit: boolean }> = [];
     let pageId = "b1"; // page-owned ID
 
-    const A_FLOCK = { id: "a1", name: "Flock A", farmId: "farm1", houseId: "h1", breed: "L", placementDate: "2026-01-01", initialCount: 100, currentBirds: 90, status: "Active" as const, createdByEmail: null, createdAtUtc: null, lastChangedByEmail: null, lastChangedAtUtc: null };
+    const A_FLOCK = { id: "a1", name: "Flock A", farmId: "farm1", houseId: "h1", breed: "L", placementDate: "2026-01-01", initialCount: 100, currentBirds: 90, status: "Active" as const, version: 0, createdByEmail: null, createdAtUtc: null, lastChangedByEmail: null, lastChangedAtUtc: null };
 
     function Wrapper({ pageResetSignal }: { pageResetSignal: number }) {
       const [pickerOpen, setPickerOpen] = useState(true);
@@ -796,7 +797,7 @@ describe("T023: ARIA contract and interaction semantics", () => {
   const fiveFlocks = Array.from({ length: 5 }, (_, i) => ({
     id: `f${i}`, name: `Flock ${i}`, farmId: "fm", houseId: "h",
     breed: "L", placementDate: "2026-01-01", initialCount: 10, currentBirds: 9,
-    status: "Active" as const, createdByEmail: null, createdAtUtc: null,
+    status: "Active" as const, version: 0, createdByEmail: null, createdAtUtc: null,
     lastChangedByEmail: null, lastChangedAtUtc: null,
   }));
 

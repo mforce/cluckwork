@@ -39,7 +39,7 @@ const mockGetDailyEntry = vi.mocked(getDailyEntry);
 const FLOCK: Flock = {
   ...NO_RECORD_HISTORY,
   id: "f1", farmId: "farm1", houseId: "h1", name: "Hen House 1", breed: "ISA",
-  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status: "Active",
+  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status: "Active", version: 0,
 };
 const ARCHIVED_FLOCK: Flock = { ...FLOCK, id: "f2", name: "Old Coop", status: "Archived" };
 const GRADE_A: EggGrade = { ...NO_RECORD_HISTORY, id: "gr1", farmId: "farm1", name: "Grade A", gradeType: "Size", sortOrder: 1, isSaleable: true, dailyEntryKind: "Manual", active: true, lowStockFloor: null };

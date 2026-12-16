@@ -245,7 +245,7 @@ public static class FlockEndpoints
         if (!tenant.IsResolved) return Results.Unauthorized();
 
         var command = new UpdateFlockCommand(
-            id, request.Name, request.Breed, request.PlacementDate, request.InitialCount);
+            id, request.Version, request.Name, request.Breed, request.PlacementDate, request.InitialCount);
 
         var validation = await validator.ValidateAsync(command, ct);
         if (!validation.IsValid)
@@ -278,6 +278,7 @@ public static class FlockEndpoints
         // Lifecycle mismatches (deplete a non-active flock, archive twice) are
         // conflicts with current state.
         return error.Code is "Flock.NotActive" or "Flock.AlreadyArchived" or "Flock.AlreadyActive"
+                or "Flock.VersionMismatch"
             ? Results.Problem(error.Description, statusCode: StatusCodes.Status409Conflict, title: error.Code)
             : Results.Problem(error.Description, statusCode: 422, title: error.Code);
     }
@@ -285,7 +286,8 @@ public static class FlockEndpoints
     private static FlockResponse ToResponse(FlockDetails f, long removed, EntityProvenance? p) => new(
         f.Id, f.FarmId, f.HouseId, f.Name, f.Breed,
         f.PlacementDate, f.InitialCount, f.InitialCount - removed, f.Status.ToString(),
-        p?.CreatedByEmail, p?.CreatedAtUtc, p?.LastChangedByEmail, p?.LastChangedAtUtc);
+        p?.CreatedByEmail, p?.CreatedAtUtc, p?.LastChangedByEmail, p?.LastChangedAtUtc,
+        f.Version);
 }
 
 public sealed record CreateFlockRequest(
@@ -295,6 +297,7 @@ public sealed record CreateFlockRequest(
     int InitialCount);
 
 public sealed record UpdateFlockRequest(
+    int? Version,
     string Name,
     string Breed,
     DateOnly PlacementDate,
@@ -307,7 +310,8 @@ public sealed record FlockResponse(
     Guid Id, Guid FarmId, Guid HouseId, string Name, string Breed,
     DateOnly PlacementDate, int InitialCount, long CurrentBirds, string Status,
     string? CreatedByEmail, DateTimeOffset? CreatedAtUtc,
-    string? LastChangedByEmail, DateTimeOffset? LastChangedAtUtc);
+    string? LastChangedByEmail, DateTimeOffset? LastChangedAtUtc,
+    int Version);
 
 public sealed record RecordBirdMovementRequest(
     DateOnly Date, string Type, int Quantity, string? Note = null);

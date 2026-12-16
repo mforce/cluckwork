@@ -9,7 +9,7 @@ import {
   updateEggUnitConversion, updateProduct,
 } from "../api/cluckwork";
 import type { EggGrade, EggUnitConversion, Product } from "../api/cluckwork";
-import { ApiError } from "../api/client";
+import { ApiError, isVersionConflict } from "../api/client";
 import { useFormat } from "../farm/useFormat";
 import { useAuth } from "../auth/useAuth";
 import { BusyButton } from "../components/BusyButton";
@@ -34,15 +34,6 @@ const DIALOG_SCOPES = ["create", "edit", "edit-conversion"] as const;
 // MUI's auto table layout shrinks any wrappable cell below its content width,
 // so short values (names, numbers, chips, actions) are pinned; free text wraps.
 const NOWRAP = { whiteSpace: "nowrap" as const };
-
-// The 409s that mean "the row changed since it was loaded": the handlers' stale
-// base Version, and the EF token's race (Program.cs). Every other 409 is a
-// different failure and keeps the form and its idempotency key.
-const VERSION_CONFLICT_TITLES = new Set([
-  "Product.VersionMismatch", "EggUnitConversion.VersionMismatch", "Concurrency conflict",
-]);
-const isVersionConflict = (err: unknown) =>
-  err instanceof ApiError && err.status === 409 && VERSION_CONFLICT_TITLES.has(err.title);
 
 function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -279,7 +270,7 @@ export function ProductsPage() {
             notes: editNotes.trim() || null,
           }, key));
       } catch (err) {
-        if (!isVersionConflict(err)) throw err;
+        if (!isVersionConflict(err, "Product.VersionMismatch")) throw err;
         // Another admin saved first: rebind the dialog to their values, as
         // Expenses and History do. The key goes too — the next save is a new
         // request with a new base version.
@@ -308,7 +299,7 @@ export function ProductsPage() {
             version: editConvVersion, eggsPerUnit: editEggs, active: editConvActive,
           }, key));
       } catch (err) {
-        if (!isVersionConflict(err)) throw err;
+        if (!isVersionConflict(err, "EggUnitConversion.VersionMismatch")) throw err;
         // Same rebind as the product dialog above.
         clearKey(`conv:${id}`);
         const fresh = (await refresh()).conversions.find((c) => c.id === id);

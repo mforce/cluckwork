@@ -23,7 +23,7 @@ const mockListFlocks = vi.mocked(listFlocks);
 const NO_HISTORY = { createdByEmail: null, createdAtUtc: null, lastChangedByEmail: null, lastChangedAtUtc: null };
 const F = (id: string, name: string, status: Flock["status"] = "Active"): Flock => ({
   ...NO_HISTORY, id, name, farmId: "farm", houseId: "h", breed: "B",
-  placementDate: "2026-01-01", initialCount: 10, currentBirds: 9, status,
+  placementDate: "2026-01-01", initialCount: 10, currentBirds: 9, status, version: 0,
 });
 // 122 flocks: two full pages + a short final page (50/50/22).
 const FLOCKS: Flock[] = Array.from({ length: 122 }, (_, i) => F(`f${i}`, `Flock ${String(i + 1).padStart(2, "0")}`));

@@ -116,7 +116,7 @@ const SELF_USER: User = {
 const flock = (id: string, name: string, status = "Active"): Flock => ({
   ...NO_RECORD_HISTORY,
   id, farmId: "farm", houseId: "house", name, breed: "ISA Brown",
-  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status,
+  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status, version: 0,
 });
 const FLOCK_A = flock("fl1", "Coop A");
 const FLOCK_B = flock("fl2", "Coop B");

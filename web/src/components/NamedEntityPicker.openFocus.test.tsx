@@ -17,7 +17,7 @@ vi.mock("../api/cluckwork", async (importOriginal) => {
 
 const F = (id: string, name: string): Flock => ({
   id, farmId: "farm1", houseId: "h1", name, breed: "Lohmann", placementDate: "2026-01-01",
-  initialCount: 100, currentBirds: 90, status: "Active",
+  initialCount: 100, currentBirds: 90, status: "Active", version: 0,
   createdByEmail: null, createdAtUtc: null, lastChangedByEmail: null, lastChangedAtUtc: null,
 });
 

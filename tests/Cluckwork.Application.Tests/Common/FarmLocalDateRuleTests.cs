@@ -100,7 +100,7 @@ public sealed class FarmLocalDateRuleTests
 
     // --- Flock update (placement date) -----------------------------------
     private static UpdateFlockCommand FlockUpdate(DateOnly placedOn) => new(
-        FlockId: Guid.NewGuid(), Name: "House 1 layers", Breed: "ISA Brown",
+        FlockId: Guid.NewGuid(), Version: 0, Name: "House 1 layers", Breed: "ISA Brown",
         PlacementDate: placedOn, InitialCount: 500);
 
     [Fact]

@@ -1592,6 +1592,12 @@ export const es = {
     // Imperative messages
     loadFlocksFailed: "No se pudieron cargar los lotes. ¿Está la API activa?",
     loadMovementsFailed: "No se pudieron cargar los movimientos.",
+    conflictRebindMessage:
+      "Este lote fue cambiado por otra persona — el formulario ahora "
+      + "muestra los valores más recientes; vuelva a aplicar sus cambios.",
+    conflictRebindFailedMessage:
+      "Este lote fue cambiado por otra persona y no se pudieron cargar "
+      + "sus valores más recientes — cierre el formulario y vuelva a intentarlo.",
 
     newFlockButton: "Nuevo lote",
     intro:
@@ -3100,6 +3106,10 @@ export const es = {
       "Ciclo de vida: <strong>Activo</strong> (normal) → <strong>Agotado</strong> (aves ya no quedan; el "
       + "historial permanece, se permite retroactivo) → <strong>Archivado</strong> (oculto del trabajo "
       + "diario). Agotar y archivar piden confirmación; ambos son reversibles con <strong>Reactivar</strong>.",
+    flocksEditing:
+      "Al editar un lote (<strong>editar</strong> en la fila o en el inspector del registro) se comprueba si "
+      + "hubo cambios simultáneos. Si otra persona guardó antes, el guardado se rechaza y el formulario "
+      + "recarga sus valores para que vuelva a aplicar sus cambios.",
     flocksPermissions:
       "Propietario y Gerente crean lotes. Cualquiera puede ver los lotes que tiene permitido ver y sus "
       + "libros mayores de aves. Editar un lote, los cambios de ciclo de vida y registrar "

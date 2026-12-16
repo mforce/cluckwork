@@ -44,17 +44,17 @@ const mockListMovements = vi.mocked(listBirdMovements);
 const ACTIVE: Flock = {
   ...NO_RECORD_HISTORY,
   id: "f1", farmId: "farm1", houseId: "h1", name: "Hen House 1", breed: "ISA Brown",
-  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status: "Active",
+  placementDate: "2026-01-01", initialCount: 100, currentBirds: 98, status: "Active", version: 0,
 };
 const DEPLETED: Flock = {
   ...NO_RECORD_HISTORY,
   id: "f2", farmId: "farm1", houseId: "h1", name: "Depleted Flock", breed: "Leghorn",
-  placementDate: "2025-06-01", initialCount: 200, currentBirds: 0, status: "Depleted",
+  placementDate: "2025-06-01", initialCount: 200, currentBirds: 0, status: "Depleted", version: 0,
 };
 const ARCHIVED: Flock = {
   ...NO_RECORD_HISTORY,
   id: "f3", farmId: "farm1", houseId: "h1", name: "Old Coop", breed: "Sussex",
-  placementDate: "2024-01-01", initialCount: 50, currentBirds: 0, status: "Archived",
+  placementDate: "2024-01-01", initialCount: 50, currentBirds: 0, status: "Archived", version: 0,
 };
 
 const MOVEMENTS: BirdMovement[] = [
@@ -387,7 +387,7 @@ describe("FlocksPage edit", () => {
 
     expect(mockUpdate.mock.calls[0][0]).toBe("f1");
     expect(mockUpdate.mock.calls[0][1]).toEqual({
-      name: "Barn A", breed: "Hy-Line", placementDate: "2026-02-02", initialCount: 120,
+      version: 0, name: "Barn A", breed: "Hy-Line", placementDate: "2026-02-02", initialCount: 120,
     });
     expect(mockUpdate.mock.calls[0][2]).toEqual(expect.any(String)); // idempotency key
   });
@@ -813,7 +813,7 @@ describe("FlocksPage record history column (#494)", () => {
     const HISTORY_FLOCK: Flock = {
       ...RECORD_HISTORY,
       id: "f9", farmId: "farm1", houseId: "h1", name: "Provenance Coop", breed: "Orpington",
-      placementDate: "2026-02-01", initialCount: 50, currentBirds: 50, status: "Active",
+      placementDate: "2026-02-01", initialCount: 50, currentBirds: 50, status: "Active", version: 0,
     };
     await renderReady(ADMIN, [ACTIVE, HISTORY_FLOCK]);
 
