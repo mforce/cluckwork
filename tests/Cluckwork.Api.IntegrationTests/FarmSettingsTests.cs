@@ -653,6 +653,10 @@ public sealed class FarmSettingsTests(CluckworkWebApplicationFactory factory)
 
         using var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
+        var access = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Contracts.IAccessSeedLookup>();
+        var owner = (await access.ListUsersInRoleAsync(accountId, Cluckwork.Domain.Modules.Farm.Contracts.Roles.Owner)).Single();
+        var actor = (await access.GetActorAsync(accountId, owner.Id))!;
+        scope.ServiceProvider.GetRequiredService<CurrentUserContext>().Resolve(actor.Id, actor.Email!, actor.Roles);
         var farm = scope.ServiceProvider.GetRequiredService<IFarmModule>();
         var current = (await farm.GetSettingsAsync(default))!;
 

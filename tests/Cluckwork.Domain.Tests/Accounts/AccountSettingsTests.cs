@@ -93,27 +93,27 @@ public sealed class AccountSettingsTests
         Assert.Equal("Tray", account.DefaultStepperUnit);
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("0123456789abcdefX")]
-    public void UpdateSettings_WithABlankOrOverlongStepperUnit_FailsAndLeavesBlockUnchanged(string invalidUnit)
+    [Fact]
+    public void UpdateSettings_WithABlankOrOverlongStepperUnit_FailsAndLeavesBlockUnchanged()
     {
-        var account = UsdFarm();
-        var versionBefore = account.Version;
+        foreach (var invalidUnit in new[] { "", "   ", "0123456789abcdefX" })
+        {
+            var account = UsdFarm();
+            var versionBefore = account.Version;
 
-        var result = account.UpdateSettings(
-            "Renamed", "America/Los_Angeles", "es-MX", account.DefaultCurrencyCode,
-            UnitSystem.Imperial, null, null, null, brand: FarmBrands.Default,
-            defaultStepperUnit: invalidUnit,
-            workerSaleAllocationPolicy: WorkerSaleAllocationPolicy.AllFarmFlocks,
-            maxDiscountBasisPoints: 500, financialRowsExist: false);
+            var result = account.UpdateSettings(
+                "Renamed", "America/Los_Angeles", "es-MX", account.DefaultCurrencyCode,
+                UnitSystem.Imperial, null, null, null, brand: FarmBrands.Default,
+                defaultStepperUnit: invalidUnit,
+                workerSaleAllocationPolicy: WorkerSaleAllocationPolicy.AllFarmFlocks,
+                maxDiscountBasisPoints: 500, financialRowsExist: false);
 
-        Assert.True(result.IsFailure);
-        Assert.Equal("Account.DefaultStepperUnitInvalid", result.Error.Code);
-        Assert.Equal("Test Farm Co", account.Name);
-        Assert.Equal("Individual", account.DefaultStepperUnit);
-        Assert.Equal(versionBefore, account.Version);
+            Assert.True(result.IsFailure);
+            Assert.Equal("Account.DefaultStepperUnitInvalid", result.Error.Code);
+            Assert.Equal("Test Farm Co", account.Name);
+            Assert.Equal("Individual", account.DefaultStepperUnit);
+            Assert.Equal(versionBefore, account.Version);
+        }
     }
 
     [Fact]
