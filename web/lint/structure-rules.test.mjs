@@ -108,6 +108,12 @@ const rows = [
   [code, outside, 'export const c = "Auth." + "CredentialsSuperseded";', 0],
   [code, outside, 'export const c = `Auth.${"CredentialsSuperseded"}`;', 0],
 
+  // react-hooks/refs: no ref reads or writes during render in prod or test files.
+  ['react-hooks/refs', outside, 'import { useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); r.current = x; return null; }', 1],
+  ['react-hooks/refs', outside, 'import { useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); return r.current; }', 1],
+  ['react-hooks/refs', outsideTest, 'import { useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); r.current = x; return null; }', 1],
+  ['react-hooks/refs', outside, 'import { useLayoutEffect, useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); useLayoutEffect(() => { r.current = x; }, [x]); return <button onClick={() => { void r.current; }} />; }', 0],
+
   // max-lines: 500 for source files, 1,500 for test code, none for the locale catalogs. A final newline adds no line.
   ['max-lines', outside, lines(500), 0],
   ['max-lines', outside, lines(501), 1],
