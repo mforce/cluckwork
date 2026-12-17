@@ -121,16 +121,19 @@ export function PasskeysAvailabilityProvider({ children }: { children: ReactNode
     }, PASSKEYS_CHECK_TIMEOUT_MS);
   }, [finishEntry, settleAvailability]);
 
-  const startEntry = useCallback((key: string): InFlight => {
-    if (inFlightRef.current && inFlightRef.current.key !== key) cancelEntry(inFlightRef.current);
-    const controller = new AbortController();
-    const entry: InFlight = { key, controller, timeoutId: null, closed: false, hasCheckWaiter: false, waiters: new Set() };
-    inFlightRef.current = entry;
-    void listPasskeys(controller.signal).then(
-      (list) => finishEntry(entry, { ok: true, list }),
-      (err: unknown) => finishEntry(entry, { ok: false, err }),
-    );
-    return entry;
+  const startEntry = useMemo(() => {
+    function startEntry(key: string): InFlight {
+      if (inFlightRef.current && inFlightRef.current.key !== key) cancelEntry(inFlightRef.current);
+      const controller = new AbortController();
+      const entry: InFlight = { key, controller, timeoutId: null, closed: false, hasCheckWaiter: false, waiters: new Set() };
+      inFlightRef.current = entry;
+      void listPasskeys(controller.signal).then(
+        (list) => finishEntry(entry, { ok: true, list }),
+        (err: unknown) => finishEntry(entry, { ok: false, err }),
+      );
+      return entry;
+    }
+    return startEntry;
   }, [cancelEntry, finishEntry]);
 
   useEffect(() => {
