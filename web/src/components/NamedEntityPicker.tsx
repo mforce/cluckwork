@@ -183,8 +183,8 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
   // Snapshot emission: only when committed/selectionPhase/exploring/canSubmit
   // actually change. A parent that calls setSnapshot with the received object
   // must not loop merely because the callback identity is fresh on every
-  // render — the engine holds the latest callback in a ref and compares the
-  // four snapshot fields against the last emitted values.
+  // render — the engine reads the latest callback through an effect event and
+  // compares the four snapshot fields against the last emitted values.
   const emitSnapshot = useEffectEvent(onSnapshot);
   const lastSnapshotRef = useRef<{ committed: T | null; selectionPhase: SelectionPhase; exploring: boolean; canSubmit: boolean } | null>(null);
   useEffect(() => {

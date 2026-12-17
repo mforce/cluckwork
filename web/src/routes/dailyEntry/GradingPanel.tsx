@@ -194,7 +194,7 @@ function GradeRow({
     <EntryRow htmlFor={htmlFor} label={grade.name} caption={caption}
       groupLabel={groupLabel} armed={armed} dropProps={remainderDropProps(armed, onAssignRest)}>
       <NumberField id={htmlFor} label={grade.name.toLowerCase()}
-        describedBy={caption ? captionIdFor(htmlFor) : undefined}
+        describedBy={grade.active ? undefined : captionIdFor(htmlFor)}
         value={value} onChange={onChange} step={stepSize} disabled={entryLocked} />
       {armed && <TakeRemainderButton remaining={remaining} grade={grade.name} onTake={onAssignRest} />}
     </EntryRow>

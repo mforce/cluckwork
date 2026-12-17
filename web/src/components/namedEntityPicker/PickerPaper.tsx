@@ -14,7 +14,7 @@ import type { DiscoveryState } from "./types";
 import type { NamedEntity } from "./engineTypes";
 
 /** Everything the footer renderer reads; provided via PickerFooterContext. */
-export interface PickerFooterData {
+interface PickerFooterData {
   t: TFunction<"namedEntityPicker">;
   showLoading: boolean;
   d: DiscoveryState<NamedEntity>;
@@ -39,7 +39,7 @@ export const PickerFooterContext = createContext<PickerFooterData | null>(null);
  */
 export function PickerPaper({ children, ...paperProps }: PaperProps): React.ReactElement {
   const f = useContext(PickerFooterContext);
-  if (f === null) return <Paper {...paperProps}>{children}</Paper>;
+  if (f === null) throw new Error("PickerPaper needs a PickerFooterContext.Provider above it.");
   return (
     <Paper {...paperProps}>
       {f.pinnedChoice}
