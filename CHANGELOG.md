@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.4.0](https://github.com/mforce/cluckwork/compare/v1.3.0...v1.4.0) (2026-12-17)
+
+
+### Bug fixes
+
+* **flocks:** guard flock edits with mandatory observed version and 409 rebind ([#1615](https://github.com/mforce/cluckwork/issues/1615)) ([9518bca](https://github.com/mforce/cluckwork/commit/9518bca0c6aef474a6a0be9d54f394593259ec1f))
+* **web:** clear prior day on DailyEntry retry and preserve NamedEntityPicker handoff ([#1610](https://github.com/mforce/cluckwork/issues/1610)) ([fd574de](https://github.com/mforce/cluckwork/commit/fd574de940f879a0cf6e9cd1f00187b3b62639b6))
+* **web:** guard mount defaults, post-write refreshes, picker Back nav, and admin balances ([#1616](https://github.com/mforce/cluckwork/issues/1616)) ([3aff11d](https://github.com/mforce/cluckwork/commit/3aff11db80bf4c6845b0296ef60a2ab04365bffe))
+* **web:** stop render-time ref access and enforce react-hooks/refs ([#1617](https://github.com/mforce/cluckwork/issues/1617)) ([fad9722](https://github.com/mforce/cluckwork/commit/fad9722126be3820d5af755c35027214412ce37e))
+
+
+### Refactoring
+
+* **access:** decouple stepper-unit preference from Commerce via policy adapter ([#1601](https://github.com/mforce/cluckwork/issues/1601)) ([08647c8](https://github.com/mforce/cluckwork/commit/08647c88810928b4c74e41f00149b922f02345c5))
+* **architecture:** decouple Farm -&gt; Commerce and reconcile coupling matrix ([#1618](https://github.com/mforce/cluckwork/issues/1618)) ([1cd2907](https://github.com/mforce/cluckwork/commit/1cd290718d681fded19b0d322207153d2c163802))
+* **cli:** move farm provisioning orchestration from Access to Platform ([#1597](https://github.com/mforce/cluckwork/issues/1597)) ([3865e01](https://github.com/mforce/cluckwork/commit/3865e01803b3d27f7c824a7919d2e0bd3499880d))
+* **commerce:** route sale-confirmation actor lookups through Platform adapter ([#1604](https://github.com/mforce/cluckwork/issues/1604)) ([1a8db81](https://github.com/mforce/cluckwork/commit/1a8db814093dba5f8891a8f2dc28ea540154265f))
+* **web:** move Dashboard and Daily entry loads onto useLatestLoad ([#1596](https://github.com/mforce/cluckwork/issues/1596)) ([efa6527](https://github.com/mforce/cluckwork/commit/efa6527f46bf8e795a9fe9a60912ba0559fc92d5))
+* **web:** move remaining route loads onto useLatestLoad and share picker exact resolution ([#1603](https://github.com/mforce/cluckwork/issues/1603)) ([187666d](https://github.com/mforce/cluckwork/commit/187666dd2222cf15f72c2006f559295e0e8ce109))
+
+
+### Dependencies
+
+* **docker:** bump aspnet:10.0.16 base image digest for CVE-2026-136270 ([#1609](https://github.com/mforce/cluckwork/issues/1609)) ([43c81e3](https://github.com/mforce/cluckwork/commit/43c81e3fa2be3b8fce841f9aa3f4141cc0551e4a))
+
 ## [1.3.0](https://github.com/mforce/cluckwork/compare/v1.2.1...v1.3.0) (2026-12-14)
 
 
