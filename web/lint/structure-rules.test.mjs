@@ -114,7 +114,7 @@ const rows = [
   ['react-hooks/refs', outside, 'import { useRef } from "react"; export function useA(x: number) { const r = useRef(x); r.current = x; return r; }', 1],
   ['react-hooks/refs', outsideTest, 'import { useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); r.current = x; return null; }', 1],
   ['react-hooks/refs', outside, 'import { useLayoutEffect, useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); useLayoutEffect(() => { r.current = x; }, [x]); return <button onClick={() => { void r.current; }} />; }', 0],
-  // not followed: compiler bailout on a hoisted function declaration called before its definition, or a ref access inside try/finally.
+  // not followed: compiler bailout on a hoisted function declaration referenced before it is declared, or a ref access inside try/finally.
   ['react-hooks/refs', outside, 'import { useRef, useState } from "react"; export function useA(x: number) { const [, setN] = useState(0); const r = useRef(x); r.current = x; const a = () => { helper(); }; function helper() { setN(1); } return { a, helper }; }', 0],
   ['react-hooks/refs', outside, 'import { useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); try { r.current = x; } finally { void x; } return null; }', 0],
 

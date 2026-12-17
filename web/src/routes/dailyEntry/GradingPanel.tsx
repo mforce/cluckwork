@@ -174,7 +174,7 @@ export function GradingPanel({
   );
 }
 
-// Prop boundary keeps onAssignRest off a closure over gradeQtyRef when passed to remainderDropProps (react-hooks/refs).
+// remainderDropProps calls onTake only from onDrop; the prop boundary stops react-hooks/refs from flagging the gradeQtyRef read inside assignRest.
 function GradeRow({
   grade, htmlFor, caption, groupLabel, armed, remaining, value, stepSize, entryLocked,
   onChange, onAssignRest,
