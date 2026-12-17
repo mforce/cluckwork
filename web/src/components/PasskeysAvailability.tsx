@@ -121,6 +121,7 @@ export function PasskeysAvailabilityProvider({ children }: { children: ReactNode
     }, PASSKEYS_CHECK_TIMEOUT_MS);
   }, [finishEntry, settleAvailability]);
 
+  // Keep named `function startEntry` inside useMemo so stepUpCallers.test.ts identifies PasskeysAvailabilityProvider.startEntry.
   const startEntry = useMemo(() => {
     function startEntry(key: string): InFlight {
       if (inFlightRef.current && inFlightRef.current.key !== key) cancelEntry(inFlightRef.current);
