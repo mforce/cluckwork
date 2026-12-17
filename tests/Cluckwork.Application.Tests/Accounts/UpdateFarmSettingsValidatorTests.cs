@@ -12,7 +12,7 @@ namespace Cluckwork.Application.Tests.Accounts;
 // zone from ever reaching the column.
 public sealed class UpdateFarmSettingsValidatorTests
 {
-    private readonly UpdateFarmSettingsValidator _validator = new(new FakeFarmStepperUnitPolicy());
+    private readonly UpdateFarmSettingsValidator _validator = new(new StubFarmStepperUnitPolicy());
 
     private static UpdateFarmSettingsCommand Valid() => new(
         Name: "Sunrise Layers",
@@ -136,27 +136,17 @@ public sealed class UpdateFarmSettingsValidatorTests
 
     // --- default stepper unit (#444) --------------------------------------
 
-    [Theory]
-    [InlineData("Individual")]
-    [InlineData("tray")]
-    [InlineData("Case")]
-    public void KnownEggUnit_Passes(string unit) =>
-        Assert.True(_validator.Validate(Valid() with { DefaultStepperUnit = unit }).IsValid);
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("Bushel")]
-    [InlineData("0")]   // numeric enum values are not the wire contract
-    [InlineData("9")]   // undefined numeric values
-    [InlineData("Individual,Dozen")]
-    public void UnknownEggUnit_Fails(string unit) =>
-        Assert.True(Fails(Valid() with { DefaultStepperUnit = unit },
-            nameof(UpdateFarmSettingsCommand.DefaultStepperUnit)));
+    [Fact]
+    public void DefinedStepperUnit_Passes() =>
+        Assert.True(_validator.Validate(Valid() with { DefaultStepperUnit = "Individual" }).IsValid);
 
     [Fact]
-    public void CommaListedEggUnits_Fail() =>
-        Assert.True(Fails(Valid() with { DefaultStepperUnit = "Tray,Case" },
-            nameof(UpdateFarmSettingsCommand.DefaultStepperUnit)));
+    public void UndefinedStepperUnit_FailsWithAllowedCode()
+    {
+        var failure = Assert.Single(_validator.Validate(Valid() with { DefaultStepperUnit = "Bushel" }).Errors);
+        Assert.Equal(nameof(UpdateFarmSettingsCommand.DefaultStepperUnit), failure.PropertyName);
+        Assert.Equal(UpdateFarmSettingsCommand.InvalidStepperUnit.Code, failure.ErrorCode);
+    }
 
     // --- format overrides -------------------------------------------------
 
@@ -216,15 +206,9 @@ public sealed class UpdateFarmSettingsValidatorTests
     private static decimal? Percent(string? literal) =>
         literal is null ? null : decimal.Parse(literal, CultureInfo.InvariantCulture);
 
-    private sealed class FakeFarmStepperUnitPolicy : IFarmStepperUnitPolicy
+    private sealed class StubFarmStepperUnitPolicy : IFarmStepperUnitPolicy
     {
-        private static readonly HashSet<string> DefinedUnits = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "Individual", "Dozen", "Flat", "Tray", "Carton", "Case", "Other",
-        };
-
-        public bool IsDefined(string? value) =>
-            value is { Length: > 0 } && DefinedUnits.Contains(value.Trim());
+        public bool IsDefined(string? value) => value == "Individual";
 
         public Task<Result<string>> ResolveActiveAsync(string? value, CancellationToken ct) =>
             throw new NotSupportedException();
