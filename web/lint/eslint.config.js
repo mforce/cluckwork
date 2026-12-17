@@ -91,6 +91,7 @@ export default tseslint.config(
     rules: {
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'error',
+      'react-hooks/refs': 'error',
       '@typescript-eslint/no-floating-promises': 'error',
       // tsc's noUnusedLocals/noUnusedParameters already own this.
       '@typescript-eslint/no-unused-vars': 'off',

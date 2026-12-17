@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { listPasskeys } from "../api/cluckwork";
 import type { PasskeyList } from "../api/cluckwork";
@@ -56,11 +56,11 @@ export function PasskeysAvailabilityProvider({ children }: { children: ReactNode
   const [offKey, setOffKey] = useState<string | null>(null);
 
   const sessionKeyRef = useRef<string | null>(sessionKey);
-  sessionKeyRef.current = sessionKey;
+  useLayoutEffect(() => { sessionKeyRef.current = sessionKey; }, [sessionKey]);
   const answerRef = useRef<{ key: string; enabled: boolean | null } | null>(answer);
-  answerRef.current = answer;
+  useLayoutEffect(() => { answerRef.current = answer; }, [answer]);
   const offKeyRef = useRef<string | null>(offKey);
-  offKeyRef.current = offKey;
+  useLayoutEffect(() => { offKeyRef.current = offKey; }, [offKey]);
   const inFlightRef = useRef<InFlight | null>(null);
 
   const clearTimer = (entry: InFlight) => {
@@ -121,19 +121,21 @@ export function PasskeysAvailabilityProvider({ children }: { children: ReactNode
     }, PASSKEYS_CHECK_TIMEOUT_MS);
   }, [finishEntry, settleAvailability]);
 
-  function startEntry(key: string): InFlight {
-    if (inFlightRef.current && inFlightRef.current.key !== key) cancelEntry(inFlightRef.current);
-    const controller = new AbortController();
-    const entry: InFlight = { key, controller, timeoutId: null, closed: false, hasCheckWaiter: false, waiters: new Set() };
-    inFlightRef.current = entry;
-    void listPasskeys(controller.signal).then(
-      (list) => finishEntry(entry, { ok: true, list }),
-      (err: unknown) => finishEntry(entry, { ok: false, err }),
-    );
-    return entry;
-  }
-  const startEntryRef = useRef(startEntry);
-  startEntryRef.current = startEntry;
+  // Keep named `function startEntry` inside useMemo so stepUpCallers.test.ts identifies PasskeysAvailabilityProvider.startEntry.
+  const startEntry = useMemo(() => {
+    function startEntry(key: string): InFlight {
+      if (inFlightRef.current && inFlightRef.current.key !== key) cancelEntry(inFlightRef.current);
+      const controller = new AbortController();
+      const entry: InFlight = { key, controller, timeoutId: null, closed: false, hasCheckWaiter: false, waiters: new Set() };
+      inFlightRef.current = entry;
+      void listPasskeys(controller.signal).then(
+        (list) => finishEntry(entry, { ok: true, list }),
+        (err: unknown) => finishEntry(entry, { ok: false, err }),
+      );
+      return entry;
+    }
+    return startEntry;
+  }, [cancelEntry, finishEntry]);
 
   useEffect(() => {
     if (isAuthenticated) return;
@@ -156,16 +158,16 @@ export function PasskeysAvailabilityProvider({ children }: { children: ReactNode
   const ensureChecked = useCallback(() => {
     if (sessionKey === null) return;
     if (offKeyRef.current === sessionKey || answerRef.current?.key === sessionKey) return;
-    const entry = inFlightRef.current?.key === sessionKey ? inFlightRef.current : startEntryRef.current(sessionKey);
+    const entry = inFlightRef.current?.key === sessionKey ? inFlightRef.current : startEntry(sessionKey);
     entry.hasCheckWaiter = true;
     armTimeout(entry);
-  }, [sessionKey, armTimeout]);
+  }, [sessionKey, armTimeout, startEntry]);
 
   const loadList = useCallback((signal: AbortSignal): Promise<PasskeyList> => {
     if (signal.aborted) return Promise.reject(new DOMException("Passkeys check aborted.", "AbortError"));
     const key = sessionKeyRef.current;
     if (key === null) return Promise.reject(new DOMException("Passkeys check aborted.", "AbortError"));
-    const entry = inFlightRef.current?.key === key ? inFlightRef.current : startEntryRef.current(key);
+    const entry = inFlightRef.current?.key === key ? inFlightRef.current : startEntry(key);
     return new Promise<PasskeyList>((resolve, reject) => {
       const cleanup = () => signal.removeEventListener("abort", onAbort);
       const waiter: ListWaiter = {
@@ -180,7 +182,7 @@ export function PasskeysAvailabilityProvider({ children }: { children: ReactNode
       entry.waiters.add(waiter);
       signal.addEventListener("abort", onAbort, { once: true });
     });
-  }, [cancelEntry]);
+  }, [cancelEntry, startEntry]);
 
   const recordOff = useCallback(() => {
     const key = sessionKeyRef.current;

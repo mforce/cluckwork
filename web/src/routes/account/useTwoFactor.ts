@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { confirmTwoFactor, regenerateRecoveryCodes, startTwoFactor, turnOffTwoFactor } from "../../api/cluckwork";
 import type { EnrolmentStart } from "../../api/cluckwork";
@@ -73,7 +73,7 @@ export function useTwoFactor({ passkeysOff, passkeysUnknown = false, onPasskeysO
   // user with stored passkeys: close any open Turn off dialog and never send.
   const turnOffBlocked = passkeysOff && (status.data?.passkeys ?? 0) > 0;
   const turnOffBlockedRef = useRef(turnOffBlocked);
-  turnOffBlockedRef.current = turnOffBlocked;
+  useLayoutEffect(() => { turnOffBlockedRef.current = turnOffBlocked; }, [turnOffBlocked]);
 
   useEffect(() => {
     if (!turnOffBlocked || active?.kind !== "turn-off") return;

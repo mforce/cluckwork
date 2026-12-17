@@ -71,9 +71,10 @@ export function DayReadout({ strip, tip }: {
   strip: ReturnType<typeof useDayStrip>;
   tip: (slot: DayStripSlot) => string;
 }) {
+  const { dockRef, tipRef, active } = strip;
   return (
-    <div className="tipdock" ref={strip.dockRef} aria-hidden="true">
-      {strip.active !== null && <span className="tip" ref={strip.tipRef}>{tip(strip.active)}</span>}
+    <div className="tipdock" ref={dockRef} aria-hidden="true">
+      {active !== null && <span className="tip" ref={tipRef}>{tip(active)}</span>}
     </div>
   );
 }

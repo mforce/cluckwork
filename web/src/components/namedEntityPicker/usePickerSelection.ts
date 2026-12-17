@@ -6,7 +6,7 @@
 // them explicitly. The unified selection-sync and outside-click effects
 // live in NamedEntityPicker.tsx, which owns those refs.
 
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { EngineState, NamedEntity } from "./engineTypes";
 
@@ -29,9 +29,11 @@ interface UsePickerSelectionProps<T extends NamedEntity> {
 
 export function usePickerSelection<T extends NamedEntity>({ stateRef, setState, setCommittedText, selectionGenRef, debounceRef, highlightedIdRef, fetchExactRef, id, onCommit, onClear }: UsePickerSelectionProps<T>) {
   const onCommitRef = useRef(onCommit);
-  onCommitRef.current = onCommit;
   const onClearRef = useRef(onClear);
-  onClearRef.current = onClear;
+  useLayoutEffect(() => {
+    onCommitRef.current = onCommit;
+    onClearRef.current = onClear;
+  }, [onCommit, onClear]);
 
   const commitEntity = useCallback((entity: T, gen: number) => {
     setCommittedText(entity.name);
