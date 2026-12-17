@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, Typography } from "@mui/material";
@@ -45,12 +45,12 @@ export function GradingPanel({
   // hold-to-repeat burst (each tick its own onChange call, still against the
   // SAME setGrade closure captured at press-time — see NumberField's own
   // `live` ref for the identical problem) sees every earlier tick's write,
-  // not just the value from the render the hold began on. Synced on every
-  // render AND written immediately inside setGrade, matching NumberField's
-  // pattern: the render-time write alone would still lag one tick behind
-  // during a burst faster than a commit.
+  // not just the value from the render the hold began on. Synced in a layout
+  // effect AND written immediately inside setGrade, matching NumberField's
+  // pattern: the effect alone would still lag one tick behind during a burst
+  // faster than a commit.
   const gradeQtyRef = useRef(gradeQty);
-  gradeQtyRef.current = gradeQty;
+  useLayoutEffect(() => { gradeQtyRef.current = gradeQty; }, [gradeQty]);
 
   // The counts are plain useState setters, so NumberField takes them as-is.
   // A grade lives in a record, so its updater is adapted here — still the
@@ -155,21 +155,49 @@ export function GradingPanel({
       )}
     >
       {visibleGrades.map((g) => (
-        <EntryRow key={g.id} htmlFor={idFor(g.id)}
-          label={g.name} caption={g.active ? undefined : t("deactivatedGradeSuffix")}
-          groupLabel={t("gradeRowLabel", { grade: g.name })} armed={armed}
-          dropProps={remainderDropProps(armed, () => assignRest(g.id))}
-        >
-          <NumberField id={idFor(g.id)} label={g.name.toLowerCase()}
-            describedBy={g.active ? undefined : captionIdFor(idFor(g.id))}
-            value={gradeQty[g.id] ?? 0} onChange={setGrade(g.id)}
-            step={stepSize} disabled={entryLocked} />
-          {armed && (
-            <TakeRemainderButton remaining={remaining} grade={g.name}
-              onTake={() => assignRest(g.id)} />
-          )}
-        </EntryRow>
+        <GradeRow
+          key={g.id}
+          grade={g}
+          htmlFor={idFor(g.id)}
+          caption={g.active ? undefined : t("deactivatedGradeSuffix")}
+          groupLabel={t("gradeRowLabel", { grade: g.name })}
+          armed={armed}
+          remaining={remaining}
+          value={gradeQty[g.id] ?? 0}
+          stepSize={stepSize}
+          entryLocked={entryLocked}
+          onChange={setGrade(g.id)}
+          onAssignRest={() => assignRest(g.id)}
+        />
       ))}
     </WorkbenchPanel>
+  );
+}
+
+// remainderDropProps calls onTake only from onDrop; the prop boundary stops react-hooks/refs from flagging the gradeQtyRef read inside assignRest.
+function GradeRow({
+  grade, htmlFor, caption, groupLabel, armed, remaining, value, stepSize, entryLocked,
+  onChange, onAssignRest,
+}: {
+  grade: EggGrade;
+  htmlFor: string;
+  caption: string | undefined;
+  groupLabel: string;
+  armed: boolean;
+  remaining: number;
+  value: number;
+  stepSize: number;
+  entryLocked: boolean;
+  onChange: Dispatch<SetStateAction<number>>;
+  onAssignRest: () => void;
+}) {
+  return (
+    <EntryRow htmlFor={htmlFor} label={grade.name} caption={caption}
+      groupLabel={groupLabel} armed={armed} dropProps={remainderDropProps(armed, onAssignRest)}>
+      <NumberField id={htmlFor} label={grade.name.toLowerCase()}
+        describedBy={grade.active ? undefined : captionIdFor(htmlFor)}
+        value={value} onChange={onChange} step={stepSize} disabled={entryLocked} />
+      {armed && <TakeRemainderButton remaining={remaining} grade={grade.name} onTake={onAssignRest} />}
+    </EntryRow>
   );
 }

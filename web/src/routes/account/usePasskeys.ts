@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { PROBLEM_TITLES, isProblem, refreshTokens } from "../../api/client";
 import { registerPasskey, removePasskey, renamePasskey, startPasskeyRegistration } from "../../api/cluckwork";
@@ -63,7 +63,7 @@ export function usePasskeys() {
   });
   const { active: stepUpActive, close: closeStepUp } = stepUp;
   const passkeysOffRef = useRef(passkeysOff);
-  passkeysOffRef.current = passkeysOff;
+  useLayoutEffect(() => { passkeysOffRef.current = passkeysOff; }, [passkeysOff]);
   const createAbortRef = useRef<AbortController | null>(null);
   const abortCreate = useCallback(() => {
     createAbortRef.current?.abort();
@@ -184,6 +184,13 @@ export function usePasskeys() {
     setFlow((f) => (f.step === "create" ? { step: "create", ...next } : f));
   }
 
+  function leaveFlow() {
+    abortCreate();
+    dismissDialog("create");
+    setFlow(LIST);
+    setBackToList((n) => n + 1);
+  }
+
   async function onCreate(e: FormEvent, name: string) {
     e.preventDefault();
     if (flow.step !== "create" || busy) return;
@@ -239,13 +246,6 @@ export function usePasskeys() {
         if (createAbortRef.current === controller) createAbortRef.current = null;
       }
     });
-  }
-
-  function leaveFlow() {
-    abortCreate();
-    dismissDialog("create");
-    setFlow(LIST);
-    setBackToList((n) => n + 1);
   }
 
   return {

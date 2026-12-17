@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 import {
@@ -117,8 +117,8 @@ export function InventoryPage() {
   // and stays reachable behind the dialog for the whole flight (#480). Read it
   // through a ref so `refreshAll` compares against the panel as it stands when
   // its re-read lands, not against the id its handler closed over.
-  const activeIdRef = useRef<string | null>(null);
-  activeIdRef.current = activeId;
+  const activeIdRef = useRef(activeId);
+  useLayoutEffect(() => { activeIdRef.current = activeId; }, [activeId]);
   const fetchMovements = useCallback(
     (offset: number, limit: number) =>
       activeId

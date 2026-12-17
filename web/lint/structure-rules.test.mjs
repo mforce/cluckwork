@@ -108,6 +108,16 @@ const rows = [
   [code, outside, 'export const c = "Auth." + "CredentialsSuperseded";', 0],
   [code, outside, 'export const c = `Auth.${"CredentialsSuperseded"}`;', 0],
 
+  // react-hooks/refs: no ref reads or writes during render in prod or test files.
+  ['react-hooks/refs', outside, 'import { useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); r.current = x; return null; }', 1],
+  ['react-hooks/refs', outside, 'import { useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); return r.current; }', 1],
+  ['react-hooks/refs', outside, 'import { useRef } from "react"; export function useA(x: number) { const r = useRef(x); r.current = x; return r; }', 1],
+  ['react-hooks/refs', outsideTest, 'import { useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); r.current = x; return null; }', 1],
+  ['react-hooks/refs', outside, 'import { useLayoutEffect, useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); useLayoutEffect(() => { r.current = x; }, [x]); return <button onClick={() => { void r.current; }} />; }', 0],
+  // not followed: compiler bailout on a hoisted function declaration referenced before it is declared, or a ref access inside try/finally.
+  ['react-hooks/refs', outside, 'import { useRef, useState } from "react"; export function useA(x: number) { const [, setN] = useState(0); const r = useRef(x); r.current = x; const a = () => { helper(); }; function helper() { setN(1); } return { a, helper }; }', 0],
+  ['react-hooks/refs', outside, 'import { useRef } from "react"; export function A({ x }: { x: number }) { const r = useRef(x); try { r.current = x; } finally { void x; } return null; }', 0],
+
   // max-lines: 500 for source files, 1,500 for test code, none for the locale catalogs. A final newline adds no line.
   ['max-lines', outside, lines(500), 0],
   ['max-lines', outside, lines(501), 1],
@@ -198,13 +208,13 @@ test('web/src passes the structure rules with inline configuration off', async (
   const inlineOff = new ESLint({
     cwd: web,
     allowInlineConfig: false,
-    ruleFilter: ({ ruleId }) => ruleId === 'no-restricted-imports' || ruleId.startsWith('cluckwork/'),
+    ruleFilter: ({ ruleId }) => ruleId === 'no-restricted-imports' || ruleId.startsWith('cluckwork/') || ruleId === 'react-hooks/refs',
     overrideConfig: { languageOptions: { parserOptions: { projectService: false } } },
   });
-  const hidden = '/* eslint-disable */\nimport { a } from "../api/session";\n'
-    + 'export function A() { useTranslation(); return a ?? "Auth.CredentialsSuperseded"; }\n';
+  const hidden = '/* eslint-disable */\nimport { useRef } from "react";\nimport { a } from "../api/session";\n'
+    + 'export function A() { const r = useRef(0); r.current = 1; useTranslation(); return a ?? "Auth.CredentialsSuperseded"; }\n';
   const [check] = await inlineOff.lintText(hidden, { filePath: `${web}${outside}` });
-  assert.deepEqual(check.messages.map((m) => m.ruleId ?? m.message).sort(), [bareHook, code, 'no-restricted-imports']);
+  assert.deepEqual(check.messages.map((m) => m.ruleId ?? m.message).sort(), [bareHook, code, 'no-restricted-imports', 'react-hooks/refs']);
   const results = await inlineOff.lintFiles(['src']);
   assert.ok(results.length > 400, `linted only ${results.length} files`);
   assert.deepEqual(results.flatMap((r) => r.messages.map((m) => `${r.filePath}:${m.line} ${m.ruleId ?? m.message}`)), []);

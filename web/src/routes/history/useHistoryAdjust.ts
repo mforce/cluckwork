@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { adjustDailyEntry, getDailyEntry } from "../../api/cluckwork";
 import type { DailyEntry, EggGrade } from "../../api/cluckwork";
@@ -37,7 +37,7 @@ export function useHistoryAdjust({
   // tick against the SAME setLine closure captured at press-time) sees every
   // earlier tick's write.
   const lineQtyRef = useRef(lineQty);
-  lineQtyRef.current = lineQty;
+  useLayoutEffect(() => { lineQtyRef.current = lineQty; }, [lineQty]);
   // F134's remainder gesture, mirrored here: hand everything still unaccounted
   // for to one grade. A recount is lopsided the same way a capture is.
   const [assigning, setAssigning] = useState(false);

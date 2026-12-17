@@ -17,27 +17,28 @@ export function DaySlots({ data, label, tip, variant, strip }: {
   variant: "card" | "expanded";
   strip: ReturnType<typeof useDayStrip>;
 }) {
+  const { stripRef, handleMouseLeave, handleKeyDown, activeDate, stopIndex, select } = strip;
   return (
     <div
       className={variant === "expanded" ? "bigstrip" : "daystrip"}
       role="group"
       aria-label={label}
-      ref={strip.stripRef}
-      onMouseLeave={strip.handleMouseLeave}
-      onKeyDown={strip.handleKeyDown}
+      ref={stripRef}
+      onMouseLeave={handleMouseLeave}
+      onKeyDown={handleKeyDown}
     >
       {data.slots.map((s, i) => (
         <button
           key={s.date}
           type="button"
-          className={[s.date === strip.activeDate ? "day on" : "day", `day-${s.kind}`,
+          className={[s.date === activeDate ? "day on" : "day", `day-${s.kind}`,
             s.weekBreak ? "day-week" : ""].filter(Boolean).join(" ")}
           aria-label={tip(s)}
-          tabIndex={i === strip.stopIndex ? 0 : -1}
-          aria-current={s.date === strip.activeDate}
-          onClick={() => strip.select(s, true)}
-          onMouseEnter={() => strip.select(s)}
-          onFocus={() => strip.select(s, true)}
+          tabIndex={i === stopIndex ? 0 : -1}
+          aria-current={s.date === activeDate}
+          onClick={() => select(s, true)}
+          onMouseEnter={() => select(s)}
+          onFocus={() => select(s, true)}
         >
           <Bar slot={s} />
         </button>

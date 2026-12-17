@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Box, Button, Checkbox, FormControlLabel, TextField } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
@@ -66,10 +66,10 @@ export function useOrderFilters(canSettle: boolean, isDesktop: boolean) {
   // `reloading` taking over (cleared once that load lands, in SalesPage's
   // effect — never before, so a synchronously-hidden window isn't reshown by
   // this render alone before the replacement is ready).
-  const lastCustomerFilterRef = useRef(customerFilter);
+  const [lastCustomerFilter, setLastCustomerFilter] = useState(customerFilter);
   const [customerFilterStale, setCustomerFilterStale] = useState(false);
-  if (customerFilter !== lastCustomerFilterRef.current) {
-    lastCustomerFilterRef.current = customerFilter;
+  if (customerFilter !== lastCustomerFilter) {
+    setLastCustomerFilter(customerFilter);
     if (customerFilterEntity !== null) setCustomerFilterEntity(null);
     if (!customerFilterStale) setCustomerFilterStale(true);
   }

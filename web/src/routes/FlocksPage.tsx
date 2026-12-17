@@ -100,14 +100,14 @@ export function FlocksPage() {
   // after a failed refresh rotates the key so the retry does not collide on the
   // committed request's key with a different body.
   const keys = useRef(new Map<string, { key: string; fingerprint?: string }>());
-  const keyFor = (scope: string, fingerprint?: string) => {
+  const keyFor = useCallback((scope: string, fingerprint?: string) => {
     const existing = keys.current.get(scope);
     if (existing && existing.fingerprint === fingerprint) return existing.key;
     const fresh = { key: newId(), fingerprint };
     keys.current.set(scope, fresh);
     return fresh.key;
-  };
-  const clearKey = (scope: string) => keys.current.delete(scope);
+  }, []);
+  const clearKey = useCallback((scope: string) => keys.current.delete(scope), []);
 
   const fetchFlocks = useCallback(
     () => listFlocks({ includeArchived: true, limit: 500 }),
