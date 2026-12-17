@@ -222,6 +222,6 @@ while confirmation waits for the account lock.
 
 ## Amendment · farm counting units and discount ceiling ([#1608](https://github.com/mforce/cluckwork/issues/1608))
 
-Platform's `FarmStepperUnitPolicy` now reads `IEggUnitConversionLookup` for farm settings through the shared `StepperUnitCatalog` helper in `Cluckwork.Api.Modules.Commerce.Catalog`, which `StepperUnitPolicy` also calls for personal preferences. Deactivating a conversion leaves the stored farm default readable on `GET /account` and `GET /account/settings` while blocking reselection on `PUT /account/settings` on that farm.
+Platform's `FarmStepperUnitPolicy` now reads `IEggUnitConversionLookup` for farm settings through the shared `StepperUnitCatalog` helper in `Cluckwork.Api.Modules.Commerce.Catalog`, which `StepperUnitPolicy` also calls for personal preferences. Deactivating a conversion leaves the stored farm default readable on `GET /account` and `GET /account/settings`, while any `PUT /account/settings` save carrying that deactivated unit (including an unchanged default) is refused with 422 (`FarmSettings.NoUnitConversion`) until another active unit is chosen.
 
 `DiscountCeiling` moved to [Farm's contract](851-farm-contract.md#amendment--farm-counting-units-and-discount-ceiling-1608). `SalesOrder`, `SalesOrderItem`, `SaleConfirmationPolicy` and `ConfirmSaleHandler` read it across the existing `Commerce -> Farm` read edge, and Farm no longer depends on Commerce.
