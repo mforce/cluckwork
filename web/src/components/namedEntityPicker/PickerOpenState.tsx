@@ -8,12 +8,11 @@ import Autocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
 import Box from "@mui/material/Box";
 import type { AutocompleteRenderInputParams } from "@mui/material/Autocomplete";
-import type { PaperProps } from "@mui/material/Paper";
-import type React from "react";
 import type { KeyboardEvent, MutableRefObject } from "react";
 import type { TFunction } from "i18next";
 import type { DiscoveryState } from "./types";
 import type { NamedEntity } from "./engineTypes";
+import { PickerPaper } from "./PickerPaper";
 
 interface PickerOpenStateProps<T extends NamedEntity> {
   t: TFunction<"namedEntityPicker">;
@@ -32,10 +31,9 @@ interface PickerOpenStateProps<T extends NamedEntity> {
   onQueryChange: (raw: string) => void;
   handleRootKeyDown: (e: KeyboardEvent<HTMLDivElement> & { defaultMuiPrevented?: boolean }) => void;
   highlightedIdRef: MutableRefObject<string | null>;
-  pickerPaper: (props: PaperProps) => React.ReactElement;
 }
 
-export function PickerOpenState<T extends NamedEntity>({ t, d, disabled, required, id, label, showLoading, displayText, showCommitted, committedText, clonedSelectedValue, commit, onQueryChange, handleRootKeyDown, highlightedIdRef, pickerPaper }: PickerOpenStateProps<T>) {
+export function PickerOpenState<T extends NamedEntity>({ t, d, disabled, required, id, label, showLoading, displayText, showCommitted, committedText, clonedSelectedValue, commit, onQueryChange, handleRootKeyDown, highlightedIdRef }: PickerOpenStateProps<T>) {
   return (
     <>
       {/* Owner redesign, 2026-09-17: the floating label lives on the
@@ -155,7 +153,7 @@ export function PickerOpenState<T extends NamedEntity>({ t, d, disabled, require
           },
         }}
         slots={{
-          paper: pickerPaper,
+          paper: PickerPaper,
           clearIndicator: () => null,
           popupIndicator: () => null,
           // The picker renders its OWN loading/no-results text in the footer

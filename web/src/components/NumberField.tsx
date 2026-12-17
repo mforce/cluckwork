@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, IconButton, TextField } from "@mui/material";
@@ -66,7 +66,9 @@ export function NumberField({
   // them live instead of from the closure it was created in. An earlier version
   // captured them and argued `max` was invariant during a hold; it is not.
   const live = useRef({ value, step, max, min, disabled });
-  live.current = { value, step, max, min, disabled };
+  useLayoutEffect(() => {
+    live.current = { value, step, max, min, disabled };
+  }, [value, step, max, min, disabled]);
 
   // Enter and Space on a focused button dispatch `click`, never `pointerdown`,
   // so pointer-only handlers leave these buttons completely dead to the
@@ -125,19 +127,17 @@ export function NumberField({
   // pointer* rather than mouse*, so one set of handlers covers touch and pen.
   // Cancel and leave both stop it: dragging off a held button must not leave it
   // counting, and neither must a touch the browser takes over for a scroll.
-  const held = (direction: 1 | -1) => ({
-    onPointerDown: () => { pointerDrove.current = true; start(direction); },
-    onPointerUp: stop,
-    onPointerLeave: stop,
-    onPointerCancel: stop,
-    // Keyboard and assistive-technology activation only ever reach us here.
-    onClick: () => {
-      if (pointerDrove.current) { pointerDrove.current = false; return; }
-      if (disabled) return;
-      onChange((prev) => Math.min(
-        live.current.max, Math.max(live.current.min, prev + direction * live.current.step)));
-    },
-  });
+  const stepPointerDown = (direction: 1 | -1) => {
+    pointerDrove.current = true;
+    start(direction);
+  };
+  // Keyboard and assistive-technology activation only ever reach us here.
+  const stepClick = (direction: 1 | -1) => {
+    if (pointerDrove.current) { pointerDrove.current = false; return; }
+    if (disabled) return;
+    onChange((prev) => Math.min(
+      live.current.max, Math.max(live.current.min, prev + direction * live.current.step)));
+  };
 
   // #444 — a bare −/+ is a mystery button once a tap moves 30 eggs, so a
   // non-1 step is spelled out ON the control ("−30"/"+30"), at the point of
@@ -168,7 +168,11 @@ export function NumberField({
         disabled={disabled || value <= min}
         aria-label={unitStep ? t("decreaseByLabel", { label, step }) : t("decreaseLabel", { label })}
         sx={stepSx}
-        {...held(-1)}>
+        onPointerDown={() => stepPointerDown(-1)}
+        onPointerUp={stop}
+        onPointerLeave={stop}
+        onPointerCancel={stop}
+        onClick={() => stepClick(-1)}>
         {unitStep ? <span aria-hidden>−{step}</span> : <Minus size={16} aria-hidden />}
       </IconButton>
       <TextField
@@ -209,7 +213,11 @@ export function NumberField({
         aria-label={unitStep ? t("increaseByLabel", { label, step }) : t("increaseLabel", { label })}
         disabled={disabled || value >= max}
         sx={stepSx}
-        {...held(1)}>
+        onPointerDown={() => stepPointerDown(1)}
+        onPointerUp={stop}
+        onPointerLeave={stop}
+        onPointerCancel={stop}
+        onClick={() => stepClick(1)}>
         {unitStep ? <span aria-hidden>+{step}</span> : <Plus size={16} aria-hidden />}
       </IconButton>
     </Box>

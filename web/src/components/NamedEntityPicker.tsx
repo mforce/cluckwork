@@ -10,7 +10,7 @@
 //
 // COMPOSITION ROOT: owns the engine's refs/setters and every effect in base order; hooks hold callbacks; internals: ./namedEntityPicker/.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { FLOCK_ELIGIBILITIES } from "./namedEntityPicker/types";
@@ -19,7 +19,7 @@ import { initialState } from "./namedEntityPicker/engineTypes";
 import type { EngineProps, EngineState, NamedEntity } from "./namedEntityPicker/engineTypes";
 import { usePickerDiscovery } from "./namedEntityPicker/usePickerDiscovery";
 import { usePickerSelection } from "./namedEntityPicker/usePickerSelection";
-import { usePickerPaper } from "./namedEntityPicker/PickerPaper";
+import { PickerFooterContext } from "./namedEntityPicker/PickerPaper";
 import { PickerClosedState } from "./namedEntityPicker/PickerClosedState";
 import { PickerOpenState } from "./namedEntityPicker/PickerOpenState";
 
@@ -47,7 +47,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
   const { t } = useTranslation("namedEntityPicker");
   const [state, setState] = useState<EngineState<T>>(() => initialState(eligibilityKey));
   const stateRef = useRef(state);
-  stateRef.current = state;
+  useLayoutEffect(() => { stateRef.current = state; }, [state]);
   // DISCOVERY generation: owns replacement/extension requests and every
   // phase/rows/cursor they commit. Only discovery intents (typing, eligibility
   // change, open/close, Load more, discovery Retry) increment it. A superseded
@@ -91,7 +91,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
   // result substitution), and each read is generation-owned so superseded
   // transitions drop late resolutions.
   const fetchExactRef = useRef(fetchExact);
-  fetchExactRef.current = fetchExact;
+  useLayoutEffect(() => { fetchExactRef.current = fetchExact; }, [fetchExact]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const pendingEligibilityKeyRef = useRef<FlockEligibilityKey | null>(null);
@@ -185,8 +185,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
   // must not loop merely because the callback identity is fresh on every
   // render — the engine holds the latest callback in a ref and compares the
   // four snapshot fields against the last emitted values.
-  const onSnapshotRef = useRef(onSnapshot);
-  onSnapshotRef.current = onSnapshot;
+  const emitSnapshot = useEffectEvent(onSnapshot);
   const lastSnapshotRef = useRef<{ committed: T | null; selectionPhase: SelectionPhase; exploring: boolean; canSubmit: boolean } | null>(null);
   useEffect(() => {
     const last = lastSnapshotRef.current;
@@ -195,7 +194,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
       && last.exploring === exploring
       && last.canSubmit === canSubmit) return;
     lastSnapshotRef.current = { committed: state.selection.entity, selectionPhase: state.selection.phase, exploring, canSubmit };
-    onSnapshotRef.current({ committed: state.selection.entity, selectionPhase: state.selection.phase, exploring, canSubmit });
+    emitSnapshot({ committed: state.selection.entity, selectionPhase: state.selection.phase, exploring, canSubmit });
   });
 
   // US2/US3: controlled selection sync and row-owned `requestedId` exact
@@ -284,8 +283,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
   // clicks outside the picker container: cancel exploration (restore committed
   // or blank text), cancel debounce, and close. The page's write-handler guard
   // (canSubmit) independently suppresses any same-interaction write.
-  const onOutsideClickRef = useRef(onOutsideClick);
-  onOutsideClickRef.current = onOutsideClick;
+  const emitOutsideClick = useEffectEvent(() => onOutsideClick?.());
   useEffect(() => {
     if (!open) return;
     function handler(e: MouseEvent) {
@@ -319,7 +317,7 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
           },
         }));
         setCommittedText(committed?.name ?? null);
-        onOutsideClickRef.current?.();
+        emitOutsideClick();
       }
     }
     document.addEventListener("mousedown", handler);
@@ -328,8 +326,8 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
 
   // US2: Escape handler — the page provides the close callback. The engine
   // holds it in a ref so onKey's closure stays stable.
-  const onEscapeRef = useRef<(() => void) | null>(null);
-  onEscapeRef.current = onEscape ?? null;
+  const onEscapeRef = useRef<(() => void) | null>(onEscape ?? null);
+  useLayoutEffect(() => { onEscapeRef.current = onEscape ?? null; }, [onEscape]);
 
   // FR-032: Down Arrow at the loaded end with `hasMore` requests the next
   // page instead of moving the highlight (there is nowhere further to move
@@ -428,7 +426,6 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
     retry, loadMore, retryUnavailable, clearSelection, liveMessage,
     pinnedChoice,
   };
-  const pickerPaper = usePickerPaper(footerData);
 
   // US2: closed state renders exactly ONE trigger in the normal form slot.
   // The combobox/listbox are absent. Open state: no trigger, just the
@@ -443,24 +440,25 @@ export function NamedEntityPickerEngine<T extends NamedEntity>({ id, label, trig
 
   return (
     <div ref={containerRef} className={`named-picker${disabled ? " disabled" : ""}`}>
-      <PickerOpenState
-        t={t}
-        d={d}
-        disabled={disabled}
-        required={required}
-        id={id}
-        label={label}
-        showLoading={showLoading}
-        displayText={displayText}
-        showCommitted={showCommitted}
-        committedText={committedText}
-        clonedSelectedValue={clonedSelectedValue}
-        commit={commit}
-        onQueryChange={onQueryChange}
-        handleRootKeyDown={handleRootKeyDown}
-        highlightedIdRef={highlightedIdRef}
-        pickerPaper={pickerPaper}
-      />
+      <PickerFooterContext.Provider value={footerData}>
+        <PickerOpenState
+          t={t}
+          d={d}
+          disabled={disabled}
+          required={required}
+          id={id}
+          label={label}
+          showLoading={showLoading}
+          displayText={displayText}
+          showCommitted={showCommitted}
+          committedText={committedText}
+          clonedSelectedValue={clonedSelectedValue}
+          commit={commit}
+          onQueryChange={onQueryChange}
+          handleRootKeyDown={handleRootKeyDown}
+          highlightedIdRef={highlightedIdRef}
+        />
+      </PickerFooterContext.Provider>
     </div>
   );
 }

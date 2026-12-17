@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useCallback, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Package, Plus, TriangleAlert } from "lucide-react";
@@ -97,14 +97,14 @@ export function ProductsPage() {
   const [currency, setCurrency] = useState<{ code: string; minor: number }>({ code: "", minor: 2 });
 
   const keys = useRef(new Map<string, string>());
-  const keyFor = (scope: string) => {
+  const keyFor = useCallback((scope: string) => {
     const existing = keys.current.get(scope);
     if (existing) return existing;
     const fresh = newId();
     keys.current.set(scope, fresh);
     return fresh;
-  };
-  const clearKey = (scope: string) => keys.current.delete(scope);
+  }, []);
+  const clearKey = useCallback((scope: string) => keys.current.delete(scope), []);
 
   const refresh = async () => {
     const [p, c] = await Promise.all([

@@ -206,14 +206,14 @@ export function ExpensesPage() {
   //   4. nothing — and then the form REFUSES to record (see scaleKnown),
   //      because denominating a typed amount at an assumed two decimals is
   //      how a 3-decimal farm stores 1.000 as 100 minor units.
-  const lastListScale = useRef<{ code: string; minor: number } | null>(null);
-  if (expenses.meta !== null) {
-    lastListScale.current = { code: expenses.meta.code, minor: expenses.meta.minor };
+  const [lastListScale, setLastListScale] = useState<{ code: string; minor: number } | null>(null);
+  if (expenses.meta !== null && (lastListScale?.code !== expenses.meta.code || lastListScale?.minor !== expenses.meta.minor)) {
+    setLastListScale({ code: expenses.meta.code, minor: expenses.meta.minor });
   }
   const currency = expenses.meta !== null
     ? { code: expenses.meta.code, minor: expenses.meta.minor }
     // Retained across a failed load, so a blip cannot un-know the scale.
-    : lastListScale.current
+    : lastListScale
       ?? (farm !== null
         ? { code: farm.currencyCode, minor: farm.currencyMinorUnit }
         : null);

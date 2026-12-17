@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errText } from "../lib/errText";
 
 // #469 — one implementation of the async discipline PR #467 arrived at over 11
@@ -109,7 +109,7 @@ export function usePagedList<T extends { id: string }, M = never>({
   // a dep would rebuild `load`, which the effect below reads as a filter
   // change — an infinite reload loop.
   const formatErrorRef = useRef(formatError);
-  formatErrorRef.current = formatError;
+  useLayoutEffect(() => { formatErrorRef.current = formatError; }, [formatError]);
 
   const setLoadingOwned = (seq: number, value: boolean, replace = false) => {
     if (seq !== req.current) return;
@@ -220,7 +220,7 @@ export function usePagedList<T extends { id: string }, M = never>({
   // Always the CURRENT render's reload, for the one caller that must re-read
   // under whatever filter is newest rather than the one it closed over.
   const reloadRef = useRef(reload);
-  reloadRef.current = reload;
+  useLayoutEffect(() => { reloadRef.current = reload; }, [reload]);
 
   // What became of this page request; a screen paging by INDEX needs all three
   // apart (#915). `rows: 0` is how the LAST page announces itself, and that
