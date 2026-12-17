@@ -34,10 +34,6 @@
 
 | from | to | hand-written | generated |
 |---|---|---|---|
-| Access | Farm | R | W (30) fk:1 |
-| FlockManagement | EggOperations | — | R (1) fk:1 |
-| GeneralInventory | EggOperations | — | R (4) fk:2 |
-| Finance | Farm | W | R (4) |
 | Insights | Farm | — | R (1) |
 | Insights | FlockManagement | — | R (2) |
 | Insights | EggOperations | — | R (2) |

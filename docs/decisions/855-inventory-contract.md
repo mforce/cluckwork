@@ -113,3 +113,7 @@ for #854.
   `QuantityReceived` and `QuantityAvailable`, or `MeterStart` and `MeterEnd`,
   turns it red.
 - `FeedUsageLockOrderTests` pins the order, as above.
+
+## Amendment · daily-entry provenance read edge ([#1608](https://github.com/mforce/cluckwork/issues/1608))
+
+The target coupling matrix records `GeneralInventory -> EggOperations` as `R`. `RecordFeedUsageHandler` and `RecordWaterUsageHandler` resolve optional daily-entry provenance through Egg Operations' [`IDailyEntryLookup`](853-egg-operations-contract.md) port before opening the FIFO lock transaction, and `FeedUsageConfiguration` and `WaterUsageConfiguration` retain `FK_FeedUsages_DailyEntries_DailyEntryId` and `FK_WaterUsages_DailyEntries_DailyEntryId` (`ON DELETE RESTRICT`). The dependency is one-way from General Inventory to Egg Operations.
