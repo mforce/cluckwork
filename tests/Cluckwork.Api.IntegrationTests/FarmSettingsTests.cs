@@ -1,6 +1,9 @@
 using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
+using Cluckwork.Api.Modules.Commerce.Catalog;
 using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Farm.Contracts;
+using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -564,16 +567,118 @@ public sealed class FarmSettingsTests(CluckworkWebApplicationFactory factory)
         Assert.Equal("Tray", account!.DefaultStepperUnit);
     }
 
-    [Fact]
-    public async Task UnknownStepperUnit_Is400()
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("Bushel")]
+    [InlineData("0")]
+    [InlineData("9")]
+    [InlineData("Individual,Dozen")]
+    [InlineData("Tray,Case")]
+    public async Task UnknownStepperUnit_Is400(string bad)
     {
         var (client, _, _) = await AdminAsync();
         var before = await GetAccountAsync(client);
 
-        var response = await PutSettingsAsync(client, Body(before, defaultStepperUnit: "Bushel"));
+        var response = await PutSettingsAsync(client, Body(before, defaultStepperUnit: bad));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("Individual", (await GetAccountAsync(client)).DefaultStepperUnit);
+    }
+
+    [Fact]
+    public async Task DefaultStepperUnit_IsStoredAndReturnedByCanonicalName()
+    {
+        var (client, accountId, _) = await AdminAsync();
+        var before = await GetAccountAsync(client);
+
+        var response = await PutSettingsAsync(client, Body(before, defaultStepperUnit: "  tRaY  "));
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        var afterSettings = (await client.GetFromJsonAsync<SettingsDto>(SettingsPath))!.Settings;
+        Assert.Equal("Tray", afterSettings.DefaultStepperUnit);
+        Assert.Equal("Tray", (await GetAccountAsync(client)).DefaultStepperUnit);
+
+        var stored = await factory.WithTenantScopeAsync(accountId, db =>
+            db.Accounts.AsNoTracking().Select(a => a.DefaultStepperUnit).SingleAsync());
+        Assert.Equal("Tray", stored);
+    }
+
+    [Fact]
+    public async Task DeactivatingAConversion_PreservesReads_AndBlocksReselectionOnlyOnThatFarm()
+    {
+        var (client, _, _) = await AdminAsync();
+        var (otherClient, _, _) = await AdminAsync();
+
+        var before = await GetAccountAsync(client);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await PutSettingsAsync(client, Body(before, defaultStepperUnit: "Tray"))).StatusCode);
+
+        var conversions = await client.GetFromJsonAsync<EggUnitConversionResponse[]>("/api/v1/egg-unit-conversions");
+        var tray = conversions!.Single(c => c.UnitCode == "Tray");
+        var deactivate = await client.PutWithKeyAsync(
+            $"/api/v1/egg-unit-conversions/{tray.Id}", Guid.NewGuid().ToString(),
+            new { tray.Version, tray.EggsPerUnit, active = false });
+        Assert.Equal(HttpStatusCode.NoContent, deactivate.StatusCode);
+
+        var whileInactive = await GetAccountAsync(client);
+        Assert.Equal("Tray", whileInactive.DefaultStepperUnit);
+        Assert.Equal("Tray", (await client.GetFromJsonAsync<SettingsDto>(SettingsPath))!.Settings.DefaultStepperUnit);
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await PutSettingsAsync(client, Body(whileInactive, defaultStepperUnit: "Dozen"))).StatusCode);
+
+        var afterDozen = await GetAccountAsync(client);
+        var refused = await PutSettingsAsync(client, Body(afterDozen, defaultStepperUnit: "Tray"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Equal("FarmSettings.NoUnitConversion",
+            (await refused.Content.ReadFromJsonAsync<ProblemDto>())!.Title);
+        Assert.Equal("Dozen", (await GetAccountAsync(client)).DefaultStepperUnit);
+
+        var otherBefore = await GetAccountAsync(otherClient);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await PutSettingsAsync(otherClient, Body(otherBefore, defaultStepperUnit: "Tray"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task FarmContract_RejectsMalformedAndInactiveUnits_OnDirectCallWithoutWriting()
+    {
+        var (client, accountId, _) = await AdminAsync();
+        var conversions = await client.GetFromJsonAsync<EggUnitConversionResponse[]>("/api/v1/egg-unit-conversions");
+        var tray = conversions!.Single(c => c.UnitCode == "Tray");
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await client.PutWithKeyAsync(
+                $"/api/v1/egg-unit-conversions/{tray.Id}", Guid.NewGuid().ToString(),
+                new { tray.Version, tray.EggsPerUnit, active = false })).StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
+        var access = scope.ServiceProvider.GetRequiredService<Cluckwork.Application.Modules.Access.Contracts.IAccessSeedLookup>();
+        var owner = (await access.ListUsersInRoleAsync(accountId, Cluckwork.Domain.Modules.Farm.Contracts.Roles.Owner)).Single();
+        var actor = (await access.GetActorAsync(accountId, owner.Id))!;
+        scope.ServiceProvider.GetRequiredService<CurrentUserContext>().Resolve(actor.Id, actor.Email!, actor.Roles);
+        var farm = scope.ServiceProvider.GetRequiredService<IFarmModule>();
+        var current = (await farm.GetSettingsAsync(default))!;
+
+        static UpdateFarmSettingsCommand CommandWithUnit(FarmSettingsDetails s, string unit) => new(
+            s.Name, s.TimeZoneId, s.Locale, s.CurrencyCode, s.UnitSystem.ToString(),
+            s.FirstDayOfWeek?.ToString(), s.DateFormatOverride, s.TimeFormatOverride,
+            s.Brand, unit, s.WorkerSaleAllocationPolicy.ToString(), s.Version, s.MaxDiscountPercent);
+
+        foreach (var bad in new[] { "", "0", "9", "Individual,Dozen" })
+        {
+            var malformed = await farm.UpdateSettingsAsync(CommandWithUnit(current, bad), default);
+            Assert.True(malformed.IsFailure);
+            Assert.Equal("FarmSettings.DefaultStepperUnit.Allowed", malformed.Error.Code);
+        }
+
+        var inactive = await farm.UpdateSettingsAsync(CommandWithUnit(current, "Tray"), default);
+        Assert.True(inactive.IsFailure);
+        Assert.Equal("FarmSettings.NoUnitConversion", inactive.Error.Code);
+
+        var after = (await farm.GetSettingsAsync(default))!;
+        Assert.Equal("Individual", after.DefaultStepperUnit);
+        Assert.Equal(current.Version, after.Version);
     }
 
     // Same reasoning as MeEndpointsTests.Unit_with_no_active_conversion_is_a_422:

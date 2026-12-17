@@ -20,7 +20,7 @@ namespace Cluckwork.Domain.Common.Architecture;
     "Cluckwork.Infrastructure.Modules.Commerce.Configurations.SalesOrderItemConfiguration")]
 [ModuleEdge(
     "Commerce", "Farm", "R",
-    "Orders and products snapshot the farm's currency through Farm's IAccountRepository (CreateSalesOrderHandler, CreateProductHandler, UpdateProductHandler), with the sales-order path holding the FOR SHARE lock on the account row (#162) so an order cannot land in a denomination the farm is mid-flight out of; ConfirmSaleHandler also reads the farm's discount ceiling and worker sale-allocation policy off Account. ISaleActorLookup returns Farm's EffectiveAccountRole for the live role check at confirmation. Design 3.4 row Commerce -> Farm = R. PaymentRepository, ProductRepository and SalesOrderRepository implement Farm's ICurrencyBoundRowSource, so Farm's currency probe can ask whether their tables hold farm-currency amounts (#1097).",
+    "Orders and products snapshot the farm's currency through Farm's IAccountRepository (CreateSalesOrderHandler, CreateProductHandler, UpdateProductHandler), with the sales-order path holding the FOR SHARE lock on the account row (#162) so an order cannot land in a denomination the farm is mid-flight out of; ConfirmSaleHandler also reads the farm's discount ceiling and worker sale-allocation policy off Account, and SalesOrder, SalesOrderItem and SaleConfirmationPolicy check lines against Farm's DiscountCeiling (#1608). ISaleActorLookup returns Farm's EffectiveAccountRole for the live role check at confirmation. Design 3.4 row Commerce -> Farm = R. PaymentRepository, ProductRepository and SalesOrderRepository implement Farm's ICurrencyBoundRowSource, so Farm's currency probe can ask whether their tables hold farm-currency amounts (#1097).",
     "Cluckwork.Application.Modules.Commerce.Catalog.CreateProduct.CreateProductHandler",
     "Cluckwork.Application.Modules.Commerce.Catalog.UpdateProduct.UpdateProductHandler",
     "Cluckwork.Application.Modules.Commerce.Contracts.ISaleActorLookup",
@@ -28,6 +28,8 @@ namespace Cluckwork.Domain.Common.Architecture;
     "Cluckwork.Application.Modules.Commerce.Sales.ConfirmSale.SaleConfirmationPolicy",
     "Cluckwork.Application.Modules.Commerce.Sales.ConfirmSale.SaleStockPlanSelection",
     "Cluckwork.Application.Modules.Commerce.Sales.CreateSalesOrder.CreateSalesOrderHandler",
+    "Cluckwork.Domain.Modules.Commerce.Sales.SalesOrder",
+    "Cluckwork.Domain.Modules.Commerce.Sales.SalesOrderItem",
     "Cluckwork.Infrastructure.Modules.Commerce.Repositories.PaymentRepository",
     "Cluckwork.Infrastructure.Modules.Commerce.Repositories.ProductRepository",
     "Cluckwork.Infrastructure.Modules.Commerce.Repositories.SalesOrderRepository")]

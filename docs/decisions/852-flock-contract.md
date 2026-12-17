@@ -98,7 +98,7 @@ from Flock Management to Egg Operations. The database still carries
 `FK_BirdMovements_DailyEntries_DailyEntryId`, which the ledger declares under
 `foreignKeys`. An assembly split (#859) or a move to separate databases has to
 break that foreign key. The one-way code dependency (egg code depends on flocks)
-holds for code only.
+holds for code only. See the [module configuration amendment](#amendment--schema-only-foreign-key-in-module-configuration-1608) below.
 
 ## What this does NOT cover
 
@@ -156,3 +156,7 @@ holds for code only.
   order. `IgnoreQueryFilters()` in `ListByNameAsync` turns all three red.
 - `SimulationDuplicateFlockNameTests` turns red when the seeder takes the first
   match again.
+
+## Amendment · schema-only foreign key in module configuration ([#1608](https://github.com/mforce/cluckwork/issues/1608))
+
+[#1097](https://github.com/mforce/cluckwork/pull/1097) moved `BirdMovementConfiguration` into `Cluckwork.Infrastructure.Modules.FlockManagement.Configurations`, where `HasOne<DailyEntry>()` declares `FK_BirdMovements_DailyEntries_DailyEntryId` (`ON DELETE RESTRICT`). Domain and Application code in Flock Management still carry no reference to Egg Operations, and [#859](https://github.com/mforce/cluckwork/issues/859) kept the single-database modular monolith without an assembly split. The target coupling matrix records `FlockManagement -> EggOperations` as `R` to match this retained foreign key.

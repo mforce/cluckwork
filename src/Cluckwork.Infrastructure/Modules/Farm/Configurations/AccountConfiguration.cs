@@ -32,10 +32,9 @@ public sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
             .HasConversion<string>()
             .HasMaxLength(16);
         builder.Property(e => e.DefaultStepperUnit)
-            .HasConversion<string>()
-            .HasMaxLength(16)
+            .HasMaxLength(Account.MaxStepperUnitLength)
             .IsRequired();
-        // #612 — named-enum column, same shape as UnitSystem/DefaultStepperUnit
+        // #612 — named-enum column, same shape as UnitSystem
         // above. Stored as the enum member name so the wire value and the
         // stored value never drift.
         builder.Property(e => e.WorkerSaleAllocationPolicy)

@@ -1,4 +1,3 @@
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 
 namespace Cluckwork.Domain.Modules.Farm.Accounts;
@@ -14,6 +13,8 @@ public sealed class Account : AggregateRoot<Guid>, IMutableRecord
     public const int MaxLocaleLength = 32;
     public const int MaxTimeZoneIdLength = 64;
     public const int MaxFormatOverrideLength = 32;
+    public const int MaxStepperUnitLength = 16;
+    public const string IndividualStepperUnit = "Individual";
     public const string DefaultLocale = "en-US";
     // A farm with no zone stated at provisioning time starts here and its Owner
     // sets the real one in Settings (#264). Named so the CLI default and the
@@ -41,7 +42,7 @@ public sealed class Account : AggregateRoot<Guid>, IMutableRecord
     // #444 — the pack unit Daily Entry's steppers bump by (e.g. Tray = +30/-30)
     // when a user hasn't set their own override (ApplicationUser.PreferredStepperUnit).
     // Individual keeps today's +1/-1 behavior unchanged for a farm that never sets this.
-    public EggUnit DefaultStepperUnit { get; private set; } = EggUnit.Individual;
+    public string DefaultStepperUnit { get; private set; } = IndividualStepperUnit;
     // Null = follow the locale's own convention.
     public DayOfWeek? FirstDayOfWeek { get; private set; }
     public string? DateFormatOverride { get; private set; }
@@ -184,13 +185,19 @@ public sealed class Account : AggregateRoot<Guid>, IMutableRecord
         string? dateFormatOverride,
         string? timeFormatOverride,
         string brand,
-        EggUnit defaultStepperUnit,
+        string defaultStepperUnit,
         WorkerSaleAllocationPolicy workerSaleAllocationPolicy,
         int? maxDiscountBasisPoints,
         bool financialRowsExist)
     {
         var guard = ValidateRequiredFields(name, timeZoneId, locale, currencyCode);
         if (guard.IsFailure) return guard;
+
+        if (string.IsNullOrWhiteSpace(defaultStepperUnit)
+            || defaultStepperUnit.Trim().Length > MaxStepperUnitLength)
+            return Result.Failure(Error.Validation(
+                "Account.DefaultStepperUnitInvalid",
+                $"A default stepper unit is required and cannot exceed {MaxStepperUnitLength} characters."));
 
         // Curated set only (#149). Validated HERE rather than in
         // UpdateFarmSettingsValidator on purpose: a boundary rule would reject
@@ -238,7 +245,7 @@ public sealed class Account : AggregateRoot<Guid>, IMutableRecord
         DateFormatOverride = Normalize(dateFormatOverride);
         TimeFormatOverride = Normalize(timeFormatOverride);
         Brand = normalizedBrand;
-        DefaultStepperUnit = defaultStepperUnit;
+        DefaultStepperUnit = defaultStepperUnit.Trim();
         WorkerSaleAllocationPolicy = workerSaleAllocationPolicy;
         MaxDiscountBasisPoints = maxDiscountBasisPoints;
 

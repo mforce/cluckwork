@@ -8,7 +8,7 @@ namespace Cluckwork.Domain.Common.Architecture;
     ])]
 [ModuleEdge(
     "GeneralInventory", "EggOperations", "R",
-    "RecordFeedUsageHandler and RecordWaterUsageHandler inject Egg Operations' IDailyEntryLookup port by fully qualified name and call FindIdForFlockScopedWriteAsync (#853), so a feed or water record carries the day's daily-entry provenance. Design 3.4 shows Inventory -> Egg Ops as none; this is live coupling the target design has still to remove. FeedUsageConfiguration and WaterUsageConfiguration declare the usage rows' foreign keys to DailyEntry (#1097).",
+    "RecordFeedUsageHandler and RecordWaterUsageHandler inject Egg Operations' IDailyEntryLookup port by fully qualified name and call FindIdForFlockScopedWriteAsync (#853), so a feed or water record carries the day's daily-entry provenance (#855, #1608). FeedUsageConfiguration and WaterUsageConfiguration declare the usage rows' foreign keys to DailyEntry (#1097).",
     "Cluckwork.Application.Modules.GeneralInventory.Inventory.RecordFeedUsage.RecordFeedUsageHandler",
     "Cluckwork.Application.Modules.GeneralInventory.Inventory.RecordWaterUsage.RecordWaterUsageHandler",
     "Cluckwork.Infrastructure.Modules.GeneralInventory.Configurations.FeedUsageConfiguration",

@@ -1,6 +1,5 @@
 using Cluckwork.Application.Modules.Farm.Accounts;
 using Cluckwork.Application.Modules.Farm.Contracts;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.Farm.Accounts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 
@@ -18,7 +17,7 @@ public sealed class FarmModuleTests
             AccountId, "Hilltop Farm", "hilltop", "Asia/Kuwait", "USD", "es");
         var updated = account.UpdateSettings(
             "Hilltop Farm", "Asia/Kuwait", "es", "KWD", UnitSystem.Imperial, DayOfWeek.Saturday,
-            "dd/MM/yyyy", "HH:mm", "forest", EggUnit.Tray, WorkerSaleAllocationPolicy.AllFarmFlocks,
+            "dd/MM/yyyy", "HH:mm", "forest", "Tray", WorkerSaleAllocationPolicy.AllFarmFlocks,
             maxDiscountBasisPoints: 1_250, financialRowsExist: false);
         Assert.True(updated.IsSuccess);
         account.SetConnectedApps(false);
@@ -39,7 +38,7 @@ public sealed class FarmModuleTests
             new FarmSettingsDetails(
                 AccountId, "Hilltop Farm", "KWD", 3, account.CurrencySymbol, "Asia/Kuwait", "es",
                 UnitSystem.Imperial, DayOfWeek.Saturday, "dd/MM/yyyy", "HH:mm", "forest",
-                EggUnit.Tray, WorkerSaleAllocationPolicy.AllFarmFlocks, 12.5m, false, 2),
+                "Tray", WorkerSaleAllocationPolicy.AllFarmFlocks, 12.5m, false, 2),
             await Module(account).GetSettingsAsync(default));
     }
 

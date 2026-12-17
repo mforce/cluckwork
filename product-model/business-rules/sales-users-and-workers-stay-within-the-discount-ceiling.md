@@ -9,7 +9,7 @@ appliesTo:
 references:
 - kind: code
   role: implementation
-  target: src/Cluckwork.Domain/Modules/Commerce/Contracts/DiscountCeiling.cs
+  target: src/Cluckwork.Domain/Modules/Farm/Contracts/DiscountCeiling.cs
 - kind: code
   role: implementation
   target: src/Cluckwork.Domain/Modules/Commerce/Sales/SalesOrder.cs#FindCeilingBreach

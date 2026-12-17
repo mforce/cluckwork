@@ -198,7 +198,7 @@ public static class AccountEndpoints
         a.Version,
         logoContentHash,
         a.Brand,
-        a.DefaultStepperUnit.ToString(),
+        a.DefaultStepperUnit,
         bannerContentHash,
         showFarmWideSaleAllocationNotice,
         yourMaxDiscountPercent,

@@ -1,5 +1,4 @@
 using Cluckwork.Domain.Common;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.Farm.Accounts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 
@@ -22,7 +21,7 @@ public sealed class AccountSettingsTests
         DayOfWeek? firstDayOfWeek = null,
         string? dateFormatOverride = null,
         string? timeFormatOverride = null,
-        EggUnit defaultStepperUnit = EggUnit.Individual,
+        string defaultStepperUnit = Account.IndividualStepperUnit,
         WorkerSaleAllocationPolicy workerSaleAllocationPolicy = WorkerSaleAllocationPolicy.AssignedFlocksOnly,
         int? maxDiscountBasisPoints = null,
         bool financialRowsExist = false) =>
@@ -80,7 +79,7 @@ public sealed class AccountSettingsTests
     public void NewAccount_DefaultsToTheIndividualStepperUnit()
     {
         var account = UsdFarm();
-        Assert.Equal(EggUnit.Individual, account.DefaultStepperUnit);
+        Assert.Equal("Individual", account.DefaultStepperUnit);
     }
 
     [Fact]
@@ -88,10 +87,33 @@ public sealed class AccountSettingsTests
     {
         var account = UsdFarm();
 
-        var result = Update(account, defaultStepperUnit: EggUnit.Tray);
+        var result = Update(account, defaultStepperUnit: "  Tray  ");
 
         Assert.True(result.IsSuccess);
-        Assert.Equal(EggUnit.Tray, account.DefaultStepperUnit);
+        Assert.Equal("Tray", account.DefaultStepperUnit);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("0123456789abcdefX")]
+    public void UpdateSettings_WithABlankOrOverlongStepperUnit_FailsAndLeavesBlockUnchanged(string invalidUnit)
+    {
+        var account = UsdFarm();
+        var versionBefore = account.Version;
+
+        var result = account.UpdateSettings(
+            "Renamed", "America/Los_Angeles", "es-MX", account.DefaultCurrencyCode,
+            UnitSystem.Imperial, null, null, null, brand: FarmBrands.Default,
+            defaultStepperUnit: invalidUnit,
+            workerSaleAllocationPolicy: WorkerSaleAllocationPolicy.AllFarmFlocks,
+            maxDiscountBasisPoints: 500, financialRowsExist: false);
+
+        Assert.True(result.IsFailure);
+        Assert.Equal("Account.DefaultStepperUnitInvalid", result.Error.Code);
+        Assert.Equal("Test Farm Co", account.Name);
+        Assert.Equal("Individual", account.DefaultStepperUnit);
+        Assert.Equal(versionBefore, account.Version);
     }
 
     [Fact]
@@ -209,7 +231,7 @@ public sealed class AccountSettingsTests
         var result = account.UpdateSettings(
             name, timeZoneId, locale, currencyCode,
             UnitSystem.Metric, null, null, null,
-            brand: FarmBrands.Default, defaultStepperUnit: EggUnit.Individual,
+            brand: FarmBrands.Default, defaultStepperUnit: Account.IndividualStepperUnit,
             workerSaleAllocationPolicy: WorkerSaleAllocationPolicy.AssignedFlocksOnly,
             maxDiscountBasisPoints: null, financialRowsExist: false);
 
@@ -245,7 +267,7 @@ public sealed class AccountSettingsTests
         var result = account.UpdateSettings(
             "Test Farm", "UTC", "en-US", "USD", UnitSystem.Metric,
             firstDayOfWeek: null, dateFormatOverride: null, timeFormatOverride: null,
-            brand: "forest", defaultStepperUnit: EggUnit.Individual,
+            brand: "forest", defaultStepperUnit: Account.IndividualStepperUnit,
             workerSaleAllocationPolicy: WorkerSaleAllocationPolicy.AssignedFlocksOnly,
             maxDiscountBasisPoints: null, financialRowsExist: false);
 
@@ -265,7 +287,7 @@ public sealed class AccountSettingsTests
 
         var result = account.UpdateSettings(
             "Test Farm", "UTC", "en-US", "USD", UnitSystem.Metric,
-            null, null, null, brand: submitted, defaultStepperUnit: EggUnit.Individual,
+            null, null, null, brand: submitted, defaultStepperUnit: Account.IndividualStepperUnit,
             workerSaleAllocationPolicy: WorkerSaleAllocationPolicy.AssignedFlocksOnly,
             maxDiscountBasisPoints: null, financialRowsExist: false);
 
@@ -283,7 +305,7 @@ public sealed class AccountSettingsTests
 
         var result = account.UpdateSettings(
             "Test Farm", "UTC", "en-US", "USD", UnitSystem.Metric,
-            null, null, null, brand: submitted, defaultStepperUnit: EggUnit.Individual,
+            null, null, null, brand: submitted, defaultStepperUnit: Account.IndividualStepperUnit,
             workerSaleAllocationPolicy: WorkerSaleAllocationPolicy.AssignedFlocksOnly,
             maxDiscountBasisPoints: null, financialRowsExist: false);
 
@@ -301,7 +323,7 @@ public sealed class AccountSettingsTests
 
         var result = account.UpdateSettings(
             "Renamed", "America/Los_Angeles", "es-MX", "USD", UnitSystem.Imperial,
-            null, null, null, brand: "chartreuse", defaultStepperUnit: EggUnit.Individual,
+            null, null, null, brand: "chartreuse", defaultStepperUnit: Account.IndividualStepperUnit,
             workerSaleAllocationPolicy: WorkerSaleAllocationPolicy.AssignedFlocksOnly,
             maxDiscountBasisPoints: null, financialRowsExist: false);
 
@@ -344,7 +366,7 @@ public sealed class AccountSettingsTests
         var result = account.UpdateSettings(
             account.Name, account.TimeZoneId, account.Locale, account.DefaultCurrencyCode,
             UnitSystem.Metric, null, null, null, brand: "chartreuse",
-            defaultStepperUnit: EggUnit.Individual,
+            defaultStepperUnit: Account.IndividualStepperUnit,
             workerSaleAllocationPolicy: WorkerSaleAllocationPolicy.AllFarmFlocks,
             maxDiscountBasisPoints: null, financialRowsExist: false);
 
@@ -419,7 +441,7 @@ public sealed class AccountSettingsTests
         var result = account.UpdateSettings(
             "Renamed", "America/Los_Angeles", "es-MX", account.DefaultCurrencyCode,
             UnitSystem.Imperial, null, null, null, brand: FarmBrands.Default,
-            defaultStepperUnit: EggUnit.Individual,
+            defaultStepperUnit: Account.IndividualStepperUnit,
             workerSaleAllocationPolicy: WorkerSaleAllocationPolicy.AllFarmFlocks,
             maxDiscountBasisPoints: DiscountCeiling.MaxBasisPoints + 1, financialRowsExist: false);
 

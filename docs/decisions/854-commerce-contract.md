@@ -39,7 +39,7 @@ Commerce originally had two contract interfaces. See the later
   endpoints and both seeders call it.
 - `IEggUnitConversionLookup` is the packed-unit read port. Farm's settings
   handler and Access's stepper-unit handler read through it.
-  **Amendment.** [#1594](https://github.com/mforce/cluckwork/issues/1594) moved the [personal counting unit lookup](#amendment--personal-counting-units-1594) from Access's handler to Platform's `StepperUnitPolicy` behind `IStepperUnitPolicy`.
+  **Amendment.** [#1594](https://github.com/mforce/cluckwork/issues/1594) moved the [personal counting unit lookup](#amendment--personal-counting-units-1594) from Access's handler to Platform's `StepperUnitPolicy` behind `IStepperUnitPolicy`. [#1608](https://github.com/mforce/cluckwork/issues/1608) moved the [farm default counting unit lookup](#amendment--farm-counting-units-and-discount-ceiling-1608) to Platform's `FarmStepperUnitPolicy` behind `IFarmStepperUnitPolicy`.
 
 Reads return `ProductDetails`, `EggUnitConversionDetails`, `CustomerDetails`,
 `SalesOrderDetails` with `SalesOrderItemDetails`, `SalesOrderListItem` and
@@ -219,3 +219,9 @@ checking the order. It applies the locked account's discount ceiling before
 reading a Worker's assignments. A ceiling refusal skips both assignments
 and the FIFO lock. `SalesDiscountCeilingTests` covers a Manager demoted to Worker
 while confirmation waits for the account lock.
+
+## Amendment · farm counting units and discount ceiling ([#1608](https://github.com/mforce/cluckwork/issues/1608))
+
+Platform's `FarmStepperUnitPolicy` now reads `IEggUnitConversionLookup` for farm settings through the shared `StepperUnitCatalog` helper in `Cluckwork.Api.Modules.Commerce.Catalog`, which `StepperUnitPolicy` also calls for personal preferences. Deactivating a conversion leaves the stored farm default readable on `GET /account` and `GET /account/settings`, while any `PUT /account/settings` save carrying that deactivated unit (including an unchanged default) is refused with 422 (`FarmSettings.NoUnitConversion`) until another active unit is chosen.
+
+`DiscountCeiling` moved to [Farm's contract](851-farm-contract.md#amendment--farm-counting-units-and-discount-ceiling-1608). `SalesOrder`, `SalesOrderItem`, `SaleConfirmationPolicy` and `ConfirmSaleHandler` read it across the existing `Commerce -> Farm` read edge, and Farm no longer depends on Commerce.

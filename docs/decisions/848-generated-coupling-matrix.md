@@ -29,3 +29,7 @@ Keeping the matrix as prose asks every later change to update two copies of the 
 ```bash
 CLUCKWORK_REGENERATE_MATRIX=1 dotnet test tests/Cluckwork.Application.Tests --filter FullyQualifiedName~CouplingMatrixRealTreeTests
 ```
+
+## Amendment · target matrix reconciliation ([#1608](https://github.com/mforce/cluckwork/issues/1608))
+
+After [#1594](https://github.com/mforce/cluckwork/issues/1594) and [#1608](https://github.com/mforce/cluckwork/issues/1608) removed the unintended `Access -> EggOperations`, `Access -> Commerce`, `Commerce -> Access` and `Farm -> Commerce` edges, `CouplingMatrix.HandWrittenMatrix` was updated to match the contract decisions for `Access -> Farm` (`W`), `FlockManagement -> EggOperations` (`R`), `GeneralInventory -> EggOperations` (`R`) and `Finance -> Farm` (`R`). Only the `Insights` read-model edges remain in `## Observable differences`.

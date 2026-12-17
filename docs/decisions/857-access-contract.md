@@ -177,3 +177,7 @@ identities and the query order.
 Role changes take a conflicting lock on the account. Assignment writes
 remain independent. Confirmation sees assignments committed by the time
 the assignment query starts. Later changes do not affect that sale.
+
+## Amendment · farm lifecycle write edge ([#1608](https://github.com/mforce/cluckwork/issues/1608))
+
+The target coupling matrix records `Access -> Farm` as `W`. `IAccessAccountLifecycle` (`AccountRenameService` and `AccountSuspensionService`) mutates `Account` across [Farm's account seam](851-farm-contract.md#three-things-stay-outside-the-contract) so farm suspension and reactivation update `Account.IsActive`, `AspNetUsers.CredentialEpoch`, `SecurityStamp` and `RefreshTokens` in one transaction under the account lock ([579](579-suspension-issuance-window.md)).

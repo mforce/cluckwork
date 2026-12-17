@@ -12,16 +12,16 @@ public static class CouplingMatrix
         "Insights", "Platform",
     ];
 
-    // This is the final retained copy of the complete §3.4 hand-written matrix. It exists only for its diff.
+    // The target module-coupling matrix from §3.4, reconciled with the contract decisions accepted in #1608.
     private static readonly (string From, string[] Cells)[] HandWrittenMatrix =
     [
-        ("Access", ["—", "R", "R", "—", "—", "—", "—", "E", "P"]),
+        ("Access", ["—", "W", "R", "—", "—", "—", "—", "E", "P"]),
         ("Farm", ["—", "—", "—", "—", "—", "—", "—", "E", "P"]),
-        ("FlockManagement", ["—", "R", "—", "—", "—", "—", "—", "E", "P"]),
+        ("FlockManagement", ["—", "R", "—", "R", "—", "—", "—", "E", "P"]),
         ("EggOperations", ["—", "R", "W", "—", "—", "—", "—", "E", "P"]),
         ("Commerce", ["—", "R", "—", "W", "—", "—", "—", "E", "P"]),
-        ("GeneralInventory", ["—", "R", "R", "—", "—", "—", "—", "E", "P"]),
-        ("Finance", ["—", "W", "R", "—", "—", "—", "—", "E", "P"]),
+        ("GeneralInventory", ["—", "R", "R", "R", "—", "—", "—", "E", "P"]),
+        ("Finance", ["—", "R", "R", "—", "—", "—", "—", "E", "P"]),
         ("Insights", ["—", "—", "—", "—", "—", "—", "—", "—", "Q/P"]),
         ("Platform/adapters", ["W", "W", "W", "W", "W", "W", "W", "R", "—"]),
     ];

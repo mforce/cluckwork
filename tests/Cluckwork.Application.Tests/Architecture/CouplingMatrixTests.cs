@@ -52,7 +52,7 @@ public sealed class CouplingMatrixTests : IDisposable
         File.WriteAllText(Path.Combine(sourceRoot, "Access.cs"), """
             using Cluckwork.Farm;
             namespace Cluckwork.Access;
-            public sealed class Writer { private Account Value { get; } = new(); }
+            public sealed class Reader { private Account Value { get; } = new(); }
             """);
         File.WriteAllText(Path.Combine(sourceRoot, "Farm.cs"), """
             namespace Cluckwork.Farm;
@@ -64,14 +64,14 @@ public sealed class CouplingMatrixTests : IDisposable
                 new("Farm", "module", ["Cluckwork.Farm"], []),
                 new("Platform", "platform", ["Cluckwork.Platform"], []),
             ],
-            [new("Access", "Farm", "W", "test", ["Cluckwork.Access.Writer"])], []));
+            [new("Access", "Farm", "R", "test", ["Cluckwork.Access.Reader"])], []));
         var edgeReport = ModuleLedgerScanner.Scan(sourceRoot, ledger);
         var emptyTables = new TableOwnerReport(0, [], [], []);
         var emptyAdapters = new AdapterReachReport([], [], [], [], [], [], [], 0, 0);
 
         var rendered = CouplingMatrix.Render(ledger, edgeReport, emptyTables, emptyAdapters);
 
-        Assert.Contains("| Access | Farm | R | W (1) |", rendered);
+        Assert.Contains("| Access | Farm | W | R (1) |", rendered);
     }
 
     [Fact]

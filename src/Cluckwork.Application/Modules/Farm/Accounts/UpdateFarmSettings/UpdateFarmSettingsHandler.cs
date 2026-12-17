@@ -1,7 +1,5 @@
 using Cluckwork.Application.Common;
-using Cluckwork.Application.Modules.Commerce.Contracts;
 using Cluckwork.Application.Modules.Farm.Contracts;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.Farm.Accounts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 
@@ -10,7 +8,7 @@ namespace Cluckwork.Application.Modules.Farm.Accounts.UpdateFarmSettings;
 public sealed class UpdateFarmSettingsHandler(
     IAccountRepository accounts,
     ICurrencyBoundRowProbe currencyBoundRows,
-    IEggUnitConversionLookup conversions,
+    IFarmStepperUnitPolicy stepperUnits,
     IUnitOfWork unitOfWork,
     IAuditWriter audit)
 {
@@ -26,16 +24,9 @@ public sealed class UpdateFarmSettingsHandler(
                 "Account.VersionMismatch",
                 "These settings were changed by someone else. Reload them and reapply your edit."));
 
-        // #444 — same reason as AddOrderItemHandler's identical check: a farm
-        // default pointing at a deactivated (or never-activated) conversion
-        // would silently produce +1/-1 with no explanation. Account.UpdateSettings
-        // has no repository access, so this is decided here, like financialRowsExist.
-        var stepperUnit = Enum.Parse<EggUnit>(command.DefaultStepperUnit, ignoreCase: true);
-        var stepperConversion = await conversions.GetByUnitAsync(stepperUnit, ct);
-        if (stepperConversion is null || !stepperConversion.Active)
-            return Result.Failure(Error.Validation(
-                "FarmSettings.NoUnitConversion",
-                $"No active eggs-per-unit definition for '{stepperUnit}' — set one on the Products screen."));
+        var stepperUnit = await stepperUnits.ResolveActiveAsync(command.DefaultStepperUnit, ct);
+        if (stepperUnit.IsFailure)
+            return Result.Failure(stepperUnit.Error);
 
         var currencyChanging = !string.Equals(
             command.CurrencyCode.Trim(), account.DefaultCurrencyCode, StringComparison.OrdinalIgnoreCase);
@@ -54,7 +45,7 @@ public sealed class UpdateFarmSettingsHandler(
         if (!currencyChanging && !policyChanging)
         {
             var before = Snapshot(account);
-            var plain = Apply(account, command, currencyBoundRowsExist: false);
+            var plain = Apply(account, command, stepperUnit.Value, currencyBoundRowsExist: false);
             if (plain.IsFailure) return plain;
             await WriteAuditAsync(account, before, ct);
             await unitOfWork.SaveChangesAsync(ct);
@@ -96,7 +87,7 @@ public sealed class UpdateFarmSettingsHandler(
             await accounts.GetCurrentLockedAsync(token);
 
             var before = Snapshot(account);
-            result = Apply(account, command, await currencyBoundRows.AnyAsync(token));
+            result = Apply(account, command, stepperUnit.Value, await currencyBoundRows.AnyAsync(token));
             if (result.IsFailure) return false;
 
             await WriteAuditAsync(account, before, token);
@@ -123,7 +114,7 @@ public sealed class UpdateFarmSettingsHandler(
     }
 
     private static Result Apply(
-        Account account, UpdateFarmSettingsCommand command, bool currencyBoundRowsExist) =>
+        Account account, UpdateFarmSettingsCommand command, string defaultStepperUnit, bool currencyBoundRowsExist) =>
         account.UpdateSettings(
             command.Name,
             command.TimeZoneId,
@@ -136,7 +127,7 @@ public sealed class UpdateFarmSettingsHandler(
             command.DateFormatOverride,
             command.TimeFormatOverride,
             command.Brand,
-            Enum.Parse<EggUnit>(command.DefaultStepperUnit, ignoreCase: true),
+            defaultStepperUnit,
             Enum.Parse<WorkerSaleAllocationPolicy>(command.WorkerSaleAllocationPolicy, ignoreCase: true),
             ToBasisPoints(command.MaxDiscountPercent),
             currencyBoundRowsExist);
@@ -176,7 +167,7 @@ public sealed class UpdateFarmSettingsHandler(
         a.DateFormatOverride,
         a.TimeFormatOverride,
         a.Brand,
-        DefaultStepperUnit = a.DefaultStepperUnit.ToString(),
+        a.DefaultStepperUnit,
         WorkerSaleAllocationPolicy = a.WorkerSaleAllocationPolicy.ToString(),
         a.MaxDiscountBasisPoints
     };

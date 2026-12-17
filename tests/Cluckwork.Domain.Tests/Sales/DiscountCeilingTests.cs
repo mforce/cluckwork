@@ -1,4 +1,4 @@
-using Cluckwork.Domain.Modules.Commerce.Contracts;
+using Cluckwork.Domain.Modules.Farm.Contracts;
 using System.Globalization;
 
 namespace Cluckwork.Domain.Tests.Sales;

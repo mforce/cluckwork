@@ -76,6 +76,8 @@ so there is nothing to call instead. The ledger row already declared both; it no
 also names `FarmSettingsDetails`, which carries `Domain.Catalog.EggUnit` out to
 the contract's callers.
 
+**Amendment.** [#1608](https://github.com/mforce/cluckwork/issues/1608) removed the `Farm -> Commerce` edge; see the [counting-unit and discount-ceiling amendment](#amendment--farm-counting-units-and-discount-ceiling-1608) below.
+
 ## What this does NOT cover
 
 - Method bodies. The adapter walk reads parameter types and service
@@ -99,3 +101,11 @@ the contract's callers.
   `Task<Account?> LeakAsync(CancellationToken ct)` to `IFarmModule` turns it red.
 - `FarmModuleTests` pins the settings copy field by field. Swapping
   `DateFormatOverride` and `TimeFormatOverride` in the copy turns it red.
+
+## Amendment · farm counting units and discount ceiling ([#1608](https://github.com/mforce/cluckwork/issues/1608))
+
+`Account.DefaultStepperUnit` and `FarmSettingsDetails.DefaultStepperUnit` now carry a non-nullable string (`"Individual"` by default) stored in the existing `varchar(16)` column on `Accounts`. The JSON returned by `GET /account` and `GET /account/settings` and the body of `PUT /account/settings` stay the same.
+
+Farm defines `IFarmStepperUnitPolicy`. `UpdateFarmSettingsValidator` calls `IsDefined` to reject malformed names with 400 (`FarmSettings.DefaultStepperUnit.Allowed`). `UpdateFarmSettingsHandler` calls `ResolveActiveAsync` before every write, including direct calls through `IFarmModule`, and rejects a missing or inactive conversion with 422 (`FarmSettings.NoUnitConversion`). Platform's `FarmStepperUnitPolicy` shares `StepperUnitCatalog` with Platform's `StepperUnitPolicy` (`Cluckwork.Api.Modules.Access.Me.StepperUnitPolicy`) to check `EggUnit` names and query [Commerce's conversion lookup](854-commerce-contract.md#amendment--farm-counting-units-and-discount-ceiling-1608).
+
+`DiscountCeiling` moved from `Cluckwork.Domain.Modules.Commerce.Contracts` to `Cluckwork.Domain.Modules.Farm.Contracts` beside `WorkerSaleAllocationPolicy` and `Roles.MayExceedDiscountCeiling`. Farm owns the stored ceiling policy on `Account`, and Commerce enforces it during sale confirmation through its existing `Commerce -> Farm` read dependency. This removes the `Farm -> Commerce` edge.
