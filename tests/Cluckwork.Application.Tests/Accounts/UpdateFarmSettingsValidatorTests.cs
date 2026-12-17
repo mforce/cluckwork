@@ -1,5 +1,6 @@
 using Cluckwork.Application.Modules.Farm.Accounts.UpdateFarmSettings;
 using Cluckwork.Application.Modules.Farm.Contracts;
+using Cluckwork.Domain.Common;
 using Cluckwork.Domain.Modules.Farm.Accounts;
 using System.Globalization;
 
@@ -11,7 +12,7 @@ namespace Cluckwork.Application.Tests.Accounts;
 // zone from ever reaching the column.
 public sealed class UpdateFarmSettingsValidatorTests
 {
-    private readonly UpdateFarmSettingsValidator _validator = new();
+    private readonly UpdateFarmSettingsValidator _validator = new(new FakeFarmStepperUnitPolicy());
 
     private static UpdateFarmSettingsCommand Valid() => new(
         Name: "Sunrise Layers",
@@ -146,6 +147,8 @@ public sealed class UpdateFarmSettingsValidatorTests
     [InlineData("")]
     [InlineData("Bushel")]
     [InlineData("0")]   // numeric enum values are not the wire contract
+    [InlineData("9")]   // undefined numeric values
+    [InlineData("Individual,Dozen")]
     public void UnknownEggUnit_Fails(string unit) =>
         Assert.True(Fails(Valid() with { DefaultStepperUnit = unit },
             nameof(UpdateFarmSettingsCommand.DefaultStepperUnit)));
@@ -212,4 +215,18 @@ public sealed class UpdateFarmSettingsValidatorTests
 
     private static decimal? Percent(string? literal) =>
         literal is null ? null : decimal.Parse(literal, CultureInfo.InvariantCulture);
+
+    private sealed class FakeFarmStepperUnitPolicy : IFarmStepperUnitPolicy
+    {
+        private static readonly HashSet<string> DefinedUnits = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Individual", "Dozen", "Flat", "Tray", "Carton", "Case", "Other",
+        };
+
+        public bool IsDefined(string? value) =>
+            value is { Length: > 0 } && DefinedUnits.Contains(value.Trim());
+
+        public Task<Result<string>> ResolveActiveAsync(string? value, CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
 }

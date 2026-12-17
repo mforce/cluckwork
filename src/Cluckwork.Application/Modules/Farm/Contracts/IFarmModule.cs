@@ -1,6 +1,5 @@
 using Cluckwork.Application.Modules.Farm.Accounts.RemoveFarmBanner;
 using Cluckwork.Application.Modules.Farm.Accounts.RemoveFarmLogo;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.Farm.Accounts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 
@@ -60,7 +59,7 @@ public sealed record FarmSettingsDetails(
     string? DateFormatOverride,
     string? TimeFormatOverride,
     string Brand,
-    EggUnit DefaultStepperUnit,
+    string DefaultStepperUnit,
     WorkerSaleAllocationPolicy WorkerSaleAllocationPolicy,
     decimal? MaxDiscountPercent,
     bool AllowConnectedApps,

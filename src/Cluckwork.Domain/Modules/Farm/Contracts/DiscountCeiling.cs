@@ -1,4 +1,4 @@
-namespace Cluckwork.Domain.Modules.Commerce.Contracts;
+namespace Cluckwork.Domain.Modules.Farm.Contracts;
 
 /// <summary>
 /// The most a farm lets a ceiling-bound seller take off a line's list price
@@ -42,8 +42,7 @@ public readonly record struct DiscountCeiling
     /// valid ABSENCE of a ceiling, not a failure.
     /// </summary>
     /// <remarks>
-    /// This is the ONE parser, in the same spirit as
-    /// <see cref="Sales.DiscountReason.TryParseCode"/>: UpdateFarmSettingsValidator
+    /// This is the ONE parser: UpdateFarmSettingsValidator
     /// turns a malformed percent into a 400 with it, and the handler converts
     /// with it, so the boundary and the storage cannot disagree about which
     /// percents are expressible. More than two decimal places is refused rather

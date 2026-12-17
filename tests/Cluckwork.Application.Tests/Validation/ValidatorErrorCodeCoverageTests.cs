@@ -2,6 +2,7 @@ using Cluckwork.Application.Modules.EggOperations.DailyEntries.RecordDailyEntry;
 using System.Reflection;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Application.Modules.Farm.Contracts;
 using Cluckwork.Domain.Common;
 using Cluckwork.Application.Tests.Common;
 using FluentValidation;
@@ -124,6 +125,7 @@ public sealed class ValidatorErrorCodeCoverageTests
         {
             if (p.ParameterType == typeof(IFarmClock)) return FixedFarmClock.AtDefault();
             if (p.ParameterType == typeof(IStepperUnitPolicy)) return new StubStepperUnitPolicy();
+            if (p.ParameterType == typeof(IFarmStepperUnitPolicy)) return new StubFarmStepperUnitPolicy();
             throw new InvalidOperationException(
                 $"{validatorType.Name} needs {p.ParameterType.Name}, which the error-code "
                     + "coverage guard does not know how to supply — add it to Instantiate().");
@@ -135,6 +137,13 @@ public sealed class ValidatorErrorCodeCoverageTests
     {
         public bool IsDefined(string value) => throw new NotSupportedException();
         public Task<Result<string>> ResolveActiveAsync(string value, CancellationToken ct) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class StubFarmStepperUnitPolicy : IFarmStepperUnitPolicy
+    {
+        public bool IsDefined(string? value) => throw new NotSupportedException();
+        public Task<Result<string>> ResolveActiveAsync(string? value, CancellationToken ct) =>
             throw new NotSupportedException();
     }
 }

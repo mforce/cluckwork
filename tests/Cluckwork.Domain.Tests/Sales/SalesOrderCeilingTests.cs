@@ -1,5 +1,6 @@
 using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.Commerce.Sales;
+using Cluckwork.Domain.Modules.Farm.Contracts;
 using System.Reflection;
 using Cluckwork.Domain.Common;
 

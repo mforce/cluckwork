@@ -32,7 +32,7 @@ public sealed partial class SimulationDataSeeder
             account.DateFormatOverride,
             account.TimeFormatOverride,
             account.Brand,
-            account.DefaultStepperUnit.ToString(),
+            account.DefaultStepperUnit,
             account.WorkerSaleAllocationPolicy.ToString(),
             account.Version,
             // The command replaces the WHOLE settings block, so this phase must

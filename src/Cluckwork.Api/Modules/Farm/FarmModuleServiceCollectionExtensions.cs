@@ -1,4 +1,5 @@
 using Cluckwork.Api.Configuration;
+using Cluckwork.Api.Modules.Farm.Accounts;
 using Cluckwork.Application.Modules.Farm.Accounts;
 using Cluckwork.Application.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Farm.Repositories;
@@ -20,6 +21,7 @@ internal static class FarmModuleServiceCollectionExtensions
         services.AddScoped<
             IFarmLogoRepository,
             FarmLogoRepository>();
+        services.AddScoped<IFarmStepperUnitPolicy, FarmStepperUnitPolicy>();
         services.AddScoped<
             IValidator<Cluckwork.Application.Modules.Farm.Contracts.UpdateFarmSettingsCommand>,
             Cluckwork.Application.Modules.Farm.Accounts.UpdateFarmSettings.UpdateFarmSettingsValidator>();

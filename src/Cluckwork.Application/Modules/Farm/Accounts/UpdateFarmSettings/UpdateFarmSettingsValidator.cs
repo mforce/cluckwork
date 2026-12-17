@@ -1,5 +1,4 @@
 using Cluckwork.Application.Modules.Farm.Contracts;
-using Cluckwork.Domain.Modules.Commerce.Contracts;
 using Cluckwork.Domain.Modules.Farm.Accounts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using System.Globalization;
@@ -14,7 +13,7 @@ public sealed class UpdateFarmSettingsValidator : AbstractValidator<UpdateFarmSe
     private static readonly DateTimeOffset FormatProbe =
         new(2026, 12, 31, 23, 45, 56, TimeSpan.Zero);
 
-    public UpdateFarmSettingsValidator()
+    public UpdateFarmSettingsValidator(IFarmStepperUnitPolicy stepperUnits)
     {
         RuleFor(x => x.Name)
             .Must(n => !string.IsNullOrWhiteSpace(n))
@@ -79,9 +78,9 @@ public sealed class UpdateFarmSettingsValidator : AbstractValidator<UpdateFarmSe
             .WithErrorCode("FarmSettings.TimeFormatOverride.Format");
 
         RuleFor(x => x.DefaultStepperUnit)
-            .Must(BeEnumName<EggUnit>)
-            .WithMessage("Default stepper unit must be one of the farm's egg units, for example Individual or Tray.")
-            .WithErrorCode("FarmSettings.DefaultStepperUnit.Allowed");
+            .Must(stepperUnits.IsDefined)
+            .WithMessage(UpdateFarmSettingsCommand.InvalidStepperUnit.Description)
+            .WithErrorCode(UpdateFarmSettingsCommand.InvalidStepperUnit.Code);
 
         RuleFor(x => x.WorkerSaleAllocationPolicy)
             .Must(BeEnumName<WorkerSaleAllocationPolicy>)

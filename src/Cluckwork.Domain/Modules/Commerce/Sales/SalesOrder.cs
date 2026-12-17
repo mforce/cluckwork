@@ -1,4 +1,5 @@
 using Cluckwork.Domain.Modules.Commerce.Contracts;
+using Cluckwork.Domain.Modules.Farm.Contracts;
 
 namespace Cluckwork.Domain.Modules.Commerce.Sales;
 
