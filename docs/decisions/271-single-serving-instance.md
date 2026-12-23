@@ -201,6 +201,20 @@ so N replicas each bounding their own is the correct semantics, not N times an i
 budget. The combined per-address budget beside it, refused bearers per minute, is on
 `IFixedWindowCounter` like the other limiters.
 
+**Added by #1626 (new single-instance blocker):** `PasswordVerificationGate`
+(`AddSingleton<PasswordVerificationGate>()` in `AccessIdentityServices`), a fixed
+512-stripe array of `SemaphoreSlim(1, 1)` keyed by
+`SHA-256("{accountId:N}\0{normalizedEmail}") % 512` (falling back to
+`"{accountId:N}\0id:{userId:N}"` only when a user-id lookup returns null). It
+serializes password verification across `/auth/login`, `/auth/step-up`, and
+`/auth/change-password` in-process before touching Postgres, closing concurrent
+lockout bypass, login timing enumeration (existing and missing emails serialize
+identically), and DB connection-pool exhaustion (zero pooled connections are
+held across PBKDF2). Because the stripes live in process memory, this is a
+per-process serialization gate: scaling beyond one serving API replica requires
+moving it to a shared store (or distributed lock) so concurrent attempts split
+across replicas cannot verify past the per-account lockout threshold.
+
 ## What does NOT license scaling
 
 **#307 (multi-replica HTTP write idempotency) is CLOSED**, so the request-path

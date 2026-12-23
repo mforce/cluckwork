@@ -3,7 +3,6 @@ using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
@@ -42,7 +41,7 @@ internal sealed class SecondFactorProof(
             parsedCode = new FactorProof.Code(parsed);
         }
 
-        var binding = await BindAsync(user, ct);
+        var binding = Bind(user);
         return await AmbientTransaction.RunOwnedAsync(db.Database, async (transaction, token) =>
         {
             // Record 1282 decision 3: the ceremony is consumed by the owned
@@ -99,22 +98,11 @@ internal sealed class SecondFactorProof(
                 reason: null, details: new { remaining }, ct: ct)
             : Task.CompletedTask;
 
-    // The epoch and stamp the password check read: the entry's original
-    // values. A successful rehash save advanced the stamp, never the epoch; a
-    // failed one advanced neither and leaves the user Modified, which the
-    // user-row lock refuses, so it is reloaded. A writer that moved the row
-    // meanwhile then fails the binding, and VerifyAsync answers Superseded.
-    private async Task<ProofBinding> BindAsync(ApplicationUser user, CancellationToken ct)
-    {
-        var entry = db.Entry(user);
-        var binding = new ProofBinding(
-            entry.Property(u => u.CredentialEpoch).OriginalValue,
-            ProofBinding.HashStamp(entry.Property(u => u.SecurityStamp).OriginalValue),
-            SignIns: null);
-        if (entry.State == EntityState.Modified)
-            await entry.ReloadAsync(ct);
-        return binding;
-    }
+    // The epoch and stamp the password step committed under UserRowLock
+    // (#1626). A writer that rotates either before Lock #2 fails the binding,
+    // and VerifyAsync answers Superseded.
+    private static ProofBinding Bind(ApplicationUser user) =>
+        new(user.CredentialEpoch, ProofBinding.HashStamp(user.SecurityStamp), SignIns: null);
 }
 
 public static class StepUpAndPasswordChangeRegistration

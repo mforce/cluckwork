@@ -5,7 +5,9 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
+using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -127,15 +129,23 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
     }
 
     [Fact]
-    public async Task AnUnenrolledPasswordCheck_WhoseRehashSaveLostToNonCredentialWrite_StillChangesThePassword()
+    public async Task AnUnenrolledPasswordCheck_WithWeakHashAndConcurrentStampWriteBeforeLock_StillChangesThePassword()
     {
         var (session, _) = await PasswordSessionAsync("unenrolled");
         await SetUserAsync(session.AccountId, session.UserId, u => u.AccessFailedCount = 2);
-        await ArmALostRehashSaveAsync(session.UserId, rotateSecurityStamp: false);
+        await SeedWeakHashAsync(session.UserId);
+        Factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
+        {
+            using var scope = Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
+            var concurrencyStamp = Guid.NewGuid().ToString();
+            await db.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp} WHERE "Id" = {session.UserId}""");
+        });
 
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code: null);
 
-        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before UserRowLock");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(0, (await CountersAsync(session.AccountId, session.UserId)).AccessFailed);
         Assert.True(await PasswordSignsInAsync(session.Email, NewPassword));
@@ -147,11 +157,11 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
     [InlineData("disabled")]
     [InlineData("lockedOut")]
     [InlineData("enrolled")]
-    public async Task AnUnenrolledPasswordCheck_WhoseRehashSaveLostToDisqualifyingWrite_FailsClosed(string mutation)
+    public async Task AnUnenrolledPasswordCheck_WithDisqualifyingWriteBeforeLock_FailsClosed(string mutation)
     {
         var (session, _) = await PasswordSessionAsync("unenrolled");
         await SeedWeakHashAsync(session.UserId);
-        Factory.BeforeCommand.Arm("UPDATE \"AspNetUsers\"", async () =>
+        Factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
             using var scope = Factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -191,7 +201,7 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
 
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code: null);
 
-        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before UserRowLock");
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("Users.CurrentPasswordIncorrect", (await ProblemOf(response)).Title);
         Assert.False(await PasswordSignsInAsync(session.Email, NewPassword));
@@ -284,41 +294,61 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
         Assert.False(await PasswordSignsInAsync(session.Email, NewPassword));
     }
 
-    // The password was checked against one epoch, and the lock found another.
+    // The password was checked under Lock #1 against one epoch, and Lock #2
+    // (second-factor verification) found another.
     [Fact]
     public async Task ASupersededAttempt_IsAWrongCurrentPassword_NeverA401()
     {
         var (session, code) = await PasswordSessionAsync("totp");
+        var locks = 0;
         Factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
+            if (Interlocked.Increment(ref locks) != 2)
+                return;
             using var scope = Factory.Services.CreateScope();
             await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.Where(u => u.Id == session.UserId)
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.CredentialEpoch, u => u.CredentialEpoch + 1));
-        });
+        }, times: 2);
 
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code);
 
+        Assert.Equal(2, Volatile.Read(ref locks));
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (response.StatusCode, (await ProblemOf(response)).Title));
         Assert.False(await PasswordSignsInAsync(session.Email, NewPassword));
     }
 
-    // An enrolled user's hash write runs under the user-row lock; an
-    // unenrolled user's can still lose its check.
+    // #1626: unenrolled password change now serializes through
+    // PasswordVerificationGate and UserRowLock, so concurrent attempts cannot
+    // lose an optimistic concurrency check: one changes the password and the
+    // loser sees the rotated password and answers 400 Users.CurrentPasswordIncorrect.
     [Fact]
-    public async Task AnUnenrolledHashWrite_ThatLosesItsCheck_Is400UsersConflict()
+    public async Task TwoConcurrentUnenrolledChanges_ChangeThePasswordOnce()
     {
         var (session, _) = await PasswordSessionAsync("unenrolled");
-        Factory.BeforeCommand.Arm("UPDATE \"AspNetUsers\"", async () =>
+        var arrived = 0;
+        var bothPassedMiddleware = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Rendezvous on FindNormalizedEmailByIdAsync (after CredentialEpochMiddleware,
+        // before PasswordVerificationGate) so both requests pass epoch validation
+        // without deadlocking the per-user stripe.
+        Factory.BeforeCommand.Arm("SELECT a.\"NormalizedEmail\"", () =>
         {
-            using var scope = Factory.Services.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlInterpolatedAsync(
-                $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {Guid.NewGuid().ToString()} WHERE "Id" = {session.UserId}""");
-        });
+            if (Interlocked.Increment(ref arrived) == 2)
+                bothPassedMiddleware.SetResult();
+            return bothPassedMiddleware.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }, times: 2);
 
-        var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code: null);
+        var otherPassword = NewPassword + "2";
+        var answers = await Task.WhenAll(
+            ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code: null),
+            ChangePasswordAsync(session.Client, TestHarness.Password, otherPassword, code: null));
 
-        Assert.Equal((HttpStatusCode.BadRequest, "Users.Conflict"), (response.StatusCode, (await ProblemOf(response)).Title));
-        Assert.True(await PasswordSignsInAsync(session.Email, TestHarness.Password));
+        Assert.Equal(2, Volatile.Read(ref arrived));
+        var winner = Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.OK);
+        var refused = Assert.Single(answers, answer => answer.StatusCode != HttpStatusCode.OK);
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (refused.StatusCode, (await ProblemOf(refused)).Title));
+        var firstWon = winner == answers[0];
+        Assert.True(await PasswordSignsInAsync(session.Email, firstWon ? NewPassword : otherPassword));
+        Assert.False(await PasswordSignsInAsync(session.Email, firstWon ? otherPassword : NewPassword));
     }
 
     [Fact]
@@ -457,12 +487,15 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
     private async Task AssertOneConcurrentChangeAsync(PasswordSession session, string firstCode, string secondCode)
     {
         var arrived = 0;
-        var bothAtTheLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Factory.BeforeCommand.Arm("FOR NO KEY UPDATE", () =>
+        var bothPassedMiddleware = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Rendezvous on FindNormalizedEmailByIdAsync (after CredentialEpochMiddleware,
+        // before PasswordVerificationGate) so both requests pass epoch validation
+        // without deadlocking the per-user stripe.
+        Factory.BeforeCommand.Arm("SELECT a.\"NormalizedEmail\"", () =>
         {
             if (Interlocked.Increment(ref arrived) == 2)
-                bothAtTheLock.SetResult();
-            return bothAtTheLock.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                bothPassedMiddleware.SetResult();
+            return bothPassedMiddleware.Task.WaitAsync(TimeSpan.FromSeconds(30));
         }, times: 2);
 
         var otherPassword = NewPassword + "2";
@@ -471,7 +504,7 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
             ChangePasswordAsync(session.Client, TestHarness.Password, otherPassword, secondCode));
 
         Assert.True(Volatile.Read(ref arrived) == 2,
-            $"{Volatile.Read(ref arrived)} of the 2 requests reached the user-row lock rendezvous; the other never arrived");
+            $"{Volatile.Read(ref arrived)} of the 2 requests reached the stripe-entry rendezvous; the other never arrived");
         var winner = Assert.Single(answers, answer => answer.StatusCode == HttpStatusCode.OK);
         var refused = Assert.Single(answers, answer => answer.StatusCode != HttpStatusCode.OK);
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (refused.StatusCode, (await ProblemOf(refused)).Title));
@@ -480,16 +513,17 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
         Assert.False(await PasswordSignsInAsync(session.Email, firstWon ? otherPassword : NewPassword));
     }
 
-    // The failed-rehash twin at change-password: the reload keeps it working.
+    // With a weak hash upgraded under Lock #1, a harmless concurrent write
+    // between Lock #1 and Lock #2 still lets the enrolled change succeed.
     [Fact]
-    public async Task APasswordCheck_WhoseRehashSaveLost_StillChangesThePassword()
+    public async Task APasswordCheck_WithWeakHashAndNonCredentialWriteBeforeSecondLock_StillChangesThePassword()
     {
         var (session, code) = await PasswordSessionAsync("totp");
-        await ArmALostRehashSaveAsync(session.Factor!, rotateSecurityStamp: false);
+        await ArmConcurrentWriteBeforeSecondLockAsync(session.Factor!, rotateSecurityStamp: false);
 
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code);
 
-        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before Lock #2");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
@@ -508,6 +542,33 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.False(string.IsNullOrEmpty((await TestHarness.ReadTokensAsync(response)).AccessToken), "the change handed out no pair");
         Assert.True(await PasswordSignsInAsync(session.Email, NewPassword));
+    }
+
+    // #1626 (r1 F3): when the current password is valid and needs a rehash, a
+    // rejected new password still commits the upgraded hash while preserving
+    // prior failures.
+    [Theory]
+    [InlineData("unenrolled")]
+    [InlineData("totp")]
+    public async Task WeakNewPassword_PreservesTheRehashAndPriorFailureCount(string kind)
+    {
+        var (session, code) = await PasswordSessionAsync(kind);
+        await SetUserAsync(session.AccountId, session.UserId, user => user.AccessFailedCount = 2);
+        var oldHash = await SeedWeakHashAsync(session.UserId);
+
+        var response = await ChangePasswordAsync(session.Client, TestHarness.Password, WeakPassword(), code);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Users.PasswordRejected", (await ProblemOf(response)).Title);
+        var state = await PasswordStateAsync(session);
+        Assert.NotEqual(oldHash, state.PasswordHash);
+        Assert.Equal(2, state.AccessFailed);
+        using var scope = Factory.Services.CreateScope();
+        var user = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
+            .SingleAsync(candidate => candidate.Id == session.UserId);
+        Assert.Equal(PasswordVerificationResult.Success, scope.ServiceProvider
+            .GetRequiredService<IPasswordHasher<ApplicationUser>>()
+            .VerifyHashedPassword(user, user.PasswordHash!, TestHarness.Password));
     }
 
     // The SPA sends an empty field as no code.

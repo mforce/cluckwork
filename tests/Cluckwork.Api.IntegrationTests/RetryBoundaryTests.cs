@@ -211,124 +211,103 @@ public sealed class RetryBoundaryTests : IClassFixture<RetryBoundaryFactory>, ID
     // attempts. The identical "one wrong password, two failed accesses" bug
     // shipped once already on a different path (#336) and had to be fixed.
     //
-    // PROVES: with a lost commit acknowledgment injected on that very UPDATE,
-    // the failed-access save is executed EXACTLY ONCE and the counter moves by
-    // EXACTLY ONE. Pre-fix both are wrong (3 executions, +2).
-    // DOES NOT PROVE: anything about a genuine parallel conflict — the next
-    // test covers that the reload loop survives this fix. Nor that a real
-    // network-level ack loss is byte-for-byte this interceptor's throw; what it
-    // pins is the classification the strategy actually keys on
-    // (PostgresException.IsTransient, computed from SqlState).
+    // #1626: PasswordSignIn now wraps the user-row lock and failed-access
+    // increment in an owned AmbientTransaction (SingleAttemptExecution). As
+    // LostCommitAcknowledgmentOnARefreshRotation documents below, a fault
+    // inside an explicit transaction rolls back before COMMIT, so only
+    // CommitFault (post-COMMIT) produces a durable-but-unacknowledged charge.
+    //
+    // PROVES: with a lost commit acknowledgment on that transaction, the
+    // commit ran EXACTLY ONCE and the counter moved by EXACTLY ONE — never
+    // replayed onto the already-incremented row.
     [Fact]
     public async Task LostAcknowledgmentOnTheFailedAccessUpdate_CountsOneWrongPasswordOnce_NotTwice()
     {
         var email = $"retry-boundary-{Guid.NewGuid():N}@test.local";
         var accountId = await _factory.SeedAccountWithUserAsync(email);
 
-        _factory.CommandFault.Arm("UPDATE \"AspNetUsers\"", afterExecution: true);
+        _factory.CommitFault.ArmOnce();
         var response = await _factory.CreateClient().PostAsJsonAsync(
             "/api/v1/auth/login", new { farmCode = await _factory.FarmCodeForAsync(email), email, password = FreshPassword() });
-        _factory.CommandFault.Disarm();
+        _factory.CommitFault.Disarm();
 
-        // The increment's UPDATE genuinely reached the server and committed —
-        // the fault fires only from the post-execution hook. Without this the
-        // test could pass having never exercised the ambiguous commit at all.
-        Assert.True(_factory.CommandFault.Matches >= 1);
+        // The transaction really committed before the fault fired.
+        Assert.Equal(1, _factory.CommitFault.Commits);
 
-        // The load-bearing assertion, asserted FIRST because it is the one that
-        // states the defect: one wrong password, one failed access. Pre-fix
-        // this reads 2, so #128's threshold of 5 would fire after 3 attempts.
+        // One wrong password, one failed access — never replayed to 2.
         Assert.Equal(1, await FailedAccessCountAsync(accountId, email));
-        // And the mechanism behind it: the save was never replayed. Pre-fix
-        // this reads 3 — the original, the strategy's replay, and the reload
-        // loop's second AccessFailedAsync.
-        Assert.Equal(1, _factory.CommandFault.Matches);
 
-        // Deliberate, and exactly the pre-#269 behaviour: a transient failure
-        // inside a single-attempt region surfaces instead of being absorbed,
-        // so the caller does not get a 401 that silently under-counted. The
-        // concrete 409 is Program.cs's existing global DbUpdateException
-        // mapping ("Data conflict … Retry"), which this fix neither introduces
-        // nor endorses — it is recorded so the surfacing is not mistaken for a
-        // successful, absorbed retry. The client's remedy is to try again.
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        // The post-commit PostgresException surfaces as 500 (not wrapped in
+        // DbUpdateException, matching SecondFactorChangePasswordTests'
+        // CommitFault contract).
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
     }
 
-    // --- codex 3696894701 (P2), the other side ---
-    // The single-attempt boundary must not neuter the reload loop it wraps.
-    // Two genuinely separate failed attempts that both read the user before
-    // either writes are a real concurrency conflict: the loser MUST reload and
-    // retry, or its increment is dropped and a distributed burst walks under
-    // the #128 threshold — the exact attack AccountLockout exists to stop.
-    //
-    // Driven sequentially through two scoped UserManager/AppDbContext pairs so
-    // the loser is deterministic rather than raced for.
-    //
-    // PROVES: after the fix, an IdentityResult.Failed caused by an ACTUAL
-    // parallel writer is still reloaded and retried, so both attempts count.
-    // DOES NOT PROVE: that concurrently-issued HTTP logins interleave this way
-    // (AccountLockoutTests.Parallel_failed_attempts_are_all_counted_and_still_lock
-    // covers that end-to-end); this pins the mechanism, not the scheduling.
+    // #1626: AccountLockout.RecordFailedAccessAsync now requires UserRowLock
+    // (FOR NO KEY UPDATE) instead of retrying optimistic concurrency conflicts.
+    // Two separate locked scopes serialize cleanly and both increments count.
     [Fact]
-    public async Task AGenuineConcurrencyConflict_OnTheFailedAccessUpdate_IsStillReloadedAndRetried()
+    public async Task TwoLockedFailedAccessWrites_AreBothCounted()
     {
         var email = $"retry-boundary-{Guid.NewGuid():N}@test.local";
         var accountId = await _factory.SeedAccountWithUserAsync(email);
+        var userId = await _factory.WithTenantScopeAsync(accountId,
+            db => db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync());
 
-        using var winner = _factory.Services.CreateScope();
-        using var loser = _factory.Services.CreateScope();
-        var winnerUsers = winner.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var loserUsers = loser.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        async Task ChargeOnceAsync()
+        {
+            using var scope = _factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            await AmbientTransaction.RunOwnedAsync(db.Database, async (tx, ct) =>
+            {
+                var held = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+                Assert.NotNull(held);
+                await AccountLockout.RecordFailedAccessAsync(users, db, held);
+                await tx.CommitAsync(ct);
+                return true;
+            });
+        }
 
-        // Both scopes read BEFORE either writes, so the second one's tracked
-        // ConcurrencyStamp is stale by the time it saves.
-        var winnerUser = await winnerUsers.FindByEmailAsync(email);
-        var loserUser = await loserUsers.FindByEmailAsync(email);
-        Assert.NotNull(winnerUser);
-        Assert.NotNull(loserUser);
+        await ChargeOnceAsync();
+        await ChargeOnceAsync();
 
-        await AccountLockout.RecordFailedAccessAsync(
-            winnerUsers, winner.ServiceProvider.GetRequiredService<AppDbContext>(), winnerUser);
-        await AccountLockout.RecordFailedAccessAsync(
-            loserUsers, loser.ServiceProvider.GetRequiredService<AppDbContext>(), loserUser);
-
-        // Two distinct failed attempts, two increments: the loser reloaded and
-        // retried rather than silently dropping its increment.
         Assert.Equal(2, await FailedAccessCountAsync(accountId, email));
     }
 
-    // A disable racing a wrong-password attempt also invalidates the tracked
-    // ConcurrencyStamp. Unlike another wrong-password writer, however, the
-    // freshly reloaded row is no longer eligible for lockout accounting: guesses
-    // made while an account is disabled must not leave it locked when an Owner
-    // later re-enables it. The retry loop therefore stops when reload observes
-    // DisabledAt instead of applying the stale attempt to the newer state.
+    // #1626: Under UserRowLock, a disabled user is never charged a failed
+    // access even when RecordFailedAccessAsync is invoked directly, so guesses
+    // against a disabled account never leave it locked on re-enable.
     [Fact]
-    public async Task ConcurrentDisable_StopsTheFailedAccessRetry_WithoutMutatingLockoutState()
+    public async Task DisabledUser_UnderUserRowLock_IsNeverChargedFailedAccess()
     {
         var email = $"retry-boundary-{Guid.NewGuid():N}@test.local";
         var accountId = await _factory.SeedAccountWithUserAsync(email);
+        var userId = await _factory.WithTenantScopeAsync(accountId,
+            db => db.Users.Where(u => u.Email == email).Select(u => u.Id).SingleAsync());
+
+        using (var disabler = _factory.Services.CreateScope())
+        {
+            var disablingUsers = disabler.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var userToDisable = await disablingUsers.FindByIdAsync(userId.ToString());
+            Assert.NotNull(userToDisable);
+            userToDisable.DisabledAt = DateTimeOffset.UtcNow;
+            Assert.True((await disablingUsers.UpdateAsync(userToDisable)).Succeeded);
+        }
 
         using var failingAttempt = _factory.Services.CreateScope();
-        using var disabler = _factory.Services.CreateScope();
+        var db = failingAttempt.ServiceProvider.GetRequiredService<AppDbContext>();
         var failingUsers = failingAttempt.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var disablingUsers = disabler.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var transitioned = await AmbientTransaction.RunOwnedAsync(db.Database, async (tx, ct) =>
+        {
+            var held = await UserRowLock.LoadLockedAsync(db, accountId, userId, ct);
+            Assert.NotNull(held);
+            var locked = await AccountLockout.RecordFailedAccessAsync(failingUsers, db, held);
+            await tx.CommitAsync(ct);
+            return locked;
+        });
 
-        // The failed attempt reads first. Disabling through a different context
-        // then supersedes its ConcurrencyStamp before AccessFailedAsync saves.
-        var staleUser = await failingUsers.FindByEmailAsync(email);
-        var userToDisable = await disablingUsers.FindByEmailAsync(email);
-        Assert.NotNull(staleUser);
-        Assert.NotNull(userToDisable);
-
-        userToDisable.DisabledAt = DateTimeOffset.UtcNow;
-        Assert.True((await disablingUsers.UpdateAsync(userToDisable)).Succeeded);
-
-        await AccountLockout.RecordFailedAccessAsync(
-            failingUsers,
-            failingAttempt.ServiceProvider.GetRequiredService<AppDbContext>(),
-            staleUser);
-
+        Assert.False(transitioned);
         Assert.Equal(0, await FailedAccessCountAsync(accountId, email));
     }
 
@@ -501,22 +480,22 @@ public sealed class RetryBoundaryTests : IClassFixture<RetryBoundaryFactory>, ID
     // same defect. Measured pre-fix: 409 "Data conflict" on a CORRECT password,
     // plus a live refresh token that was handed to nobody.
     //
-    // PROVES: one login, one session, delivered. Here the single-statement save
-    // means TransientCommandFaultInterceptor(afterExecution: true) IS the
-    // ambiguous commit (no auto transaction to roll back), and Matches == 2
-    // shows the replay genuinely happened.
+    // #1626: login's refresh-token INSERT now commits inside PasswordSignIn's
+    // owned transaction (matching SignInTransaction), so CommitFault exercises
+    // the lost commit acknowledgment and MintedTokenIsDurableAsync delivers the
+    // already-committed session.
     [Fact]
     public async Task LostAcknowledgmentOnLoginsTokenInsert_IssuesTheSessionItAlreadyMinted()
     {
         var email = $"retry-boundary-{Guid.NewGuid():N}@test.local";
         var accountId = await _factory.SeedAccountWithUserAsync(email);
 
-        _factory.CommandFault.Arm("INSERT INTO refresh_tokens", afterExecution: true);
+        _factory.CommitFault.ArmOnce();
         var response = await _factory.CreateClient(Cookieless).PostAsJsonAsync(
             "/api/v1/auth/login", new { farmCode = await _factory.FarmCodeForAsync(email), email, password = TestHarness.Password });
-        _factory.CommandFault.Disarm();
+        _factory.CommitFault.Disarm();
 
-        Assert.Equal(2, _factory.CommandFault.Matches);
+        Assert.Equal(1, _factory.CommitFault.Commits);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         // The session is real: the delivered cookie refreshes.
@@ -529,23 +508,10 @@ public sealed class RetryBoundaryTests : IClassFixture<RetryBoundaryFactory>, ID
         Assert.Equal(1, await LiveTokenCountAsync(accountId));
     }
 
-    // The third site the sweep turned up, and the one that shows a replay can
-    // damage a LATER statement rather than its own.
-    //
-    // Clearing AccessFailedCount after a correct password goes through Identity,
-    // which swallows a concurrency loss into IdentityResult.Failed instead of
-    // throwing — and the call site discarded that result. The replay's 0-row
-    // UPDATE therefore left `user` tracked as Modified under a superseded
-    // ConcurrencyStamp, and the refresh-token INSERT that shares the DbContext
-    // re-flushed it. Measured pre-fix: a CORRECT password answered 409
-    // "Concurrency conflict" and issued NO token, even though the reset itself
-    // had committed.
-    //
-    // PROVES: one wrong password then the right one logs in, with the counter
-    // cleared and a usable session, across a lost acknowledgment on the reset.
-    // DOES NOT PROVE: that the counter would survive a genuine parallel writer
-    // here — that is the reload path, covered for the increment side by
-    // AGenuineConcurrencyConflict_OnTheFailedAccessUpdate_IsStillReloadedAndRetried.
+    // #1626: clearing AccessFailedCount and inserting the refresh token now
+    // commit atomically under UserRowLock in PasswordSignIn's owned
+    // transaction; CommitFault exercises the lost commit acknowledgment and
+    // MintedTokenIsDurableAsync delivers the session with the count cleared.
     [Fact]
     public async Task LostAcknowledgmentOnTheFailedAccessCountReset_StillLogsTheUserIn()
     {
@@ -558,12 +524,12 @@ public sealed class RetryBoundaryTests : IClassFixture<RetryBoundaryFactory>, ID
             "/api/v1/auth/login", new { farmCode = await _factory.FarmCodeForAsync(email), email, password = FreshPassword() });
         Assert.Equal(1, await FailedAccessCountAsync(accountId, email));
 
-        _factory.CommandFault.Arm("UPDATE \"AspNetUsers\"", afterExecution: true);
+        _factory.CommitFault.ArmOnce();
         var response = await _factory.CreateClient(Cookieless).PostAsJsonAsync(
             "/api/v1/auth/login", new { farmCode = await _factory.FarmCodeForAsync(email), email, password = TestHarness.Password });
-        _factory.CommandFault.Disarm();
+        _factory.CommitFault.Disarm();
 
-        Assert.True(_factory.CommandFault.Matches >= 1);
+        Assert.Equal(1, _factory.CommitFault.Commits);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.NotEqual(string.Empty, TestHarness.ExtractRefreshCookie(response));
         // The reset did land, and the login that followed it was not collateral.

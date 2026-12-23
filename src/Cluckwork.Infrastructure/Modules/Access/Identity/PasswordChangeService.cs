@@ -1,21 +1,31 @@
+using System.Diagnostics;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
 internal sealed class PasswordChangeService(
+    PasswordVerificationService passwordVerification,
     UserManager<ApplicationUser> userManager,
     AppDbContext db,
-    AuthSecurityEventLogger securityEvents,
     SecondFactorProof secondFactorProof,
     UserSessionControl sessions,
     IAuditWriter audit) : IPasswordChangeService
 {
+    private abstract record PasswordStepOutcome
+    {
+        public sealed record Completed(Result<TokenPair> Result) : PasswordStepOutcome;
+        public sealed record NeedsSecondFactor(ApplicationUser User) : PasswordStepOutcome;
+    }
+
+    // Joins a caller's transaction when open (unenrolled callers in tests);
+    // the HTTP route is ResponseNotCacheable, so real calls take the owned
+    // single-attempt path (#269) and hold UserRowLock across binding check,
+    // validation, and unenrolled hash write (#1626).
     public async Task<Result<TokenPair>> ChangeOwnPasswordAsync(
         Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
         SecondFactorInput.Passkey? passkey, CancellationToken ct = default)
@@ -23,18 +33,42 @@ internal sealed class PasswordChangeService(
         if (passkey is not null && !string.IsNullOrWhiteSpace(code))
             throw new ArgumentException("Send either a code or a passkey, not both.", nameof(passkey));
 
-        if (await CurrentPasswordCheck.CheckCurrentPasswordAsync(
-                userManager, db, securityEvents, accountId, userId, currentPassword) is not { } user)
-            return Result.Failure<TokenPair>(CurrentPasswordCheck.Incorrect);
+        var outcome = await passwordVerification.VerifyByUserIdAsync<PasswordStepOutcome>(
+            accountId,
+            userId,
+            currentPassword,
+            joinAmbientTransaction: true,
+            async (context, token) =>
+            {
+                var user = context.User;
+                var weak = await ValidateNewPasswordAsync(user, newPassword);
+                if (weak is not null)
+                {
+                    await context.PersistRehashIfNeededAsync();
+                    return new PasswordStepOutcome.Completed(Result.Failure<TokenPair>(weak));
+                }
 
-        var weak = await ValidateNewPasswordAsync(user, newPassword);
-        if (weak is not null)
-            return Result.Failure<TokenPair>(weak);
+                if (passkey is not null || TwoFactorCredentials.SecondFactorsOf(user).Count > 0)
+                {
+                    await context.PersistRehashIfNeededAsync();
+                    return new PasswordStepOutcome.NeedsSecondFactor(user);
+                }
 
-        if (passkey is not null || TwoFactorCredentials.SecondFactorsOf(user).Count > 0)
-            return await ChangeEnrolledPasswordAsync(accountId, user, newPassword, code, passkey, ct);
+                var result = await ApplyPasswordChangeAsync(user, newPassword, accepted: null, token);
+                if (result.IsSuccess)
+                    context.MarkDirty();
+                return new PasswordStepOutcome.Completed(result);
+            },
+            () => new PasswordStepOutcome.Completed(Result.Failure<TokenPair>(PasswordVerificationService.Incorrect)),
+            ct);
 
-        return await ChangeUnenrolledPasswordAsync(user, newPassword, ct);
+        return outcome switch
+        {
+            PasswordStepOutcome.Completed(var result) => result,
+            PasswordStepOutcome.NeedsSecondFactor(var user) =>
+                await ChangeEnrolledPasswordAsync(accountId, user, newPassword, code, passkey, ct),
+            _ => throw new UnreachableException(),
+        };
     }
 
     private async Task<Error?> ValidateNewPasswordAsync(ApplicationUser user, string newPassword)
@@ -46,38 +80,6 @@ internal sealed class PasswordChangeService(
             ? Error.Validation("Users.PasswordRejected", IdentityErrors.Describe(IdentityResult.Failed([.. weak])))
             : null;
     }
-
-    // One transaction around change + revoke + re-issue (#165 review).
-    // Joins IdempotencyMiddleware's ambient transaction when open (#307);
-    // the HTTP route is ResponseNotCacheable, so real calls take the owned
-    // single-attempt path (#269).
-    private Task<Result<TokenPair>> ChangeUnenrolledPasswordAsync(
-        ApplicationUser user, string newPassword, CancellationToken ct) =>
-        AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
-        {
-            var entry = db.Entry(user);
-            // A failed rehash save during CheckPasswordAsync leaves user Modified
-            // (matching SecondFactorProof.BindAsync); reload so the write does not
-            // fail on a stale ConcurrencyStamp unless a disqualifying write moved the row.
-            if (entry.State == EntityState.Modified)
-            {
-                var verifiedEpoch = entry.Property(u => u.CredentialEpoch).OriginalValue;
-                var verifiedStamp = entry.Property(u => u.SecurityStamp).OriginalValue;
-                await entry.ReloadAsync(token);
-                if (user.DisabledAt is not null
-                    || user.CredentialEpoch != verifiedEpoch
-                    || !string.Equals(user.SecurityStamp, verifiedStamp, StringComparison.Ordinal)
-                    || TwoFactorCredentials.SecondFactorsOf(user).Count > 0
-                    || await userManager.IsLockedOutAsync(user))
-                    return Result.Failure<TokenPair>(CurrentPasswordCheck.Incorrect);
-            }
-
-            var result = await ApplyPasswordChangeAsync(user, newPassword, accepted: null, token);
-            if (result.IsFailure)
-                return result;
-            await transaction.CommitAsync(token);
-            return result;
-        }, ct);
 
     // #1274 decision 11, #1443 (record 1282 decision 9): a user with the app
     // or a passkey proves the current password and a code or passkey, in that
@@ -102,14 +104,9 @@ internal sealed class PasswordChangeService(
         MarkPasswordChanged(user);
         var changed = await userManager.UpdateSecurityStampAsync(user);
         if (!changed.Succeeded)
-            return Result.Failure<TokenPair>(PasswordChangeRefused(changed));
+            return Result.Failure<TokenPair>(Error.Validation("Users.PasswordRejected", IdentityErrors.Describe(changed)));
         return Result.Success(await CompletePasswordChangeAsync(user, accepted, token));
     }
-
-    private static Error PasswordChangeRefused(IdentityResult changed) =>
-        IdentityErrors.IsConcurrencyFailure(changed)
-            ? AdminPasswordReset.ResetConcurrencyConflict()
-            : Error.Validation("Users.PasswordRejected", IdentityErrors.Describe(changed));
 
     private static void MarkPasswordChanged(ApplicationUser user)
     {

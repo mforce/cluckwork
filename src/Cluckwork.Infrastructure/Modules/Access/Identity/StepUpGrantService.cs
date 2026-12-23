@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
@@ -135,15 +136,21 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 //     ceremony bound to the caller) mints the same grant; a user with a passkey
 //     cannot step up with the password alone.
 internal sealed class StepUpGrantService(
+    PasswordVerificationService passwordVerification,
     UserManager<ApplicationUser> userManager,
     AppDbContext db,
     StepUpGrantToken grantToken,
     IStepUpGrantRegistry registry,
-    AuthSecurityEventLogger securityEvents,
     SecondFactorProof secondFactorProof,
     IAuditWriter audit,
     ILogger<StepUpGrantService> logger) : IStepUpGrantService
 {
+    private abstract record PasswordStepOutcome
+    {
+        public sealed record Completed(Result<StepUpGrant> Result) : PasswordStepOutcome;
+        public sealed record NeedsSecondFactor(ApplicationUser User) : PasswordStepOutcome;
+    }
+
     private static readonly Error DeniedError = Error.Validation(
         StepUpErrorCodes.Required, "Recent re-authentication is required for this action.");
 
@@ -167,33 +174,33 @@ internal sealed class StepUpGrantService(
 
         ArgumentNullException.ThrowIfNull(currentPassword);
 
-        if (await CurrentPasswordCheck.CheckCurrentPasswordAsync(
-                userManager, db, securityEvents, accountId, userId, currentPassword) is not { } user)
-            return Result.Failure<StepUpGrant>(CurrentPasswordCheck.Incorrect);
+        var outcome = await passwordVerification.VerifyByUserIdAsync<PasswordStepOutcome>(
+            accountId,
+            userId,
+            currentPassword,
+            joinAmbientTransaction: false,
+            async (context, _) =>
+            {
+                var user = context.User;
+                if (TwoFactorCredentials.SecondFactorsOf(user).Count > 0)
+                {
+                    await context.PersistRehashIfNeededAsync();
+                    return new PasswordStepOutcome.NeedsSecondFactor(user);
+                }
 
-        if (TwoFactorCredentials.SecondFactorsOf(user).Count > 0)
-            return await IssueWithSecondFactorAsync(accountId, user, new SecondFactorInput.Code(code), ct);
+                await context.PersistRehashOrResetFailedCountAsync();
+                return new PasswordStepOutcome.Completed(Result.Success(grantToken.Mint(accountId, user)));
+            },
+            () => new PasswordStepOutcome.Completed(Result.Failure<StepUpGrant>(PasswordVerificationService.Incorrect)),
+            ct);
 
-        // ResetFailedAccessCountAsync can reload a concurrently reset/disabled
-        // row after an optimistic-concurrency loss. Preserve the exact
-        // credential proof we just accepted so the old password cannot issue a
-        // grant stamped with credentials that superseded it.
-        var verifiedCredentialEpoch = user.CredentialEpoch;
-        var verifiedSecurityStamp = user.SecurityStamp;
-
-        // Correct password — clear any accumulated failures, as login does.
-        // Shared with login via AccountLockout (#269 review): a discarded
-        // IdentityResult here left `user` tracked with a stale ConcurrencyStamp,
-        // which any later save on this scoped DbContext would re-flush and throw.
-        await AccountLockout.ResetFailedAccessCountAsync(userManager, db, user, ct);
-        if (user.DisabledAt is not null
-            || user.CredentialEpoch != verifiedCredentialEpoch
-            || !string.Equals(user.SecurityStamp, verifiedSecurityStamp, StringComparison.Ordinal))
+        return outcome switch
         {
-            return Result.Failure<StepUpGrant>(CurrentPasswordCheck.Incorrect);
-        }
-
-        return Result.Success(grantToken.Mint(accountId, user));
+            PasswordStepOutcome.Completed(var result) => result,
+            PasswordStepOutcome.NeedsSecondFactor(var user) =>
+                await IssueWithSecondFactorAsync(accountId, user, new SecondFactorInput.Code(code), ct),
+            _ => throw new UnreachableException(),
+        };
     }
 
     // #1274 decision 11, #1443 (record 1282 decision 9): a passkey alone, or a

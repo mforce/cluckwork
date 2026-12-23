@@ -9,7 +9,9 @@ using Cluckwork.Application.Common;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
+using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +36,31 @@ public sealed class SecondFactorPasswordLoginTests(SecondFactorFactory factory) 
         Assert.False(string.IsNullOrEmpty(tokens.AccessToken));
         Assert.False(string.IsNullOrEmpty(tokens.RefreshToken));
         Assert.Equal(1, (await CountersAsync(factor)).SignIns);
+    }
+
+    // #1626 (r1 F1): an enrolled password step commits a weak-hash upgrade
+    // before issuing the challenge so the rotated security stamp persists for
+    // step 2.
+    [Fact]
+    public async Task EnrolledLogin_CommitsItsRehashBeforeIssuingAUsableChallenge()
+    {
+        var (email, factor) = await SeedEnrolledAsync();
+        var oldHash = await SeedWeakHashAsync(factor);
+
+        var pending = await Factory.PasswordStepAsync(email);
+
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var user = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
+                .SingleAsync(candidate => candidate.Id == factor.UserId);
+            Assert.NotEqual(oldHash, user.PasswordHash);
+            Assert.Equal(PasswordVerificationResult.Success, scope.ServiceProvider
+                .GetRequiredService<IPasswordHasher<ApplicationUser>>()
+                .VerifyHashedPassword(user, user.PasswordHash!, TestHarness.Password));
+        }
+
+        var completed = await PostCodeAsync(pending.Challenge, CodeAt(factor, 1));
+        Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
     }
 
     // G3.1

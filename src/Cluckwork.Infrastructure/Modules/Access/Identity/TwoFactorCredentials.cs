@@ -121,7 +121,7 @@ internal sealed partial class TwoFactorCredentials(
         }
         if (match.Step is not { } step)
         {
-            var outcome = await ChargeAsync(user);
+            var outcome = await ChargeAsync(held);
             // After the lockout charge, as the record orders it. A UserManager
             // save, so it takes no request token and throws if it is lost.
             user.SecondFactorFailuresSince ??= now;
@@ -145,7 +145,7 @@ internal sealed partial class TwoFactorCredentials(
         var user = held.HeldUser(db);
         var name = RecoveryCodeName(user.Id, recovery.Normalized);
         if (await Rows(user.AccountId, user.Id).Where(t => t.Name == name).ExecuteDeleteAsync(ct) != 1)
-            return await ChargeAsync(user);
+            return await ChargeAsync(held);
 
         user.SecondFactorFailures = 0;
         user.SecondFactorFailuresSince = null;
@@ -156,10 +156,11 @@ internal sealed partial class TwoFactorCredentials(
 
     // Step 5's lockout charge, shared by both factors. AccessFailedAsync is a
     // UserManager save, which takes no request token.
-    private async Task<FactorOutcome> ChargeAsync(ApplicationUser user)
+    private async Task<FactorOutcome> ChargeAsync(UserRowLock held)
     {
+        var user = held.HeldUser(db);
         securityEvents.SecondFactorFailed();
-        if (await AccountLockout.RecordFailedAccessAsync(userManager, db, user))
+        if (await AccountLockout.RecordFailedAccessAsync(userManager, db, held))
             securityEvents.AccountLockedOut(user.Id);
         return new FactorOutcome.Rejected(Charged: true);
     }

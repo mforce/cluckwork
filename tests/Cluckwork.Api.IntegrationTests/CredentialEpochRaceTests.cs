@@ -34,10 +34,10 @@ public sealed class CredentialEpochRaceFactory : CluckworkWebApplicationFactory
 }
 
 // Pauses the successful-password failed-count reset immediately before its
-// UPDATE executes. The password has already been verified at this point. A
-// concurrent password reset can then replace the credential epoch and security
-// stamp, making Identity's UPDATE lose optimistic concurrency and reload the
-// newer row into the request's tracked user.
+// UPDATE executes under UserRowLock (#1626). A concurrent password reset then
+// queues behind UserRowLock until login or step-up commits with the old epoch
+// and security stamp, after which the rotation immediately supersedes the
+// minted session or grant.
 public sealed class CredentialResetBarrierInterceptor : DbCommandInterceptor
 {
     private TaskCompletionSource _reached = NewSignal();
@@ -251,53 +251,99 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
     [Fact]
     public async Task LoginThatVerifiedTheOldPassword_CannotAdoptAConcurrentPasswordReset()
     {
-        var email = $"login-proof-race-{Guid.NewGuid():N}@test.local";
-        var rotatedPassword = TemporaryPassword.Generate();
-        var accountId = await factory.SeedAccountWithUserAsync(email);
-        await PrimeFailedCountAsync(email);
+        // Ordering 1: password reset commits after PBKDF2 and before UserRowLock ->
+        // IsBindingIntactAsync sees the rotated epoch/stamp and answers 401.
+        var emailBefore = $"login-proof-before-{Guid.NewGuid():N}@test.local";
+        var rotatedBefore = TemporaryPassword.Generate();
+        var accountBefore = await factory.SeedAccountWithUserAsync(emailBefore);
+        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", () => RotatePasswordAsync(accountBefore, emailBefore, rotatedBefore));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.TryLoginAsync(emailBefore, TestHarness.Password)).StatusCode);
+        Assert.True(factory.BeforeCommand.Fired, "the password reset never landed before UserRowLock");
+        Assert.Equal(HttpStatusCode.OK, (await factory.TryLoginAsync(emailBefore, rotatedBefore)).StatusCode);
+
+        // Ordering 2: login holds UserRowLock at the failed-count reset; a
+        // concurrent password reset queues behind the row lock until login
+        // commits with the OLD epoch, then bumps the epoch so the minted
+        // session is immediately superseded and never adopts the new epoch.
+        var emailDuring = $"login-proof-during-{Guid.NewGuid():N}@test.local";
+        var rotatedDuring = TemporaryPassword.Generate();
+        var accountDuring = await factory.SeedAccountWithUserAsync(emailDuring);
+        await PrimeFailedCountAsync(emailDuring);
 
         factory.CredentialResetBarrier.Arm();
-        var loginTask = factory.TryLoginAsync(email, TestHarness.Password);
+        var loginTask = factory.TryLoginAsync(emailDuring, TestHarness.Password);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await factory.CredentialResetBarrier.WaitUntilReachedAsync(timeout.Token);
 
+        var rotateTask = RotatePasswordAsync(accountDuring, emailDuring, rotatedDuring);
         try
         {
-            await RotatePasswordAsync(accountId, email, rotatedPassword);
+            Assert.NotSame(rotateTask, await Task.WhenAny(rotateTask, Task.Delay(150)));
         }
         finally
         {
             factory.CredentialResetBarrier.Release();
         }
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await loginTask).StatusCode);
+        var loginResponse = await loginTask;
+        await rotateTask;
+        Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+        var tokens = await TestHarness.ReadTokensAsync(loginResponse);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await factory.CreateAuthedClient(tokens.AccessToken).GetAsync("/api/v1/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await factory.CreateClient(TestHarness.Cookieless(factory))
+                .PostRefreshAsync(tokens.RefreshToken, expectedAccount: accountDuring.ToString())).StatusCode);
         Assert.Equal(HttpStatusCode.OK,
-            (await factory.TryLoginAsync(email, rotatedPassword)).StatusCode);
+            (await factory.TryLoginAsync(emailDuring, rotatedDuring)).StatusCode);
     }
 
     [Fact]
     public async Task StepUpThatVerifiedTheOldPassword_CannotAdoptAConcurrentPasswordReset()
     {
-        var email = $"step-up-proof-race-{Guid.NewGuid():N}@test.local";
-        var rotatedPassword = TemporaryPassword.Generate();
-        var accountId = await factory.SeedAccountWithUserAsync(email);
-        await PrimeFailedCountAsync(email);
+        // Ordering 1: password reset commits after PBKDF2 and before UserRowLock ->
+        // IsBindingIntactAsync sees the rotated epoch/stamp and refuses.
+        var emailBefore = $"step-up-proof-before-{Guid.NewGuid():N}@test.local";
+        var rotatedBefore = TemporaryPassword.Generate();
+        var accountBefore = await factory.SeedAccountWithUserAsync(emailBefore);
+        using (var scope = factory.Services.CreateScope())
+        {
+            scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountBefore);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var userId = await db.Users.Where(user => user.Email == emailBefore).Select(user => user.Id).SingleAsync();
+            var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
+            factory.BeforeCommand.Arm("FOR NO KEY UPDATE", () => RotatePasswordAsync(accountBefore, emailBefore, rotatedBefore));
+            var refused = await stepUp.IssueAsync(accountBefore, userId, TestHarness.Password, code: null, passkey: null);
+            Assert.True(factory.BeforeCommand.Fired, "the password reset never landed before UserRowLock");
+            Assert.True(refused.IsFailure);
+            Assert.Equal("Users.CurrentPasswordIncorrect", refused.Error.Code);
+        }
 
-        using var scope = factory.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var userId = await db.Users.Where(user => user.Email == email)
+        // Ordering 2: step-up holds UserRowLock at the failed-count reset; a
+        // concurrent password reset queues behind the row lock until step-up
+        // commits with the OLD SecurityStamp, then rotates it so the grant is
+        // immediately rejected by ValidateAsync.
+        var emailDuring = $"step-up-proof-during-{Guid.NewGuid():N}@test.local";
+        var rotatedDuring = TemporaryPassword.Generate();
+        var accountDuring = await factory.SeedAccountWithUserAsync(emailDuring);
+        await PrimeFailedCountAsync(emailDuring);
+
+        using var scopeDuring = factory.Services.CreateScope();
+        scopeDuring.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountDuring);
+        var dbDuring = scopeDuring.ServiceProvider.GetRequiredService<AppDbContext>();
+        var userIdDuring = await dbDuring.Users.Where(user => user.Email == emailDuring)
             .Select(user => user.Id).SingleAsync();
-        var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
+        var stepUpDuring = scopeDuring.ServiceProvider.GetRequiredService<IStepUpGrantService>();
 
         factory.CredentialResetBarrier.Arm();
-        var issueTask = stepUp.IssueAsync(accountId, userId, TestHarness.Password, code: null, passkey: null);
+        var issueTask = stepUpDuring.IssueAsync(accountDuring, userIdDuring, TestHarness.Password, code: null, passkey: null);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         await factory.CredentialResetBarrier.WaitUntilReachedAsync(timeout.Token);
 
+        var rotateTask = RotatePasswordAsync(accountDuring, emailDuring, rotatedDuring);
         try
         {
-            await RotatePasswordAsync(accountId, email, rotatedPassword);
+            Assert.NotSame(rotateTask, await Task.WhenAny(rotateTask, Task.Delay(150)));
         }
         finally
         {
@@ -305,13 +351,16 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
         }
 
         var issued = await issueTask;
-        Assert.True(issued.IsFailure);
-        Assert.Equal("Users.CurrentPasswordIncorrect", issued.Error.Code);
+        await rotateTask;
+        Assert.True(issued.IsSuccess);
+        var validated = await stepUpDuring.ValidateAsync(accountDuring, userIdDuring, issued.Value.Token);
+        Assert.True(validated.IsFailure);
+        Assert.Equal(Cluckwork.Application.Modules.Access.Contracts.StepUpErrorCodes.Required, validated.Error.Code);
     }
 
-    // #1279: an enrolled user's password check resets no counter, so the
-    // reset lands where the code check takes the user-row lock instead. The
-    // code is right; the proof the password gave is what is gone.
+    // #1279, #1626: an enrolled user's password check takes Lock #1 without
+    // resetting the counter, and the code check takes Lock #2. The reset lands
+    // between Lock #1 and Lock #2: the code is right, the password proof is gone.
     [Fact]
     public async Task EnrolledStepUpThatVerifiedTheOldPassword_CannotAdoptAConcurrentPasswordReset()
     {
@@ -323,11 +372,16 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
         using var scope = factory.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<TenantContext>().Resolve(accountId);
         var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
-        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", () => RotatePasswordAsync(accountId, email, rotatedPassword));
+        var locks = 0;
+        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", () =>
+            Interlocked.Increment(ref locks) == 2
+                ? RotatePasswordAsync(accountId, email, rotatedPassword)
+                : Task.CompletedTask, times: 2);
 
         var issued = await stepUp.IssueAsync(accountId, factor.UserId, TestHarness.Password, await factory.NextTotpCodeAsync(email), passkey: null);
 
-        Assert.True(factory.BeforeCommand.Fired, "the password reset never landed before the user-row lock");
+        Assert.Equal(2, Volatile.Read(ref locks));
+        Assert.True(factory.BeforeCommand.Fired, "the password reset never landed before Lock #2");
         factory.BeforeCommand.Disarm();
         Assert.True(issued.IsFailure);
         Assert.Equal("Users.CurrentPasswordIncorrect", issued.Error.Code);
@@ -383,13 +437,17 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
     private Task RotatePasswordAsync(Guid accountId, string email, string rotatedPassword) =>
         factory.WithTenantScopeAsync(accountId, async db =>
         {
-            var user = await db.Users.SingleAsync(candidate => candidate.Email == email);
-            user.PasswordHash = new PasswordHasher<ApplicationUser>()
-                .HashPassword(user, rotatedPassword);
-            user.CredentialEpoch++;
-            user.SecurityStamp = Guid.NewGuid().ToString();
-            user.ConcurrencyStamp = Guid.NewGuid().ToString();
-            await db.SaveChangesAsync();
+            var hash = new PasswordHasher<ApplicationUser>().HashPassword(new ApplicationUser(), rotatedPassword);
+            var securityStamp = Guid.NewGuid().ToString();
+            var concurrencyStamp = Guid.NewGuid().ToString();
+            var updated = await db.Users
+                .Where(candidate => candidate.Email == email)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(u => u.PasswordHash, hash)
+                    .SetProperty(u => u.CredentialEpoch, u => u.CredentialEpoch + 1)
+                    .SetProperty(u => u.SecurityStamp, securityStamp)
+                    .SetProperty(u => u.ConcurrencyStamp, concurrencyStamp));
+            Assert.Equal(1, updated);
         });
 
     private Task DisableAsync(Guid accountId, string email) =>

@@ -91,57 +91,63 @@ public sealed class AccountLockoutTests(CluckworkWebApplicationFactory factory)
             (await PostLoginAsync(factory.CreateClient(), email, TestHarness.Password)).StatusCode);
     }
 
-    // #273 codex review (P2d) — AccountLockout.RecordFailedAccessAsync's
-    // returned bool must report a TRANSITION (this call caused the lockout),
-    // not merely "the account is locked now". Reproduces the exact race
-    // deterministically (no timing-dependent Task.WhenAll): two independent
-    // scopes each load the user while it sits ONE failure below the
-    // threshold — both pass the same unlocked precheck a real caller
-    // (LoginAsync/StepUpGrantService.IssueAsync) already ran. Driving "A"
-    // (the winner) to completion FIRST, sequentially, is what deterministically
-    // puts "B" (the loser) into the lost-concurrency-race retry path: B's
-    // stale ConcurrencyStamp is guaranteed to lose against A's already-
-    // committed write, forcing exactly the reload this fix targets, without
-    // depending on real thread scheduling.
+    // #273, #1626 — AccountLockout.RecordFailedAccessAsync now requires
+    // UserRowLock and returns true ONLY on the transition from unlocked to
+    // locked: once the fifth failure locks the row, a subsequent call under
+    // UserRowLock observes the already-locked row and returns false without
+    // double-reporting Auth.AccountLockedOut.
     [Fact]
-    public async Task Losing_writer_after_a_concurrency_reload_does_not_report_a_second_transition()
+    public async Task Already_locked_row_under_user_lock_does_not_report_a_second_transition()
     {
-        var email = await SeedUserAsync();
+        var email = $"lock-{Guid.NewGuid():N}@test.local";
+        var accountId = await factory.SeedAccountWithUserAsync(email);
+        Guid userId;
 
-        // Sequentially bring the account to one failure below the threshold —
-        // a distinct scope so it doesn't share a DbContext with A/B below.
         using (var seedScope = factory.Services.CreateScope())
         {
             var seedUsers = seedScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
             var seedDb = seedScope.ServiceProvider.GetRequiredService<AppDbContext>();
             var seedUser = await seedUsers.FindByEmailAsync(email);
+            userId = seedUser!.Id;
             for (var i = 0; i < MaxAttempts - 1; i++)
-                await AccountLockout.RecordFailedAccessAsync(seedUsers, seedDb, seedUser!);
+            {
+                await AmbientTransaction.RunOwnedAsync(seedDb.Database, async (tx, ct) =>
+                {
+                    var held = await UserRowLock.LoadLockedAsync(seedDb, accountId, userId, ct);
+                    Assert.NotNull(held);
+                    Assert.False(await AccountLockout.RecordFailedAccessAsync(seedUsers, seedDb, held));
+                    await tx.CommitAsync(ct);
+                    return true;
+                });
+            }
         }
 
-        // A and B each load their OWN tracked copy of the (still unlocked, one
-        // below threshold) user BEFORE either performs its failing write —
-        // exactly the interleaving a real concurrent pair of requests would
-        // produce.
         using var scopeA = factory.Services.CreateScope();
-        using var scopeB = factory.Services.CreateScope();
         var usersA = scopeA.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var dbA = scopeA.ServiceProvider.GetRequiredService<AppDbContext>();
-        var userA = await usersA.FindByEmailAsync(email);
+        var aTransitioned = await AmbientTransaction.RunOwnedAsync(dbA.Database, async (tx, ct) =>
+        {
+            var held = await UserRowLock.LoadLockedAsync(dbA, accountId, userId, ct);
+            Assert.NotNull(held);
+            var transitioned = await AccountLockout.RecordFailedAccessAsync(usersA, dbA, held);
+            await tx.CommitAsync(ct);
+            return transitioned;
+        });
+
+        using var scopeB = factory.Services.CreateScope();
         var usersB = scopeB.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var dbB = scopeB.ServiceProvider.GetRequiredService<AppDbContext>();
-        var userB = await usersB.FindByEmailAsync(email);
+        var bTransitioned = await AmbientTransaction.RunOwnedAsync(dbB.Database, async (tx, ct) =>
+        {
+            var held = await UserRowLock.LoadLockedAsync(dbB, accountId, userId, ct);
+            Assert.NotNull(held);
+            var transitioned = await AccountLockout.RecordFailedAccessAsync(usersB, dbB, held);
+            await tx.CommitAsync(ct);
+            return transitioned;
+        });
 
-        // A commits first — the winner, crosses the threshold, locks the
-        // account.
-        var aTransitioned = await AccountLockout.RecordFailedAccessAsync(usersA, dbA, userA!);
-        // B's tracked entity is now stale (A already committed): B's first
-        // write loses the concurrency race, reloads, and finds the row A just
-        // locked.
-        var bTransitioned = await AccountLockout.RecordFailedAccessAsync(usersB, dbB, userB!);
-
-        Assert.True(aTransitioned); // A caused the lockout — must report it.
-        Assert.False(bTransitioned); // B only observed a lockout it didn't cause.
+        Assert.True(aTransitioned);
+        Assert.False(bTransitioned);
     }
 
     [Fact]

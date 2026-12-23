@@ -962,11 +962,11 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
 
         var securityEvents = services.GetRequiredService<AuthSecurityEventLogger>();
         var stepUp = new StepUpGrantService(
+            BuildPasswordVerification(services, userManager, db, securityEvents),
             userManager,
             db,
             new StepUpGrantToken(services.GetRequiredService<IOptions<JwtOptions>>(), services.GetRequiredService<TimeProvider>()),
             registry,
-            securityEvents,
             new SecondFactorProof(
                 db,
                 services.GetRequiredService<SecondFactorVerifier>(),
@@ -977,6 +977,19 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
 
         return (stepUp, db, accountId, user!.Id);
     }
+
+    private static PasswordVerificationService BuildPasswordVerification(
+        IServiceProvider services,
+        UserManager<ApplicationUser> userManager,
+        AppDbContext db,
+        AuthSecurityEventLogger securityEvents) =>
+        new(
+            services.GetRequiredService<PasswordVerificationGate>(),
+            services.GetRequiredService<IAccountUserDirectory>(),
+            services.GetRequiredService<ILookupNormalizer>(),
+            userManager,
+            db,
+            securityEvents);
 
     [Fact]
     public async Task IssueAsync_DirectlyRefusesADisabledUser()
@@ -990,12 +1003,12 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         // placeholder registry was never invoked by IssueAsync.
         var securityEvents = services.GetRequiredService<AuthSecurityEventLogger>();
         stepUp = new StepUpGrantService(
+            BuildPasswordVerification(services, userManager, db, securityEvents),
             userManager, db,
             new StepUpGrantToken(services.GetRequiredService<IOptions<JwtOptions>>(), services.GetRequiredService<TimeProvider>()),
             new PersistentStepUpGrantRegistry(
                 new InProcessClaimOnceStore(services.GetRequiredService<TimeProvider>()),
                 db),
-            securityEvents,
             new SecondFactorProof(
                 db,
                 services.GetRequiredService<SecondFactorVerifier>(),
@@ -1028,10 +1041,11 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         // registry is a constructor dependency, and every other collaborator is
         // the same production instance the helper already resolved.
         var securityEvents = scope.ServiceProvider.GetRequiredService<AuthSecurityEventLogger>();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         stepUp = new StepUpGrantService(
-            scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(), db,
+            BuildPasswordVerification(scope.ServiceProvider, userManager, db, securityEvents),
+            userManager, db,
             new StepUpGrantToken(scope.ServiceProvider.GetRequiredService<IOptions<JwtOptions>>(), timeProvider), spy,
-            securityEvents,
             new SecondFactorProof(
                 db,
                 scope.ServiceProvider.GetRequiredService<SecondFactorVerifier>(),
@@ -1137,11 +1151,12 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         var repeatedServices = scope.ServiceProvider;
         var repeatedTp = repeatedServices.GetRequiredService<TimeProvider>();
         var securityEvents = repeatedServices.GetRequiredService<AuthSecurityEventLogger>();
+        var repeatedUserManager = repeatedServices.GetRequiredService<UserManager<ApplicationUser>>();
         stepUp = new StepUpGrantService(
-            repeatedServices.GetRequiredService<UserManager<ApplicationUser>>(), db,
+            BuildPasswordVerification(repeatedServices, repeatedUserManager, db, securityEvents),
+            repeatedUserManager, db,
             new StepUpGrantToken(repeatedServices.GetRequiredService<IOptions<JwtOptions>>(), repeatedTp),
             new PersistentStepUpGrantRegistry(new InProcessClaimOnceStore(repeatedTp), db),
-            securityEvents,
             new SecondFactorProof(
                 db,
                 repeatedServices.GetRequiredService<SecondFactorVerifier>(),

@@ -28,6 +28,17 @@ public interface IAccountUserDirectory
     Task<ApplicationUser?> FindByAccountEmailAsync(
         Guid accountId, string email, CancellationToken ct = default);
 
+    // Untracked lookups for PasswordVerificationService's stripe resolution
+    // and pre-lock snapshot reads (#1626).
+    Task<string?> FindNormalizedEmailByIdAsync(
+        Guid accountId, Guid userId, CancellationToken ct = default);
+
+    Task<ApplicationUser?> FindSnapshotByAccountEmailAsync(
+        Guid accountId, string normalizedEmail, CancellationToken ct = default);
+
+    Task<ApplicationUser?> FindSnapshotByIdAsync(
+        Guid accountId, Guid userId, CancellationToken ct = default);
+
     // Members of one role within ONE account. Ordered by Id so a caller that
     // takes the first gets a deterministic answer across runs — the seeders'
     // determinism contract (#279) depends on it.
@@ -52,6 +63,25 @@ internal sealed class AccountUserDirectory(AppDbContext db, ILookupNormalizer no
             .Where(u => u.AccountId == accountId && u.NormalizedEmail == normalized)
             .SingleOrDefaultAsync(ct);
     }
+
+    public Task<string?> FindNormalizedEmailByIdAsync(
+        Guid accountId, Guid userId, CancellationToken ct = default) =>
+        db.Users.AsNoTracking()
+            .Where(u => u.Id == userId && u.AccountId == accountId)
+            .Select(u => u.NormalizedEmail)
+            .SingleOrDefaultAsync(ct);
+
+    public Task<ApplicationUser?> FindSnapshotByAccountEmailAsync(
+        Guid accountId, string normalizedEmail, CancellationToken ct = default) =>
+        db.Users.AsNoTracking()
+            .Where(u => u.AccountId == accountId && u.NormalizedEmail == normalizedEmail)
+            .SingleOrDefaultAsync(ct);
+
+    public Task<ApplicationUser?> FindSnapshotByIdAsync(
+        Guid accountId, Guid userId, CancellationToken ct = default) =>
+        db.Users.AsNoTracking()
+            .Where(u => u.Id == userId && u.AccountId == accountId)
+            .SingleOrDefaultAsync(ct);
 
     public async Task<IReadOnlyList<ApplicationUser>> FindByAccountRoleAsync(
         Guid accountId, string roleName, CancellationToken ct = default)

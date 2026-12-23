@@ -207,32 +207,33 @@ public sealed class SecondFactorStepUpTests(SecondFactorFactory factory) : Secon
             e => e.Properties["UserId"] is ScalarValue { Value: var id } && id?.ToString() == factor.UserId.ToString());
     }
 
-    // A rehash save that loses to a concurrent writer leaves the checked user
-    // Modified, which the user-row lock refuses; the reload keeps it working.
+    // With a weak hash upgraded under Lock #1, a harmless concurrent write
+    // between Lock #1 and Lock #2 still lets the enrolled step-up succeed.
     [Fact]
-    public async Task APasswordCheck_WhoseRehashSaveLost_StillStepsUp()
+    public async Task APasswordCheck_WithWeakHashAndNonCredentialWriteBeforeSecondLock_StillStepsUp()
     {
         var (_, factor, client) = await SignedInEnrolledAsync();
-        await ArmALostRehashSaveAsync(factor, rotateSecurityStamp: false);
+        await ArmConcurrentWriteBeforeSecondLockAsync(factor, rotateSecurityStamp: false);
 
         var response = await StepUpAsync(client, TestHarness.Password, CodeAt(factor, 2));
 
-        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before Lock #2");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     // Decision 11: the code is checked against the stamp the password check
-    // read, so a writer that rotated it in between supersedes the proof.
+    // committed under Lock #1, so a writer that rotated it before Lock #2
+    // supersedes the proof.
     [Fact]
-    public async Task AStampRotatedBeforeALostRehashSave_SupersedesTheProof()
+    public async Task AStampRotatedBetweenPasswordCheckAndSecondLock_SupersedesTheProof()
     {
         var (_, factor, client) = await SignedInEnrolledAsync();
-        await ArmALostRehashSaveAsync(factor, rotateSecurityStamp: true);
+        await ArmConcurrentWriteBeforeSecondLockAsync(factor, rotateSecurityStamp: true);
         var before = await CountersAsync(factor);
 
         var response = await StepUpAsync(client, TestHarness.Password, CodeAt(factor, 2));
 
-        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before Lock #2");
         Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (response.StatusCode, (await ProblemOf(response)).Title));
         Assert.Equal(before, await CountersAsync(factor));
     }
@@ -303,6 +304,52 @@ public sealed class SecondFactorStepUpTests(SecondFactorFactory factory) : Secon
         Assert.True((await CountersAsync(factor)).Watermark > before.Watermark, "the commit that landed raised the watermark");
         Assert.Equal(SecondFactorErrorCodes.Incorrect,
             (await ProblemOf(await StepUpAsync(client, TestHarness.Password, code))).Title);
+    }
+
+    // #1626 (r1 F2): an unenrolled step-up that writes (resetting failures or
+    // rehashing) commits before returning its grant; a post-commit fault hands
+    // out no grant.
+    [Fact]
+    public async Task UnenrolledStepUp_WithAReset_HandsOutNoGrantAfterACommitFault()
+    {
+        var (session, _) = await PasswordSessionAsync("unenrolled");
+        await SetUserAsync(session.AccountId, session.UserId, user => user.AccessFailedCount = 2);
+        Factory.CommitFault.ArmOnce();
+
+        var response = await StepUpAsync(session.Client, TestHarness.Password);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal(1, Factory.CommitFault.Commits);
+        Assert.False((await TestHarness.ReadProblemAsync(response)).TryGetProperty("token", out _),
+            "a failed commit handed out a step-up token");
+    }
+
+    // #1626 (r2 T1): an unenrolled step-up whose only write is a weak-hash
+    // upgrade (AccessFailedCount == 0) commits the rehash and hands out a
+    // grant bound to the committed rotated SecurityStamp.
+    [Fact]
+    public async Task UnenrolledStepUp_WithAWeakHashAndNoFailures_CommitsTheRehash_AndItsGrantValidates()
+    {
+        var (session, _) = await PasswordSessionAsync("unenrolled");
+        Assert.Equal(0, (await CountersAsync(session.AccountId, session.UserId)).AccessFailed);
+        var oldHash = await SeedWeakHashAsync(session.UserId);
+
+        var response = await StepUpAsync(session.Client, TestHarness.Password);
+        var grant = await GrantOf(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(grant);
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var user = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
+                .SingleAsync(u => u.Id == session.UserId);
+            Assert.NotEqual(oldHash, user.PasswordHash);
+            Assert.Equal(PasswordVerificationResult.Success, scope.ServiceProvider
+                .GetRequiredService<IPasswordHasher<ApplicationUser>>()
+                .VerifyHashedPassword(user, user.PasswordHash!, TestHarness.Password));
+        }
+
+        Assert.True((await ValidateGrantAsync(session.AccountId, session.UserId, grant!)).IsSuccess);
     }
 
     [Fact]
