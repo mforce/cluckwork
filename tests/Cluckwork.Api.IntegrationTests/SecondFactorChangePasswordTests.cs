@@ -11,9 +11,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Cluckwork.Api.IntegrationTests;
 
-// #1279: an enrolled user changes the password with a code (#1274 decision 11),
-// guards G4.5 and G4.6, and G4.1 and G4.4 over /auth/change-password. An
-// unenrolled user's change is unchanged apart from the missing-user answer.
+// #1279, #1625: change-password with a code (#1274 decision 11), guards G4.5
+// and G4.6, G4.1 and G4.4 over /auth/change-password, and shared lockout and
+// telemetry enforcement across unenrolled and enrolled paths.
 [Collection(SecondFactorCollection.Name)]
 public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory) : SecondFactorTestScope(factory)
 {
@@ -52,19 +52,149 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
         }
     }
 
-    // Unchanged for an unenrolled user: a wrong current password charges
-    // nothing and is not a failed login.
     [Fact]
-    public async Task AWrongCurrentPassword_ForAnUnenrolledUser_ChargesNothing()
+    public async Task AWrongCurrentPassword_ForAnUnenrolledUser_ChargesLockout_LogsOnce_AndLocksOnFifthAttempt()
+    {
+        var (session, _) = await PasswordSessionAsync("unenrolled");
+
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            Factory.Sink.Events.Clear();
+            var refused = await ChangePasswordAsync(session.Client, WrongPassword, NewPassword, code: null);
+            Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (refused.StatusCode, (await ProblemOf(refused)).Title));
+            AssertIdentityFree(SecurityEvents.LoginFailed, before: 0, allowAccountId: true,
+                session.Email, session.UserId.ToString(), session.UserId.ToString("N"), WrongPassword, NewPassword);
+            Assert.Empty(Factory.EventsFor(SecurityEvents.AccountLockedOut));
+            var state = await CountersAsync(session.AccountId, session.UserId);
+            Assert.Equal(attempt, state.AccessFailed);
+            Assert.Null(state.LockoutEnd);
+        }
+
+        Factory.Sink.Events.Clear();
+        var fifth = await ChangePasswordAsync(session.Client, WrongPassword, NewPassword, code: null);
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (fifth.StatusCode, (await ProblemOf(fifth)).Title));
+        // AccountLockedOut intentionally carries UserId; LoginFailed itself stays identity-free.
+        AssertIdentityFree(SecurityEvents.LoginFailed, before: 0, allowAccountId: true,
+            session.Email, WrongPassword, NewPassword);
+        var fifthLoginFailed = Assert.Single(Factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.False(fifthLoginFailed.Properties.ContainsKey("UserId"));
+        var lockedOut = Assert.Single(Factory.EventsFor(SecurityEvents.AccountLockedOut));
+        Assert.Contains(session.UserId.ToString(), lockedOut.Properties["UserId"].ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull((await CountersAsync(session.AccountId, session.UserId)).LockoutEnd);
+
+        Factory.Sink.Events.Clear();
+        var whileLocked = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code: null);
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (whileLocked.StatusCode, (await ProblemOf(whileLocked)).Title));
+        AssertIdentityFree(SecurityEvents.LoginFailed, before: 0, allowAccountId: true,
+            session.Email, session.UserId.ToString(), session.UserId.ToString("N"), TestHarness.Password, NewPassword);
+        Assert.Empty(Factory.EventsFor(SecurityEvents.AccountLockedOut));
+        Assert.False(await PasswordSignsInAsync(session.Email, NewPassword));
+    }
+
+    [Fact]
+    public async Task AnAcceptedUnenrolledChange_ResetsAccessFailedCount()
+    {
+        var (session, _) = await PasswordSessionAsync("unenrolled");
+        for (var i = 0; i < 4; i++)
+            await ChangePasswordAsync(session.Client, WrongPassword, NewPassword, code: null);
+        Assert.Equal(4, (await CountersAsync(session.AccountId, session.UserId)).AccessFailed);
+
+        var accepted = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code: null);
+
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+        var after = await CountersAsync(session.AccountId, session.UserId);
+        Assert.Equal(0, after.AccessFailed);
+        Assert.Null(after.LockoutEnd);
+    }
+
+    [Fact]
+    public async Task AWeakNewPassword_ForAnUnenrolledUser_RunsAfterCurrentPasswordCheck_AndPreservesFailureCount()
     {
         var (session, _) = await PasswordSessionAsync("unenrolled");
         Factory.Sink.Events.Clear();
 
-        var response = await ChangePasswordAsync(session.Client, WrongPassword, NewPassword, code: null);
+        var wrongCurrent = await ChangePasswordAsync(session.Client, WrongPassword, WeakPassword(), code: null);
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (wrongCurrent.StatusCode, (await ProblemOf(wrongCurrent)).Title));
+        Assert.Equal(1, (await CountersAsync(session.AccountId, session.UserId)).AccessFailed);
+        Assert.Single(Factory.EventsFor(SecurityEvents.LoginFailed));
 
-        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (response.StatusCode, (await ProblemOf(response)).Title));
-        Assert.Equal(0, (await PasswordStateAsync(session)).AccessFailed);
+        Factory.Sink.Events.Clear();
+        var rightCurrent = await ChangePasswordAsync(session.Client, TestHarness.Password, WeakPassword(), code: null);
+        Assert.Equal((HttpStatusCode.BadRequest, "Users.PasswordRejected"), (rightCurrent.StatusCode, (await ProblemOf(rightCurrent)).Title));
+        Assert.Equal(1, (await CountersAsync(session.AccountId, session.UserId)).AccessFailed);
         Assert.Empty(Factory.EventsFor(SecurityEvents.LoginFailed));
+        Assert.True(await PasswordSignsInAsync(session.Email, TestHarness.Password));
+    }
+
+    [Fact]
+    public async Task AnUnenrolledPasswordCheck_WhoseRehashSaveLostToNonCredentialWrite_StillChangesThePassword()
+    {
+        var (session, _) = await PasswordSessionAsync("unenrolled");
+        await SetUserAsync(session.AccountId, session.UserId, u => u.AccessFailedCount = 2);
+        await ArmALostRehashSaveAsync(session.UserId, rotateSecurityStamp: false);
+
+        var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code: null);
+
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(0, (await CountersAsync(session.AccountId, session.UserId)).AccessFailed);
+        Assert.True(await PasswordSignsInAsync(session.Email, NewPassword));
+    }
+
+    [Theory]
+    [InlineData("securityStamp")]
+    [InlineData("epoch")]
+    [InlineData("disabled")]
+    [InlineData("lockedOut")]
+    [InlineData("enrolled")]
+    public async Task AnUnenrolledPasswordCheck_WhoseRehashSaveLostToDisqualifyingWrite_FailsClosed(string mutation)
+    {
+        var (session, _) = await PasswordSessionAsync("unenrolled");
+        await SeedWeakHashAsync(session.UserId);
+        Factory.BeforeCommand.Arm("UPDATE \"AspNetUsers\"", async () =>
+        {
+            using var scope = Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var stamp = Guid.NewGuid().ToString();
+            var target = db.Users.Where(u => u.Id == session.UserId);
+            switch (mutation)
+            {
+                case "securityStamp":
+                    await target.ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.ConcurrencyStamp, stamp)
+                        .SetProperty(u => u.SecurityStamp, Guid.NewGuid().ToString("N")));
+                    break;
+                case "epoch":
+                    await target.ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.ConcurrencyStamp, stamp)
+                        .SetProperty(u => u.CredentialEpoch, u => u.CredentialEpoch + 1));
+                    break;
+                case "disabled":
+                    await target.ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.ConcurrencyStamp, stamp)
+                        .SetProperty(u => u.DisabledAt, Factory.Clock.GetUtcNow()));
+                    break;
+                case "lockedOut":
+                    await target.ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.ConcurrencyStamp, stamp)
+                        .SetProperty(u => u.LockoutEnd, Factory.Clock.GetUtcNow().AddMinutes(15)));
+                    break;
+                case "enrolled":
+                    await target.ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.ConcurrencyStamp, stamp)
+                        .SetProperty(u => u.TwoFactorEnabled, true));
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(mutation));
+            }
+        });
+
+        var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code: null);
+
+        Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Users.CurrentPasswordIncorrect", (await ProblemOf(response)).Title);
+        Assert.False(await PasswordSignsInAsync(session.Email, NewPassword));
     }
 
     // G4.6
@@ -364,12 +494,14 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
     }
 
     // The successful-rehash twin: the rehash save advances the stamp, and the
-    // binding takes the advanced one, so the change goes through.
-    [Fact]
-    public async Task APasswordCheck_WhoseRehashSaveSucceeded_StillChangesThePassword()
+    // change still goes through for both unenrolled and enrolled users.
+    [Theory]
+    [InlineData("unenrolled")]
+    [InlineData("totp")]
+    public async Task APasswordCheck_WhoseRehashSaveSucceeded_StillChangesThePassword(string kind)
     {
-        var (session, code) = await PasswordSessionAsync("totp");
-        await SeedWeakHashAsync(session.Factor!);
+        var (session, code) = await PasswordSessionAsync(kind);
+        await SeedWeakHashAsync(session.UserId);
 
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code);
 

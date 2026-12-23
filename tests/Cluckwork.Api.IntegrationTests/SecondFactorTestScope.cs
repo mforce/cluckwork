@@ -573,21 +573,27 @@ public abstract class SecondFactorTestScope(SecondFactorFactory factory) : IDisp
 
     // Stores a hash of the test password with fewer iterations than the host
     // uses, so the next password check rehashes it and saves.
-    private protected async Task<string> SeedWeakHashAsync(EnrolledFactor factor)
+    private protected Task<string> SeedWeakHashAsync(EnrolledFactor factor) =>
+        SeedWeakHashAsync(factor.UserId);
+
+    private protected async Task<string> SeedWeakHashAsync(Guid userId)
     {
         var weaker = new PasswordHasher<ApplicationUser>(Options.Create(new PasswordHasherOptions { IterationCount = 1_000 }));
         var hash = weaker.HashPassword(new ApplicationUser(), TestHarness.Password);
         using var scope = Factory.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.Where(u => u.Id == factor.UserId)
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.Where(u => u.Id == userId)
             .ExecuteUpdateAsync(s => s.SetProperty(u => u.PasswordHash, hash));
         return hash;
     }
 
     // A weaker stored hash makes the next password check rehash and save; a
     // concurrent writer lands just before that save, so it loses.
-    private protected async Task ArmALostRehashSaveAsync(EnrolledFactor factor, bool rotateSecurityStamp)
+    private protected Task ArmALostRehashSaveAsync(EnrolledFactor factor, bool rotateSecurityStamp) =>
+        ArmALostRehashSaveAsync(factor.UserId, rotateSecurityStamp);
+
+    private protected async Task ArmALostRehashSaveAsync(Guid userId, bool rotateSecurityStamp)
     {
-        await SeedWeakHashAsync(factor);
+        await SeedWeakHashAsync(userId);
         Factory.BeforeCommand.Arm("UPDATE \"AspNetUsers\"", async () =>
         {
             using var scope = Factory.Services.CreateScope();
@@ -595,10 +601,10 @@ public abstract class SecondFactorTestScope(SecondFactorFactory factory) : IDisp
             var concurrencyStamp = Guid.NewGuid().ToString();
             if (rotateSecurityStamp)
                 await db.ExecuteSqlInterpolatedAsync(
-                    $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp}, "SecurityStamp" = {Guid.NewGuid().ToString("N")} WHERE "Id" = {factor.UserId}""");
+                    $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp}, "SecurityStamp" = {Guid.NewGuid().ToString("N")} WHERE "Id" = {userId}""");
             else
                 await db.ExecuteSqlInterpolatedAsync(
-                    $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp} WHERE "Id" = {factor.UserId}""");
+                    $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp} WHERE "Id" = {userId}""");
         });
     }
 

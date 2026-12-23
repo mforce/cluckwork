@@ -22,14 +22,12 @@ namespace Cluckwork.Application.Common;
 // from a wrong password for a real one.
 public static class SecurityEvents
 {
-    // Fires on EVERY unsuccessful /auth/login or /auth/step-up password check —
-    // unknown email, an already-locked account, or a genuinely wrong password —
-    // with the IDENTICAL field set on all three branches. Since #1279 it also
-    // fires on an enrolled user's unsuccessful /auth/change-password
-    // current-password check (#1274 decision 20). Never carries a user
-    // id or email: that would let the three branches be told apart from the
-    // log side even though the HTTP response already collapses them into one
-    // generic 401 (Identity.InvalidCredentials).
+    // Fires on EVERY unsuccessful /auth/login, /auth/step-up, or
+    // /auth/change-password current-password check (#1279, #1625) — unknown
+    // email/user, disabled or already-locked account, or a genuinely wrong
+    // password — with the IDENTICAL field set on every branch. Never carries a
+    // user id or email: that would let branches be told apart from the log side
+    // even though the HTTP response collapses them into one generic error.
     public const string LoginFailed = "Auth.LoginFailed";
 
     // Fires exactly once per lockout episode: the specific failed attempt that
