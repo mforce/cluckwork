@@ -56,14 +56,15 @@ internal sealed class PasswordChangeService(
         AmbientTransaction.RunAsync(db.Database, async (transaction, token) =>
         {
             var entry = db.Entry(user);
+            // A failed rehash save during CheckPasswordAsync leaves user Modified
+            // (matching SecondFactorProof.BindAsync); reload so the write does not
+            // fail on a stale ConcurrencyStamp unless a disqualifying write moved the row.
             if (entry.State == EntityState.Modified)
             {
                 var verifiedEpoch = entry.Property(u => u.CredentialEpoch).OriginalValue;
                 var verifiedStamp = entry.Property(u => u.SecurityStamp).OriginalValue;
                 await entry.ReloadAsync(token);
-                if (entry.State == EntityState.Detached
-                    || user.DisabledAt is not null
-                    || user.CredentialEpoch < 1
+                if (user.DisabledAt is not null
                     || user.CredentialEpoch != verifiedEpoch
                     || !string.Equals(user.SecurityStamp, verifiedStamp, StringComparison.Ordinal)
                     || TwoFactorCredentials.SecondFactorsOf(user).Count > 0
@@ -97,8 +98,7 @@ internal sealed class PasswordChangeService(
         ApplicationUser user, string newPassword, FactorOutcome.Accepted? accepted, CancellationToken token)
     {
         user.PasswordHash = userManager.PasswordHasher.HashPassword(user, newPassword);
-        if (accepted is null)
-            user.AccessFailedCount = 0;
+        user.AccessFailedCount = 0;
         MarkPasswordChanged(user);
         var changed = await userManager.UpdateSecurityStampAsync(user);
         if (!changed.Succeeded)

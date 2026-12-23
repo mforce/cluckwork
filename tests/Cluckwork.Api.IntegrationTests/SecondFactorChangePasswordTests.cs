@@ -192,7 +192,8 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
         var response = await ChangePasswordAsync(session.Client, TestHarness.Password, NewPassword, code: null);
 
         Assert.True(Factory.BeforeCommand.Fired, "the concurrent write never landed before the rehash save");
-        Assert.Equal((HttpStatusCode.BadRequest, "Users.CurrentPasswordIncorrect"), (response.StatusCode, (await ProblemOf(response)).Title));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Users.CurrentPasswordIncorrect", (await ProblemOf(response)).Title);
         Assert.False(await PasswordSignsInAsync(session.Email, NewPassword));
     }
 

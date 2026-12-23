@@ -33,11 +33,11 @@ internal static class CurrentPasswordCheck
             return null;
         }
 
-        if (user.DisabledAt is not null)
+        // #1031 — a stored epoch below 1 is refused like a disabled account,
+        // matching PasswordSignIn: pay one real hash cost, log LoginFailed,
+        // never mutate durable lockout state, and never mint or bump to 1.
+        if (user.DisabledAt is not null || user.CredentialEpoch < 1)
         {
-            // Match login's disabled-account path: pay exactly one real hash
-            // cost for either password, but never let guesses mutate durable
-            // failed-access/lockout state while the account is disabled.
             userManager.PasswordHasher.VerifyHashedPassword(
                 user, user.PasswordHash ?? TimingEqualization.DummyHash, currentPassword);
             securityEvents.LoginFailed();

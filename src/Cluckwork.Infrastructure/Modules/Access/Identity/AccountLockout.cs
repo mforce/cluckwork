@@ -53,9 +53,10 @@ internal static class AccountLockout
     //
     // #269 review (#350, codex round 4) — each save runs through
     // SingleAttemptExecution, and that is what makes "Succeeded == false" MEAN
-    // a parallel writer. Neither password oracle is inside a user-initiated
-    // transaction (login is anonymous, so IdempotencyMiddleware's tenant gate
-    // skips it; /auth/step-up is on its ResponseNotCacheable list), so under
+    // a parallel writer. None of the HTTP password oracles runs inside a
+    // user-initiated transaction (login is anonymous, so IdempotencyMiddleware's
+    // tenant gate skips it; /auth/step-up and /auth/change-password are on its
+    // ResponseNotCacheable list), so under
     // EnableRetryOnFailure this save is a self-contained unit the execution
     // strategy will REPLAY. On the ambiguous commit — Postgres committed the
     // increment, the acknowledgment was lost — the replay re-issues the UPDATE
@@ -114,9 +115,10 @@ internal static class AccountLockout
     }
 
     // The counterpart, and it lives here for the same reason RecordFailedAccess
-    // does: BOTH password oracles clear the counter after a correct password
-    // (LoginAsync and StepUpGrantService.IssueAsync), so a second copy is a
-    // second thing to forget to update.
+    // does: LoginAsync and StepUpGrantService.IssueAsync clear the counter
+    // through this helper after a correct password (PasswordChangeService clears
+    // it inside its own transaction alongside the hash write), so a second copy
+    // is a second thing to forget to update.
     //
     // #269 review (#350, codex round 5 sweep) — clearing the counter is a
     // convenience, NOT a security control: leaving it set only means the next

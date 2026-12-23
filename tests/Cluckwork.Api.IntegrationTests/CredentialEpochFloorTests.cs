@@ -1,5 +1,6 @@
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Application.Modules.Access.Contracts;
+using Cluckwork.Application.Modules.Access.Users;
 using Cluckwork.Domain.Modules.Farm.Contracts;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using System.Net;
@@ -184,6 +185,54 @@ public sealed partial class CredentialEpochFloorTests(CredentialEpochFloorFactor
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("Auth.CredentialsSuperseded", await TitleAsync(response));
         Assert.Equal(0, factory.Hasher.VerifyCount);
+    }
+
+    [Theory]
+    [InlineData(0, TestHarness.Password)]
+    [InlineData(0, "wrong-password")]
+    [InlineData(-1, TestHarness.Password)]
+    [InlineData(-1, "wrong-password")]
+    public async Task ChangeOwnPassword_RefusesAStoredEpochBelowOne_LikeADisabledUser(int storedEpoch, string currentPassword)
+    {
+        var (accountId, userId, email) = await SeedWithStoredEpochAsync(storedEpoch);
+        var loginFailed = CountEvents(SecurityEvents.LoginFailed);
+        factory.Hasher.Reset();
+
+        using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, userId, email);
+        var passwords = scope.ServiceProvider.GetRequiredService<IPasswordChangeService>();
+        var result = await passwords.ChangeOwnPasswordAsync(
+            accountId, userId, currentPassword, Guid.NewGuid().ToString("N") + "aA9!", code: null, passkey: null);
+
+        Assert.Equal("Users.CurrentPasswordIncorrect", result.Error.Code);
+        Assert.Equal(1, factory.Hasher.VerifyCount);
+        Assert.Equal(0, factory.Hasher.HashCount);
+        Assert.Equal(loginFailed + 1, CountEvents(SecurityEvents.LoginFailed));
+        await AssertLockoutUntouchedAsync(accountId, userId);
+        var epochAfter = await factory.WithTenantScopeAsync(accountId, db => db.Users.AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => user.CredentialEpoch)
+            .SingleAsync());
+        Assert.Equal(storedEpoch, epochAfter);
+        Assert.Empty(await TokenRowsAsync(accountId, userId));
+    }
+
+    [Theory]
+    [InlineData(0, TestHarness.Password)]
+    [InlineData(0, "wrong-password")]
+    public async Task StepUp_RefusesAStoredEpochBelowOne_LikeADisabledUser(int storedEpoch, string currentPassword)
+    {
+        var (accountId, userId, email) = await SeedWithStoredEpochAsync(storedEpoch);
+        var loginFailed = CountEvents(SecurityEvents.LoginFailed);
+        factory.Hasher.Reset();
+
+        using var scope = factory.Services.CreateScope().ResolveTenantAndActor(accountId, userId, email);
+        var grants = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
+        var result = await grants.IssueAsync(accountId, userId, currentPassword, code: null, passkey: null);
+
+        Assert.Equal("Users.CurrentPasswordIncorrect", result.Error.Code);
+        Assert.Equal(1, factory.Hasher.VerifyCount);
+        Assert.Equal(loginFailed + 1, CountEvents(SecurityEvents.LoginFailed));
+        await AssertLockoutUntouchedAsync(accountId, userId);
     }
 
     private async Task<(Guid AccountId, Guid UserId, string Email)> SeedWithStoredEpochAsync(int storedEpoch)
