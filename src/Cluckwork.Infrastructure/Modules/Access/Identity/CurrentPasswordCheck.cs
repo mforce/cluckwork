@@ -4,10 +4,11 @@ using Microsoft.AspNetCore.Identity;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// #1274 decision 11: step-up's password step, shared with an enrolled user's
-// change-password. It writes nothing but the lockout charge, and it never
-// resets the counter: for an enrolled user only an accepted code does
-// (decision 5).
+// #1274 decision 11, #1625: step-up's password step, shared with
+// change-password for both enrolled and unenrolled users. It writes nothing
+// but the lockout charge, and it never resets the counter: callers reset only
+// after the full proof succeeds (for an enrolled user, an accepted second
+// factor; for an unenrolled user, step-up or an accepted password change).
 internal static class CurrentPasswordCheck
 {
     internal static readonly Error Incorrect =
@@ -25,11 +26,9 @@ internal static class CurrentPasswordCheck
             // missing/foreign user isn't measurably faster than a real check.
             userManager.PasswordHasher.VerifyHashedPassword(
                 new ApplicationUser(), TimingEqualization.DummyHash, currentPassword);
-            // #273 codex review (P1b) — this is a SECOND password oracle
-            // (LoginAsync being the first); SecurityEvents.LoginFailed's own
-            // doc already says it fires on /auth/login OR /auth/step-up (and
-            // an enrolled user's /auth/change-password), on all three
-            // unsuccessful branches, with the identical field set.
+            // #273 codex review (P1b), #1625 — SecurityEvents.LoginFailed fires
+            // on /auth/login, /auth/step-up, and /auth/change-password on all
+            // unsuccessful branches with the identical field set.
             securityEvents.LoginFailed();
             return null;
         }
