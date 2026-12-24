@@ -16,12 +16,15 @@ internal sealed class PasswordChangeService(
     UserSessionControl sessions,
     IAuditWriter audit) : IPasswordChangeService
 {
-    // Joins an open ambient transaction when a direct caller supplies one
-    // (pinned by SecondFactorProofTests); the HTTP route is ResponseNotCacheable,
-    // so HTTP requests take the owned single-attempt path (#269). Current-password
-    // verification runs outside any transaction, while an accepted unenrolled
-    // change validates and hashes the new password inside the short UserRowLock
-    // transaction (#1626).
+    // On the owned HTTP path (the route is ResponseNotCacheable, so HTTP
+    // requests take the owned single-attempt path, #269), current-password
+    // PBKDF2 verification and weak-hash upgrade calculation run outside any DB
+    // transaction. Two supported exceptions remain (#1626): an accepted
+    // unenrolled change validates and hashes the new password inside the short
+    // UserRowLock transaction (ApplyPasswordChangeAsync), and a direct
+    // in-process unenrolled caller that already owns an AmbientTransaction
+    // joins that transaction across the call
+    // (SecondFactorProofTests.AnUnenrolledChangePassword_JoinsACallersTransaction_AndRollsBackWithIt).
     public async Task<Result<TokenPair>> ChangeOwnPasswordAsync(
         Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
         SecondFactorInput.Passkey? passkey, CancellationToken ct = default)

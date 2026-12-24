@@ -8,14 +8,18 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // #1274 decision 11, #1625, #1626: serialized password verification shared by
 // login, step-up, and change-password.
 //
-// Serializes per (accountId, normalizedEmail) via PasswordVerificationGate,
-// runs the untracked snapshot read and PBKDF2 verification (including any
-// weak-hash upgrade hash) outside any DB transaction so no pooled connection
-// is held across password verification, and opens a short UserRowLock
-// (FOR NO KEY UPDATE) transaction only for the binding re-check and durable
-// write. Wrong-password charges emit LoginFailed before persistence (#349)
-// and commit with CancellationToken.None so a client disconnect cannot drop a
-// charge.
+// Serializes per (accountId, normalizedEmail) via PasswordVerificationGate.
+// On the owned HTTP path, the untracked snapshot read, current-password PBKDF2
+// verification, and weak-hash upgrade calculation run outside any DB
+// transaction so no pooled connection is held across them; only the binding
+// re-check and durable write open a short UserRowLock (FOR NO KEY UPDATE)
+// transaction. Two supported exceptions remain: PasswordChangeService hashes
+// an accepted new password inside that row lock (ApplyPasswordChangeAsync),
+// and a direct in-process unenrolled caller with joinAmbientTransaction: true
+// joins its existing AmbientTransaction
+// (SecondFactorProofTests.AnUnenrolledChangePassword_JoinsACallersTransaction_AndRollsBackWithIt).
+// Wrong-password charges emit LoginFailed before persistence (#349) and commit
+// with CancellationToken.None so a client disconnect cannot drop a charge.
 internal sealed class PasswordVerificationService(
     PasswordVerificationGate gate,
     ILookupNormalizer normalizer,

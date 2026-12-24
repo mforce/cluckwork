@@ -65,16 +65,16 @@ public sealed class PasswordVerificationAnalyzer : DiagnosticAnalyzer
         ImmutableArray<IMethodSymbol> verifyHashedMethods,
         INamedTypeSymbol? exempt)
     {
-        var method = context.Operation switch
+        var (method, receiverType) = context.Operation switch
         {
-            IInvocationOperation invocation => invocation.TargetMethod,
-            IMethodReferenceOperation reference => reference.Method,
-            _ => null,
+            IInvocationOperation invocation => (invocation.TargetMethod, invocation.Instance?.Type),
+            IMethodReferenceOperation reference => (reference.Method, reference.Instance?.Type),
+            _ => (null, null),
         };
         if (method is null)
             return;
 
-        if (!IsPasswordVerificationMethod(method, passwordHasher, checkPasswordMethods, verifyHashedMethods))
+        if (!IsPasswordVerificationMethod(method, receiverType, passwordHasher, checkPasswordMethods, verifyHashedMethods))
             return;
 
         var inExempt = exempt is not null
@@ -91,6 +91,7 @@ public sealed class PasswordVerificationAnalyzer : DiagnosticAnalyzer
 
     private static bool IsPasswordVerificationMethod(
         IMethodSymbol method,
+        ITypeSymbol? receiverType,
         INamedTypeSymbol? passwordHasher,
         ImmutableArray<IMethodSymbol> checkPasswordMethods,
         ImmutableArray<IMethodSymbol> verifyHashedMethods)
@@ -102,17 +103,31 @@ public sealed class PasswordVerificationAnalyzer : DiagnosticAnalyzer
                 return true;
         }
 
-        if (passwordHasher is null || method.ContainingType is not { } containingType)
+        if (passwordHasher is null)
             return false;
 
-        foreach (var iface in containingType.AllInterfaces)
+        if (method.ContainingType is { } containingType
+            && ImplementsPasswordHasherVerify(containingType, method, passwordHasher))
+            return true;
+
+        return receiverType is not null
+            && !SymbolEqualityComparer.Default.Equals(receiverType, method.ContainingType)
+            && ImplementsPasswordHasherVerify(receiverType, method, passwordHasher);
+    }
+
+    private static bool ImplementsPasswordHasherVerify(
+        ITypeSymbol type,
+        IMethodSymbol method,
+        INamedTypeSymbol passwordHasher)
+    {
+        foreach (var iface in type.AllInterfaces)
         {
             if (!SymbolEqualityComparer.Default.Equals(iface.OriginalDefinition, passwordHasher))
                 continue;
 
             foreach (var ifaceMember in iface.GetMembers("VerifyHashedPassword").OfType<IMethodSymbol>())
             {
-                if (containingType.FindImplementationForInterfaceMember(ifaceMember) is IMethodSymbol impl
+                if (type.FindImplementationForInterfaceMember(ifaceMember) is IMethodSymbol impl
                     && MatchesOverrideChain(method, impl))
                     return true;
             }

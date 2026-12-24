@@ -215,8 +215,15 @@ pre-gate `(NormalizedEmail, CredentialEpoch)` read), closing concurrent lockout
 bypass, the parallel serialization-staircase timing oracle on login (existing
 and missing email bursts serialize identically; a ~4 ms single-request
 write-path gap from the existing-user lockout-charge transaction remains a
-known limit), and DB connection-pool exhaustion (zero pooled connections are
-held across PBKDF2). Because the gate dictionary lives in process memory, this
+known limit), and DB connection-pool exhaustion on the owned HTTP path
+(current-password PBKDF2 verification and weak-hash upgrade calculation hold no
+pooled connection or transaction; accepted new-password hashing on an unenrolled
+change runs inside the short row lock in
+`PasswordChangeService.ApplyPasswordChangeAsync`, and a direct in-process
+unenrolled caller that already owns an `AmbientTransaction` joins that
+transaction, as pinned by
+`SecondFactorProofTests.AnUnenrolledChangePassword_JoinsACallersTransaction_AndRollsBackWithIt`).
+Because the gate dictionary lives in process memory, this
 is a per-process serialization gate: scaling beyond one serving API replica
 requires moving it to a shared store (or distributed lock) so concurrent
 attempts split across replicas cannot verify past the per-account lockout
