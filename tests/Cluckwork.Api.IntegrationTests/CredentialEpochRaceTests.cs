@@ -139,11 +139,11 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
 
         factory.Barrier.Arm();
         var rotationTask = factory.CreateClient().PostRefreshAsync(active.RefreshToken, expectedAccount: accountId.ToString());
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await factory.Barrier.WaitUntilReachedAsync(timeout.Token);
-
         try
         {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await factory.Barrier.WaitUntilReachedAsync(timeout.Token);
+
             await factory.WithTenantScopeAsync(accountId, async db =>
             {
                 var user = await db.Users.SingleAsync(candidate => candidate.Email == email);
@@ -181,12 +181,12 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
 
         factory.Barrier.Arm();
         var replayTask = client.PostRefreshAsync(stale.RefreshToken, expectedAccount: accountId.ToString());
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await factory.Barrier.WaitUntilReachedAsync(timeout.Token);
-
         TokenPairDto fresh;
         try
         {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await factory.Barrier.WaitUntilReachedAsync(timeout.Token);
+
             await factory.WithTenantScopeAsync(accountId, async db =>
             {
                 var user = await db.Users.SingleAsync(candidate => candidate.Email == email);
@@ -223,12 +223,12 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
         factory.Barrier.Arm();
         var replayTask = factory.CreateClient().PostRefreshAsync(
             stale.RefreshToken, expectedAccount: accountId.ToString());
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await factory.Barrier.WaitUntilReachedAsync(timeout.Token);
-
         TokenPairDto fresh;
         try
         {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await factory.Barrier.WaitUntilReachedAsync(timeout.Token);
+
             await factory.WithTenantScopeAsync(accountId, async db =>
             {
                 var user = await db.Users.SingleAsync(candidate => candidate.Email == email);
@@ -272,12 +272,13 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
 
         factory.CredentialResetBarrier.Arm();
         var loginTask = factory.TryLoginAsync(emailDuring, TestHarness.Password);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await factory.CredentialResetBarrier.WaitUntilReachedAsync(timeout.Token);
-
-        var rotateTask = RotatePasswordAsync(accountDuring, emailDuring, rotatedDuring);
+        Task? rotateTask = null;
         try
         {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await factory.CredentialResetBarrier.WaitUntilReachedAsync(timeout.Token);
+
+            rotateTask = RotatePasswordAsync(accountDuring, emailDuring, rotatedDuring);
             Assert.NotSame(rotateTask, await Task.WhenAny(rotateTask, Task.Delay(150)));
         }
         finally
@@ -286,7 +287,7 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
         }
 
         var loginResponse = await loginTask;
-        await rotateTask;
+        await rotateTask!;
         Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
         var tokens = await TestHarness.ReadTokensAsync(loginResponse);
         Assert.Equal(HttpStatusCode.Unauthorized,
@@ -337,12 +338,13 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
 
         factory.CredentialResetBarrier.Arm();
         var issueTask = stepUpDuring.IssueAsync(accountDuring, userIdDuring, TestHarness.Password, code: null, passkey: null);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await factory.CredentialResetBarrier.WaitUntilReachedAsync(timeout.Token);
-
-        var rotateTask = RotatePasswordAsync(accountDuring, emailDuring, rotatedDuring);
+        Task? rotateTask = null;
         try
         {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await factory.CredentialResetBarrier.WaitUntilReachedAsync(timeout.Token);
+
+            rotateTask = RotatePasswordAsync(accountDuring, emailDuring, rotatedDuring);
             Assert.NotSame(rotateTask, await Task.WhenAny(rotateTask, Task.Delay(150)));
         }
         finally
@@ -351,7 +353,7 @@ public sealed class CredentialEpochRaceTests(CredentialEpochRaceFactory factory)
         }
 
         var issued = await issueTask;
-        await rotateTask;
+        await rotateTask!;
         Assert.True(issued.IsSuccess);
         var validated = await stepUpDuring.ValidateAsync(accountDuring, userIdDuring, issued.Value.Token);
         Assert.True(validated.IsFailure);

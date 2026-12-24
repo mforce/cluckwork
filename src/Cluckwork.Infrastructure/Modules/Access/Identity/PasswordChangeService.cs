@@ -16,16 +16,12 @@ internal sealed class PasswordChangeService(
     UserSessionControl sessions,
     IAuditWriter audit) : IPasswordChangeService
 {
-    private abstract record PasswordStepOutcome
-    {
-        public sealed record Completed(Result<TokenPair> Result) : PasswordStepOutcome;
-        public sealed record NeedsSecondFactor(ApplicationUser User) : PasswordStepOutcome;
-    }
-
-    // Joins a caller's transaction when open (unenrolled callers in tests);
-    // the HTTP route is ResponseNotCacheable, so real calls take the owned
-    // single-attempt path (#269) and hold UserRowLock across binding check,
-    // validation, and unenrolled hash write (#1626).
+    // Joins an open ambient transaction when a direct caller supplies one
+    // (pinned by SecondFactorProofTests); the HTTP route is ResponseNotCacheable,
+    // so HTTP requests take the owned single-attempt path (#269). Current-password
+    // verification runs outside any transaction, while an accepted unenrolled
+    // change validates and hashes the new password inside the short UserRowLock
+    // transaction (#1626).
     public async Task<Result<TokenPair>> ChangeOwnPasswordAsync(
         Guid accountId, Guid userId, string currentPassword, string newPassword, string? code,
         SecondFactorInput.Passkey? passkey, CancellationToken ct = default)
@@ -33,7 +29,7 @@ internal sealed class PasswordChangeService(
         if (passkey is not null && !string.IsNullOrWhiteSpace(code))
             throw new ArgumentException("Send either a code or a passkey, not both.", nameof(passkey));
 
-        var outcome = await passwordVerification.VerifyByUserIdAsync<PasswordStepOutcome>(
+        var outcome = await passwordVerification.VerifyByUserIdAsync<PasswordStepOutcome<Result<TokenPair>>>(
             accountId,
             userId,
             currentPassword,
@@ -45,27 +41,28 @@ internal sealed class PasswordChangeService(
                 if (weak is not null)
                 {
                     await context.PersistRehashIfNeededAsync();
-                    return new PasswordStepOutcome.Completed(Result.Failure<TokenPair>(weak));
+                    return context.ReadOnly<PasswordStepOutcome<Result<TokenPair>>>(
+                        new PasswordStepOutcome<Result<TokenPair>>.Completed(Result.Failure<TokenPair>(weak)));
                 }
 
                 if (passkey is not null || TwoFactorCredentials.SecondFactorsOf(user).Count > 0)
                 {
                     await context.PersistRehashIfNeededAsync();
-                    return new PasswordStepOutcome.NeedsSecondFactor(user);
+                    return context.ReadOnly<PasswordStepOutcome<Result<TokenPair>>>(
+                        new PasswordStepOutcome<Result<TokenPair>>.NeedsSecondFactor(user));
                 }
 
                 var result = await ApplyPasswordChangeAsync(user, newPassword, accepted: null, token);
-                if (result.IsSuccess)
-                    context.MarkDirty();
-                return new PasswordStepOutcome.Completed(result);
+                PasswordStepOutcome<Result<TokenPair>> completed = new PasswordStepOutcome<Result<TokenPair>>.Completed(result);
+                return result.IsSuccess ? context.Written(completed) : context.ReadOnly(completed);
             },
-            () => new PasswordStepOutcome.Completed(Result.Failure<TokenPair>(PasswordVerificationService.Incorrect)),
+            () => new PasswordStepOutcome<Result<TokenPair>>.Completed(Result.Failure<TokenPair>(PasswordVerificationService.Incorrect)),
             ct);
 
         return outcome switch
         {
-            PasswordStepOutcome.Completed(var result) => result,
-            PasswordStepOutcome.NeedsSecondFactor(var user) =>
+            PasswordStepOutcome<Result<TokenPair>>.Completed(var result) => result,
+            PasswordStepOutcome<Result<TokenPair>>.NeedsSecondFactor(var user) =>
                 await ChangeEnrolledPasswordAsync(accountId, user, newPassword, code, passkey, ct),
             _ => throw new UnreachableException(),
         };

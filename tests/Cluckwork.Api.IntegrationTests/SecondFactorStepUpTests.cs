@@ -306,7 +306,7 @@ public sealed class SecondFactorStepUpTests(SecondFactorFactory factory) : Secon
             (await ProblemOf(await StepUpAsync(client, TestHarness.Password, code))).Title);
     }
 
-    // #1626 (r1 F2): an unenrolled step-up that writes (resetting failures or
+    // #1626: an unenrolled step-up that writes (resetting failures or
     // rehashing) commits before returning its grant; a post-commit fault hands
     // out no grant.
     [Fact]
@@ -324,7 +324,7 @@ public sealed class SecondFactorStepUpTests(SecondFactorFactory factory) : Secon
             "a failed commit handed out a step-up token");
     }
 
-    // #1626 (r2 T1): an unenrolled step-up whose only write is a weak-hash
+    // #1626: an unenrolled step-up whose only write is a weak-hash
     // upgrade (AccessFailedCount == 0) commits the rehash and hands out a
     // grant bound to the committed rotated SecurityStamp.
     [Fact]
@@ -344,6 +344,34 @@ public sealed class SecondFactorStepUpTests(SecondFactorFactory factory) : Secon
             var user = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
                 .SingleAsync(u => u.Id == session.UserId);
             Assert.NotEqual(oldHash, user.PasswordHash);
+            Assert.Equal(PasswordVerificationResult.Success, scope.ServiceProvider
+                .GetRequiredService<IPasswordHasher<ApplicationUser>>()
+                .VerifyHashedPassword(user, user.PasswordHash!, TestHarness.Password));
+        }
+
+        Assert.True((await ValidateGrantAsync(session.AccountId, session.UserId, grant!)).IsSuccess);
+    }
+
+    // #1626: an unenrolled step-up with BOTH a weak hash and prior failures
+    // commits the upgraded hash AND resets AccessFailedCount to 0 in one write.
+    [Fact]
+    public async Task UnenrolledStepUp_WithWeakHashAndPriorFailures_CommitsRehashAndResetsFailedCount()
+    {
+        var (session, _) = await PasswordSessionAsync("unenrolled");
+        await SetUserAsync(session.AccountId, session.UserId, user => user.AccessFailedCount = 3);
+        var oldHash = await SeedWeakHashAsync(session.UserId);
+
+        var response = await StepUpAsync(session.Client, TestHarness.Password);
+        var grant = await GrantOf(response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.NotNull(grant);
+        using (var scope = Factory.Services.CreateScope())
+        {
+            var user = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
+                .SingleAsync(u => u.Id == session.UserId);
+            Assert.NotEqual(oldHash, user.PasswordHash);
+            Assert.Equal(0, user.AccessFailedCount);
             Assert.Equal(PasswordVerificationResult.Success, scope.ServiceProvider
                 .GetRequiredService<IPasswordHasher<ApplicationUser>>()
                 .VerifyHashedPassword(user, user.PasswordHash!, TestHarness.Password));

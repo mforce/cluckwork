@@ -12,12 +12,10 @@ namespace Cluckwork.Infrastructure.Persistence;
 // transaction cannot be RESUMED after a connection loss, only replayed from
 // the start, and EF will not do that behind your back.
 //
-// That guard is right, and it is the whole design constraint here: a
-// transaction that spans work which is NOT replayable cannot be made
-// resilient by retrying it. Four such regions exist in this codebase — note
-// the fourth is NOT a transaction at all, which is the point: what disqualifies
-// a unit from replay is that a replay is OBSERVABLE, and a transaction is only
-// the most common way for that to be true.
+// That guard is right, and it is the whole design constraint here: a unit of
+// work whose replay is OBSERVABLE cannot be made resilient by replaying it.
+// Four such regions exist in this codebase (each now spans an explicit
+// transaction or session-scoped lock):
 //
 //   * IdempotencyMiddleware's request-wide transaction, which by design (#307)
 //     covers `next(context)` — the entire downstream HTTP pipeline. Replaying

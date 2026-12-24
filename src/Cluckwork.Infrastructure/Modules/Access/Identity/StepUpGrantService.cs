@@ -145,12 +145,6 @@ internal sealed class StepUpGrantService(
     IAuditWriter audit,
     ILogger<StepUpGrantService> logger) : IStepUpGrantService
 {
-    private abstract record PasswordStepOutcome
-    {
-        public sealed record Completed(Result<StepUpGrant> Result) : PasswordStepOutcome;
-        public sealed record NeedsSecondFactor(ApplicationUser User) : PasswordStepOutcome;
-    }
-
     private static readonly Error DeniedError = Error.Validation(
         StepUpErrorCodes.Required, "Recent re-authentication is required for this action.");
 
@@ -174,7 +168,7 @@ internal sealed class StepUpGrantService(
 
         ArgumentNullException.ThrowIfNull(currentPassword);
 
-        var outcome = await passwordVerification.VerifyByUserIdAsync<PasswordStepOutcome>(
+        var outcome = await passwordVerification.VerifyByUserIdAsync<PasswordStepOutcome<Result<StepUpGrant>>>(
             accountId,
             userId,
             currentPassword,
@@ -185,19 +179,21 @@ internal sealed class StepUpGrantService(
                 if (TwoFactorCredentials.SecondFactorsOf(user).Count > 0)
                 {
                     await context.PersistRehashIfNeededAsync();
-                    return new PasswordStepOutcome.NeedsSecondFactor(user);
+                    return context.ReadOnly<PasswordStepOutcome<Result<StepUpGrant>>>(
+                        new PasswordStepOutcome<Result<StepUpGrant>>.NeedsSecondFactor(user));
                 }
 
                 await context.PersistRehashOrResetFailedCountAsync();
-                return new PasswordStepOutcome.Completed(Result.Success(grantToken.Mint(accountId, user)));
+                return context.ReadOnly<PasswordStepOutcome<Result<StepUpGrant>>>(
+                    new PasswordStepOutcome<Result<StepUpGrant>>.Completed(Result.Success(grantToken.Mint(accountId, user))));
             },
-            () => new PasswordStepOutcome.Completed(Result.Failure<StepUpGrant>(PasswordVerificationService.Incorrect)),
+            () => new PasswordStepOutcome<Result<StepUpGrant>>.Completed(Result.Failure<StepUpGrant>(PasswordVerificationService.Incorrect)),
             ct);
 
         return outcome switch
         {
-            PasswordStepOutcome.Completed(var result) => result,
-            PasswordStepOutcome.NeedsSecondFactor(var user) =>
+            PasswordStepOutcome<Result<StepUpGrant>>.Completed(var result) => result,
+            PasswordStepOutcome<Result<StepUpGrant>>.NeedsSecondFactor(var user) =>
                 await IssueWithSecondFactorAsync(accountId, user, new SecondFactorInput.Code(code), ct),
             _ => throw new UnreachableException(),
         };

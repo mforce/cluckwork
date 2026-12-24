@@ -985,7 +985,6 @@ public sealed class StepUpAuthTests(CluckworkWebApplicationFactory factory)
         AuthSecurityEventLogger securityEvents) =>
         new(
             services.GetRequiredService<PasswordVerificationGate>(),
-            services.GetRequiredService<IAccountUserDirectory>(),
             services.GetRequiredService<ILookupNormalizer>(),
             userManager,
             db,

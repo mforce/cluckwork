@@ -3,7 +3,9 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Application.Common;
+using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Application.Modules.Access.Users;
+using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
@@ -340,7 +342,7 @@ public sealed class PasswordLockoutConcurrencyTests(PasswordLockoutConcurrencyFa
     }
 
     // Proves login, step-up, and change-password all map to the exact same
-    // PasswordVerificationGate stripe for one user so mixed-route bursts
+    // PasswordVerificationGate key for one user so mixed-route bursts
     // serialize and never verify past the 5-attempt threshold.
     [Fact]
     public async Task EightConcurrentWrongPasswords_AcrossLoginStepUpAndChangePassword_VerifyFive_Serialize_AndLockOnce()
@@ -453,9 +455,12 @@ public sealed class PasswordLockoutConcurrencyTests(PasswordLockoutConcurrencyFa
         {
             factory.Hasher.ArmCallbackOnNext(userId, cancelLogin.Cancel);
             var auth = scope.ServiceProvider.GetRequiredService<ISessionAuthenticationService>();
-            var login = await auth.LoginAsync(accountId, email, WrongPassword(), cancelLogin.Token);
+            Result<LoginStep>? login = null;
+            var caught = await Record.ExceptionAsync(async () =>
+                login = await auth.LoginAsync(accountId, email, WrongPassword(), cancelLogin.Token));
+            Assert.Null(caught);
             Assert.True(cancelLogin.IsCancellationRequested);
-            Assert.True(login.IsFailure);
+            Assert.True(login!.IsFailure);
         }
         Assert.Equal(1, (await LockoutStateAsync(accountId, userId)).AccessFailed);
 
@@ -466,9 +471,12 @@ public sealed class PasswordLockoutConcurrencyTests(PasswordLockoutConcurrencyFa
             scope.ResolveTenantAndActor(accountId, userId, email);
             factory.Hasher.ArmCallbackOnNext(userId, cancelStepUp.Cancel);
             var stepUp = scope.ServiceProvider.GetRequiredService<IStepUpGrantService>();
-            var issued = await stepUp.IssueAsync(accountId, userId, WrongPassword(), code: null, passkey: null, cancelStepUp.Token);
+            Result<StepUpGrant>? issued = null;
+            var caught = await Record.ExceptionAsync(async () =>
+                issued = await stepUp.IssueAsync(accountId, userId, WrongPassword(), code: null, passkey: null, cancelStepUp.Token));
+            Assert.Null(caught);
             Assert.True(cancelStepUp.IsCancellationRequested);
-            Assert.True(issued.IsFailure);
+            Assert.True(issued!.IsFailure);
         }
         Assert.Equal(2, (await LockoutStateAsync(accountId, userId)).AccessFailed);
 
@@ -479,16 +487,20 @@ public sealed class PasswordLockoutConcurrencyTests(PasswordLockoutConcurrencyFa
             scope.ResolveTenantAndActor(accountId, userId, email);
             factory.Hasher.ArmCallbackOnNext(userId, cancelChange.Cancel);
             var passwords = scope.ServiceProvider.GetRequiredService<IPasswordChangeService>();
-            var changed = await passwords.ChangeOwnPasswordAsync(
-                accountId, userId, WrongPassword(), NewPassword(), code: null, passkey: null, cancelChange.Token);
+            Result<TokenPair>? changed = null;
+            var caught = await Record.ExceptionAsync(async () =>
+                changed = await passwords.ChangeOwnPasswordAsync(
+                    accountId, userId, WrongPassword(), NewPassword(), code: null, passkey: null, cancelChange.Token));
+            Assert.Null(caught);
             Assert.True(cancelChange.IsCancellationRequested);
-            Assert.True(changed.IsFailure);
+            Assert.True(changed!.IsFailure);
         }
         Assert.Equal(3, (await LockoutStateAsync(accountId, userId)).AccessFailed);
     }
 
-    // Proves IsBindingIntactAsync stops a wrong-password charge when a
-    // concurrent disable commits while PBKDF2 runs outside any DB transaction.
+    // Proves a concurrent disable landing during PBKDF2 leaves lockout
+    // untouched (guarded by both IsBindingIntactAsync and
+    // AccountLockout.RecordFailedAccessAsync).
     [Fact]
     public async Task ConcurrentDisableDuringPbkdf2_StopsWrongPasswordLockoutCharge()
     {
@@ -510,7 +522,206 @@ public sealed class PasswordLockoutConcurrencyTests(PasswordLockoutConcurrencyFa
         Assert.Null(lockoutEnd);
     }
 
-    // #1626 (r2 T2): when login's commit throws without landing,
+    // Proves IsBindingIntactAsync stops a wrong-password charge when a
+    // concurrent CredentialEpoch bump (such as an admin password reset, without
+    // disabling or locking the row) lands between PBKDF2 and UserRowLock.
+    [Fact]
+    public async Task ConcurrentEpochBumpDuringPbkdf2_StopsWrongPasswordLockoutCharge()
+    {
+        var (accountId, userId, email, farmCode) = await SeedUserAsync();
+        factory.BeforeCommand.Arm("FOR NO KEY UPDATE", () =>
+            factory.WithTenantScopeAsync(accountId, db =>
+                db.Users.Where(u => u.Id == userId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.CredentialEpoch, u => u.CredentialEpoch + 1)
+                        .SetProperty(u => u.SecurityStamp, Guid.NewGuid().ToString("N"))
+                        .SetProperty(u => u.ConcurrencyStamp, Guid.NewGuid().ToString()))));
+
+        var response = await factory.CreateClient().PostAsJsonAsync(
+            "/api/v1/auth/login", new { farmCode, email, password = WrongPassword() });
+
+        Assert.True(factory.BeforeCommand.Fired, "concurrent epoch bump never landed before UserRowLock");
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        var (failed, lockoutEnd) = await LockoutStateAsync(accountId, userId);
+        Assert.Equal(0, failed);
+        Assert.Null(lockoutEnd);
+    }
+
+    private async Task<(Guid AccountId, Guid OwnerId, Guid UserId, string OwnerEmail, string OldEmail, string NewEmail, string Token)>
+        SeedEmailChangeTargetAsync()
+    {
+        var ownerEmail = $"owner-{Guid.NewGuid():N}@test.local";
+        var oldEmail = $"old-{Guid.NewGuid():N}@test.local";
+        var newEmail = $"new-{Guid.NewGuid():N}@test.local";
+        var accountId = await factory.SeedAccountWithUserAsync(ownerEmail);
+        await factory.SeedUserAsync(accountId, oldEmail, "Manager");
+        var (ownerId, userId) = await factory.WithTenantScopeAsync(accountId, async db => (
+            await db.Users.Where(u => u.Email == ownerEmail).Select(u => u.Id).SingleAsync(),
+            await db.Users.Where(u => u.Email == oldEmail).Select(u => u.Id).SingleAsync()));
+        var token = await factory.LoginForAccessTokenAsync(oldEmail);
+        return (accountId, ownerId, userId, ownerEmail, oldEmail, newEmail, token);
+    }
+
+    private async Task ChangeEmailAsync(Guid accountId, Guid ownerId, string ownerEmail, Guid userId, string newEmail)
+    {
+        using var scope = factory.Services.CreateScope();
+        scope.ResolveTenantAndActor(accountId, ownerId, ownerEmail);
+        var changed = await scope.ServiceProvider.GetRequiredService<IUserAdministrationService>()
+            .ChangeUserEmailAsync(accountId, userId, newEmail, ownerId);
+        Assert.True(changed.IsSuccess, $"Email change failed: {changed.Error}");
+    }
+
+    // #1626: when OwnerEmailChange commits after step-up's pre-gate binding
+    // read, step-up refuses on the dummy-PBKDF2 path instead of verifying the
+    // post-change row concurrently with a new-email login past threshold.
+    [Fact]
+    public async Task EmailChangedWhileOldKeyQueued_MixedStepUpAndNewEmailLogin_KeepsOneUnlockedVerification()
+    {
+        var (accountId, ownerId, userId, ownerEmail, oldEmail, newEmail, token) = await SeedEmailChangeTargetAsync();
+        await SetFailedCountAsync(accountId, userId, LockoutThreshold - 1);
+        var farmCode = await factory.FarmCodeForAsync(oldEmail);
+
+        Task<HttpResponseMessage>? loginTask = null;
+        factory.BeforeCommand.Arm("a.\"PasswordHash\"", async () =>
+        {
+            await ChangeEmailAsync(accountId, ownerId, ownerEmail, userId, newEmail);
+            factory.Hasher.ArmHoldOnNext(userId);
+            loginTask = factory.CreateClient().PostAsJsonAsync(
+                "/api/v1/auth/login", new { farmCode, email = newEmail, password = WrongPassword() });
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await factory.Hasher.WaitUntilHoldEnteredAsync(timeout.Token);
+        });
+
+        HttpResponseMessage stepUpResponse;
+        HttpResponseMessage loginResponse;
+        try
+        {
+            stepUpResponse = await factory.CreateAuthedClient(token)
+                .PostAsJsonAsync("/api/v1/auth/step-up", new { password = WrongPassword() })
+                .WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            factory.Hasher.ReleaseHold();
+        }
+
+        Assert.NotNull(loginTask);
+        loginResponse = await loginTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(factory.BeforeCommand.Fired);
+        Assert.Equal(HttpStatusCode.BadRequest, stepUpResponse.StatusCode);
+        Assert.Equal("Users.CurrentPasswordIncorrect", (await stepUpResponse.Content.ReadFromJsonAsync<ProblemDetails>())?.Title);
+        Assert.Equal(HttpStatusCode.Unauthorized, loginResponse.StatusCode);
+        Assert.Equal(1, factory.Hasher.MaxConcurrent);
+        Assert.Equal(1, factory.Hasher.UnlockedVerifications);
+        var (_, lockoutEnd) = await LockoutStateAsync(accountId, userId);
+        Assert.NotNull(lockoutEnd);
+    }
+
+    // #1626: a queued correct-password step-up whose pre-gate (NormalizedEmail,
+    // CredentialEpoch) binding is superseded by OwnerEmailChange before gate
+    // entry is refused and issues no step-up grant.
+    [Fact]
+    public async Task EmailChangedBeforeGateEntry_RefusesQueuedCorrectPasswordStepUp()
+    {
+        var (accountId, ownerId, userId, ownerEmail, _, newEmail, token) = await SeedEmailChangeTargetAsync();
+        factory.BeforeCommand.Arm("a.\"PasswordHash\"", () =>
+            ChangeEmailAsync(accountId, ownerId, ownerEmail, userId, newEmail));
+
+        var response = await factory.CreateAuthedClient(token)
+            .PostAsJsonAsync("/api/v1/auth/step-up", new { password = TestHarness.Password });
+
+        Assert.True(factory.BeforeCommand.Fired);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Users.CurrentPasswordIncorrect", (await response.Content.ReadFromJsonAsync<ProblemDetails>())?.Title);
+        Assert.False((await TestHarness.ReadProblemAsync(response)).TryGetProperty("token", out _));
+    }
+
+    // #1626: a queued correct-password change-password whose pre-gate
+    // (NormalizedEmail, CredentialEpoch) binding is superseded by
+    // OwnerEmailChange before gate entry is refused and leaves password intact.
+    [Fact]
+    public async Task EmailChangedBeforeGateEntry_RefusesQueuedCorrectPasswordChangePassword()
+    {
+        var (accountId, ownerId, userId, ownerEmail, _, newEmail, token) = await SeedEmailChangeTargetAsync();
+        var candidateNew = NewPassword();
+        factory.BeforeCommand.Arm("a.\"PasswordHash\"", () =>
+            ChangeEmailAsync(accountId, ownerId, ownerEmail, userId, newEmail));
+
+        var response = await factory.CreateAuthedClient(token)
+            .PostAsJsonAsync("/api/v1/auth/change-password",
+                new { currentPassword = TestHarness.Password, newPassword = candidateNew });
+
+        Assert.True(factory.BeforeCommand.Fired);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Users.CurrentPasswordIncorrect", (await response.Content.ReadFromJsonAsync<ProblemDetails>())?.Title);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.TryLoginAsync(newEmail, candidateNew)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await factory.TryLoginAsync(newEmail, TestHarness.Password)).StatusCode);
+    }
+
+    // #1626: pre-gate re-check compares only (NormalizedEmail, CredentialEpoch),
+    // never SecurityStamp, so an earlier queued request's weak-hash rehash
+    // (which rotates SecurityStamp without bumping CredentialEpoch) does not
+    // refuse a valid queued step-up.
+    [Fact]
+    public async Task SecurityStampRotationWithoutEpochBumpBeforeGateEntry_AllowsQueuedStepUp()
+    {
+        var (accountId, userId, email, _) = await SeedUserAsync();
+        var token = await factory.LoginForAccessTokenAsync(email);
+        factory.BeforeCommand.Arm("a.\"PasswordHash\"", () =>
+            factory.WithTenantScopeAsync(accountId, db =>
+                db.Users.Where(u => u.Id == userId)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(u => u.SecurityStamp, Guid.NewGuid().ToString("N"))
+                        .SetProperty(u => u.ConcurrencyStamp, Guid.NewGuid().ToString()))));
+
+        var response = await factory.CreateAuthedClient(token)
+            .PostAsJsonAsync("/api/v1/auth/step-up", new { password = TestHarness.Password });
+
+        Assert.True(factory.BeforeCommand.Fired);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    // #1626: per-(accountId, discriminator) gate keys prevent cross-farm
+    // coupling: an anonymous missing-email hold in Farm A never blocks a
+    // correct login in Farm B, even for the exact same email address.
+    [Fact]
+    public async Task MissingEmailInFarmA_NeverBlocksCorrectLoginInFarmB_EvenWithIdenticalEmail()
+    {
+        var farmAEmail = $"owner-a-{Guid.NewGuid():N}@test.local";
+        var farmBEmail = $"shared-{Guid.NewGuid():N}@test.local";
+        await factory.SeedAccountWithUserAsync(farmAEmail);
+        await factory.SeedAccountWithUserAsync(farmBEmail);
+        var farmACode = await factory.FarmCodeForAsync(farmAEmail);
+        var farmBCode = await factory.FarmCodeForAsync(farmBEmail);
+
+        // Missing-email dummy PBKDF2 runs against new ApplicationUser() (Id == Guid.Empty).
+        factory.Hasher.ArmHoldOnNext(Guid.Empty);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var farmAMissingLogin = factory.CreateClient().PostAsJsonAsync(
+            "/api/v1/auth/login", new { farmCode = farmACode, email = farmBEmail, password = WrongPassword() });
+        await factory.Hasher.WaitUntilHoldEnteredAsync(timeout.Token);
+
+        HttpResponseMessage farmBLogin;
+        try
+        {
+            var farmBTask = factory.CreateClient().PostAsJsonAsync(
+                "/api/v1/auth/login", new { farmCode = farmBCode, email = farmBEmail, password = TestHarness.Password });
+            var completed = await Task.WhenAny(farmBTask, Task.Delay(TimeSpan.FromSeconds(3)));
+            Assert.Same(farmBTask, completed);
+            farmBLogin = await farmBTask;
+        }
+        finally
+        {
+            factory.Hasher.ReleaseHold();
+        }
+
+        var farmAResponse = await farmAMissingLogin;
+        Assert.Equal(HttpStatusCode.Unauthorized, farmAResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, farmBLogin.StatusCode);
+    }
+
+    // #1626: when login's commit throws without landing,
     // MintedTokenIsDurableAsync returns false and login refuses instead of
     // delivering a session backed by no refresh row.
     [Fact]
@@ -536,7 +747,7 @@ public sealed class PasswordLockoutConcurrencyTests(PasswordLockoutConcurrencyFa
             db => db.RefreshTokens.CountAsync(t => t.UserId == userId)));
     }
 
-    // #1626 (r2 T3, #349): Auth.LoginFailed is emitted BEFORE lockout
+    // #1626, #349: Auth.LoginFailed is emitted BEFORE lockout
     // persistence so a commit fault never drops the wrong-password signal.
     [Fact]
     public async Task AWrongPassword_WhoseChargeCommitFaults_StillLogsLoginFailedOnce()
@@ -553,8 +764,8 @@ public sealed class PasswordLockoutConcurrencyTests(PasswordLockoutConcurrencyFa
         Assert.Equal(1, CountEvents(SecurityEvents.LoginFailed));
     }
 
-    // #1626 (r2 T4): guards the explicit AccountId predicate on
-    // IAccountUserDirectory.FindSnapshotByAccountEmailAsync when two farms
+    // #1626: guards the explicit AccountId predicate on
+    // PasswordVerificationService's email snapshot lookup when two farms
     // share the exact same email address.
     [Fact]
     public async Task OneEmailInTwoFarms_SignsInToTheFarmItsCodeNames()

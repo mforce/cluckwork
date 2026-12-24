@@ -245,7 +245,7 @@ public sealed class RetryBoundaryTests : IClassFixture<RetryBoundaryFactory>, ID
 
     // #1626: AccountLockout.RecordFailedAccessAsync now requires UserRowLock
     // (FOR NO KEY UPDATE) instead of retrying optimistic concurrency conflicts.
-    // Two separate locked scopes serialize cleanly and both increments count.
+    // Two concurrent locked scopes serialize cleanly and both increments count.
     [Fact]
     public async Task TwoLockedFailedAccessWrites_AreBothCounted()
     {
@@ -269,8 +269,7 @@ public sealed class RetryBoundaryTests : IClassFixture<RetryBoundaryFactory>, ID
             });
         }
 
-        await ChargeOnceAsync();
-        await ChargeOnceAsync();
+        await Task.WhenAll(ChargeOnceAsync(), ChargeOnceAsync());
 
         Assert.Equal(2, await FailedAccessCountAsync(accountId, email));
     }

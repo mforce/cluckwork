@@ -1,6 +1,7 @@
 using Cluckwork.Domain.Common;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
@@ -8,15 +9,15 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // login, step-up, and change-password.
 //
 // Serializes per (accountId, normalizedEmail) via PasswordVerificationGate,
-// runs the untracked snapshot read and PBKDF2 (including weak-hash rehash)
-// outside any DB transaction so no pooled connection is held across hashing,
-// and opens a short UserRowLock (FOR NO KEY UPDATE) transaction only for the
-// binding re-check and durable write. Wrong-password charges emit LoginFailed
-// before persistence (#349) and commit with CancellationToken.None so a client
-// disconnect cannot drop a charge.
+// runs the untracked snapshot read and PBKDF2 verification (including any
+// weak-hash upgrade hash) outside any DB transaction so no pooled connection
+// is held across password verification, and opens a short UserRowLock
+// (FOR NO KEY UPDATE) transaction only for the binding re-check and durable
+// write. Wrong-password charges emit LoginFailed before persistence (#349)
+// and commit with CancellationToken.None so a client disconnect cannot drop a
+// charge.
 internal sealed class PasswordVerificationService(
     PasswordVerificationGate gate,
-    IAccountUserDirectory directory,
     ILookupNormalizer normalizer,
     UserManager<ApplicationUser> userManager,
     AppDbContext db,
@@ -25,11 +26,23 @@ internal sealed class PasswordVerificationService(
     internal static readonly Error Incorrect =
         Error.Validation("Users.CurrentPasswordIncorrect", "Current password is incorrect.");
 
+    internal readonly struct LockedVerificationResult<T>
+    {
+        internal LockedVerificationResult(T value, bool commit)
+        {
+            Value = value;
+            Commit = commit;
+        }
+
+        internal T Value { get; }
+        internal bool Commit { get; }
+    }
+
     internal Task<T> VerifyByEmailAsync<T>(
         Guid accountId,
         string email,
         string password,
-        Func<LockedVerificationContext, CancellationToken, Task<T>> onVerified,
+        Func<LockedVerificationContext, CancellationToken, Task<LockedVerificationResult<T>>> onVerified,
         Func<T> onRefused,
         CancellationToken ct)
     {
@@ -37,9 +50,9 @@ internal sealed class PasswordVerificationService(
         return gate.RunForEmailAsync(
             accountId,
             normalizedEmail,
-            token => VerifyInsideStripeAsync(
+            token => VerifyInsideGateAsync(
                 accountId,
-                c => directory.FindSnapshotByAccountEmailAsync(accountId, normalizedEmail, c),
+                c => FindSnapshotByAccountEmailAsync(accountId, normalizedEmail, c),
                 password,
                 joinAmbientTransaction: false,
                 onVerified,
@@ -53,31 +66,44 @@ internal sealed class PasswordVerificationService(
         Guid userId,
         string password,
         bool joinAmbientTransaction,
-        Func<LockedVerificationContext, CancellationToken, Task<T>> onVerified,
+        Func<LockedVerificationContext, CancellationToken, Task<LockedVerificationResult<T>>> onVerified,
         Func<T> onRefused,
         CancellationToken ct)
     {
-        var normalizedEmail = await directory.FindNormalizedEmailByIdAsync(accountId, userId, ct);
-        Task<T> Work(CancellationToken token) => VerifyInsideStripeAsync(
+        var preGate = await FindPreGateBindingAsync(accountId, userId, ct);
+        Task<T> Work(CancellationToken token) => VerifyInsideGateAsync(
             accountId,
-            c => directory.FindSnapshotByIdAsync(accountId, userId, c),
+            async c =>
+            {
+                if (preGate is not { } expected)
+                    return null;
+                var snapshot = await FindSnapshotByIdAsync(accountId, userId, c);
+                // Re-check only (NormalizedEmail, CredentialEpoch), never SecurityStamp:
+                // an earlier queued request's weak-hash rehash rotates SecurityStamp
+                // without bumping CredentialEpoch and must not refuse a queued step-up.
+                if (snapshot is null
+                    || !string.Equals(snapshot.NormalizedEmail, expected.NormalizedEmail, StringComparison.Ordinal)
+                    || snapshot.CredentialEpoch != expected.CredentialEpoch)
+                    return null;
+                return snapshot;
+            },
             password,
             joinAmbientTransaction,
             onVerified,
             onRefused,
             token);
 
-        return normalizedEmail is not null
+        return preGate?.NormalizedEmail is { } normalizedEmail
             ? await gate.RunForEmailAsync(accountId, normalizedEmail, Work, ct)
             : await gate.RunForUserIdAsync(accountId, userId, Work, ct);
     }
 
-    private async Task<T> VerifyInsideStripeAsync<T>(
+    private async Task<T> VerifyInsideGateAsync<T>(
         Guid accountId,
         Func<CancellationToken, Task<ApplicationUser?>> loadSnapshot,
         string password,
         bool joinAmbientTransaction,
-        Func<LockedVerificationContext, CancellationToken, Task<T>> onVerified,
+        Func<LockedVerificationContext, CancellationToken, Task<LockedVerificationResult<T>>> onVerified,
         Func<T> onRefused,
         CancellationToken ct)
     {
@@ -87,9 +113,9 @@ internal sealed class PasswordVerificationService(
             || snapshot.CredentialEpoch < 1
             || await userManager.IsLockedOutAsync(snapshot))
         {
-            // Pay PBKDF2 outside any DB transaction so missing, disabled,
-            // epoch < 1, and already-locked accounts are indistinguishable by
-            // timing without holding a pooled connection.
+            // Pay PBKDF2 outside any DB transaction so missing, superseded,
+            // disabled, epoch < 1, and already-locked accounts equalize timing
+            // without holding a pooled connection.
             userManager.PasswordHasher.VerifyHashedPassword(
                 snapshot ?? new ApplicationUser(),
                 snapshot?.PasswordHash ?? TimingEqualization.DummyHash,
@@ -111,11 +137,8 @@ internal sealed class PasswordVerificationService(
             securityEvents.LoginFailed();
             var justLockedOut = await RunTransactionAsync(joinAmbientTransaction, async (transaction, _) =>
             {
-                var held = await UserRowLock.LoadLockedAsync(db, accountId, snapshot.Id, CancellationToken.None);
+                var held = await LoadBoundLockedUserAsync(accountId, snapshot, CancellationToken.None);
                 if (held is null)
-                    return false;
-                var locked = held.HeldUser(db);
-                if (!await IsBindingIntactAsync(locked, snapshot))
                     return false;
                 var transitioned = await AccountLockout.RecordFailedAccessAsync(userManager, db, held);
                 await transaction.CommitAsync(CancellationToken.None);
@@ -133,19 +156,47 @@ internal sealed class PasswordVerificationService(
 
         return await RunTransactionAsync(joinAmbientTransaction, async (transaction, token) =>
         {
-            var held = await UserRowLock.LoadLockedAsync(db, accountId, snapshot.Id, token);
+            var held = await LoadBoundLockedUserAsync(accountId, snapshot, token);
             if (held is null)
                 return onRefused();
-            var locked = held.HeldUser(db);
-            if (!await IsBindingIntactAsync(locked, snapshot))
-                return onRefused();
 
-            var context = new LockedVerificationContext(locked, upgradedHash, userManager);
-            var result = await onVerified(context, token);
-            if (context.Dirty)
+            var context = new LockedVerificationContext(held.HeldUser(db), upgradedHash, userManager);
+            var outcome = await onVerified(context, token);
+            if (outcome.Commit)
                 await transaction.CommitAsync(token);
-            return result;
+            return outcome.Value;
         }, ct);
+    }
+
+    private async Task<(string? NormalizedEmail, int CredentialEpoch)?> FindPreGateBindingAsync(
+        Guid accountId, Guid userId, CancellationToken ct)
+    {
+        var row = await db.Users.AsNoTracking()
+            .Where(u => u.Id == userId && u.AccountId == accountId)
+            .Select(u => new { u.NormalizedEmail, u.CredentialEpoch })
+            .SingleOrDefaultAsync(ct);
+        return row is null ? null : (row.NormalizedEmail, row.CredentialEpoch);
+    }
+
+    private Task<ApplicationUser?> FindSnapshotByAccountEmailAsync(
+        Guid accountId, string normalizedEmail, CancellationToken ct) =>
+        db.Users.AsNoTracking()
+            .Where(u => u.AccountId == accountId && u.NormalizedEmail == normalizedEmail)
+            .SingleOrDefaultAsync(ct);
+
+    private Task<ApplicationUser?> FindSnapshotByIdAsync(
+        Guid accountId, Guid userId, CancellationToken ct) =>
+        db.Users.AsNoTracking()
+            .Where(u => u.Id == userId && u.AccountId == accountId)
+            .SingleOrDefaultAsync(ct);
+
+    private async Task<UserRowLock?> LoadBoundLockedUserAsync(
+        Guid accountId, ApplicationUser snapshot, CancellationToken ct)
+    {
+        var held = await UserRowLock.LoadLockedAsync(db, accountId, snapshot.Id, ct);
+        if (held is null)
+            return null;
+        return await IsBindingIntactAsync(held.HeldUser(db), snapshot) ? held : null;
     }
 
     private Task<T> RunTransactionAsync<T>(
@@ -158,7 +209,6 @@ internal sealed class PasswordVerificationService(
 
     private async Task<bool> IsBindingIntactAsync(ApplicationUser locked, ApplicationUser snapshot) =>
         locked.DisabledAt is null
-        && locked.CredentialEpoch >= 1
         && locked.CredentialEpoch == snapshot.CredentialEpoch
         && string.Equals(locked.SecurityStamp, snapshot.SecurityStamp, StringComparison.Ordinal)
         && TwoFactorCredentials.SecondFactorsOf(locked).SequenceEqual(TwoFactorCredentials.SecondFactorsOf(snapshot))
@@ -169,10 +219,13 @@ internal sealed class PasswordVerificationService(
         string? upgradedHash,
         UserManager<ApplicationUser> userManager)
     {
-        internal ApplicationUser User { get; } = user;
-        internal bool Dirty { get; private set; }
+        private bool _contextWrote;
 
-        internal void MarkDirty() => Dirty = true;
+        internal ApplicationUser User { get; } = user;
+
+        internal LockedVerificationResult<T> ReadOnly<T>(T value) => new(value, _contextWrote);
+
+        internal LockedVerificationResult<T> Written<T>(T value) => new(value, commit: true);
 
         // Identity's CheckPasswordAsync rotates SecurityStamp on SuccessRehashNeeded
         // (UpdatePasswordHash -> UpdateSecurityStampInternal); UpdateSecurityStampAsync
@@ -187,7 +240,7 @@ internal sealed class PasswordVerificationService(
             var updated = await userManager.UpdateSecurityStampAsync(User);
             if (!updated.Succeeded)
                 throw new InvalidOperationException(IdentityErrors.Describe(updated));
-            Dirty = true;
+            _contextWrote = true;
         }
 
         internal async Task PersistRehashOrResetFailedCountAsync()
@@ -204,7 +257,7 @@ internal sealed class PasswordVerificationService(
                 var reset = await userManager.ResetAccessFailedCountAsync(User);
                 if (!reset.Succeeded)
                     throw new InvalidOperationException(IdentityErrors.Describe(reset));
-                Dirty = true;
+                _contextWrote = true;
             }
         }
     }

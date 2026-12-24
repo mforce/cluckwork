@@ -4,12 +4,13 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Infrastructure.Modules.Access.Identity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 
 namespace Cluckwork.Api.IntegrationTests;
 
-public sealed class SmallPoolLoginFactory : CluckworkWebApplicationFactory
+public class SmallPoolLoginFactory : CluckworkWebApplicationFactory
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -18,12 +19,72 @@ public sealed class SmallPoolLoginFactory : CluckworkWebApplicationFactory
     }
 }
 
-// #1626 (Option 1A): real PasswordHasher, no test hooks.
-// Proves both regressions surfaced during v1 review remain closed:
-//   - F1: existing-email and missing-email parallel bursts serialize
-//     identically behind PasswordVerificationGate (no timing oracle).
-//   - F2: an 80-request wrong-password burst against one account holds zero
-//     pooled connections across PBKDF2 and never starves another farm's login.
+public sealed class SmallPoolBarrierLoginFactory : SmallPoolLoginFactory
+{
+    public MultiAccountBarrierHasher Hasher { get; } = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(services =>
+            services.AddSingleton<IPasswordHasher<ApplicationUser>>(Hasher));
+    }
+}
+
+public sealed class MultiAccountBarrierHasher : IPasswordHasher<ApplicationUser>
+{
+    private readonly PasswordHasher<ApplicationUser> _inner = new();
+    private HashSet<string> _heldEmails = [];
+    private int _targetCount;
+    private int _entered;
+    private TaskCompletionSource _reached = NewSignal();
+    private ManualResetEventSlim _release = new(initialState: true);
+
+    public void ArmHold(IEnumerable<string> emails, int waitForCount)
+    {
+        _heldEmails = new HashSet<string>(emails, StringComparer.OrdinalIgnoreCase);
+        _targetCount = waitForCount;
+        Interlocked.Exchange(ref _entered, 0);
+        _reached = NewSignal();
+        _release = new ManualResetEventSlim(initialState: false);
+    }
+
+    public Task WaitUntilReachedAsync(CancellationToken ct) => _reached.Task.WaitAsync(ct);
+
+    public void Release() => _release.Set();
+
+    public void Reset()
+    {
+        _heldEmails = [];
+        _targetCount = 0;
+        _release.Set();
+    }
+
+    public string HashPassword(ApplicationUser user, string password) =>
+        _inner.HashPassword(user, password);
+
+    public PasswordVerificationResult VerifyHashedPassword(
+        ApplicationUser user, string hashedPassword, string providedPassword)
+    {
+        if (user.Email is not null && _heldEmails.Contains(user.Email))
+        {
+            if (Interlocked.Increment(ref _entered) >= _targetCount)
+                _reached.TrySetResult();
+            _release.Wait(TimeSpan.FromSeconds(15));
+        }
+
+        return _inner.VerifyHashedPassword(user, hashedPassword, providedPassword);
+    }
+
+    private static TaskCompletionSource NewSignal() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+}
+
+// #1626: real PasswordHasher, no test hooks.
+// Proves the parallel serialization-staircase enumeration oracle stays closed:
+// existing-email and missing-email parallel bursts serialize identically behind
+// PasswordVerificationGate (a ~4 ms single-request write-path gap from the
+// existing-user lockout-charge transaction remains a known limit).
 public sealed class PasswordVerificationTimingTests(CluckworkWebApplicationFactory factory, ITestOutputHelper output)
     : IClassFixture<CluckworkWebApplicationFactory>
 {
@@ -41,7 +102,7 @@ public sealed class PasswordVerificationTimingTests(CluckworkWebApplicationFacto
     }
 
     [Fact]
-    public async Task ExistingEmailBurst_IsNotDistinguishableFromMissingEmailBurst()
+    public async Task ExistingAndMissingEmailBursts_SerializeIdentically()
     {
         var warm = $"warm-{Guid.NewGuid():N}@test.local";
         await factory.SeedAccountWithUserAsync(warm);
@@ -89,24 +150,11 @@ public sealed class PasswordVerificationPoolResilienceTests(SmallPoolLoginFactor
     public async Task BurstAtOneAccount_DoesNotStarveAnotherFarmsLogin()
     {
         var victim = $"victim-{Guid.NewGuid():N}@test.local";
-        var victimAccount = await factory.SeedAccountWithUserAsync(victim);
+        await factory.SeedAccountWithUserAsync(victim);
         var victimFarm = await factory.FarmCodeForAsync(victim);
-        var normalizer = factory.Services.GetRequiredService<ILookupNormalizer>();
-        var victimStripe = PasswordVerificationGate.StripeIndexForEmail(
-            victimAccount, normalizer.NormalizeEmail(victim)!);
 
-        // Pick a bystander whose stripe is distinct from the victim's so a 1/512
-        // hash collision cannot make the test wait on the victim's own stripe.
-        string bystander;
-        Guid bystanderAccount;
-        do
-        {
-            bystander = $"bystander-{Guid.NewGuid():N}@test.local";
-            bystanderAccount = await factory.SeedAccountWithUserAsync(bystander);
-        }
-        while (PasswordVerificationGate.StripeIndexForEmail(
-            bystanderAccount, normalizer.NormalizeEmail(bystander)!) == victimStripe);
-
+        var bystander = $"bystander-{Guid.NewGuid():N}@test.local";
+        await factory.SeedAccountWithUserAsync(bystander);
         var bystanderFarm = await factory.FarmCodeForAsync(bystander);
         Assert.Equal(HttpStatusCode.OK, (await factory.TryLoginAsync(bystander, TestHarness.Password)).StatusCode);
 
@@ -128,5 +176,63 @@ public sealed class PasswordVerificationPoolResilienceTests(SmallPoolLoginFactor
         Assert.True(sw.ElapsedMilliseconds < 2_000,
             $"bystander login took {sw.ElapsedMilliseconds} ms (expected < 2000 ms without pool exhaustion)");
         Assert.All(burstResponses, r => Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode));
+    }
+}
+
+// #1626: holds more distinct accounts inside PBKDF2 simultaneously than the
+// 10-connection pool holds. Opening and holding a pooled DB connection inside
+// the gate across PBKDF2 exhausts the pool and causes the bystander login to
+// fail instead of succeeding immediately.
+public sealed class PasswordVerificationMultiAccountPoolTests(SmallPoolBarrierLoginFactory factory, ITestOutputHelper output)
+    : IClassFixture<SmallPoolBarrierLoginFactory>, IDisposable
+{
+    public void Dispose() => factory.Hasher.Reset();
+
+    [Fact]
+    public async Task ConcurrentVerificationsAcrossMoreAccountsThanPoolSize_DoNotExhaustPool()
+    {
+        const int accountCount = 12;
+        const int poolSize = 10;
+
+        var victims = new List<(string Email, string FarmCode)>(accountCount);
+        for (var i = 0; i < accountCount; i++)
+        {
+            var email = $"pool-victim-{i}-{Guid.NewGuid():N}@test.local";
+            await factory.SeedAccountWithUserAsync(email);
+            victims.Add((email, await factory.FarmCodeForAsync(email)));
+        }
+
+        var bystander = $"pool-bystander-{Guid.NewGuid():N}@test.local";
+        await factory.SeedAccountWithUserAsync(bystander);
+        var bystanderFarm = await factory.FarmCodeForAsync(bystander);
+        Assert.Equal(HttpStatusCode.OK, (await factory.TryLoginAsync(bystander, TestHarness.Password)).StatusCode);
+
+        factory.Hasher.ArmHold(victims.Select(v => v.Email), waitForCount: poolSize);
+        var victimTasks = victims.Select(v => factory.CreateClient().PostAsJsonAsync(
+            "/api/v1/auth/login", new { farmCode = v.FarmCode, email = v.Email, password = $"Wrong!{Guid.NewGuid():N}" })).ToArray();
+
+        HttpResponseMessage bystanderLogin;
+        Stopwatch sw;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await factory.Hasher.WaitUntilReachedAsync(timeout.Token);
+
+            sw = Stopwatch.StartNew();
+            bystanderLogin = await factory.CreateClient().PostAsJsonAsync("/api/v1/auth/login",
+                new { farmCode = bystanderFarm, email = bystander, password = TestHarness.Password });
+            sw.Stop();
+        }
+        finally
+        {
+            factory.Hasher.Release();
+        }
+
+        var victimResponses = await Task.WhenAll(victimTasks);
+        output.WriteLine($"bystander login while {poolSize}+ accounts held in PBKDF2: {(int)bystanderLogin.StatusCode} in {sw.ElapsedMilliseconds} ms");
+        Assert.Equal(HttpStatusCode.OK, bystanderLogin.StatusCode);
+        Assert.True(sw.ElapsedMilliseconds < 2_000,
+            $"bystander login took {sw.ElapsedMilliseconds} ms (expected < 2000 ms without pool exhaustion)");
+        Assert.All(victimResponses, r => Assert.Equal(HttpStatusCode.Unauthorized, r.StatusCode));
     }
 }

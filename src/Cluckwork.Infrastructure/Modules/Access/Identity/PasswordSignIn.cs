@@ -40,8 +40,8 @@ internal sealed class PasswordSignIn(
                     if (secondFactors.Count > 0)
                     {
                         await context.PersistRehashIfNeededAsync();
-                        return Result.Success<LoginStep>(
-                            SecondFactorChallenge.Issue(user, secondFactors, jwtOptions.Value, timeProvider.GetUtcNow()));
+                        return context.ReadOnly(Result.Success<LoginStep>(
+                            SecondFactorChallenge.Issue(user, secondFactors, jwtOptions.Value, timeProvider.GetUtcNow())));
                     }
 
                     // Under UserRowLock, clearing accumulated failures (and any
@@ -51,8 +51,7 @@ internal sealed class PasswordSignIn(
                     await db.SaveChangesAsync(token);
                     var roles = await userManager.GetRolesAsync(user);
                     delivered = new LoginStep.SignedIn(sessions.CreateTokenPair(user, [.. roles], rawToken));
-                    context.MarkDirty();
-                    return Result.Success<LoginStep>(delivered);
+                    return context.Written(Result.Success<LoginStep>(delivered));
                 },
                 () => Result.Failure<LoginStep>(InvalidCredentials),
                 ct);

@@ -135,18 +135,6 @@ public sealed class ProvisioningPortTests(ProvisioningPortFactory factory) : ICl
             Guid accountId, string email, CancellationToken ct = default) =>
             throw new UnreachableException();
 
-        public Task<string?> FindNormalizedEmailByIdAsync(
-            Guid accountId, Guid userId, CancellationToken ct = default) =>
-            throw new UnreachableException();
-
-        public Task<ApplicationUser?> FindSnapshotByAccountEmailAsync(
-            Guid accountId, string normalizedEmail, CancellationToken ct = default) =>
-            throw new UnreachableException();
-
-        public Task<ApplicationUser?> FindSnapshotByIdAsync(
-            Guid accountId, Guid userId, CancellationToken ct = default) =>
-            throw new UnreachableException();
-
         public Task<IReadOnlyList<ApplicationUser>> FindByAccountRoleAsync(
             Guid accountId, string roleName, CancellationToken ct = default) =>
             throw new UnreachableException();

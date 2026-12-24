@@ -38,7 +38,7 @@ public sealed class SecondFactorPasswordLoginTests(SecondFactorFactory factory) 
         Assert.Equal(1, (await CountersAsync(factor)).SignIns);
     }
 
-    // #1626 (r1 F1): an enrolled password step commits a weak-hash upgrade
+    // #1626: an enrolled password step commits a weak-hash upgrade
     // before issuing the challenge so the rotated security stamp persists for
     // step 2.
     [Fact]

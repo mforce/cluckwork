@@ -80,10 +80,9 @@ public sealed class AccountLockoutTests(CluckworkWebApplicationFactory factory)
         var email = await SeedUserAsync();
 
         // Fire the threshold's worth of wrong-password logins concurrently. Each
-        // uses its own client (own request scope + DbContext). AccessFailedAsync
-        // persists under an optimistic-concurrency stamp, so without the retry the
-        // racing increments would be dropped and the account would NOT lock; the
-        // retry makes every failure count.
+        // uses its own client (own request scope + DbContext). PasswordVerificationGate
+        // and UserRowLock serialize the updates so every failure is counted and the
+        // account locks cleanly.
         await Task.WhenAll(Enumerable.Range(0, MaxAttempts).Select(_ =>
             PostLoginAsync(factory.CreateClient(), email, WrongPassword)));
 
