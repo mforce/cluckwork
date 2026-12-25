@@ -85,14 +85,14 @@ internal static class BypassAllowList
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.UserRowLock.TakeAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/UserRowLock.cs",
             Hash = "812436b1",
-            Justification = "Raw-SQL user-row lock (SELECT 1 ... FOR NO KEY UPDATE) that every two-factor write takes first (#1274 \"Locks\"); filtered by Id AND AccountId, so it can lock only that farm's row, and it loads no entity.",
+            Justification = "Raw-SQL user-row lock (SELECT 1 ... FOR NO KEY UPDATE) that every password-verification write, two-factor write, and passkey write takes first (#1274 \"Locks\", #1626); filtered by Id AND AccountId, so it can lock only that farm's row, and it loads no entity.",
         },
         new()
         {
             Symbol = "Cluckwork.Infrastructure.Modules.Access.Identity.UserRowLock.LoadLockedAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct, int? expectedEpoch)",
             File = "src/Cluckwork.Infrastructure/Modules/Access/Identity/UserRowLock.cs",
             Hash = "5b76d8a1",
-            Justification = "Takes TakeAsync's user-row lock, then loads that user by Id AND AccountId and refreshes pretracked state under that lock, for the two-factor and passkey owners (#1274 \"Locks\", #1284).",
+            Justification = "Takes TakeAsync's user-row lock, then loads that user by Id AND AccountId and refreshes pretracked state under that lock, for password-verification, two-factor, and passkey owners (#1274 \"Locks\", #1284, #1626).",
         },
         new()
         {

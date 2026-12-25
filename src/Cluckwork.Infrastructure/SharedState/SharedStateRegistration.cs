@@ -4,14 +4,18 @@ using StackExchange.Redis;
 
 namespace Cluckwork.Infrastructure.SharedState;
 
-// #543 — registers the three shared-state ports. Blank connection string =>
-// in-process implementations (Option B). A configured connection string =>
-// Redis primary wrapped in the resilient decorators (in-process fallback),
-// with AbortOnConnectFail=false so an UNREACHABLE Redis degrades at runtime
-// via the decorators rather than failing the boot. A MALFORMED connection
-// string throws only when failOnMalformed is true (the serving process); a
-// one-shot verb passes false and degrades to in-process with a stderr warning
-// (same shape as AddCluckworkRateLimiting).
+// #543, #1626 — registers the shared-state ports (IClaimOnceStore,
+// IFixedWindowCounter, and on the Redis branch only, undecorated
+// IAsyncLease). Blank connection string => in-process implementations for
+// IClaimOnceStore and IFixedWindowCounter (Option B; IAsyncLease stays
+// unregistered). A configured connection string => Redis primary wrapped in
+// the resilient decorators (in-process fallback for the counter; fail-closed
+// for claim-once) plus undecorated IAsyncLease, with
+// AbortOnConnectFail=false so an UNREACHABLE Redis degrades at runtime rather
+// than failing the boot. A MALFORMED connection string throws only when
+// failOnMalformed is true (the serving process); a one-shot verb passes false
+// and degrades to in-process with a stderr warning (same shape as
+// AddCluckworkRateLimiting).
 public static class SharedStateRegistration
 {
     // #543 — the single source of the "malformed connection string" message
@@ -55,13 +59,18 @@ public static class SharedStateRegistration
                 new RedisClaimOnceStore(sp.GetRequiredService<IConnectionMultiplexer>(), keyNamespace),
                 sp.GetRequiredService<ILogger<ResilientClaimOnceStore>>()));
 
-        // Auth limiter + report lease: fall-back decorators over an in-process fallback.
+        // Auth limiter: fall-back decorator over an in-process fallback.
         services.AddSingleton<IFixedWindowCounter>(sp =>
             new ResilientFixedWindowCounter(
                 new RedisFixedWindowCounter(sp.GetRequiredService<IConnectionMultiplexer>(), keyNamespace),
                 new InProcessFixedWindowCounter(sp.GetRequiredService<TimeProvider>()),
                 sp.GetRequiredService<ILogger<ResilientFixedWindowCounter>>()));
 
+        // Password-verification gate (#1626): async Redis lease on the Redis
+        // branch only; blank/malformed config leaves IAsyncLease unregistered
+        // so the gate stays on its local Tier-1 semaphore.
+        services.AddSingleton<IAsyncLease>(sp =>
+            new RedisLease(sp.GetRequiredService<IConnectionMultiplexer>(), keyNamespace));
     }
 
     // #543 — the single definition of "well formed": parses, and names at least

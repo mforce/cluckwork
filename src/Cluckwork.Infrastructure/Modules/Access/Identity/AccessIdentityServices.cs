@@ -7,6 +7,8 @@ public static class AccessIdentityServices
 {
     public static void AddAccessIdentityServices(this IServiceCollection services)
     {
+        services.AddSingleton<PasswordVerificationGate>();
+        services.AddScoped<PasswordVerificationService>();
         services.AddScoped<FarmSignInLookup>();
         services.AddScoped<PasswordSignIn>();
         services.AddScoped<FactorSignIn>();

@@ -46,7 +46,7 @@ internal static class SecondFactorErrors
     // never 401, and a superseded proof reads as a wrong current password.
     internal static Error ForPrivilegedAction(FactorOutcome refused) => refused switch
     {
-        FactorOutcome.Superseded => CurrentPasswordCheck.Incorrect,
+        FactorOutcome.Superseded => PasswordVerificationService.Incorrect,
         FactorOutcome.Rejected => Incorrect,
         FactorOutcome.Unavailable => KeyUnavailable,
         FactorOutcome.Throttled throttled => new RetryLaterError(throttled.RetryAfter),

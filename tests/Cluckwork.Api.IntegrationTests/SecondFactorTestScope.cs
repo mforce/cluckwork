@@ -586,26 +586,27 @@ public abstract class SecondFactorTestScope(SecondFactorFactory factory) : IDisp
         return hash;
     }
 
-    // A weaker stored hash makes the next password check rehash and save; a
-    // concurrent writer lands just before that save, so it loses.
-    private protected Task ArmALostRehashSaveAsync(EnrolledFactor factor, bool rotateSecurityStamp) =>
-        ArmALostRehashSaveAsync(factor.UserId, rotateSecurityStamp);
-
-    private protected async Task ArmALostRehashSaveAsync(Guid userId, bool rotateSecurityStamp)
+    // A weaker stored hash makes the next password check rehash and save under
+    // UserRowLock (Lock #1); a concurrent writer lands between Lock #1 and
+    // Lock #2 (second-factor verification).
+    private protected async Task ArmConcurrentWriteBeforeSecondLockAsync(EnrolledFactor factor, bool rotateSecurityStamp)
     {
-        await SeedWeakHashAsync(userId);
-        Factory.BeforeCommand.Arm("UPDATE \"AspNetUsers\"", async () =>
+        await SeedWeakHashAsync(factor.UserId);
+        var locks = 0;
+        Factory.BeforeCommand.Arm("FOR NO KEY UPDATE", async () =>
         {
+            if (Interlocked.Increment(ref locks) != 2)
+                return;
             using var scope = Factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
             var concurrencyStamp = Guid.NewGuid().ToString();
             if (rotateSecurityStamp)
                 await db.ExecuteSqlInterpolatedAsync(
-                    $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp}, "SecurityStamp" = {Guid.NewGuid().ToString("N")} WHERE "Id" = {userId}""");
+                    $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp}, "SecurityStamp" = {Guid.NewGuid().ToString("N")} WHERE "Id" = {factor.UserId}""");
             else
                 await db.ExecuteSqlInterpolatedAsync(
-                    $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp} WHERE "Id" = {userId}""");
-        });
+                    $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp} WHERE "Id" = {factor.UserId}""");
+        }, times: 2);
     }
 
     // Seeded directly: twenty wrong codes over HTTP would lock the account at the fifth.
