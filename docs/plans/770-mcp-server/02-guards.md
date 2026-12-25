@@ -167,7 +167,17 @@ of the residue, which is why slice 6 is blocked on it — but a secondary-scope 
   is as invisible to the walk as direct `RequestServices` access.
 - Keyed services are not modelled. The walk reduces a parameter to its type and skips keyed
   descriptors, so a `[FromKeyedServices]` dependency is checked against the unkeyed registration.
-  None exist in `src/` today.
+  Optional `[FromKeyedServices]` parameters are not skipped and fail closed as unregistered when
+  no unkeyed registration exists. None exist in `src/` today.
+- An unregistered optional non-keyed constructor parameter (`HasDefaultValue` without
+  `[FromKeyedServices]`) is skipped without marking its type visited, so a separate required edge
+  to the same type still fails and any registered optional edge is still walked. Because
+  configuration can register an optional dependency only in some host shapes,
+  `RealHost_NoToolOrContractReachesASecondaryScope` walks both the blank-Redis and
+  Redis-configured (`SharedState:Redis:ConnectionString` set) host shapes, fails on any finding
+  from either shape, and judges stale `ReviewedFactory` / `ReviewedRequestReader` rows against
+  the union reached across both shapes. Another configuration toggle that registers an optional
+  dependency outside those two shapes is not walked unless added to the host matrix.
 - When an exact and an open-generic registration for one service coexist, the walk takes the last
   descriptor, while the container prefers the exact closed one.
 

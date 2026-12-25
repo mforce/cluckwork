@@ -70,9 +70,11 @@ public static class SecurityEvents
 
     // Fires when a shared-state (Redis) operation throws and the caller
     // degrades: grant-replay fails closed (denies), the auth limiter and the
-    // report-concurrency lease fall back to their in-process implementations.
-    // A deployment backend should alert on this — a limiter silently stuck in
-    // fallback is the failure this event exists to make visible (#543).
+    // report-concurrency lease fall back to their in-process implementations,
+    // and password-step serialization (capability=password-verification, #1626)
+    // degrades to per-replica local locking. A deployment backend should alert
+    // on this — a limiter or password gate silently stuck in fallback is the
+    // failure this event exists to make visible (#543).
     public const string SharedStateRedisUnavailable = "SharedState.RedisUnavailable";
 
     // Fires when a running report's lease lapsed (a reachable backend rejected the
