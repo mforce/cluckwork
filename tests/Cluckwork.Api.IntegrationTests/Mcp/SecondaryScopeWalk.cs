@@ -58,13 +58,13 @@ internal static class SecondaryScopeWalk
         var factoriesReached = new HashSet<ReviewedFactory>();
         var readersReached = new HashSet<ReviewedRequestReader>();
         var visited = new HashSet<Type>();
-        var pending = new Queue<(Type Type, Type? Consumer, string Path)>(
-            roots.Select(r => (r.Dependency, (Type?)null, $"{r.Root} -> {Name(r.Dependency)}")));
+        var pending = new Queue<(Type Type, Type? Consumer, string Path, bool Optional)>(
+            roots.Select(r => (r.Dependency, (Type?)null, $"{r.Root} -> {Name(r.Dependency)}", false)));
 
         // Edges are judged before the visited check, so every consumer of an opener is reported.
         while (pending.TryDequeue(out var item))
         {
-            var (type, consumer, path) = item;
+            var (type, consumer, path, optional) = item;
             if (OpensAScope(type))
             {
                 findings.Add($"{path}: opens a scope");
@@ -86,15 +86,21 @@ internal static class SecondaryScopeWalk
                 readersReached.Add(reader);
             }
 
-            if (!visited.Add(type))
-                continue;
-
             var element = type.IsConstructedGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>)
                 ? type.GetGenericArguments()[0]
                 : null;
             var registrations = Registrations(services, element ?? type);
             if (element is null && registrations.Count > 1)
                 registrations = [registrations[^1]];
+
+            // An optional non-keyed parameter with a default value and no registration
+            // resolves to its default rather than an unseen service. Leave it unvisited
+            // so a separate required edge to the same unregistered type is still flagged.
+            if (registrations.Count == 0 && optional)
+                continue;
+
+            if (!visited.Add(type))
+                continue;
 
             if (registrations.Count == 0 && IsCluckwork(type))
                 findings.Add($"{path}: no registration, so the walk cannot see what it resolves to");
@@ -120,7 +126,11 @@ internal static class SecondaryScopeWalk
                     implementation = implementation.MakeGenericType((element ?? type).GetGenericArguments());
 
                 foreach (var parameter in implementation.GetConstructors().SelectMany(c => c.GetParameters()))
-                    pending.Enqueue((parameter.ParameterType, implementation, $"{path} -> {Name(parameter.ParameterType)}"));
+                    pending.Enqueue((
+                        parameter.ParameterType,
+                        implementation,
+                        $"{path} -> {Name(parameter.ParameterType)}",
+                        parameter.HasDefaultValue && !parameter.IsDefined(typeof(FromKeyedServicesAttribute), inherit: true)));
             }
         }
 

@@ -342,9 +342,7 @@ public sealed class ChangeUserRoleRaceTests(CluckworkWebApplicationFactory facto
     // ---------- IdentityResult-level concurrency conflict (#355 round-2/3 finding) ----------
 
     // Identity's UserStore.UpdateAsync swallows a concurrency loss into a
-    // FAILED IdentityResult rather than throwing (this exact codebase's own
-    // documented prior incident — AccountLockout.cs's comment on
-    // RecordFailedAccessAsync/ResetFailedAccessCountAsync). So a race landing
+    // FAILED IdentityResult rather than throwing. So a race landing
     // inside RemoveFromRolesAsync/AddToRoleAsync must be inspected for a
     // ConcurrencyFailure-coded IdentityResult and mapped to 409, separately
     // from whatever the outer SaveChangesAsync catch handles. Constructed

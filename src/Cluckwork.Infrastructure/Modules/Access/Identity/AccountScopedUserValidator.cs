@@ -30,10 +30,9 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // The self-exclusion is the one to be careful with. This validator also runs on
 // the UPDATE pipeline (AccessFailedAsync, ResetPasswordAsync, ChangePasswordAsync,
 // AddToRoleAsync, security-stamp rotation), and AccountLockout.RecordFailedAccessAsync
-// reads a failed IdentityResult as a lost concurrency race: it reloads and retries
-// ten times, then returns false. So a validator that rejects an ordinary persisted
-// user makes AccessFailedCount never increment — the #128 account lockout goes
-// silently inert while login still returns 200.
+// throws on a failed IdentityResult under UserRowLock (#1626). So a validator
+// that rejects an ordinary persisted user breaks failed-access recording — the
+// #128 account lockout stops incrementing instead of locking out.
 //
 // The DATABASE indexes remain the authoritative concurrency guard. This type only
 // turns a would-be raw DbUpdateException into a clean IdentityResult.
@@ -94,11 +93,10 @@ internal sealed class AccountScopedUserValidator(
         // #532 review — UNCHANGED VALUES ARE NOT RE-LITIGATED. This validator
         // runs on Identity's UPDATE pipeline too (AccessFailedAsync,
         // ResetPasswordAsync, ChangePasswordAsync, AddToRoleAsync, stamp
-        // rotation), and AccountLockout.RecordFailedAccessAsync reads a failed
-        // IdentityResult as a lost concurrency race: it reloads and retries ten
-        // times, then returns false. So ANY persisted row this validator
-        // dislikes makes AccessFailedCount stop incrementing — the #128 account
-        // lockout goes silently inert while login keeps answering normally.
+        // rotation), and AccountLockout.RecordFailedAccessAsync throws on a
+        // failed IdentityResult under UserRowLock (#1626). So ANY persisted
+        // row this validator dislikes breaks AccessFailedCount recording and
+        // every Identity update on that user.
         //
         // A row whose normalized value already equals what is stored is, by
         // definition, on disk under whatever rules applied when it was written.
