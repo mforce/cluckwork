@@ -31,79 +31,68 @@ internal sealed class RedisLease(IConnectionMultiplexer redis, string keyNamespa
 
     public bool TryAcquire(string key, string owner, TimeSpan ttl)
     {
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(owner);
-        if (ttl <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(ttl));
-
-        var db = redis.GetDatabase();
-        return db.StringSet($"{keyNamespace}:lease:{key}", owner, ttl, when: When.NotExists);
+        var leaseKey = LeaseKey(key, owner, ttl);
+        return redis.GetDatabase().StringSet(leaseKey, owner, ttl, when: When.NotExists);
     }
 
     public bool Renew(string key, string owner, TimeSpan ttl)
     {
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(owner);
-        if (ttl <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(ttl));
-
-        var db = redis.GetDatabase();
-        var result = db.ScriptEvaluate(
+        var leaseKey = LeaseKey(key, owner, ttl);
+        var result = redis.GetDatabase().ScriptEvaluate(
             RenewScript,
-            new RedisKey[] { $"{keyNamespace}:lease:{key}" },
+            new RedisKey[] { leaseKey },
             new RedisValue[] { owner, (long)ttl.TotalMilliseconds });
         return (long)result == 1;
     }
 
     public bool Release(string key, string owner)
     {
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(owner);
-
-        var db = redis.GetDatabase();
-        var result = db.ScriptEvaluate(
+        var leaseKey = LeaseKey(key, owner);
+        var result = redis.GetDatabase().ScriptEvaluate(
             ReleaseScript,
-            new RedisKey[] { $"{keyNamespace}:lease:{key}" },
+            new RedisKey[] { leaseKey },
             new RedisValue[] { owner });
         return (long)result == 1;
     }
 
     public Task<bool> TryAcquireAsync(string key, string owner, TimeSpan ttl)
     {
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(owner);
-        if (ttl <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(ttl));
-
-        var db = redis.GetDatabase();
-        return db.StringSetAsync($"{keyNamespace}:lease:{key}", owner, ttl, when: When.NotExists);
+        var leaseKey = LeaseKey(key, owner, ttl);
+        return redis.GetDatabase().StringSetAsync(leaseKey, owner, ttl, when: When.NotExists);
     }
 
     public async Task<bool> RenewAsync(string key, string owner, TimeSpan ttl)
     {
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(owner);
-        if (ttl <= TimeSpan.Zero)
-            throw new ArgumentOutOfRangeException(nameof(ttl));
-
-        var db = redis.GetDatabase();
-        var result = await db.ScriptEvaluateAsync(
+        var leaseKey = LeaseKey(key, owner, ttl);
+        var result = await redis.GetDatabase().ScriptEvaluateAsync(
             RenewScript,
-            new RedisKey[] { $"{keyNamespace}:lease:{key}" },
+            new RedisKey[] { leaseKey },
             new RedisValue[] { owner, (long)ttl.TotalMilliseconds }).ConfigureAwait(false);
         return (long)result == 1;
     }
 
     public async Task<bool> ReleaseAsync(string key, string owner)
     {
-        ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(owner);
-
-        var db = redis.GetDatabase();
-        var result = await db.ScriptEvaluateAsync(
+        var leaseKey = LeaseKey(key, owner);
+        var result = await redis.GetDatabase().ScriptEvaluateAsync(
             ReleaseScript,
-            new RedisKey[] { $"{keyNamespace}:lease:{key}" },
+            new RedisKey[] { leaseKey },
             new RedisValue[] { owner }).ConfigureAwait(false);
         return (long)result == 1;
+    }
+
+    private string LeaseKey(string key, string owner)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(owner);
+        return $"{keyNamespace}:lease:{key}";
+    }
+
+    private string LeaseKey(string key, string owner, TimeSpan ttl)
+    {
+        var leaseKey = LeaseKey(key, owner);
+        if (ttl <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(ttl));
+        return leaseKey;
     }
 }

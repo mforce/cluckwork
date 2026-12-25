@@ -227,6 +227,37 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
         Assert.Single(WalkTool<DelegateHelperTool>(services, [elsewhere]).Findings);
     }
 
+    [Fact]
+    public void OptionalDependency_SkipsUnregisteredNullDefault_ButStillWalksRegisteredOrRequiredEdges()
+    {
+        var unregistered = BridgeServices();
+        unregistered.AddScoped<OptionalConsumer>();
+        Assert.Empty(WalkTool<OptionalConsumerTool>(unregistered, []).Findings);
+
+        var registeredOpener = BridgeServices();
+        registeredOpener.AddScoped<OptionalConsumer>();
+        registeredOpener.AddSingleton<IOptionalDependency, ScopeOpeningOptionalDependency>();
+        var openerFinding = Assert.Single(WalkTool<OptionalConsumerTool>(registeredOpener, []).Findings);
+        Assert.EndsWith("OptionalConsumer -> IOptionalDependency -> IServiceScopeFactory: opens a scope", openerFinding);
+
+        var registeredFactory = BridgeServices();
+        registeredFactory.AddScoped<OptionalConsumer>();
+        registeredFactory.AddSingleton<IOptionalDependency>(_ => new NoOpOptionalDependency());
+        var factoryFinding = Assert.Single(WalkTool<OptionalConsumerTool>(registeredFactory, []).Findings);
+        Assert.Contains("OptionalConsumer -> IOptionalDependency: registered through a factory delegate", factoryFinding);
+
+        var optionalThenRequired = BridgeServices();
+        optionalThenRequired.AddScoped<OptionalConsumer>();
+        optionalThenRequired.AddScoped<RequiredConsumer>();
+        var requiredFinding = Assert.Single(WalkTool<OptionalAndRequiredTool>(optionalThenRequired, []).Findings);
+        Assert.EndsWith("RequiredConsumer -> IOptionalDependency: no registration, so the walk cannot see what it resolves to", requiredFinding);
+
+        var optionalOpener = BridgeServices();
+        optionalOpener.AddScoped<OptionalScopeFactoryConsumer>();
+        var scopeFinding = Assert.Single(WalkTool<OptionalScopeFactoryTool>(optionalOpener, []).Findings);
+        Assert.EndsWith("OptionalScopeFactoryConsumer -> IServiceScopeFactory: opens a scope", scopeFinding);
+    }
+
     private static SecondaryScopeReport WalkTool<TTool>(
         IServiceCollection services, ReviewedFactory[] reviewed, ReviewedRequestReader[]? readers = null) =>
         SecondaryScopeWalk.Walk(services.ToArray(), McpToolSurface.Injections(typeof(TTool)), reviewed, readers ?? [Bridge]);
@@ -319,5 +350,50 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
     {
         [McpServerTool]
         public string Read() => $"{call.UserId} {helper.Unrestricted()}";
+    }
+
+    private interface IOptionalDependency;
+
+    private sealed class NoOpOptionalDependency : IOptionalDependency;
+
+    private sealed class ScopeOpeningOptionalDependency(IServiceScopeFactory scopes) : IOptionalDependency
+    {
+        public IServiceScope Open() => scopes.CreateScope();
+    }
+
+    private sealed class OptionalConsumer(IOptionalDependency? dependency = null)
+    {
+        public bool HasDependency => dependency is not null;
+    }
+
+    private sealed class RequiredConsumer(IOptionalDependency dependency)
+    {
+        public IOptionalDependency Dependency => dependency;
+    }
+
+    private sealed class OptionalScopeFactoryConsumer(IServiceScopeFactory? scopes = null)
+    {
+        public bool HasScopes => scopes is not null;
+    }
+
+    [McpServerToolType]
+    private sealed class OptionalConsumerTool(McpCallContext call, OptionalConsumer consumer)
+    {
+        [McpServerTool]
+        public string Read() => $"{call.UserId} {consumer.HasDependency}";
+    }
+
+    [McpServerToolType]
+    private sealed class OptionalAndRequiredTool(McpCallContext call, OptionalConsumer optional, RequiredConsumer required)
+    {
+        [McpServerTool]
+        public string Read() => $"{call.UserId} {optional.HasDependency} {required.Dependency}";
+    }
+
+    [McpServerToolType]
+    private sealed class OptionalScopeFactoryTool(McpCallContext call, OptionalScopeFactoryConsumer consumer)
+    {
+        [McpServerTool]
+        public string Read() => $"{call.UserId} {consumer.HasScopes}";
     }
 }

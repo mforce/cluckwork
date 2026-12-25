@@ -48,11 +48,11 @@ services:
       # container healthcheck (Host: localhost) keeps working. HSTS + CSP + the
       # other security headers are emitted automatically outside Development.
       AllowedHosts: ${CLUCKWORK_HOST}
-      # #543: shared-state backend (grant-replay claim-once, auth limiters, report
-      # cap). Points at the co-located `redis` service so this reference stack
-      # boots the REAL Redis-backed path, matching a scaled deploy's config shape
-      # — even though this stack runs a single instance (where Redis vs in-process
-      # is functionally equivalent). Blank would be legal (the app degrades to the
+      # #543, #1626: shared-state backend (grant-replay claim-once, auth limiters,
+      # report cap, password-verification gate). Points at the co-located `redis`
+      # service so this reference stack boots the REAL Redis-backed path, matching
+      # a scaled deploy's config shape — even though this stack runs a single
+      # instance (where Redis vs in-process is functionally equivalent). Blank would be legal (the app degrades to the
       # in-process fallback, Option B); this stack wires it on purpose. A real
       # multi-instance deploy points this at its own shared Redis. The app forces
       # AbortOnConnectFail=false, so an unreachable Redis degrades at runtime via
@@ -134,8 +134,9 @@ services:
       timeout: 5s
       retries: 5
 
-  # #543 — shared-state (Redis) backend for the scale-out ports (grant-replay
-  # claim-once, auth limiters, report-concurrency cap). Same digest-pinned image
+  # #543, #1626 — shared-state (Redis) backend for the scale-out ports
+  # (grant-replay claim-once, auth limiters, report-concurrency cap,
+  # password-verification gate). Same digest-pinned image
   # the Testcontainers RedisFixture and the #243 sim harness use, kept in
   # lockstep. Co-located sidecar on the private compose bridge, no auth, not
   # published — only `app` talks to it. A real multi-instance deploy replaces

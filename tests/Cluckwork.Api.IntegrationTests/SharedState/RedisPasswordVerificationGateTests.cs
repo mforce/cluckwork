@@ -388,13 +388,90 @@ public sealed class RedisPasswordVerificationGateTests(RedisFixture fixture) : I
     }
 
     [Fact]
-    public void PublicConstructor_WithRedisAndMissingNamespace_ThrowsInvalidOperationException()
+    public async Task NonRedisExceptionOnRelease_LogsWarning_AndPreservesCompletedResultAndActionException()
     {
-        Assert.Throws<InvalidOperationException>(() => new PasswordVerificationGate(
-            NullLogger<PasswordVerificationGate>.Instance,
-            TimeProvider.System,
-            sharedStateNamespace: null,
-            redis: fixture.Redis));
+        var logger = new RecordingLogger();
+        var stub = new ThrowingReleaseLease(() => new ObjectDisposedException("ConnectionMultiplexer"));
+        var gate = new PasswordVerificationGate(stub, TimeProvider.System, logger);
+
+        string? result = null;
+        var releaseEx = await Record.ExceptionAsync(async () =>
+            result = await gate.RunForEmailAsync(
+                Guid.NewGuid(), "REL-DISPOSED@TEST.LOCAL", _ => Task.FromResult("completed"), CancellationToken.None));
+
+        Assert.Null(releaseEx);
+        Assert.Equal("completed", result);
+        var firstWarning = Assert.Single(logger.WarningEntries);
+        Assert.IsType<ObjectDisposedException>(firstWarning.Exception);
+        Assert.Contains($"capability={PasswordVerificationGate.Capability}", firstWarning.Message);
+        Assert.DoesNotContain(SecurityEvents.SharedStateRedisUnavailable, firstWarning.Message);
+
+        var actionEx = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            gate.RunForEmailAsync<int>(
+                Guid.NewGuid(), "REL-MASK@TEST.LOCAL",
+                _ => Task.FromException<int>(new InvalidOperationException("action failed")),
+                CancellationToken.None));
+
+        Assert.Equal("action failed", actionEx.Message);
+        Assert.Equal(2, logger.WarningEntries.Count);
+        Assert.IsType<ObjectDisposedException>(logger.WarningEntries[1].Exception);
+        Assert.Equal(0, gate.ActiveKeyCount);
+    }
+
+    [Fact]
+    public async Task NonRedisExceptionOnRenewal_LogsWarningContinuesLoopAndReleases()
+    {
+        var logger = new RecordingLogger();
+        var stub = new ThrowingRenewLease(() => new ObjectDisposedException("ConnectionMultiplexer"));
+        var gate = new PasswordVerificationGate(
+            stub, TimeProvider.System, logger,
+            leaseTtl: TimeSpan.FromMilliseconds(200),
+            renewInterval: TimeSpan.FromMilliseconds(30),
+            pollDelay: TimeSpan.FromMilliseconds(15));
+
+        var result = await gate.RunForEmailAsync(Guid.NewGuid(), "RENEW-DISPOSED@TEST.LOCAL", async _ =>
+        {
+            await stub.RenewAttempted.WaitAsync(TimeSpan.FromSeconds(3));
+            await Task.WhenAny(stub.SecondRenewAttempted, Task.Delay(250));
+            return "ok";
+        }, CancellationToken.None);
+
+        Assert.Equal("ok", result);
+        Assert.Equal(1, stub.ReleaseCalls);
+        Assert.True(stub.RenewCalls >= 2, $"expected renewal loop to continue after non-Redis fault; saw {stub.RenewCalls} call(s)");
+        var faultWarning = Assert.Single(logger.WarningEntries, e => e.Exception is ObjectDisposedException);
+        Assert.Contains($"capability={PasswordVerificationGate.Capability}", faultWarning.Message);
+        Assert.DoesNotContain(SecurityEvents.SharedStateRedisUnavailable, faultWarning.Message);
+        Assert.Equal(0, gate.ActiveKeyCount);
+    }
+
+    [Fact]
+    public async Task LostLeaseOnRenewal_LogsWarningExitsRenewalLoopAndStillReleases()
+    {
+        var logger = new RecordingLogger();
+        var stub = new LostLeaseOnRenew();
+        var gate = new PasswordVerificationGate(
+            stub, TimeProvider.System, logger,
+            leaseTtl: TimeSpan.FromMilliseconds(200),
+            renewInterval: TimeSpan.FromMilliseconds(25),
+            pollDelay: TimeSpan.FromMilliseconds(15));
+
+        const string email = "LOST-LEASE-SECRET@TEST.LOCAL";
+        var result = await gate.RunForEmailAsync(Guid.NewGuid(), email, async _ =>
+        {
+            await stub.RenewAttempted.WaitAsync(TimeSpan.FromSeconds(3));
+            await Task.Delay(90);
+            return "ok";
+        }, CancellationToken.None);
+
+        Assert.Equal("ok", result);
+        Assert.Equal(1, stub.RenewCalls);
+        Assert.Equal(1, stub.ReleaseCalls);
+        var warning = Assert.Single(logger.WarningEntries);
+        Assert.Null(warning.Exception);
+        Assert.Contains($"capability={PasswordVerificationGate.Capability}", warning.Message);
+        Assert.DoesNotContain("LOST-LEASE-SECRET", warning.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(0, gate.ActiveKeyCount);
     }
 
     private async Task<List<string>> ListKeysAsync(string ns)
@@ -469,24 +546,57 @@ public sealed class RedisPasswordVerificationGateTests(RedisFixture fixture) : I
             Task.FromException<bool>(exceptionFactory());
     }
 
-    private sealed class ThrowingRenewLease : IAsyncLease
+    private sealed class ThrowingRenewLease(Func<Exception>? firstFault = null) : IAsyncLease
+    {
+        private readonly Func<Exception> _firstFault = firstFault ?? (() => new RedisException("renew down"));
+        private readonly TaskCompletionSource _renewAttempted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _secondRenewAttempted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _renewCalls;
+        public int ReleaseCalls;
+
+        public int RenewCalls => Volatile.Read(ref _renewCalls);
+        public Task RenewAttempted => _renewAttempted.Task;
+        public Task SecondRenewAttempted => _secondRenewAttempted.Task;
+
+        public Task<bool> TryAcquireAsync(string key, string owner, TimeSpan ttl) => Task.FromResult(true);
+
+        public Task<bool> RenewAsync(string key, string owner, TimeSpan ttl)
+        {
+            var call = Interlocked.Increment(ref _renewCalls);
+            if (call == 1)
+            {
+                _renewAttempted.TrySetResult();
+                return Task.FromException<bool>(_firstFault());
+            }
+
+            if (call == 2)
+                _secondRenewAttempted.TrySetResult();
+
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> ReleaseAsync(string key, string owner)
+        {
+            Interlocked.Increment(ref ReleaseCalls);
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class LostLeaseOnRenew : IAsyncLease
     {
         private readonly TaskCompletionSource _renewAttempted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _renewCalls;
         public int ReleaseCalls;
 
+        public int RenewCalls => Volatile.Read(ref _renewCalls);
         public Task RenewAttempted => _renewAttempted.Task;
 
         public Task<bool> TryAcquireAsync(string key, string owner, TimeSpan ttl) => Task.FromResult(true);
 
         public Task<bool> RenewAsync(string key, string owner, TimeSpan ttl)
         {
-            if (Interlocked.Increment(ref _renewCalls) == 1)
-            {
-                _renewAttempted.TrySetResult();
-                return Task.FromException<bool>(new RedisException("renew down"));
-            }
-
+            Interlocked.Increment(ref _renewCalls);
+            _renewAttempted.TrySetResult();
             return Task.FromResult(false);
         }
 
@@ -497,12 +607,23 @@ public sealed class RedisPasswordVerificationGateTests(RedisFixture fixture) : I
         }
     }
 
+    private sealed record WarningEntry(string Message, Exception? Exception);
+
     private sealed class RecordingLogger : ILogger<PasswordVerificationGate>
     {
         private readonly object _lock = new();
-        private readonly List<string> _warnings = [];
+        private readonly List<WarningEntry> _warnings = [];
 
         public List<string> Warnings
+        {
+            get
+            {
+                lock (_lock)
+                    return _warnings.Select(w => w.Message).ToList();
+            }
+        }
+
+        public List<WarningEntry> WarningEntries
         {
             get
             {
@@ -520,7 +641,7 @@ public sealed class RedisPasswordVerificationGateTests(RedisFixture fixture) : I
             if (logLevel != LogLevel.Warning)
                 return;
             lock (_lock)
-                _warnings.Add(formatter(state, exception));
+                _warnings.Add(new WarningEntry(formatter(state, exception), exception));
         }
 
         private sealed class NullScope : IDisposable

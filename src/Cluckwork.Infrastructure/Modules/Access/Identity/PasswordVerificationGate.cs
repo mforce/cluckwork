@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using Cluckwork.Application.Common;
 using Cluckwork.Infrastructure.SharedState;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using StackExchange.Redis;
@@ -25,11 +24,17 @@ namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 // immediately). Discriminators are SHA-256 hashed so raw emails never appear
 // in Redis keys or logs.
 //
-// Pinned degradation (#543/#545): when Redis is blank, runs purely on Tier 1
-// with zero Redis calls or warnings. When Redis throws RedisException or
-// RedisTimeoutException on acquire, alarms SharedState.RedisUnavailable
+// Pinned degradation (#543/#545): when Redis is blank, IAsyncLease is not
+// registered and the gate runs purely on Tier 1 with zero Redis calls or
+// warnings. When Redis throws RedisException or RedisTimeoutException on
+// acquire, alarms SharedState.RedisUnavailable
 // (capability=password-verification) and proceeds pinned to Tier 1 without
-// releasing on Redis. Non-Redis exceptions propagate fail-closed.
+// releasing on Redis; non-Redis acquire exceptions propagate fail-closed.
+// Release and renewal catch all exceptions (alarming Redis faults via
+// SharedState.RedisUnavailable and logging a warning on unexpected non-Redis
+// faults) so teardown/client errors never replace a completed action's result
+// or mask an action exception. Lost leases (RenewAsync returning false) log a
+// warning before exiting the renewal loop.
 internal sealed class PasswordVerificationGate
 {
     internal const string Capability = "password-verification";
@@ -55,13 +60,11 @@ internal sealed class PasswordVerificationGate
     private readonly object _tableLock = new();
     private readonly Dictionary<GateKey, Entry> _entries = new();
 
-    [ActivatorUtilitiesConstructor]
     public PasswordVerificationGate(
         ILogger<PasswordVerificationGate> logger,
         TimeProvider clock,
-        SharedStateNamespace? sharedStateNamespace = null,
-        IConnectionMultiplexer? redis = null)
-        : this(CreateRedisLease(redis, sharedStateNamespace), clock, logger)
+        IAsyncLease? redisLease = null)
+        : this(redisLease, clock, logger)
     {
     }
 
@@ -117,18 +120,6 @@ internal sealed class PasswordVerificationGate
     internal Task<T> RunForUserIdAsync<T>(
         Guid accountId, Guid userId, Func<CancellationToken, Task<T>> action, CancellationToken ct) =>
         RunForKeyAsync(new GateKey(accountId, $"u:{userId:N}"), action, ct);
-
-    private static RedisLease? CreateRedisLease(
-        IConnectionMultiplexer? redis, SharedStateNamespace? sharedStateNamespace)
-    {
-        if (redis is null)
-            return null;
-        if (sharedStateNamespace is null)
-            throw new InvalidOperationException(
-                "SharedStateNamespace must be registered when IConnectionMultiplexer is configured.");
-
-        return new RedisLease(redis, sharedStateNamespace.Value);
-    }
 
     private async Task<T> RunForKeyAsync<T>(
         GateKey key, Func<CancellationToken, Task<T>> action, CancellationToken ct)
@@ -220,15 +211,12 @@ internal sealed class PasswordVerificationGate
             if (renewalCts is not null)
             {
                 await renewalCts.CancelAsync().ConfigureAwait(false);
-                if (renewalTask is not null)
+                try
                 {
-                    try
-                    {
-                        await renewalTask.ConfigureAwait(false);
-                    }
-                    catch (Exception)
-                    {
-                    }
+                    await renewalTask!.ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
                 }
 
                 renewalCts.Dispose();
@@ -243,6 +231,12 @@ internal sealed class PasswordVerificationGate
                 catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
                 {
                     AlarmRedisUnavailable();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "Unexpected error releasing password verification Redis lease capability={Capability}",
+                        Capability);
                 }
             }
         }
@@ -262,11 +256,22 @@ internal sealed class PasswordVerificationGate
                 try
                 {
                     if (!await lease.RenewAsync(leaseKey, owner, _leaseTtl).ConfigureAwait(false))
+                    {
+                        _logger.LogWarning(
+                            "Password verification Redis lease lost before completion capability={Capability}",
+                            Capability);
                         return;
+                    }
                 }
                 catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
                 {
                     AlarmRedisUnavailable();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "Unexpected error renewing password verification Redis lease capability={Capability}",
+                        Capability);
                 }
             }
         }

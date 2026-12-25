@@ -192,6 +192,9 @@ shared `ILease`. `ReportConcurrencyCapRegistration` constructs `RedisLease` and
 backend that granted it needs both backends in hand, and a per-call `ILease`
 decorator could not express that. So `ILease` is a type the report cap uses, not
 a registered port, and a walk of `AddSingleton` under `src/` will not find one.
+By contrast, `#1626` registers `IAsyncLease` on the Redis branch only for
+`PasswordVerificationGate` (which has no in-process lease backend and leaves
+`IAsyncLease` unregistered when Redis is blank or malformed).
 
 Also excluded, as per-process **on purpose**: the cap on bearer authentications in flight
 per client address on `oauth-api` endpoints (`/mcp`), a `PartitionedRateLimiter` concurrency
@@ -210,25 +213,40 @@ reference-counted `SemaphoreSlim(1, 1)` removed and disposed in `finally` when
 its waiter count drops to 0, so memory stays bounded by in-flight keys, distinct
 farms or users never collide or block each other, and at most one waiter per
 replica per key ever polls Redis. When `SharedState:Redis:ConnectionString` is
-configured, Tier 2 acquires a per-key Redis lease via `RedisLease` (`IAsyncLease`,
-key `{KeyNamespace}:lease:pwd-verify:{accountId:N}:{sha256Hex}`, 15 s TTL, 5 s
-background renewal, 15 ms async poll backoff, and compare-and-delete Lua release
-in `finally` with `CancellationToken.None` semantics) so password verification
-across `/auth/login`, `/auth/step-up`, and `/auth/change-password` serializes
-across all replicas without holding a Postgres connection across PBKDF2 (closing
-concurrent lockout bypass, the parallel serialization-staircase timing oracle on
-login, and DB connection-pool exhaustion on the owned HTTP path; accepted
-new-password hashing on an unenrolled change still runs inside the short row lock
-in `PasswordChangeService.ApplyPasswordChangeAsync`, and a direct in-process
+configured, Tier 2 acquires a per-key Redis lease via the registered `IAsyncLease`
+(`RedisLease`, key `{KeyNamespace}:lease:pwd-verify:{accountId:N}:{sha256Hex}`,
+15 s TTL, 5 s background renewal, 15 ms async poll backoff, and compare-and-delete
+Lua release in `finally` with `CancellationToken.None` semantics) to provide
+best-effort cross-replica serialization of password verification across
+`/auth/login`, `/auth/step-up`, and `/auth/change-password` without holding a
+Postgres connection across PBKDF2 (closing concurrent lockout bypass, the parallel
+serialization-staircase timing oracle on login, and DB connection-pool exhaustion
+on the owned HTTP path; accepted new-password hashing on an unenrolled change
+still runs inside the short row lock in
+`PasswordChangeService.ApplyPasswordChangeAsync`, and a direct in-process
 unenrolled caller that already owns an `AmbientTransaction` joins that
 transaction, as pinned by
 `SecondFactorProofTests.AnUnenrolledChangePassword_JoinsACallersTransaction_AndRollsBackWithIt`).
 When `SharedState:Redis:ConnectionString` is blank (deliberate single-instance
-mode), Tier 1 runs alone with zero Redis calls or warnings; on a Redis outage
-(`RedisException` or `RedisTimeoutException`), the gate logs
+mode), `IAsyncLease` is not registered and Tier 1 runs alone with zero Redis calls
+or warnings. Known limits of Tier 2's best-effort serialization: a Redis failover
+or restart that drops the key, a timed-out acquire whose `SET` landed on Redis
+(blocking that key for up to the 15 s TTL because the caller falls back to Tier 1
+without renewing or releasing on Redis), a lost lease during renewal (`RenewAsync`
+returns `false`, logged as a warning before exiting the renewal loop), an action
+that outlives the 15 s TTL after a failed renewal (5 s interval + client timeout +
+5 s interval exceeds the 15 s TTL), and during a Redis outage each verification
+waits for the client timeout (~6 s per key with default `StackExchange.Redis`
+timeouts, serial per key under Tier 1) before logging
 `SecurityEvents.SharedStateRedisUnavailable` (`capability=password-verification`)
-and proceeds pinned to Tier 1 — matching the deliberate, alarmed degradation of
-`#543`/`#544`/`#545`.
+and proceeding pinned to Tier 1 — matching the deliberate, alarmed degradation of
+`#543`/`#544`/`#545`. Release and renewal catch all exceptions (alarming Redis
+faults via `SharedState.RedisUnavailable` and logging a warning on unexpected
+non-Redis exceptions) so shutdown or client errors never replace a completed
+action's result or mask an action exception, while non-Redis exceptions on acquire
+propagate fail-closed. In all degraded or lost-lease cases the consequence is
+bounded: every DB write still runs under `UserRowLock` and re-checks the row
+binding, so at most one extra verification per replica can slip through.
 
 ## What does NOT license scaling
 

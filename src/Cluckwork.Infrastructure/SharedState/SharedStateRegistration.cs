@@ -30,13 +30,13 @@ public static class SharedStateRegistration
     {
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            RegisterInProcess(services, keyNamespace);
+            RegisterInProcess(services);
             return;
         }
 
         if (!IsWellFormedConnectionString(connectionString))
         {
-            HandleMalformed(services, keyNamespace, failOnMalformed,
+            HandleMalformed(services, failOnMalformed,
                 "no endpoint (host:port) was found in the value", inner: null);
             return;
         }
@@ -47,7 +47,6 @@ public static class SharedStateRegistration
         // fall back), never fail the boot — so do not abort the connect.
         parsed.AbortOnConnectFail = false;
 
-        services.AddSingleton(new SharedStateNamespace(keyNamespace));
         services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(parsed));
 
         // Grant replay: fail-closed decorator, NO in-process fallback.
@@ -56,13 +55,18 @@ public static class SharedStateRegistration
                 new RedisClaimOnceStore(sp.GetRequiredService<IConnectionMultiplexer>(), keyNamespace),
                 sp.GetRequiredService<ILogger<ResilientClaimOnceStore>>()));
 
-        // Auth limiter + report lease: fall-back decorators over an in-process fallback.
+        // Auth limiter: fall-back decorator over an in-process fallback.
         services.AddSingleton<IFixedWindowCounter>(sp =>
             new ResilientFixedWindowCounter(
                 new RedisFixedWindowCounter(sp.GetRequiredService<IConnectionMultiplexer>(), keyNamespace),
                 new InProcessFixedWindowCounter(sp.GetRequiredService<TimeProvider>()),
                 sp.GetRequiredService<ILogger<ResilientFixedWindowCounter>>()));
 
+        // Password-verification gate (#1626): async Redis lease on the Redis
+        // branch only; blank/malformed config leaves IAsyncLease unregistered
+        // so the gate stays on its local Tier-1 semaphore.
+        services.AddSingleton<IAsyncLease>(sp =>
+            new RedisLease(sp.GetRequiredService<IConnectionMultiplexer>(), keyNamespace));
     }
 
     // #543 — the single definition of "well formed": parses, and names at least
@@ -86,7 +90,7 @@ public static class SharedStateRegistration
     }
 
     private static void HandleMalformed(
-        IServiceCollection services, string keyNamespace, bool failOnMalformed, string reason, Exception? inner)
+        IServiceCollection services, bool failOnMalformed, string reason, Exception? inner)
     {
         if (failOnMalformed)
             throw new InvalidOperationException(
@@ -95,12 +99,11 @@ public static class SharedStateRegistration
 
         Console.Error.WriteLine(
             $"warning: SharedState Redis not configured for this command — {reason}");
-        RegisterInProcess(services, keyNamespace);
+        RegisterInProcess(services);
     }
 
-    private static void RegisterInProcess(IServiceCollection services, string keyNamespace)
+    private static void RegisterInProcess(IServiceCollection services)
     {
-        services.AddSingleton(new SharedStateNamespace(keyNamespace));
         services.AddSingleton<IClaimOnceStore>(sp =>
             new InProcessClaimOnceStore(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IFixedWindowCounter>(sp =>
