@@ -7,7 +7,7 @@ import { isProductionSource } from "./test/stepUpCallers";
 
 function unwrap(node: ts.Expression): ts.Expression {
   while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
-    || ts.isTypeAssertion(node) || ts.isNonNullExpression(node)) node = node.expression;
+    || ts.isTypeAssertion(node) || ts.isNonNullExpression(node) || ts.isExpressionWithTypeArguments(node)) node = node.expression;
   return node;
 }
 
@@ -37,6 +37,7 @@ it.each([
   'import(("@babel/parser"))',
   'require((<string>"@babel/traverse")!)',
   'import("@babel/parser" as string satisfies string)',
+  'require("@babel/parser"<string>)',
   'export * from "@babel/core"',
   'vi.importActual("@babel/core/subpath")',
   'vi.importMock(("@babel/parser"))',
