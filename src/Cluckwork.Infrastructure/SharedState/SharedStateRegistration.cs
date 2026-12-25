@@ -30,13 +30,13 @@ public static class SharedStateRegistration
     {
         if (string.IsNullOrWhiteSpace(connectionString))
         {
-            RegisterInProcess(services);
+            RegisterInProcess(services, keyNamespace);
             return;
         }
 
         if (!IsWellFormedConnectionString(connectionString))
         {
-            HandleMalformed(services, failOnMalformed,
+            HandleMalformed(services, keyNamespace, failOnMalformed,
                 "no endpoint (host:port) was found in the value", inner: null);
             return;
         }
@@ -47,6 +47,7 @@ public static class SharedStateRegistration
         // fall back), never fail the boot — so do not abort the connect.
         parsed.AbortOnConnectFail = false;
 
+        services.AddSingleton(new SharedStateNamespace(keyNamespace));
         services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(parsed));
 
         // Grant replay: fail-closed decorator, NO in-process fallback.
@@ -85,7 +86,7 @@ public static class SharedStateRegistration
     }
 
     private static void HandleMalformed(
-        IServiceCollection services, bool failOnMalformed, string reason, Exception? inner)
+        IServiceCollection services, string keyNamespace, bool failOnMalformed, string reason, Exception? inner)
     {
         if (failOnMalformed)
             throw new InvalidOperationException(
@@ -94,11 +95,12 @@ public static class SharedStateRegistration
 
         Console.Error.WriteLine(
             $"warning: SharedState Redis not configured for this command — {reason}");
-        RegisterInProcess(services);
+        RegisterInProcess(services, keyNamespace);
     }
 
-    private static void RegisterInProcess(IServiceCollection services)
+    private static void RegisterInProcess(IServiceCollection services, string keyNamespace)
     {
+        services.AddSingleton(new SharedStateNamespace(keyNamespace));
         services.AddSingleton<IClaimOnceStore>(sp =>
             new InProcessClaimOnceStore(sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IFixedWindowCounter>(sp =>

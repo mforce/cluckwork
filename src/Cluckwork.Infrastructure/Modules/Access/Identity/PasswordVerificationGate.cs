@@ -1,24 +1,43 @@
+using System.Security.Cryptography;
+using System.Text;
+using Cluckwork.Application.Common;
+using Cluckwork.Infrastructure.SharedState;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using StackExchange.Redis;
+
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// #1626: reference-counted per-key in-process serialization gate for password
-// verification across login, step-up, and change-password.
+// #1626: two-tier per-key serialization gate for password verification across
+// login, step-up, and change-password.
 //
-// Each active (accountId, discriminator) key owns its own SemaphoreSlim(1, 1)
-// whose entry is removed and disposed in finally as soon as its waiter count
-// drops to 0. Distinct keys (including different farms sharing the same email
-// address) never collide or block each other.
+// Tier 1 (local): each active (accountId, discriminator) key owns a
+// reference-counted SemaphoreSlim(1, 1) removed and disposed in finally when
+// Waiters reaches 0. A burst hitting one replica queues locally so at most one
+// waiter per replica per key ever polls Redis.
 //
-// Login derives its key from (accountId, normalizedEmail) before touching
-// Postgres so existing-email and missing-email parallel bursts serialize
-// identically without holding any database connection across PBKDF2. Step-up
-// and change-password resolve (NormalizedEmail, CredentialEpoch) via one
-// untracked read before entering the gate so mixed-route bursts for the same
-// user share the same key (falling back to the userId key only when null).
+// Tier 2 (shared, when SharedState:Redis:ConnectionString is configured): the
+// local front-runner acquires a per-key Redis lease
+// ("{KeyNamespace}:lease:pwd-verify:{accountId:N}:{sha256Hex}") with a random
+// owner token, periodic renewal, and compare-and-delete Lua release in finally
+// (released before the local semaphore so the next local waiter wins Redis
+// immediately). Discriminators are SHA-256 hashed so raw emails never appear
+// in Redis keys or logs.
 //
-// #271 single-serving-instance inventory: this gate is process-local state;
-// scaling beyond one serving API replica requires moving it to a shared store.
+// Pinned degradation (#543/#545): when Redis is blank, runs purely on Tier 1
+// with zero Redis calls or warnings. When Redis throws RedisException or
+// RedisTimeoutException on acquire, alarms SharedState.RedisUnavailable
+// (capability=password-verification) and proceeds pinned to Tier 1 without
+// releasing on Redis. Non-Redis exceptions propagate fail-closed.
 internal sealed class PasswordVerificationGate
 {
+    internal const string Capability = "password-verification";
+
+    private static readonly TimeSpan DefaultLeaseTtl = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DefaultRenewInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DefaultPollDelay = TimeSpan.FromMilliseconds(15);
+
     private readonly record struct GateKey(Guid AccountId, string Discriminator);
 
     private sealed class Entry
@@ -27,8 +46,54 @@ internal sealed class PasswordVerificationGate
         public int Waiters;
     }
 
+    private readonly IAsyncLease? _redisLease;
+    private readonly TimeProvider _clock;
+    private readonly ILogger<PasswordVerificationGate> _logger;
+    private readonly TimeSpan _leaseTtl;
+    private readonly TimeSpan _renewInterval;
+    private readonly TimeSpan _pollDelay;
     private readonly object _tableLock = new();
     private readonly Dictionary<GateKey, Entry> _entries = new();
+
+    [ActivatorUtilitiesConstructor]
+    public PasswordVerificationGate(
+        ILogger<PasswordVerificationGate> logger,
+        TimeProvider clock,
+        SharedStateNamespace? sharedStateNamespace = null,
+        IConnectionMultiplexer? redis = null)
+        : this(CreateRedisLease(redis, sharedStateNamespace), clock, logger)
+    {
+    }
+
+    internal PasswordVerificationGate()
+        : this(redisLease: null, TimeProvider.System, NullLogger<PasswordVerificationGate>.Instance)
+    {
+    }
+
+    internal PasswordVerificationGate(
+        IAsyncLease? redisLease,
+        TimeProvider clock,
+        ILogger<PasswordVerificationGate> logger,
+        TimeSpan? leaseTtl = null,
+        TimeSpan? renewInterval = null,
+        TimeSpan? pollDelay = null)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(logger);
+        var ttl = leaseTtl ?? DefaultLeaseTtl;
+        var renew = renewInterval ?? DefaultRenewInterval;
+        var poll = pollDelay ?? DefaultPollDelay;
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ttl, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(renew, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(poll, TimeSpan.Zero);
+
+        _redisLease = redisLease;
+        _clock = clock;
+        _logger = logger;
+        _leaseTtl = ttl;
+        _renewInterval = renew;
+        _pollDelay = poll;
+    }
 
     internal int ActiveKeyCount
     {
@@ -39,6 +104,12 @@ internal sealed class PasswordVerificationGate
         }
     }
 
+    internal static string BuildLeaseKey(Guid accountId, string discriminator)
+    {
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(discriminator)));
+        return $"pwd-verify:{accountId:N}:{hash}";
+    }
+
     internal Task<T> RunForEmailAsync<T>(
         Guid accountId, string normalizedEmail, Func<CancellationToken, Task<T>> action, CancellationToken ct) =>
         RunForKeyAsync(new GateKey(accountId, $"e:{normalizedEmail}"), action, ct);
@@ -46,6 +117,18 @@ internal sealed class PasswordVerificationGate
     internal Task<T> RunForUserIdAsync<T>(
         Guid accountId, Guid userId, Func<CancellationToken, Task<T>> action, CancellationToken ct) =>
         RunForKeyAsync(new GateKey(accountId, $"u:{userId:N}"), action, ct);
+
+    private static RedisLease? CreateRedisLease(
+        IConnectionMultiplexer? redis, SharedStateNamespace? sharedStateNamespace)
+    {
+        if (redis is null)
+            return null;
+        if (sharedStateNamespace is null)
+            throw new InvalidOperationException(
+                "SharedStateNamespace must be registered when IConnectionMultiplexer is configured.");
+
+        return new RedisLease(redis, sharedStateNamespace.Value);
+    }
 
     private async Task<T> RunForKeyAsync<T>(
         GateKey key, Func<CancellationToken, Task<T>> action, CancellationToken ct)
@@ -62,16 +145,18 @@ internal sealed class PasswordVerificationGate
             entry.Waiters++;
         }
 
-        var acquired = false;
+        var acquiredLocal = false;
         try
         {
-            await entry.Semaphore.WaitAsync(ct);
-            acquired = true;
-            return await action(ct);
+            await entry.Semaphore.WaitAsync(ct).ConfigureAwait(false);
+            acquiredLocal = true;
+            return _redisLease is null
+                ? await action(ct).ConfigureAwait(false)
+                : await RunWithRedisLeaseAsync(key, action, ct).ConfigureAwait(false);
         }
         finally
         {
-            if (acquired)
+            if (acquiredLocal)
                 entry.Semaphore.Release();
 
             var dispose = false;
@@ -88,4 +173,109 @@ internal sealed class PasswordVerificationGate
                 entry.Semaphore.Dispose();
         }
     }
+
+    private async Task<T> RunWithRedisLeaseAsync<T>(
+        GateKey key, Func<CancellationToken, Task<T>> action, CancellationToken ct)
+    {
+        var lease = _redisLease!;
+        var leaseKey = BuildLeaseKey(key.AccountId, key.Discriminator);
+        var owner = Guid.NewGuid().ToString("N");
+        var acquiredRedis = false;
+        CancellationTokenSource? renewalCts = null;
+        Task? renewalTask = null;
+
+        try
+        {
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    if (await lease.TryAcquireAsync(leaseKey, owner, _leaseTtl).ConfigureAwait(false))
+                    {
+                        acquiredRedis = true;
+                        break;
+                    }
+                }
+                catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
+                {
+                    AlarmRedisUnavailable();
+                    break;
+                }
+
+                await Task.Delay(_pollDelay, _clock, ct).ConfigureAwait(false);
+            }
+
+            if (acquiredRedis)
+            {
+                ct.ThrowIfCancellationRequested();
+                renewalCts = new CancellationTokenSource();
+                renewalTask = RenewLeaseLoopAsync(lease, leaseKey, owner, renewalCts.Token);
+            }
+
+            return await action(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (renewalCts is not null)
+            {
+                await renewalCts.CancelAsync().ConfigureAwait(false);
+                if (renewalTask is not null)
+                {
+                    try
+                    {
+                        await renewalTask.ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+
+                renewalCts.Dispose();
+            }
+
+            if (acquiredRedis)
+            {
+                try
+                {
+                    await lease.ReleaseAsync(leaseKey, owner).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
+                {
+                    AlarmRedisUnavailable();
+                }
+            }
+        }
+    }
+
+    private async Task RenewLeaseLoopAsync(
+        IAsyncLease lease, string leaseKey, string owner, CancellationToken token)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(_renewInterval, _clock, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested)
+                    break;
+
+                try
+                {
+                    if (!await lease.RenewAsync(leaseKey, owner, _leaseTtl).ConfigureAwait(false))
+                        return;
+                }
+                catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
+                {
+                    AlarmRedisUnavailable();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private void AlarmRedisUnavailable() =>
+        _logger.LogWarning("{SecurityEvent} capability={Capability}",
+            SecurityEvents.SharedStateRedisUnavailable, Capability);
 }

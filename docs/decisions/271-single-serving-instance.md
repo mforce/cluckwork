@@ -201,33 +201,34 @@ so N replicas each bounding their own is the correct semantics, not N times an i
 budget. The combined per-address budget beside it, refused bearers per minute, is on
 `IFixedWindowCounter` like the other limiters.
 
-**Added by #1626 (new single-instance blocker):** `PasswordVerificationGate`
-(`AddSingleton<PasswordVerificationGate>()` in `AccessIdentityServices`), a
-reference-counted per-`(Guid AccountId, string Discriminator)` lock dictionary
-(using `e:<normalizedEmail>` for email keys and `u:<userId:N>` when a user-id
-lookup finds no email). Each active key owns a `SemaphoreSlim(1, 1)` whose entry
-is removed and disposed in `finally` as soon as its waiter count drops to 0, so
-memory stays bounded by in-flight keys and distinct farms or users never collide
-or block each other. It serializes password verification across `/auth/login`,
-`/auth/step-up`, and `/auth/change-password` in-process (login derives its key
-before touching Postgres; step-up and change-password run one untracked
-pre-gate `(NormalizedEmail, CredentialEpoch)` read), closing concurrent lockout
-bypass, the parallel serialization-staircase timing oracle on login (existing
-and missing email bursts serialize identically; a ~4 ms single-request
-write-path gap from the existing-user lockout-charge transaction remains a
-known limit), and DB connection-pool exhaustion on the owned HTTP path
-(current-password PBKDF2 verification and weak-hash upgrade calculation hold no
-pooled connection or transaction; accepted new-password hashing on an unenrolled
-change runs inside the short row lock in
-`PasswordChangeService.ApplyPasswordChangeAsync`, and a direct in-process
+Also excluded, and specifically **not** a new single-instance blocker, is `#1626`'s
+`PasswordVerificationGate` (`AddSingleton<PasswordVerificationGate>()` in
+`AccessIdentityServices`): a two-tier per-`(Guid AccountId, string Discriminator)`
+serialization gate (using `e:<normalizedEmail>` for email keys and `u:<userId:N>`
+when a user-id lookup finds no email). Tier 1 queues same-replica bursts on a
+reference-counted `SemaphoreSlim(1, 1)` removed and disposed in `finally` when
+its waiter count drops to 0, so memory stays bounded by in-flight keys, distinct
+farms or users never collide or block each other, and at most one waiter per
+replica per key ever polls Redis. When `SharedState:Redis:ConnectionString` is
+configured, Tier 2 acquires a per-key Redis lease via `RedisLease` (`IAsyncLease`,
+key `{KeyNamespace}:lease:pwd-verify:{accountId:N}:{sha256Hex}`, 15 s TTL, 5 s
+background renewal, 15 ms async poll backoff, and compare-and-delete Lua release
+in `finally` with `CancellationToken.None` semantics) so password verification
+across `/auth/login`, `/auth/step-up`, and `/auth/change-password` serializes
+across all replicas without holding a Postgres connection across PBKDF2 (closing
+concurrent lockout bypass, the parallel serialization-staircase timing oracle on
+login, and DB connection-pool exhaustion on the owned HTTP path; accepted
+new-password hashing on an unenrolled change still runs inside the short row lock
+in `PasswordChangeService.ApplyPasswordChangeAsync`, and a direct in-process
 unenrolled caller that already owns an `AmbientTransaction` joins that
 transaction, as pinned by
 `SecondFactorProofTests.AnUnenrolledChangePassword_JoinsACallersTransaction_AndRollsBackWithIt`).
-Because the gate dictionary lives in process memory, this
-is a per-process serialization gate: scaling beyond one serving API replica
-requires moving it to a shared store (or distributed lock) so concurrent
-attempts split across replicas cannot verify past the per-account lockout
-threshold.
+When `SharedState:Redis:ConnectionString` is blank (deliberate single-instance
+mode), Tier 1 runs alone with zero Redis calls or warnings; on a Redis outage
+(`RedisException` or `RedisTimeoutException`), the gate logs
+`SecurityEvents.SharedStateRedisUnavailable` (`capability=password-verification`)
+and proceeds pinned to Tier 1 — matching the deliberate, alarmed degradation of
+`#543`/`#544`/`#545`.
 
 ## What does NOT license scaling
 

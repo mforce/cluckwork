@@ -20,6 +20,7 @@ public sealed class SharedStateRegistrationTests
         using var sp = Build("", failOnMalformed: true);
         Assert.IsType<InProcessClaimOnceStore>(sp.GetRequiredService<IClaimOnceStore>());
         Assert.IsType<InProcessFixedWindowCounter>(sp.GetRequiredService<IFixedWindowCounter>());
+        Assert.Equal("test-ns", sp.GetRequiredService<SharedStateNamespace>().Value);
     }
 
     [Fact]
@@ -30,6 +31,7 @@ public sealed class SharedStateRegistrationTests
         using var sp = Build("localhost:6399", failOnMalformed: true);
         Assert.IsType<ResilientClaimOnceStore>(sp.GetRequiredService<IClaimOnceStore>());
         Assert.IsType<ResilientFixedWindowCounter>(sp.GetRequiredService<IFixedWindowCounter>());
+        Assert.Equal("test-ns", sp.GetRequiredService<SharedStateNamespace>().Value);
     }
 
     [Fact]
@@ -48,6 +50,7 @@ public sealed class SharedStateRegistrationTests
     {
         using var sp = Build("abortConnect=false", failOnMalformed: false);
         Assert.IsType<InProcessClaimOnceStore>(sp.GetRequiredService<IClaimOnceStore>());
+        Assert.Equal("test-ns", sp.GetRequiredService<SharedStateNamespace>().Value);
     }
 
     // ConfigurationOptions.Parse throws UriFormatException (a FormatException,
@@ -61,6 +64,7 @@ public sealed class SharedStateRegistrationTests
     {
         using var sp = Build("redis:6379,tunnel=::::", failOnMalformed: false);
         Assert.IsType<InProcessClaimOnceStore>(sp.GetRequiredService<IClaimOnceStore>());
+        Assert.Equal("test-ns", sp.GetRequiredService<SharedStateNamespace>().Value);
     }
 
     [Fact]
