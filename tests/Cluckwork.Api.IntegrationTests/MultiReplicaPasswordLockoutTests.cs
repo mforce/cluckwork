@@ -40,6 +40,13 @@ public sealed class MultiReplicaPasswordLockoutTests(RedisFixture redis)
         Assert.NotSame(
             _replicaA.Services.GetRequiredService<PasswordVerificationGate>(),
             _replicaB.Services.GetRequiredService<PasswordVerificationGate>());
+
+        // Warm up both replicas' HTTP, EF, and Npgsql pipelines so cross-replica
+        // concurrency tests race at PasswordVerificationGate rather than cold start.
+        var warmupPayload = new { farmCode = "nonexistent-warmup", email = "warmup@test.local", password = WrongPassword() };
+        await Task.WhenAll(
+            _replicaA.CreateClient().PostAsJsonAsync("/api/v1/auth/login", warmupPayload),
+            _replicaB.CreateClient().PostAsJsonAsync("/api/v1/auth/login", warmupPayload));
     }
 
     public async Task DisposeAsync()
@@ -95,7 +102,7 @@ public sealed class MultiReplicaPasswordLockoutTests(RedisFixture redis)
         var (accountId, userId, email, farmCode) = await SeedUserAsync();
         _replicaA.Sink.Events.Clear();
         _replicaA.UserUpdates.Reset();
-        _replicaA.Hasher.BeginTracking(userId, overlapDelayMs: 35);
+        _replicaA.Hasher.BeginTracking(userId, overlapDelayMs: 60);
 
         try
         {
@@ -142,7 +149,7 @@ public sealed class MultiReplicaPasswordLockoutTests(RedisFixture redis)
             "/api/v1/auth/login", new { farmCode, email, password = TestHarness.Password });
         try
         {
-            Assert.NotSame(racingCorrectOnB, await Task.WhenAny(racingCorrectOnB, Task.Delay(150)));
+            Assert.NotSame(racingCorrectOnB, await Task.WhenAny(racingCorrectOnB, Task.Delay(400)));
             Assert.Equal(1, _replicaA.Hasher.UnlockedVerifications);
             Assert.Equal(1, _replicaA.Hasher.MaxConcurrent);
         }
