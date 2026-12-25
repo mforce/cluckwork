@@ -93,9 +93,9 @@ internal static class SecondaryScopeWalk
             if (element is null && registrations.Count > 1)
                 registrations = [registrations[^1]];
 
-            // An optional parameter with default null and no registration resolves to
-            // null rather than an unseen service. Leave it unvisited so a separate
-            // required edge to the same unregistered type is still flagged.
+            // An optional non-keyed parameter with a default value and no registration
+            // resolves to its default rather than an unseen service. Leave it unvisited
+            // so a separate required edge to the same unregistered type is still flagged.
             if (registrations.Count == 0 && optional)
                 continue;
 
@@ -130,7 +130,7 @@ internal static class SecondaryScopeWalk
                         parameter.ParameterType,
                         implementation,
                         $"{path} -> {Name(parameter.ParameterType)}",
-                        parameter.HasDefaultValue && parameter.DefaultValue is null));
+                        parameter.HasDefaultValue && !parameter.IsDefined(typeof(FromKeyedServicesAttribute), inherit: true)));
             }
         }
 

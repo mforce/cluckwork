@@ -33,6 +33,8 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
             "forwards to the same scope's CurrentUserContext"),
         new(typeof(IClaimOnceStore), typeof(SharedStateRegistration),
             "builds the singleton store from singletons, in-process or Redis-backed"),
+        new(typeof(IAsyncLease), typeof(SharedStateRegistration),
+            "builds the singleton RedisLease from the singleton IConnectionMultiplexer and configured namespace"),
         new(typeof(DbContextOptions<AppDbContext>), typeof(EntityFrameworkServiceCollectionExtensions),
             "AddDbContext; its options delegate resolves TenantStampInterceptor from the same scope"),
         new(typeof(IOpenIddictTokenManager), typeof(OpenIddictEntityFrameworkCoreBuilder),
@@ -61,9 +63,44 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
     [Fact]
     public void RealHost_NoToolOrContractReachesASecondaryScope()
     {
+        var tools = McpToolSurface.ToolTypes(typeof(McpCallContext).Assembly.GetTypes())
+            .SelectMany(McpToolSurface.Injections)
+            .ToArray();
+        (string Name, string RedisConnectionString)[] shapes =
+        [
+            ("blank-redis", ""),
+            ("redis-configured", "127.0.0.1:1"),
+        ];
+
+        var findings = new List<string>();
+        var factoriesReached = new HashSet<ReviewedFactory>();
+        var readersReached = new HashSet<ReviewedRequestReader>();
+
+        foreach (var (shape, redisConnectionString) in shapes)
+        {
+            var report = WalkRealHost(tools, redisConnectionString);
+            findings.AddRange(report.Findings.Select(f => $"[{shape}] {f}"));
+            factoriesReached.UnionWith(report.FactoriesReached);
+            readersReached.UnionWith(report.ReadersReached);
+        }
+
+        var failures = findings
+            .Concat(Reviewed.Except(factoriesReached).Select(r => $"stale review: {r.Service.Name} by {r.RegisteredBy.Name}"))
+            .Concat(ReviewedReaders.Except(readersReached).Select(r => $"stale review: {r.Consumer.Name} reads the request"))
+            .ToList();
+        Assert.True(failures.Count == 0, "secondary-scope walk failed:\n" + string.Join("\n", failures));
+    }
+
+    private SecondaryScopeReport WalkRealHost(
+        IReadOnlyCollection<(string Root, Type Dependency)> tools,
+        string redisConnectionString)
+    {
         ServiceDescriptor[] services = [];
         using var host = factory.WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(collection => services = collection.ToArray()));
+        {
+            builder.UseSetting("SharedState:Redis:ConnectionString", redisConnectionString);
+            builder.ConfigureTestServices(collection => services = collection.ToArray());
+        });
         _ = host.Services;
 
         // The suffix rule ModuleContracts.OwnerOf applies for CW1004.
@@ -76,18 +113,11 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
         Assert.Contains(typeof(IEggGradesContract), contracts);
         Assert.Contains(typeof(IEggStockContract), contracts);
 
-        var tools = McpToolSurface.ToolTypes(typeof(McpCallContext).Assembly.GetTypes()).SelectMany(McpToolSurface.Injections);
-        var report = SecondaryScopeWalk.Walk(services,
+        return SecondaryScopeWalk.Walk(services,
             contracts.Select(c => ("contract", c))
                 .Concat(tools)
                 .Append(("bridge", typeof(McpCallContext))),
             Reviewed, ReviewedReaders);
-
-        var failures = report.Findings
-            .Concat(Reviewed.Except(report.FactoriesReached).Select(r => $"stale review: {r.Service.Name} by {r.RegisteredBy.Name}"))
-            .Concat(ReviewedReaders.Except(report.ReadersReached).Select(r => $"stale review: {r.Consumer.Name} reads the request"))
-            .ToList();
-        Assert.True(failures.Count == 0, "secondary-scope walk failed:\n" + string.Join("\n", failures));
     }
 
     // The hazard on the real EF filters. A Worker is assigned one flock of two. A helper's
@@ -258,6 +288,20 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
         Assert.EndsWith("OptionalScopeFactoryConsumer -> IServiceScopeFactory: opens a scope", scopeFinding);
     }
 
+    [Fact]
+    public void OptionalDependency_FailsClosedForKeyedService_AndSkipsNonNullDefault()
+    {
+        var keyed = BridgeServices();
+        keyed.AddScoped<OptionalKeyedConsumer>();
+        keyed.AddKeyedSingleton<IOptionalDependency, ScopeOpeningOptionalDependency>("probe");
+        var keyedFinding = Assert.Single(WalkTool<OptionalKeyedConsumerTool>(keyed, []).Findings);
+        Assert.EndsWith("OptionalKeyedConsumer -> IOptionalDependency: no registration, so the walk cannot see what it resolves to", keyedFinding);
+
+        var nonNullDefault = BridgeServices();
+        nonNullDefault.AddScoped<OptionalNonNullDefaultConsumer>();
+        Assert.Empty(WalkTool<OptionalNonNullDefaultTool>(nonNullDefault, []).Findings);
+    }
+
     private static SecondaryScopeReport WalkTool<TTool>(
         IServiceCollection services, ReviewedFactory[] reviewed, ReviewedRequestReader[]? readers = null) =>
         SecondaryScopeWalk.Walk(services.ToArray(), McpToolSurface.Injections(typeof(TTool)), reviewed, readers ?? [Bridge]);
@@ -395,5 +439,35 @@ public sealed class McpSecondaryScopeTests(CluckworkWebApplicationFactory factor
     {
         [McpServerTool]
         public string Read() => $"{call.UserId} {consumer.HasScopes}";
+    }
+
+    private enum OptionalMode
+    {
+        First,
+        Second,
+    }
+
+    private sealed class OptionalKeyedConsumer([FromKeyedServices("probe")] IOptionalDependency? dependency = null)
+    {
+        public bool HasDependency => dependency is not null;
+    }
+
+    private sealed class OptionalNonNullDefaultConsumer(OptionalMode mode = OptionalMode.Second)
+    {
+        public OptionalMode Mode => mode;
+    }
+
+    [McpServerToolType]
+    private sealed class OptionalKeyedConsumerTool(McpCallContext call, OptionalKeyedConsumer consumer)
+    {
+        [McpServerTool]
+        public string Read() => $"{call.UserId} {consumer.HasDependency}";
+    }
+
+    [McpServerToolType]
+    private sealed class OptionalNonNullDefaultTool(McpCallContext call, OptionalNonNullDefaultConsumer consumer)
+    {
+        [McpServerTool]
+        public string Read() => $"{call.UserId} {consumer.Mode}";
     }
 }

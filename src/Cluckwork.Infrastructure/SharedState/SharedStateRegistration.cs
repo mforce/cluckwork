@@ -4,14 +4,18 @@ using StackExchange.Redis;
 
 namespace Cluckwork.Infrastructure.SharedState;
 
-// #543 — registers the three shared-state ports. Blank connection string =>
-// in-process implementations (Option B). A configured connection string =>
-// Redis primary wrapped in the resilient decorators (in-process fallback),
-// with AbortOnConnectFail=false so an UNREACHABLE Redis degrades at runtime
-// via the decorators rather than failing the boot. A MALFORMED connection
-// string throws only when failOnMalformed is true (the serving process); a
-// one-shot verb passes false and degrades to in-process with a stderr warning
-// (same shape as AddCluckworkRateLimiting).
+// #543, #1626 — registers the shared-state ports (IClaimOnceStore,
+// IFixedWindowCounter, and on the Redis branch only, undecorated
+// IAsyncLease). Blank connection string => in-process implementations for
+// IClaimOnceStore and IFixedWindowCounter (Option B; IAsyncLease stays
+// unregistered). A configured connection string => Redis primary wrapped in
+// the resilient decorators (in-process fallback for the counter; fail-closed
+// for claim-once) plus undecorated IAsyncLease, with
+// AbortOnConnectFail=false so an UNREACHABLE Redis degrades at runtime rather
+// than failing the boot. A MALFORMED connection string throws only when
+// failOnMalformed is true (the serving process); a one-shot verb passes false
+// and degrades to in-process with a stderr warning (same shape as
+// AddCluckworkRateLimiting).
 public static class SharedStateRegistration
 {
     // #543 — the single source of the "malformed connection string" message
