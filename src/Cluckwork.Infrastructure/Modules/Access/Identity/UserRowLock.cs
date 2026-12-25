@@ -3,9 +3,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Infrastructure.Modules.Access.Identity;
 
-// #1274 "Locks": the user-row lock every two-factor and passkey write takes
-// first. AccountId is in the predicate, so it can lock
-// only that farm's row. It holds until the caller's transaction ends.
+// #1274 "Locks", #1626: the user-row lock every password-verification write,
+// two-factor write, and passkey write takes first. AccountId is in the
+// predicate, so it can lock only that farm's row. It holds until the caller's
+// transaction ends.
 public sealed class UserRowLock
 {
     private readonly Guid transactionId;

@@ -12,12 +12,10 @@ namespace Cluckwork.Infrastructure.Persistence;
 // transaction cannot be RESUMED after a connection loss, only replayed from
 // the start, and EF will not do that behind your back.
 //
-// That guard is right, and it is the whole design constraint here: a
-// transaction that spans work which is NOT replayable cannot be made
-// resilient by retrying it. Four such regions exist in this codebase — note
-// the fourth is NOT a transaction at all, which is the point: what disqualifies
-// a unit from replay is that a replay is OBSERVABLE, and a transaction is only
-// the most common way for that to be true.
+// That guard is right, and it is the whole design constraint here: a unit of
+// work whose replay is OBSERVABLE cannot be made resilient by replaying it.
+// Four such regions exist in this codebase (each now spans an explicit
+// transaction or session-scoped lock):
 //
 //   * IdempotencyMiddleware's request-wide transaction, which by design (#307)
 //     covers `next(context)` — the entire downstream HTTP pipeline. Replaying
@@ -38,14 +36,12 @@ namespace Cluckwork.Infrastructure.Persistence;
 //     execution strategy EF suspends retries for every nested operation, which
 //     is exactly why wrapping the OUTER region is what stops the inner reads
 //     being replayed.
-//   * AccountLockout's AccessFailedAsync save (#350 review round 4). No
-//     transaction here — a plain SaveChanges, exactly the "self-contained
-//     unit" the retry is FOR. What makes it unreplayable is the CALLER: a
-//     replay of an already-committed increment comes back as an Identity
-//     concurrency failure, and the caller's reload loop cannot tell that apart
-//     from losing a race to a parallel writer, so it increments a SECOND time.
-//     One wrong password would then cost two failed accesses and lock the
-//     account at half the configured threshold. See AccountLockout.
+//   * Password verification and lockout writes (#1626). Every HTTP password
+//     oracle now runs its write phase inside an AmbientTransaction under
+//     UserRowLock, so the outer owned transaction already suspends retries
+//     and prevents a lost commit acknowledgment from replaying a lockout
+//     increment onto an already-incremented row. See PasswordVerificationService
+//     and AccountLockout.
 //
 // So those regions run through the execution strategy (satisfying EF's guard)
 // but EXACTLY ONCE: the operation is never replayed, because the first

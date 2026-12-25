@@ -33,4 +33,27 @@ public sealed class RedisLeaseContractTests(RedisFixture fixture) : IClassFixtur
         await Task.Delay(ttl + TimeSpan.FromMilliseconds(200));
         Assert.True(lease.TryAcquire("k", "owner-3", ttl));
     }
+
+    [Fact]
+    public async Task AcquireAsync_RenewAsync_ReleaseAsync_Expiry()
+    {
+        IAsyncLease lease = new RedisLease(fixture.Redis, Guid.NewGuid().ToString("N"));
+        var ttl = TimeSpan.FromMilliseconds(600);
+
+        Assert.True(await lease.TryAcquireAsync("k", "owner-1", ttl));
+        Assert.False(await lease.TryAcquireAsync("k", "owner-2", ttl));
+
+        Assert.True(await lease.RenewAsync("k", "owner-1", ttl));
+        Assert.False(await lease.RenewAsync("k", "owner-2", ttl));
+
+        Assert.False(await lease.ReleaseAsync("k", "owner-2"));
+        Assert.True(await lease.ReleaseAsync("k", "owner-1"));
+
+        Assert.True(await lease.TryAcquireAsync("k", "owner-2", ttl));
+
+        await Task.Delay(ttl + TimeSpan.FromMilliseconds(200));
+        Assert.True(await lease.TryAcquireAsync("k", "owner-3", ttl));
+        Assert.False(await lease.ReleaseAsync("k", "owner-2"));
+        Assert.True(await lease.ReleaseAsync("k", "owner-3"));
+    }
 }

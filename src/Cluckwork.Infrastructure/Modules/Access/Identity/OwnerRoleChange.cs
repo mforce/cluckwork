@@ -87,13 +87,10 @@ internal sealed class OwnerRoleChange(
             // the new one if not Worker.
             //
             // Identity's UserStore.UpdateAsync swallows a concurrency loss
-            // into a FAILED IdentityResult rather than throwing (this
-            // codebase's own documented prior incident — see
-            // AccountLockout.cs's comment on RecordFailedAccessAsync /
-            // ResetFailedAccessCountAsync) — so each result is inspected for
-            // the exact "ConcurrencyFailure" code, mapped to Users.Conflict,
-            // separately from whatever the final SaveChangesAsync catch
-            // below handles.
+            // into a FAILED IdentityResult rather than throwing — so each
+            // result is inspected for the exact "ConcurrencyFailure" code,
+            // mapped to Users.Conflict, separately from whatever the final
+            // SaveChangesAsync catch below handles.
             if (currentRoleNames.Count > 0)
             {
                 var removed = await userManager.RemoveFromRolesAsync(user, currentRoleNames);
