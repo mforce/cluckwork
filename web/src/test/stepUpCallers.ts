@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
-import * as ts from "typescript/unstable/ast";
+import * as ts from "typescript/ast";
 import { line, productionReferences, SRC, walk, type ReferenceProject } from "./references";
 
 // Computed property reads such as proof[k] and URLs assembled by concatenation can escape this guard.
