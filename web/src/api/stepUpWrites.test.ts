@@ -1,5 +1,5 @@
 import { relative, resolve, sep } from "node:path";
-import * as ts from "typescript/unstable/ast";
+import * as ts from "typescript/ast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setOnTokensChanged, setOnUnauthenticated, STEP_UP_HEADER } from "./client";
 import {

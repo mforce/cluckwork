@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll } from "vitest";
-// TypeScript 7.0.2 exposes its synchronous checker and AST through the unstable subpaths.
-import * as ts from "typescript/unstable/ast";
-import { createVirtualFileSystem } from "typescript/unstable/fs";
-import { API, SymbolFlags, type Symbol } from "typescript/unstable/sync";
+import * as ts from "typescript/ast";
+import { createFileSystem, createFileSystemLayer } from "typescript/fs";
+import { API, SymbolFlags, type Symbol } from "typescript/sync";
 
 export const SRC = resolve("src");
 
@@ -25,15 +24,16 @@ export function openReferences(files?: Record<string, string>) {
     compilerOptions: { allowJs: true, ...(files && { types: [], noLib: true }) },
     ...(files && { files: Object.keys(files), include: [] }),
   });
-  const fs = files
-    ? createVirtualFileSystem({ ...files, [config]: options, [appConfig]: readFileSync(appConfig, "utf8") })
-    : { readFile: (path: string) => path === config ? options : undefined };
-  const api = new API({ cwd: process.cwd(), fs });
+  // The guard config exists only here: fixtures get a closed filesystem, production a layer over the disk.
+  const fileSystem = files
+    ? createFileSystem(Object.entries({ ...files, [config]: options, [appConfig]: readFileSync(appConfig, "utf8") }))
+    : createFileSystemLayer([[config, options]]);
+  const api = new API({ cwd: process.cwd() });
   try {
-    const snapshot = api.updateSnapshot({ openProjects: [config] });
-    const project = snapshot.getProject(config);
+    const snapshot = api.createSnapshot({ openProjects: [config], fileSystem });
+    const project = snapshot.getConfiguredProject(config);
     if (!project) throw new Error(`Cannot open ${config}`);
-    const { checker, program, rootFiles } = project;
+    const { checker, program, languageService } = project;
     let importAliases: ts.ImportEqualsDeclaration[] | undefined;
 
     function source(file: string) {
@@ -48,7 +48,7 @@ export function openReferences(files?: Record<string, string>) {
 
     function referencesTo(name: ts.Node) {
       const refs = new Set<ts.Node>();
-      for (const group of checker.getReferencedSymbolsForNode(name, name.getStart())) {
+      for (const group of languageService.getReferencedSymbolsForNode(name, name.getStart())) {
         for (const handle of group.references) {
           const ref = handle.resolve();
           if (!ref) throw new Error(`Missing reference in ${handle.path}`);
@@ -67,7 +67,7 @@ export function openReferences(files?: Record<string, string>) {
       const targetId = symbol.id;
       const nodes = referencesTo(declaration.name);
       // The declaration search finds a qualified import-equals RHS but omits the alias's calls.
-      importAliases ??= rootFiles.flatMap((path) => {
+      importAliases ??= program.getRootFileNames().flatMap((path) => {
         const found: ts.ImportEqualsDeclaration[] = [];
         walk(source(path), (node) => { if (ts.isImportEqualsDeclaration(node)) found.push(node); });
         return found;

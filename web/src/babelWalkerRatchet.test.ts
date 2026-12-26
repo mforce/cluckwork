@@ -1,9 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
-import * as ts from "typescript/unstable/ast";
+import * as ts from "typescript/ast";
 import { openReferences, productionReferences, walk } from "./test/references";
 import { isProductionSource } from "./test/stepUpCallers";
+
+function unwrap(node: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
+    || ts.isTypeAssertion(node) || ts.isNonNullExpression(node) || ts.isExpressionWithTypeArguments(node)) node = node.expression;
+  return node;
+}
 
 function dependency(node: ts.Node) {
   if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier;
@@ -14,7 +20,7 @@ function dependency(node: ts.Node) {
   const vitestImport = ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)
     && callee.expression.text === "vi" && (callee.name.text === "importActual" || callee.name.text === "importMock");
   if (ts.isImportExpression(callee) || (ts.isIdentifier(callee) && callee.text === "require") || vitestImport)
-    return ts.skipOuterExpressions(node.arguments[0]);
+    return unwrap(node.arguments[0]);
   return undefined;
 }
 
@@ -31,6 +37,7 @@ it.each([
   'import(("@babel/parser"))',
   'require((<string>"@babel/traverse")!)',
   'import("@babel/parser" as string satisfies string)',
+  'require("@babel/parser"<string>)',
   'export * from "@babel/core"',
   'vi.importActual("@babel/core/subpath")',
   'vi.importMock(("@babel/parser"))',
