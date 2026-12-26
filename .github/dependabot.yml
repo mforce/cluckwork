@@ -62,6 +62,11 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # jsdom 31.3.0 adds matchMedia and moves implForWrapper, breaking the
+      # Blob shim in Vitest 5.1.2. Hold minor updates until Vitest supports
+      # jsdom 31.3.0 (#1634).
+      - dependency-name: "jsdom"
+        update-types: ["version-update:semver-minor"]
     groups:
       # Build/test tooling churns fastest and never reaches a user's browser —
       # keep it out of the way of runtime dependency review.
@@ -129,6 +134,10 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "Serilog.Extensions.Logging"
         update-types: ["version-update:semver-major"]
+      # MCP 2.5.0 requires Microsoft.Extensions.* 11.0.1 or later on net10.0.
+      # The .NET 11 hold keeps those versions out (#1641).
+      - dependency-name: "ModelContextProtocol.AspNetCore"
+        update-types: ["version-update:semver-minor"]
     groups:
       nuget-minor-patch:
         patterns: ["*"]
