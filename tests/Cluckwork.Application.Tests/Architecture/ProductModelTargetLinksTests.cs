@@ -13,6 +13,9 @@ public sealed partial class ProductModelTargetLinksTests
     // 433 target links across 424 tracked product-model markdown files on 2026-12-27.
     private const int TargetFloor = 400;
 
+    [GeneratedRegex(@"(?<![A-Za-z0-9_-])[""']?target[""']?\s*:")]
+    private static partial Regex TargetKey();
+
     [GeneratedRegex(@"^\s*(?:-\s*)?target:\s*(?<target>\S.*?)\s*$")]
     private static partial Regex TargetLine();
 
@@ -39,7 +42,7 @@ public sealed partial class ProductModelTargetLinksTests
             for (var index = 1; index < end; index++)
             {
                 var line = lines[index];
-                if (!line.Contains("target:", StringComparison.Ordinal)) continue;
+                if (!TargetKey().IsMatch(line)) continue;
                 var match = TargetLine().Match(line);
                 if (!match.Success)
                 {
