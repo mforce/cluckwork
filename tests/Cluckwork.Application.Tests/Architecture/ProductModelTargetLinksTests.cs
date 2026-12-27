@@ -5,16 +5,15 @@ namespace Cluckwork.Application.Tests.Architecture;
 
 // #1623: every `target:` link in product-model/**/*.md names a repository file.
 // The model maps product behaviour to code; a moved file leaves a silent broken
-// pointer, so the walk fails when any target does not exist on disk.
+// pointer, so the walk fails when any target does not exist on disk. Links live
+// in the YAML front matter as unquoted `target: path` lines; any other
+// front-matter line naming `target:` is reported as unparsed rather than skipped.
 public sealed partial class ProductModelTargetLinksTests
 {
     // 433 target links across 424 tracked product-model markdown files on 2026-12-27.
     private const int TargetFloor = 400;
 
-    [GeneratedRegex(@"^\s*(?:-\s*)?target:", RegexOptions.Compiled)]
-    private static partial Regex TargetKey();
-
-    [GeneratedRegex(@"^\s*(?:-\s*)?target:\s*(?<target>\S.*?)\s*$", RegexOptions.Compiled)]
+    [GeneratedRegex(@"^\s*(?:-\s*)?target:\s*(?<target>\S.*?)\s*$")]
     private static partial Regex TargetLine();
 
     [Fact]
@@ -29,15 +28,22 @@ public sealed partial class ProductModelTargetLinksTests
         var offenders = new List<string>();
         foreach (var file in files)
         {
-            var lineNumber = 0;
-            foreach (var line in File.ReadLines(Path.Combine(root, file)))
+            var lines = File.ReadAllLines(Path.Combine(root, file));
+            if (lines.Length == 0 || lines[0].Trim() != "---") continue;
+            var end = Array.FindIndex(lines, 1, line => line.Trim() == "---");
+            if (end < 0)
             {
-                lineNumber++;
-                if (!TargetKey().IsMatch(line)) continue;
+                offenders.Add($"{file}: unclosed front matter");
+                continue;
+            }
+            for (var index = 1; index < end; index++)
+            {
+                var line = lines[index];
+                if (!line.Contains("target:", StringComparison.Ordinal)) continue;
                 var match = TargetLine().Match(line);
                 if (!match.Success)
                 {
-                    offenders.Add($"{file}:{lineNumber}: unparsed target line: {line.Trim()}");
+                    offenders.Add($"{file}:{index + 1}: unparsed target line: {line.Trim()}");
                     continue;
                 }
                 var raw = match.Groups["target"].Value;
@@ -48,7 +54,7 @@ public sealed partial class ProductModelTargetLinksTests
                     || Path.IsPathRooted(path)
                     || path.Split('/').Contains("..")
                     || !File.Exists(Path.Combine(root, path)))
-                    offenders.Add($"{file}:{lineNumber}: {raw}");
+                    offenders.Add($"{file}:{index + 1}: {raw}");
             }
         }
         Assert.True(targets >= TargetFloor,

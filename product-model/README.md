@@ -25,4 +25,4 @@ The code decides what the app does. When the model disagrees with it, check the 
 
 ## Keeping it current
 
-A PR does not have to update the model, even when it changes behavior or moves code the model links to. The maintainer checks the model for drift, including links to code that moved, and fixes it in batches.
+A PR does not have to update the model's behavior prose, even when it changes behavior. The maintainer checks the prose for drift and fixes it in batches. A PR must update any `target:` link that its code move breaks: `ProductModelTargetLinksTests` fails when a `target:` path does not exist.
