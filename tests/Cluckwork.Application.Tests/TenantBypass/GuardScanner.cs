@@ -109,8 +109,8 @@ public static class GuardScanner
         // Raw-SQL entry points require allow-list review: unmapped SqlQuery* and
         // ExecuteSql* commands run no entity query filters, and entity FromSql*
         // queries can embed row locks before any composed filter runs. src/ uses
-        // FromSql, ExecuteSqlAsync, SqlQuery, and SqlQueryRaw. Keep the other
-        // EF Core 10 overloads (ExecuteSql, ExecuteSqlRaw*, FromSqlRaw), the
+        // FromSql, ExecuteSqlAsync, and SqlQuery. Keep the other EF Core 10
+        // overloads (ExecuteSql, ExecuteSqlRaw*, FromSqlRaw, SqlQueryRaw), the
         // legacy *Interpolated spellings (still warning-free on .NET 10), and
         // the reserved FromSqlAsync and SqlQueryInterpolated spellings banned
         // defensively so no raw query or lock slips past an unbanned name.
