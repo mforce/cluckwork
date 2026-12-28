@@ -110,16 +110,16 @@ public sealed class SalesProductTests(CluckworkWebApplicationFactory factory)
             await db.Database.ExecuteSqlRawAsync(
                 """ALTER TABLE "SalesOrderItems" DISABLE TRIGGER "TR_SalesOrderItems_BusinessRecordTimestamps";""");
             // Physical and UUID order oppose insertion order for the tied case.
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 UPDATE "SalesOrderItems" SET "Id" = {firstKey}, "CreatedAtUtc" = {late}
                 WHERE "Id" = {firstId};
                 """);
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 UPDATE "SalesOrderItems" SET "Id" = {secondKey}, "CreatedAtUtc" = {early}
                 WHERE "Id" = {secondId};
                 """);
             if (tied)
-                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                await db.Database.ExecuteSqlAsync($"""
                     UPDATE "SalesOrderItems" SET "Quantity" = "Quantity" WHERE "Id" = {firstKey};
                     """);
             await db.Database.ExecuteSqlRawAsync(
@@ -582,7 +582,7 @@ public sealed class SalesProductTests(CluckworkWebApplicationFactory factory)
         var orderId = await CreateDraftAsync(client);
         await AddLineAsync(client, orderId, productId, 1, price: 80);
 
-        await factory.WithTenantScopeAsync(accountId, db => db.Database.ExecuteSqlInterpolatedAsync(
+        await factory.WithTenantScopeAsync(accountId, db => db.Database.ExecuteSqlAsync(
             $"""
             UPDATE "SalesOrderItems"
             SET "ListPriceBasis" = 'PreDating', "ListUnitPriceMinorUnits" = NULL

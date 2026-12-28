@@ -20,7 +20,7 @@ public sealed class UserRowLock
             : throw new InvalidOperationException("The transaction no longer holds the user lock.");
 
     private static Task TakeAsync(AppDbContext db, Guid accountId, Guid userId, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync(
+        db.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "AspNetUsers" WHERE "Id" = {userId} AND "AccountId" = {accountId} FOR NO KEY UPDATE""", ct);
 
     internal static async Task<ApplicationUser?> LoadUserAsync(

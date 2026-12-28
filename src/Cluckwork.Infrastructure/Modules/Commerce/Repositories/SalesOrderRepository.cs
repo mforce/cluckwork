@@ -37,7 +37,7 @@ public sealed class SalesOrderRepository(AppDbContext db) : ISalesOrderRepositor
     // bypassed via IgnoreQueryFilters, i.e. after the lock is already waited on.
     public async Task<SalesOrder?> GetByIdLockedAsync(Guid accountId, Guid id, CancellationToken ct = default)
     {
-        var order = await db.SalesOrders.FromSqlInterpolated($"""
+        var order = await db.SalesOrders.FromSql($"""
             SELECT * FROM "SalesOrders" WHERE "Id" = {id} AND "AccountId" = {accountId} FOR UPDATE
             """)
             .IgnoreQueryFilters()

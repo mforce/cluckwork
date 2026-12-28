@@ -186,7 +186,7 @@ public sealed class EggLotLockOrderTests(CluckworkWebApplicationFactory factory)
         await using var transaction = await db.Database.BeginTransactionAsync();
         try
         {
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM "EggLots" WHERE "Id" = {lotId} FOR UPDATE NOWAIT""");
             return false;
         }
@@ -221,7 +221,7 @@ public sealed class EggLotLockOrderTests(CluckworkWebApplicationFactory factory)
     {
         var db = NewContext(accountId);
         var transaction = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "EggLots" WHERE "Id" = {lotId} FOR UPDATE""");
         return new Holder(db, transaction, await db.BackendPidAsync());
     }

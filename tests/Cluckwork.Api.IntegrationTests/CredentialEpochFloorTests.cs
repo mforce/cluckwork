@@ -79,9 +79,9 @@ public sealed partial class CredentialEpochFloorTests(CredentialEpochFloorFactor
     {
         var (accountId, userId, _) = await SeedWithStoredEpochAsync(0);
         await factory.WithTenantScopeAsync(accountId, db => state == "disabled"
-            ? db.Database.ExecuteSqlInterpolatedAsync(
+            ? db.Database.ExecuteSqlAsync(
                 $"""UPDATE "AspNetUsers" SET "DisabledAt" = now() WHERE "Id" = {userId}""")
-            : db.Database.ExecuteSqlInterpolatedAsync(
+            : db.Database.ExecuteSqlAsync(
                 $"""UPDATE "Accounts" SET "IsActive" = FALSE WHERE "Id" = {accountId}"""));
 
         var response = await factory.CreateAuthedClient(
@@ -244,7 +244,7 @@ public sealed partial class CredentialEpochFloorTests(CredentialEpochFloorFactor
             await db.Database.ExecuteSqlRawAsync(
                 """ALTER TABLE "AspNetUsers" DROP CONSTRAINT IF EXISTS "CK_AspNetUsers_CredentialEpoch" """);
             var id = await db.Users.Where(user => user.Email == email).Select(user => user.Id).SingleAsync();
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 UPDATE "AspNetUsers"
                 SET "CredentialEpoch" = {storedEpoch},
                     "AccessFailedCount" = {SeededFailedAccessCount},
@@ -319,7 +319,7 @@ public sealed class CredentialEpochFloorConstraintTests(CluckworkWebApplicationF
         var accountId = await factory.SeedAccountWithUserAsync(email);
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => factory.WithTenantScopeAsync(accountId,
-            db => db.Database.ExecuteSqlInterpolatedAsync(
+            db => db.Database.ExecuteSqlAsync(
                 $"""UPDATE "AspNetUsers" SET "CredentialEpoch" = {epoch} WHERE "Email" = {email}""")));
 
         Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
@@ -335,7 +335,7 @@ public sealed class CredentialEpochFloorConstraintTests(CluckworkWebApplicationF
         var migrator = db.Database.GetService<IMigrator>();
         await migrator.MigrateAsync(PreviousMigration);
         var userId = Guid.NewGuid();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO "AspNetUsers"
                 ("Id", "AccountId", "MustChangePassword", "UserName", "NormalizedUserName",
                  "Email", "NormalizedEmail", "EmailConfirmed", "PhoneNumberConfirmed",

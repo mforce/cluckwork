@@ -114,7 +114,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
         var db = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options, tenant, new FlockScope());
         var tx = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Accounts" WHERE "Id" = {accountId} FOR UPDATE""");
         return (db, tx, await db.BackendPidAsync());
     }
@@ -444,7 +444,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
         await using var fenceDb = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options, tenant, new FlockScope());
         await using var fenceTx = await fenceDb.Database.BeginTransactionAsync();
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "AspNetUsers" WHERE "Id" = {targetId} FOR UPDATE""");
         var fencePid = await fenceDb.BackendPidAsync();
 
@@ -452,7 +452,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
         Assert.True(await factory.WaitUntilDoneOrBlockedAsync(disable, fencePid),
             "the disable's own UPDATE must park behind the user-row fence");
 
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {Guid.NewGuid().ToString()} WHERE "Id" = {targetId}""");
         await fenceTx.CommitAsync();
 
@@ -489,7 +489,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
         await using var fenceDb = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options, tenant, new FlockScope());
         await using var fenceTx = await fenceDb.Database.BeginTransactionAsync();
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "AspNetUsers" WHERE "Id" = {targetId} FOR UPDATE""");
         var fencePid = await fenceDb.BackendPidAsync();
 
@@ -497,7 +497,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
         Assert.True(await factory.WaitUntilDoneOrBlockedAsync(enable, fencePid),
             "the enable's own UPDATE must park behind the user-row fence");
 
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {Guid.NewGuid().ToString()} WHERE "Id" = {targetId}""");
         await fenceTx.CommitAsync();
 
@@ -573,7 +573,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
         await using var fenceDb = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options, tenant, new FlockScope());
         await using var fenceTx = await fenceDb.Database.BeginTransactionAsync();
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "AspNetUsers" WHERE "Id" = {targetId} FOR UPDATE""");
         var fencePid = await fenceDb.BackendPidAsync();
 
@@ -588,7 +588,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
         Assert.True(await factory.WaitUntilDoneOrBlockedAsync(reset, fencePid),
             "the password reset's own UPDATE must park behind the user-row fence");
 
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {Guid.NewGuid().ToString()} WHERE "Id" = {targetId}""");
         await fenceTx.CommitAsync();
 
@@ -620,7 +620,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
         await using var fenceDb = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options, tenant, new FlockScope());
         await using var fenceTx = await fenceDb.Database.BeginTransactionAsync();
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "AspNetUsers" WHERE "Id" = {targetId} FOR UPDATE""");
         var fencePid = await fenceDb.BackendPidAsync();
 
@@ -634,7 +634,7 @@ public sealed class DisableUserRaceTests(CluckworkWebApplicationFactory factory)
         Assert.True(await factory.WaitUntilDoneOrBlockedAsync(reset, fencePid),
             "the reset's UPDATE must park behind the user-row fence");
 
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {Guid.NewGuid().ToString()} WHERE "Id" = {targetId}""");
         await fenceTx.CommitAsync();
 

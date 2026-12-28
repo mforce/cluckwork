@@ -46,7 +46,7 @@ public sealed class AccountRenameServiceTests(CluckworkWebApplicationFactory fac
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             tenant, new FlockScope());
         var tx = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Accounts" WHERE "Id" = {accountId} FOR UPDATE""");
         return (db, tx, await db.BackendPidAsync());
     }
@@ -93,7 +93,7 @@ public sealed class AccountRenameServiceTests(CluckworkWebApplicationFactory fac
             "rename must reach and block on the source-row FOR UPDATE before the competing commit");
         Assert.False(rename.IsCompleted, "the source-row lock must actually hold the rename");
 
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""UPDATE "Accounts" SET "Slug" = {committed}, "Version" = "Version" + 1 WHERE "Id" = {accountId}""");
         await tx.CommitAsync();
         var outcome = await rename;
@@ -128,9 +128,9 @@ public sealed class AccountRenameServiceTests(CluckworkWebApplicationFactory fac
             "rename must reach and block on the source-row FOR UPDATE before the competing commits");
         Assert.False(rename.IsCompleted, "the source-row lock must actually hold the rename");
 
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""UPDATE "Accounts" SET "Slug" = {detour}, "Version" = "Version" + 1 WHERE "Id" = {accountId}""");
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""UPDATE "Accounts" SET "Slug" = {stale}, "Version" = "Version" + 1 WHERE "Id" = {accountId}""");
         await tx.CommitAsync();
         var outcome = await rename;
@@ -164,7 +164,7 @@ public sealed class AccountRenameServiceTests(CluckworkWebApplicationFactory fac
             "rename must reach and block on the source-row FOR UPDATE before the competing commit");
         Assert.False(rename.IsCompleted, "the source-row lock must actually hold the rename");
 
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""UPDATE "Accounts" SET "Slug" = {committed} WHERE "Id" = {accountId}""");
         await tx.CommitAsync();
         var outcome = await rename;

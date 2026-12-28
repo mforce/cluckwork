@@ -20,7 +20,7 @@ public sealed class InsightsReadOnlyTests
 
     private static readonly HashSet<string> ReadOperations =
     [
-        "AsNoTracking", "AsAsyncEnumerable", "FromSqlInterpolated", "IgnoreQueryFilters",
+        "AsNoTracking", "AsAsyncEnumerable", "FromSql", "IgnoreQueryFilters",
         "ToListAsync", "ToDictionaryAsync", "FirstOrDefaultAsync", "SumAsync", "CountAsync", "Property",
         "GetConnectionString", "BeginTransactionAsync", "UseNpgsql", "DisposeAsync",
     ];
@@ -93,7 +93,7 @@ public sealed class InsightsReadOnlyTests
     [InlineData("Func<CancellationToken, Task<int>> save = db.SaveChangesAsync; await save(ct);")]
     [InlineData("await Task.Run(db.SaveChanges, ct);")]
     [InlineData("_ = new Cluckwork.Application.Tests.Architecture.InsightsReadOnlyTests.ExternalWriteProbe(db);")]
-    [InlineData("Func<FormattableString, IQueryable<Cluckwork.Domain.Auditing.AuditEvent>> sql = db.AuditEvents.FromSqlInterpolated; await sql($\"DELETE FROM audit_events\").ToListAsync();")]
+    [InlineData("Func<FormattableString, IQueryable<Cluckwork.Domain.Auditing.AuditEvent>> sql = db.AuditEvents.FromSql; await sql($\"DELETE FROM audit_events\").ToListAsync();")]
     [InlineData("dynamic alias = db; alias.SaveChanges();")]
     [InlineData("db.SaveChanges();")]
     [InlineData("await db.SaveChangesAsync();")]
@@ -103,10 +103,12 @@ public sealed class InsightsReadOnlyTests
     [InlineData("await db.Expenses.ExecuteDeleteAsync();")]
     [InlineData("await db.Expenses.ExecuteUpdateAsync(s => s.SetProperty(e => e.Description, \"changed\"));")]
     [InlineData("await db.Database.ExecuteSqlRawAsync(\"DELETE FROM expenses\");")]
+    [InlineData("await db.Database.ExecuteSqlAsync($\"DELETE FROM expenses\");")]
     [InlineData("db.Entry(new object()).State = EntityState.Modified;")]
     [InlineData("var alias = db; await alias.SaveChangesAsync();")]
     [InlineData("await Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(db.Database, \"DELETE FROM expenses\");")]
-    [InlineData("await db.AuditEvents.FromSqlInterpolated($\"WITH removed AS (DELETE FROM audit_events RETURNING *) SELECT * FROM removed\").ToListAsync();")]
+    [InlineData("await db.AuditEvents.FromSql($\"WITH removed AS (DELETE FROM audit_events RETURNING *) SELECT * FROM removed\").ToListAsync();")]
+    [InlineData("await db.AuditEvents.FromSqlInterpolated($\"SELECT * FROM audit_events\").ToListAsync();")]
     [InlineData("await ((Cluckwork.Application.Common.IUnitOfWork)null!).SaveChangesAsync();")]
     [InlineData("await new UnitOfWork(db).SaveChangesAsync(ct);")]
     [InlineData("await ((Cluckwork.Application.Common.IAuditWriter)null!).WriteAsync(\"Probe.Create\", \"Probe\", Guid.NewGuid());")]
@@ -194,7 +196,7 @@ public sealed class InsightsReadOnlyTests
                         || ns.StartsWith("System.Data", StringComparison.Ordinal))
                     && !ReadOperations.Contains(method.Name) && !IsApprovedRead(method, readDataNames))
                     violations.Add(method.ToDisplayString());
-                if (method.Name == "FromSqlInterpolated")
+                if (method.Name == "FromSql")
                 {
                     var sql = operation is IInvocationOperation call
                         ? call.Arguments.Single(argument => argument.Parameter!.Name == "sql").Value.Syntax

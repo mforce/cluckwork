@@ -141,7 +141,7 @@ public sealed class IdempotencyRecordPurgeSweepTests(NoHostWorkerFactory factory
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             stealTenant, new FlockScope());
         await using var stealTx = await stealDb.Database.BeginTransactionAsync();
-        await stealDb.Database.ExecuteSqlInterpolatedAsync(
+        await stealDb.Database.ExecuteSqlAsync(
             $"""UPDATE idempotency_records SET "LeaseExpiresAt" = {now.AddMinutes(5)} WHERE "Id" = {stolen.Id}""");
         var stealPid = await stealDb.BackendPidAsync();
 

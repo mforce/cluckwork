@@ -47,7 +47,7 @@ public sealed class InventoryItemRepository(AppDbContext db) : IInventoryItemRep
     // FOR UPDATE is never attempted against it. The caller's post-load
     // AccountId check stays in place as defense in depth.
     public Task<InventoryItem?> GetByIdLockedAsync(Guid accountId, Guid id, CancellationToken ct = default) =>
-        db.InventoryItems.FromSqlInterpolated($"""
+        db.InventoryItems.FromSql($"""
             SELECT * FROM "InventoryItems" WHERE "Id" = {id} AND "AccountId" = {accountId} FOR UPDATE
             """)
             .IgnoreQueryFilters()

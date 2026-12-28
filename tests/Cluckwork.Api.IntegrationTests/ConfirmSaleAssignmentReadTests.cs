@@ -79,9 +79,9 @@ public sealed class ConfirmSaleAssignmentReadTests(CluckworkWebApplicationFactor
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             tenant, new FlockScope());
         await using var transaction = await fence.Database.BeginTransactionAsync();
-        await fence.Database.ExecuteSqlInterpolatedAsync(
+        await fence.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Accounts" WHERE "Id" = {accountId} FOR UPDATE""");
-        await fence.Database.ExecuteSqlInterpolatedAsync(
+        await fence.Database.ExecuteSqlAsync(
             $"""DELETE FROM "UserRoleAssignments" WHERE "UserId" = {workerId}""");
         var holderPid = await fence.BackendPidAsync();
 

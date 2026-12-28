@@ -99,23 +99,23 @@ public static class GuardScanner
         ["FromSqlInterpolated"] = BypassKind.RawSql,
         ["ExecuteSqlRaw"] = BypassKind.RawSql,
         ["ExecuteSqlInterpolated"] = BypassKind.RawSql,
-        // The async variants — the current source uses ExecuteSqlInterpolatedAsync
-        // (FirstRunAdminService, IdempotencyMiddleware), and a review found the
-        // sync-only list left them unreported. A new async raw-SQL query —
-        // including a tenant-unsafe lock — must not leave the guard green.
+        // Async raw-SQL execution variants: src/ uses ExecuteSqlAsync in
+        // FirstRunAdminService, IdempotentUnit, and UserRowLock. Keep both
+        // ExecuteSqlRawAsync and ExecuteSqlInterpolatedAsync banned so every
+        // async raw-SQL query, including a row lock, requires review.
         ["ExecuteSqlRawAsync"] = BypassKind.RawSql,
         ["ExecuteSqlInterpolatedAsync"] = BypassKind.RawSql,
         ["SqlQuery"] = BypassKind.RawSql,
-        // Review P1-1 (deepseek-v4-flash): the EF Core 10 raw-SQL sibling set is
-        // larger than the sync/async pair above. SqlQueryRaw/SqlQueryInterpolated
-        // (typed entity queries from SQL), ExecuteSql/ExecuteSqlAsync (non-
-        // interpolated, non-raw overloads), and FromSql/FromSqlAsync (the
-        // FromSql base forms) all bypass the query filters. A lock query written
-        // through any of these must not leave the guard green. Verified against
-        // the resolved Microsoft.EntityFrameworkCore.Relational.dll (10.0.x) API
-        // surface. None is used in src/ today — this is the escape-hatch surface
-        // the guard must cover so a future raw query cannot pick an unbanned
-        // entry point.
+        // Review P1-1: the EF Core 10 raw-SQL sibling set goes beyond the raw
+        // and *Interpolated overloads above. SqlQueryRaw/SqlQueryInterpolated
+        // (scalar or unmapped SQL queries), ExecuteSql/ExecuteSqlAsync
+        // (FormattableString commands), and FromSql/FromSqlAsync (FormattableString
+        // entity queries) all bypass global query filters. src/ uses FromSql,
+        // ExecuteSqlAsync, SqlQuery, and SqlQueryRaw; the remaining overloads
+        // stay banned on .NET 10 (where *Interpolated still compiles without
+        // warning) so no caller can slip a raw query or unscoped row lock past
+        // the guard through an unbanned entry point. Verified against the
+        // resolved Microsoft.EntityFrameworkCore.Relational.dll (10.0.x) API.
         ["SqlQueryRaw"] = BypassKind.RawSql,
         ["SqlQueryInterpolated"] = BypassKind.RawSql,
         ["ExecuteSql"] = BypassKind.RawSql,

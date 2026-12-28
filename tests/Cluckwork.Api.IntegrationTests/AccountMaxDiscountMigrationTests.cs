@@ -72,7 +72,7 @@ public sealed class AccountMaxDiscountMigrationTests
         // Raw SQL on purpose: the aggregate refuses this already, so going
         // through it would prove nothing about the column.
         var refused = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
-            db.Database.ExecuteSqlInterpolatedAsync(
+            db.Database.ExecuteSqlAsync(
                 $"""UPDATE "Accounts" SET "MaxDiscountBasisPoints" = {basisPoints}"""));
 
         Assert.Equal("23514", refused.SqlState); // check_violation
@@ -93,7 +93,7 @@ public sealed class AccountMaxDiscountMigrationTests
         await using var db = BuildContext(postgres.GetConnectionString());
         await db.Database.MigrateAsync();
 
-        var rows = await db.Database.ExecuteSqlInterpolatedAsync(
+        var rows = await db.Database.ExecuteSqlAsync(
             $"""UPDATE "Accounts" SET "MaxDiscountBasisPoints" = {basisPoints}""");
 
         Assert.Equal(1, rows);

@@ -137,7 +137,7 @@ public sealed class IdempotentUnit(
                     if (response.Succeeded)
                     {
                         // --- 3. PUBLISH, guarded by our attempt's token. ---
-                        var published = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        var published = await db.Database.ExecuteSqlAsync($"""
                             UPDATE idempotency_records SET
                                 "Status" = {(int)IdempotencyStatus.Completed},
                                 "StatusCode" = {response.StatusCode},
@@ -271,7 +271,7 @@ public sealed class IdempotentUnit(
         // the SaveChanges this replaced, and a replay after a lost acknowledgment finds our
         // own row below (RetryBoundaryTests).
         var claimed = await db.Database.CreateExecutionStrategy().ExecuteAsync(() =>
-            db.Database.ExecuteSqlInterpolatedAsync($"""
+            db.Database.ExecuteSqlAsync($"""
                 INSERT INTO idempotency_records ("Id", "AccountId", "EndpointHash", "IdempotencyKeyHash", "RequestHash",
                     "Status", "LeaseOwner", "LeaseExpiresAt", "CreatedAt")
                 VALUES ({Guid.NewGuid()}, {scope.AccountId}, {scope.EndpointHash}, {scope.KeyHash}, {scope.RequestHash},
@@ -287,7 +287,7 @@ public sealed class IdempotentUnit(
         // though the unique index already scopes by tenant — defense in
         // depth for this hand-written predicate (#313's lesson: a raw-SQL
         // WHERE must carry its own tenant filter).
-        var stolen = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var stolen = await db.Database.ExecuteSqlAsync($"""
             UPDATE idempotency_records SET "LeaseOwner" = {ownerToken}, "LeaseExpiresAt" = {leaseExpiresAt}
             WHERE "AccountId" = {scope.AccountId} AND "EndpointHash" = {scope.EndpointHash}
               AND "IdempotencyKeyHash" = {scope.KeyHash} AND "RequestHash" = {scope.RequestHash}
@@ -332,7 +332,7 @@ public sealed class IdempotentUnit(
     // corrected retry doesn't wait out the lease. If this races a steal and
     // loses, the guard just makes it a no-op — the new owner is unaffected.
     private Task ReleaseClaimAsync(IdempotencyScope scope, Guid ownerToken, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"""
+        db.Database.ExecuteSqlAsync($"""
             DELETE FROM idempotency_records
             WHERE "AccountId" = {scope.AccountId} AND "EndpointHash" = {scope.EndpointHash}
               AND "IdempotencyKeyHash" = {scope.KeyHash} AND "LeaseOwner" = {ownerToken}

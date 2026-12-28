@@ -676,7 +676,7 @@ public sealed partial class OAuthFailClosedTests
     {
         var expiredAt = (DateTimeOffset.UtcNow - TimeSpan.FromMinutes(1)).ToUnixTimeSeconds();
         await using var scope = factory.Services.CreateAsyncScope();
-        var updated = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlInterpolatedAsync(
+        var updated = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlAsync(
             $$"""UPDATE "OpenIddictApplications" SET "Properties" = '{"cimd_expires_at":' || {{expiredAt}} || '}' WHERE "ClientId" = {{url}}""");
         Assert.Equal(1, updated);
     }
@@ -690,7 +690,7 @@ public sealed partial class OAuthFailClosedTests
         await using var transaction = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlRawAsync(
             """ALTER TABLE "OpenIddictApplications" DISABLE TRIGGER "TR_OpenIddictApplications_BusinessRecordTimestamps";""");
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""UPDATE "OpenIddictApplications" SET "CreatedAtUtc" = now() - {age} WHERE "ClientId" = {url}""");
         await db.Database.ExecuteSqlRawAsync(
             """ALTER TABLE "OpenIddictApplications" ENABLE TRIGGER "TR_OpenIddictApplications_BusinessRecordTimestamps";""");

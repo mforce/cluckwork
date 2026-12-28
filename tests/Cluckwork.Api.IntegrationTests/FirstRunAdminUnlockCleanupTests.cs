@@ -72,7 +72,7 @@ public sealed class AdvisoryLockFaultInterceptor : DbCommandInterceptor
             throw new SimulatedProvisioningFaultException();
     }
 
-    // ExecuteSqlInterpolatedAsync dispatches through NonQueryExecutingAsync
+    // ExecuteSqlAsync dispatches through NonQueryExecutingAsync
     // regardless of the SQL's shape (it ignores any result set); ordinary
     // LINQ queries (GetUsersInRoleAsync, the conflicting-email lookup) go
     // through ReaderExecutingAsync. Both are covered so the fault fires

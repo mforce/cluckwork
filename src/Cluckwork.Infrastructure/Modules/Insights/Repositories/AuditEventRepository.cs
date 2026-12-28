@@ -96,7 +96,7 @@ public sealed class AuditEventRepository(AppDbContext db, TenantContext tenant) 
         // unambiguous; position, however well ordered, is not.
         var createAction = $"%.Create";
 
-        var created = await db.AuditEvents.FromSqlInterpolated($"""
+        var created = await db.AuditEvents.FromSql($"""
             SELECT DISTINCT ON ("EntityId") *
             FROM "AuditEvents"
             WHERE "AccountId" = {accountId}
@@ -222,7 +222,7 @@ public sealed class AuditEventRepository(AppDbContext db, TenantContext tenant) 
             AuditActions.SalesOrderUpdateItem,
             AuditActions.SalesOrderRemoveItem,
         }).ToArray();
-        var latest = await db.AuditEvents.FromSqlInterpolated($"""
+        var latest = await db.AuditEvents.FromSql($"""
             WITH scoped AS (
                 SELECT *
                 FROM "AuditEvents"
@@ -269,7 +269,7 @@ public sealed class AuditEventRepository(AppDbContext db, TenantContext tenant) 
         // is a plain indexed lookup on the same (AccountId, EntityId) index.
         // At most one promotion exists per entity — neither DailyEntry nor
         // SalesOrder has a path back to Draft — so ordering here is a formality.
-        var promoted = await db.AuditEvents.FromSqlInterpolated($"""
+        var promoted = await db.AuditEvents.FromSql($"""
             SELECT DISTINCT ON ("EntityId") *
             FROM "AuditEvents"
             WHERE "AccountId" = {accountId}

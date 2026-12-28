@@ -165,7 +165,7 @@ public sealed class FirstRunAdminService(
             // not end up on.
             return await SingleAttemptExecution.RunAsync(db.Database, async () =>
             {
-                await db.Database.ExecuteSqlInterpolatedAsync(
+                await db.Database.ExecuteSqlAsync(
                     $"SELECT pg_advisory_lock({AdvisoryLockClassId}, {AdvisoryLockObjectId})", ct);
                 try
                 {
@@ -192,7 +192,7 @@ public sealed class FirstRunAdminService(
                     // of rethrown; a genuine ProvisionUnderLockAsync failure is
                     // unaffected — it already returned/threw before this runs.
                     await TryCleanupAsync(
-                        () => db.Database.ExecuteSqlInterpolatedAsync(
+                        () => db.Database.ExecuteSqlAsync(
                             $"SELECT pg_advisory_unlock({AdvisoryLockClassId}, {AdvisoryLockObjectId})",
                             CancellationToken.None),
                         "advisory unlock");

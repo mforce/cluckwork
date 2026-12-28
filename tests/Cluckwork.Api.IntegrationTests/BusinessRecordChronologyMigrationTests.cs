@@ -144,13 +144,13 @@ public sealed class BusinessRecordChronologyMigrationTests
                 .ToArray());
 
         async Task InsertCustomerAsync(Guid id, Guid tenantId, string name) =>
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO "Customers" ("Id", "Name", "Phone", "AccountId", "Version")
                 VALUES ({id}, {name}, '1', {tenantId}, 0)
                 """);
 
         async Task InsertOrderAsync(Guid id, Guid tenantId, Guid customerId, string reference) =>
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO "SalesOrders"
                     ("Id", "ReferenceNumber", "CustomerId", "Status", "OrderDate",
                      "TotalMinorUnits", "TotalCurrencyCode", "TotalCurrencyMinorUnit",
@@ -160,7 +160,7 @@ public sealed class BusinessRecordChronologyMigrationTests
                 """);
 
         async Task InsertUserAsync(Guid id, Guid tenantId) =>
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO "AspNetUsers"
                     ("Id", "AccountId", "MustChangePassword", "UserName", "NormalizedUserName",
                      "Email", "NormalizedEmail", "EmailConfirmed", "PhoneNumberConfirmed",
@@ -172,7 +172,7 @@ public sealed class BusinessRecordChronologyMigrationTests
                 """);
 
         async Task InsertAuditAsync(string action, string entityType, Guid entityId, DateTimeOffset occurredAt) =>
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
+            await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO "AuditEvents"
                     ("Id", "OccurredAtUtc", "ActorUserId", "ActorEmail", "Action",
                      "EntityType", "EntityId", "AccountId")
