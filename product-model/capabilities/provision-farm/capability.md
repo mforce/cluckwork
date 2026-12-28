@@ -7,7 +7,7 @@ references:
   target: src/Cluckwork.Api/Cli/ProvisionAccountCliCommand.cs
 - kind: code
   role: implementation
-  target: src/Cluckwork.Infrastructure/Modules/Access/Identity/AccountProvisioner.cs
+  target: src/Cluckwork.Api/Cli/AccountProvisioner.cs
 ---
 
 # Provision a farm
