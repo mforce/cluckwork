@@ -24,7 +24,7 @@ public sealed class AccountRepository(AppDbContext db, TenantContext tenant) : I
     // tenant's row. IgnoreQueryFilters is safe exactly because the WHERE
     // reproduces the filter's own predicate (AccountId == Id == tenant).
     public Task<Account?> GetCurrentSharedLockedAsync(CancellationToken ct = default) =>
-        db.Accounts.FromSqlInterpolated($"""
+        db.Accounts.FromSql($"""
             SELECT * FROM "Accounts" WHERE "Id" = {tenant.AccountId} FOR SHARE
             """)
             .IgnoreQueryFilters()
@@ -32,7 +32,7 @@ public sealed class AccountRepository(AppDbContext db, TenantContext tenant) : I
             .SingleOrDefaultAsync(ct);
 
     public Task<Account?> GetCurrentLockedAsync(CancellationToken ct = default) =>
-        db.Accounts.FromSqlInterpolated($"""
+        db.Accounts.FromSql($"""
             SELECT * FROM "Accounts" WHERE "Id" = {tenant.AccountId} FOR UPDATE
             """)
             .IgnoreQueryFilters()

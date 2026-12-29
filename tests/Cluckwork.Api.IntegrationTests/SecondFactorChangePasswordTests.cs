@@ -139,7 +139,7 @@ public sealed class SecondFactorChangePasswordTests(SecondFactorFactory factory)
             using var scope = Factory.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
             var concurrencyStamp = Guid.NewGuid().ToString();
-            await db.ExecuteSqlInterpolatedAsync(
+            await db.ExecuteSqlAsync(
                 $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp} WHERE "Id" = {session.UserId}""");
         });
 

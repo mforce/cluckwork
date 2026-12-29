@@ -134,11 +134,11 @@ public sealed class OAuthPurgeTests(NoHostWorkerFactory factory) : IClassFixture
         var createdAt = DateTimeOffset.UtcNow - age;
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             UPDATE "OpenIddictTokens" SET "CreationDate" = {createdAt}
             WHERE "ApplicationId" = (SELECT "Id" FROM "OpenIddictApplications" WHERE "ClientId" = {clientId})
             """);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             UPDATE "OpenIddictAuthorizations" SET "CreationDate" = {createdAt}
             WHERE "ApplicationId" = (SELECT "Id" FROM "OpenIddictApplications" WHERE "ClientId" = {clientId})
             """);
@@ -154,7 +154,7 @@ public sealed class OAuthPurgeTests(NoHostWorkerFactory factory) : IClassFixture
         await using var transaction = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlRawAsync(
             """ALTER TABLE "OpenIddictApplications" DISABLE TRIGGER "TR_OpenIddictApplications_BusinessRecordTimestamps";""");
-        var updated = await db.Database.ExecuteSqlInterpolatedAsync(
+        var updated = await db.Database.ExecuteSqlAsync(
             $"""UPDATE "OpenIddictApplications" SET "CreatedAtUtc" = now() - {age} WHERE "ClientId" = {clientId}""");
         await db.Database.ExecuteSqlRawAsync(
             """ALTER TABLE "OpenIddictApplications" ENABLE TRIGGER "TR_OpenIddictApplications_BusinessRecordTimestamps";""");

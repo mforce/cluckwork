@@ -145,7 +145,7 @@ public sealed class ChangeUserEmailRaceTests(CluckworkWebApplicationFactory fact
         var db = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options, tenant, new FlockScope());
         var tx = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Accounts" WHERE "Id" = {accountId} FOR UPDATE""");
         return (db, tx, await db.BackendPidAsync());
     }
@@ -273,13 +273,13 @@ public sealed class ChangeUserEmailRaceTests(CluckworkWebApplicationFactory fact
         await using var fenceDb = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options, tenant, new FlockScope());
         await using var fenceTx = await fenceDb.Database.BeginTransactionAsync();
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "AspNetUsers" WHERE "Id" = {targetId} FOR UPDATE""");
         var fencePid = await fenceDb.BackendPidAsync();
 
         var change = Task.Run(() => InvokeAsync(accountId, targetId, Unique("changed"), ownerId, proof));
         Assert.True(await factory.WaitUntilDoneOrBlockedAsync(change, fencePid));
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {Guid.NewGuid().ToString()} WHERE "Id" = {targetId}""");
         await fenceTx.CommitAsync();
 
@@ -579,7 +579,7 @@ public sealed class ChangeUserEmailRaceTests(CluckworkWebApplicationFactory fact
 
         var change = Task.Run(() => InvokeAsync(accountId, targetId, Unique("changed"), actorId, proof));
         Assert.True(await factory.WaitUntilDoneOrBlockedAsync(change, pid));
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             DELETE FROM "AspNetUserRoles"
             WHERE "UserId" = {actorId}
               AND "RoleId" IN (SELECT "Id" FROM "AspNetRoles" WHERE "Name" = {Roles.Owner})
@@ -613,7 +613,7 @@ public sealed class ChangeUserEmailRaceTests(CluckworkWebApplicationFactory fact
         // only the transaction-local authorization re-read can reject it.
         var change = Task.Run(() => InvokeHttpAsync(client, targetId, changed, proof));
         Assert.True(await factory.WaitUntilDoneOrBlockedAsync(change, pid));
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             DELETE FROM "AspNetUserRoles"
             WHERE "UserId" = {actorId}
               AND "RoleId" IN (SELECT "Id" FROM "AspNetRoles" WHERE "Name" = {Roles.Owner})

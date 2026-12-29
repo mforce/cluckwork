@@ -92,7 +92,7 @@ public sealed class CurrencyLockRaceTests(CluckworkWebApplicationFactory factory
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             tenantA, new FlockScope());
         await using var transactionA = await dbA.Database.BeginTransactionAsync();
-        await dbA.Database.ExecuteSqlInterpolatedAsync(
+        await dbA.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Accounts" WHERE "Id" = {accountId} FOR SHARE""");
         dbA.Expenses.Add(Expense.Create(
             Guid.NewGuid(), accountId, SeedDefaults.FarmId, categoryId,
@@ -162,7 +162,7 @@ public sealed class CurrencyLockRaceTests(CluckworkWebApplicationFactory factory
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             tenantA, new FlockScope());
         await using var transactionA = await dbA.Database.BeginTransactionAsync();
-        await dbA.Database.ExecuteSqlInterpolatedAsync(
+        await dbA.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Accounts" WHERE "Id" = {accountId} FOR UPDATE""");
         var holderPid = await dbA.BackendPidAsync();
 
@@ -236,9 +236,9 @@ public sealed class CurrencyLockRaceTests(CluckworkWebApplicationFactory factory
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             tenantA, new FlockScope());
         await using var transactionA = await dbA.Database.BeginTransactionAsync();
-        await dbA.Database.ExecuteSqlInterpolatedAsync(
+        await dbA.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Accounts" WHERE "Id" = {accountId} FOR UPDATE""");
-        await dbA.Database.ExecuteSqlInterpolatedAsync(
+        await dbA.Database.ExecuteSqlAsync(
             $"""UPDATE "Accounts" SET "DefaultCurrencyCode" = 'JPY', "DefaultCurrencyMinorUnit" = 0, "Version" = "Version" + 1 WHERE "Id" = {accountId}""");
         var holderPid = await dbA.BackendPidAsync();
 

@@ -22,7 +22,7 @@ public sealed class OAuthApplicationCreatedAtTests(CluckworkWebApplicationFactor
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO "OpenIddictApplications" ("Id", "ClientId", "CreatedAtUtc")
             VALUES ({Guid.NewGuid()}, {clientId}, {Supplied})
             """);
@@ -61,7 +61,7 @@ public sealed class OAuthApplicationCreatedAtTests(CluckworkWebApplicationFactor
         await applications.PopulateAsync(descriptor, application);
         descriptor.DisplayName = "Renamed by OpenIddict";
         await applications.UpdateAsync(application, descriptor);
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"""UPDATE "OpenIddictApplications" SET "CreatedAtUtc" = {Supplied} WHERE "ClientId" = {clientId}""");
 
         Assert.True(await StoredAsync(db, clientId) == before, "an update changed CreatedAtUtc");

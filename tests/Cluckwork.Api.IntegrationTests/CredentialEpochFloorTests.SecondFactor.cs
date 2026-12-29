@@ -27,7 +27,7 @@ public sealed partial class CredentialEpochFloorTests
         {
             await db.Database.ExecuteSqlRawAsync(
                 """ALTER TABLE "AspNetUsers" DROP CONSTRAINT IF EXISTS "CK_AspNetUsers_CredentialEpoch" """);
-            return await db.Database.ExecuteSqlInterpolatedAsync(
+            return await db.Database.ExecuteSqlAsync(
                 $"""UPDATE "AspNetUsers" SET "CredentialEpoch" = 0 WHERE "Id" = {factor.UserId}""");
         });
 

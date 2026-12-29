@@ -190,7 +190,7 @@ public sealed class StealLossConnectionReleaseTests(SmallPoolIdempotencyFactory 
         // promptly, not poll out the rest of MaxWaitSeconds.
         await factory.WithTenantScopeAsync(accountId, async db =>
         {
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"""DELETE FROM idempotency_records WHERE "AccountId" = {accountId}""");
         });
 

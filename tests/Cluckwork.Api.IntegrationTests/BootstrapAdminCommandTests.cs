@@ -305,7 +305,7 @@ public sealed class BootstrapAdminCommandTests : IClassFixture<CluckworkWebAppli
             .Where(a => a.Id == SeedDefaults.AccountId)
             .Select(a => a.Slug)
             .SingleAsync();
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"UPDATE \"Accounts\" SET \"Slug\" = {newSlug} WHERE \"Id\" = {SeedDefaults.AccountId}");
         return original;
     }
@@ -314,7 +314,7 @@ public sealed class BootstrapAdminCommandTests : IClassFixture<CluckworkWebAppli
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        return await db.Database.ExecuteSqlInterpolatedAsync(
+        return await db.Database.ExecuteSqlAsync(
             $"UPDATE \"Accounts\" SET \"Slug\" = {slug} WHERE \"Id\" = {SeedDefaults.AccountId}");
     }
 

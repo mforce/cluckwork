@@ -217,7 +217,7 @@ public sealed class AdminRecoveryServiceTests : IClassFixture<BreakGlassRecovery
         await using var fenceDb = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(_factory.ConnectionString).Options, tenant, new FlockScope());
         await using var fenceTx = await fenceDb.Database.BeginTransactionAsync();
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Accounts" WHERE "Id" = {accountId} FOR UPDATE""");
         var fencePid = await fenceDb.BackendPidAsync();
 

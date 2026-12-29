@@ -23,7 +23,7 @@ public sealed class InventoryLotRepository(AppDbContext db) : IInventoryLotRepos
     public async Task<IReadOnlyList<InventoryLot>> GetAvailableFifoLockedAsync(
         Guid accountId, Guid inventoryItemId, DateOnly asOfDate, CancellationToken ct = default)
     {
-        return await db.InventoryLots.FromSqlInterpolated($"""
+        return await db.InventoryLots.FromSql($"""
             SELECT *
             FROM "InventoryLots"
             WHERE "AccountId" = {accountId}
@@ -43,7 +43,7 @@ public sealed class InventoryLotRepository(AppDbContext db) : IInventoryLotRepos
     // row locks on this table.
     public Task<InventoryLot?> GetByIdLockedAsync(
         Guid accountId, Guid lotId, CancellationToken ct = default) =>
-        db.InventoryLots.FromSqlInterpolated($"""
+        db.InventoryLots.FromSql($"""
             SELECT *
             FROM "InventoryLots"
             WHERE "AccountId" = {accountId}

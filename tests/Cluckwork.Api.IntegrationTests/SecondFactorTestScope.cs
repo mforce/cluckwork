@@ -601,10 +601,10 @@ public abstract class SecondFactorTestScope(SecondFactorFactory factory) : IDisp
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>().Database;
             var concurrencyStamp = Guid.NewGuid().ToString();
             if (rotateSecurityStamp)
-                await db.ExecuteSqlInterpolatedAsync(
+                await db.ExecuteSqlAsync(
                     $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp}, "SecurityStamp" = {Guid.NewGuid().ToString("N")} WHERE "Id" = {factor.UserId}""");
             else
-                await db.ExecuteSqlInterpolatedAsync(
+                await db.ExecuteSqlAsync(
                     $"""UPDATE "AspNetUsers" SET "ConcurrencyStamp" = {concurrencyStamp} WHERE "Id" = {factor.UserId}""");
         }, times: 2);
     }

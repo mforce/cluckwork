@@ -74,13 +74,13 @@ public sealed class ConfirmSaleOrderBoundaryTests(CluckworkWebApplicationFactory
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             tenant, new FlockScope());
         await using var transaction = await fence.Database.BeginTransactionAsync();
-        await fence.Database.ExecuteSqlInterpolatedAsync(
+        await fence.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "SalesOrders" WHERE "Id" = {orderId} FOR UPDATE""");
         if (disableWorker)
-            await fence.Database.ExecuteSqlInterpolatedAsync(
+            await fence.Database.ExecuteSqlAsync(
                 $"""UPDATE "AspNetUsers" SET "DisabledAt" = CURRENT_TIMESTAMP WHERE "Id" = {workerId}""");
         else
-            await fence.Database.ExecuteSqlInterpolatedAsync(
+            await fence.Database.ExecuteSqlAsync(
                 $"""DELETE FROM "UserRoleAssignments" WHERE "UserId" = {workerId}""");
         var holderPid = await fence.BackendPidAsync();
 

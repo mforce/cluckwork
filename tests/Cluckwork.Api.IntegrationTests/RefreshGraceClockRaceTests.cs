@@ -151,7 +151,7 @@ public sealed class RefreshGraceClockRaceTests(RefreshGraceClockRaceFactory fact
         // freshly seeded account, so no token hash needs recomputing here.
         var ahead = DateTimeOffset.UtcNow.AddSeconds(5);
         await factory.WithTenantScopeAsync(accountId, async db =>
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"""UPDATE refresh_tokens SET "RevokedAt" = {ahead} WHERE "AccountId" = {accountId} AND "RevokedAt" IS NOT NULL"""));
 
         var replay = await client.PostRefreshAsync(t0.RefreshToken, expectedAccount: accountId.ToString());
@@ -194,7 +194,7 @@ public sealed class RefreshGraceClockRaceTests(RefreshGraceClockRaceFactory fact
 
         // Restamp the grace-revoked link only — RevokedByGrace names it exactly.
         await factory.WithTenantScopeAsync(accountId, async db =>
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"""UPDATE refresh_tokens SET "RevokedAt" = {DateTimeOffset.UtcNow.AddSeconds(5)} WHERE "AccountId" = {accountId} AND "RevokedByGrace" = true"""));
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostRefreshAsync(t1.RefreshToken, expectedAccount: accountId.ToString())).StatusCode);
@@ -221,7 +221,7 @@ public sealed class RefreshGraceClockRaceTests(RefreshGraceClockRaceFactory fact
         // Restamp t0 — the oldest row, and the only one whose replacement (t1) is
         // itself already revoked.
         await factory.WithTenantScopeAsync(accountId, async db =>
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"""UPDATE refresh_tokens SET "RevokedAt" = {DateTimeOffset.UtcNow.AddSeconds(5)} WHERE "Id" = (SELECT "Id" FROM refresh_tokens WHERE "AccountId" = {accountId} ORDER BY "CreatedAt" LIMIT 1)"""));
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostRefreshAsync(t0.RefreshToken, expectedAccount: accountId.ToString())).StatusCode);
@@ -260,7 +260,7 @@ public sealed class RefreshClockAnomalyGraceDisabledTests(RefreshClockAnomalyGra
         var t1 = await TestHarness.ReadTokensAsync(await client.PostRefreshAsync(t0.RefreshToken, expectedAccount: accountId.ToString()));
 
         await factory.WithTenantScopeAsync(accountId, async db =>
-            await db.Database.ExecuteSqlInterpolatedAsync(
+            await db.Database.ExecuteSqlAsync(
                 $"""UPDATE refresh_tokens SET "RevokedAt" = {DateTimeOffset.UtcNow.AddSeconds(5)} WHERE "AccountId" = {accountId} AND "RevokedAt" IS NOT NULL"""));
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostRefreshAsync(t0.RefreshToken, expectedAccount: accountId.ToString())).StatusCode);

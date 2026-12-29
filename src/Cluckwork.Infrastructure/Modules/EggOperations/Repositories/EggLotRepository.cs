@@ -41,7 +41,7 @@ public sealed class EggLotRepository(AppDbContext db) : IEggLotRepository
         // for production work. Keep this lock farm-wide to preserve main's
         // behavior. #612 owns the future farm setting for assigned-only versus
         // farm-wide Worker allocation and its insufficient-assigned-stock warning.
-        return await db.EggLots.FromSqlInterpolated($"""
+        return await db.EggLots.FromSql($"""
             SELECT *
             FROM "EggLots"
             WHERE "AccountId" = {accountId}
@@ -70,7 +70,7 @@ public sealed class EggLotRepository(AppDbContext db) : IEggLotRepository
         if (lotIds.Count == 0) return [];
 
         var scope = db.FlockScope;
-        return await db.EggLots.FromSqlInterpolated($"""
+        return await db.EggLots.FromSql($"""
             SELECT *
             FROM "EggLots"
             WHERE "AccountId" = {accountId}
@@ -91,7 +91,7 @@ public sealed class EggLotRepository(AppDbContext db) : IEggLotRepository
         Guid accountId, Guid dailyEntryId, CancellationToken ct = default)
     {
         var scope = db.FlockScope;
-        return await db.EggLots.FromSqlInterpolated($"""
+        return await db.EggLots.FromSql($"""
             SELECT *
             FROM "EggLots"
             WHERE "AccountId" = {accountId}

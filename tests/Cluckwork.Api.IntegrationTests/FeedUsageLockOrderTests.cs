@@ -27,7 +27,7 @@ public sealed class FeedUsageLockOrderTests(CluckworkWebApplicationFactory facto
         var (client, accountId, flockId, itemId, lotId) = await SetupAsync();
 
         await using var holder = await HoldAsync(accountId,
-            db => db.Database.ExecuteSqlInterpolatedAsync(
+            db => db.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM "InventoryItems" WHERE "Id" = {itemId} FOR UPDATE"""));
         var usage = RecordUsageAsync(client, flockId, itemId);
         Assert.True(await factory.WaitUntilDoneOrBlockedAsync(usage, holder.Pid),
@@ -52,7 +52,7 @@ public sealed class FeedUsageLockOrderTests(CluckworkWebApplicationFactory facto
         var (client, accountId, flockId, itemId, lotId) = await SetupAsync();
 
         await using var holder = await HoldAsync(accountId,
-            db => db.Database.ExecuteSqlInterpolatedAsync(
+            db => db.Database.ExecuteSqlAsync(
                 $"""SELECT 1 FROM "InventoryLots" WHERE "Id" = {lotId} FOR UPDATE"""));
         var usage = RecordUsageAsync(client, flockId, itemId);
         Assert.True(await factory.WaitUntilDoneOrBlockedAsync(usage, holder.Pid),

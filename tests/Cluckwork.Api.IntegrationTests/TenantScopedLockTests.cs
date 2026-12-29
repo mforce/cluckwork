@@ -48,7 +48,7 @@ public sealed class TenantScopedLockTests(CluckworkWebApplicationFactory factory
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             holderTenant, new FlockScope());
         await using var holderTx = await holderDb.Database.BeginTransactionAsync();
-        await holderDb.Database.ExecuteSqlInterpolatedAsync(
+        await holderDb.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "SalesOrders" WHERE "Id" = {orderId} FOR UPDATE""");
         var holderPid = await holderDb.BackendPidAsync();
 
@@ -93,7 +93,7 @@ public sealed class TenantScopedLockTests(CluckworkWebApplicationFactory factory
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             holderTenant, new FlockScope());
         await using var holderTx = await holderDb.Database.BeginTransactionAsync();
-        await holderDb.Database.ExecuteSqlInterpolatedAsync(
+        await holderDb.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "InventoryItems" WHERE "Id" = {itemId} FOR UPDATE""");
         var holderPid = await holderDb.BackendPidAsync();
 

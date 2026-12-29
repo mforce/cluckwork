@@ -384,8 +384,8 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
         await using var db = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options, tenant, new FlockScope());
         await using var change = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlInterpolatedAsync($"""SELECT 1 FROM "Accounts" WHERE "Id" = {farm.User.AccountId} FOR UPDATE""");
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "Accounts" WHERE "Id" = {farm.User.AccountId} FOR UPDATE""");
+        await db.Database.ExecuteSqlAsync(
             $"""UPDATE "Accounts" SET "DefaultCurrencyCode" = 'JPY', "DefaultCurrencyMinorUnit" = 0, "Version" = "Version" + 1 WHERE "Id" = {farm.User.AccountId}""");
         var holder = await db.BackendPidAsync();
 

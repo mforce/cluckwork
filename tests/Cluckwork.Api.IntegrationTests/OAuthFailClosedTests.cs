@@ -224,7 +224,7 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
         var token = await IssueAsync(host, user, ReadScope);
 
         await using (var scope = host.Services.CreateAsyncScope())
-            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlInterpolatedAsync(
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlAsync(
                 $"""UPDATE "OpenIddictTokens" SET "AuthorizationId" = NULL WHERE "Subject" = {user.Id.ToString()} AND "Type" = {TokenTypeIdentifiers.AccessToken}"""));
 
         using var response = await Client(host, token).GetAsync(Probe.Read);

@@ -88,7 +88,7 @@ public sealed class SalesDiscountCeilingTests(CluckworkWebApplicationFactory fac
     // backfill itself: the column holds the member NAME, and a backfilled row
     // carries no list price.
     private Task MakeLinePreDatingAsync(Guid accountId, Guid orderId) =>
-        factory.WithTenantScopeAsync(accountId, db => db.Database.ExecuteSqlInterpolatedAsync(
+        factory.WithTenantScopeAsync(accountId, db => db.Database.ExecuteSqlAsync(
             $"""
             UPDATE "SalesOrderItems"
             SET "ListPriceBasis" = 'PreDating', "ListUnitPriceMinorUnits" = NULL
@@ -460,7 +460,7 @@ public sealed class SalesDiscountCeilingTests(CluckworkWebApplicationFactory fac
         var orderId = await DraftAsync(farm, sales, unitPrice: 80); // 20% off
 
         await AssertRefusedAfterAccountChangeAsync(farm, sales, orderId, db =>
-            db.Database.ExecuteSqlInterpolatedAsync(
+            db.Database.ExecuteSqlAsync(
                 $"""
                 UPDATE "Accounts" SET "MaxDiscountBasisPoints" = {TenPercent}, "Version" = "Version" + 1
                 WHERE "Id" = {farm.AccountId}
@@ -486,7 +486,7 @@ public sealed class SalesDiscountCeilingTests(CluckworkWebApplicationFactory fac
 
         await AssertRefusedAfterAccountChangeAsync(farm, manager, orderId, async db =>
         {
-            var removed = await db.Database.ExecuteSqlInterpolatedAsync(
+            var removed = await db.Database.ExecuteSqlAsync(
                 $"""DELETE FROM "AspNetUserRoles" WHERE "UserId" = {managerId} AND "AccountId" = {farm.AccountId}""");
             Assert.Equal(1, removed);
         });
@@ -505,7 +505,7 @@ public sealed class SalesDiscountCeilingTests(CluckworkWebApplicationFactory fac
             new DbContextOptionsBuilder<AppDbContext>().UseNpgsql(factory.ConnectionString).Options,
             tenant, new FlockScope());
         await using var fence = await fenceDb.Database.BeginTransactionAsync();
-        await fenceDb.Database.ExecuteSqlInterpolatedAsync(
+        await fenceDb.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Accounts" WHERE "Id" = {farm.AccountId} FOR UPDATE""");
         var holderPid = await fenceDb.BackendPidAsync();
 
