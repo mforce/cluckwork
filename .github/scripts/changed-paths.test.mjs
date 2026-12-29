@@ -67,6 +67,7 @@ test("a mixed change is not documentation only", () => {
   assert.equal(isDocsOnly(["README.md", "web/src/App.tsx"]), false);
   assert.equal(isDocsOnly(["docs/releasing.md", ".github/workflows/ci.yml"]), false);
   assert.equal(isDocsOnly(["docs/schema/tables.md", "Directory.Packages.props"]), false);
+  assert.equal(isDocsOnly(["docs/schema/tables.md", "global.json"]), false);
   assert.equal(isDocsOnly(["docs/a.md", "docs/b.md", "docs/c.md", "src/Cluckwork.Api/Program.cs"]), false);
 });
 
@@ -165,6 +166,7 @@ test("a pull request touching anything the image reads may not skip the image", 
     "web/src/App.tsx",
     "Directory.Build.props",
     "Directory.Packages.props",
+    "global.json",
     "Cluckwork.slnx",
     ".editorconfig",
     ".dockerignore",
