@@ -87,8 +87,7 @@ public static class GuardScanner
     internal const int RealTreeFileFloor = 700;
 
     private static bool IsRealRepo(string srcRoot) =>
-        FindRepoRoot(AppContext.BaseDirectory) is string root
-        && string.Equals(Path.GetFullPath(srcRoot), Path.Combine(root, "src"), StringComparison.Ordinal);
+        CompatibilityExceptionScanner.IsRealSrcRoot(srcRoot);
 
     // Banned method names by kind. Matched on the method name segment only
     // (receiver-independent) — a bypass is a bypass on any receiver.
@@ -150,11 +149,8 @@ public static class GuardScanner
         // fail — the reviewer named this as a false-green. The real-tree test
         // passes a static minimum derived from the committed tree; a temp tree
         // passes 0 (its floor is the parse-error guard, not a count).
-        var floor = files.Count; // overridden below for the real tree
-        if (IsRealRepo(srcRoot))
-        {
-            floor = RealTreeFileFloor;
-        }
+        var isRealSrc = IsRealRepo(srcFull);
+        var floor = isRealSrc ? RealTreeFileFloor : files.Count;
 
         var occurrences = new List<BypassOccurrence>();
         var parseErrors = new List<string>();
@@ -166,7 +162,9 @@ public static class GuardScanner
 
         foreach (var file in files)
         {
-            var tree = CompatibilityExceptionScanner.Parse(file);
+            var tree = isRealSrc
+                ? CompatibilityExceptionScanner.ParseRealTree(file)
+                : CompatibilityExceptionScanner.Parse(file);
             var root = tree.GetCompilationUnitRoot();
             parsed.Add((file, root));
 
@@ -844,15 +842,19 @@ public static class GuardScanner
     public static IReadOnlyList<BypassOccurrence> ScanFilterFreeSet(
         string srcRoot, IReadOnlyCollection<string> filterFreePropertyNames)
     {
-        var repoRoot = Path.GetDirectoryName(Path.GetFullPath(srcRoot))
+        var srcFull = Path.GetFullPath(srcRoot);
+        var repoRoot = Path.GetDirectoryName(srcFull)
             ?? throw new InvalidOperationException("GuardScanner: cannot derive a root from the given src root.");
+        var isRealSrc = IsRealRepo(srcFull);
 
         var names = new HashSet<string>(filterFreePropertyNames, StringComparer.Ordinal);
         var results = new List<BypassOccurrence>();
 
         foreach (var file in EnumerateSourceFiles(srcRoot))
         {
-            var tree = CompatibilityExceptionScanner.Parse(file);
+            var tree = isRealSrc
+                ? CompatibilityExceptionScanner.ParseRealTree(file)
+                : CompatibilityExceptionScanner.Parse(file);
             var root = tree.GetCompilationUnitRoot();
 
             foreach (var access in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())

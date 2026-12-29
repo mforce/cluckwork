@@ -289,10 +289,14 @@ public sealed class TwoFactorOwnershipTests
 
         var hits = owned.Select(column => new Hit("column", UserType, null, column, UserType)).ToList();
         var walked = dependents.Prepend(infrastructure)
-            .SelectMany(compilation => compilation.SyntaxTrees.Where(t => t.FilePath.Length > 0).Select(tree => (Compilation: compilation, Tree: tree)))
+            .SelectMany(compilation => compilation.SyntaxTrees
+                .Where(t => t.FilePath.Length > 0)
+                .Select(tree => (Compilation: compilation, Tree: tree)))
             .AsParallel()
             .AsOrdered()
-            .SelectMany(item => WalkTree(CompatibilityExceptionScanner.SemanticModelFor(item.Compilation, item.Tree), item.Tree, srcRoot, owned));
+            .SelectMany(item => WalkTree(
+                CompatibilityExceptionScanner.SemanticModelFor(item.Compilation, item.Tree),
+                item.Tree, srcRoot, owned));
         hits.AddRange(walked);
         return hits;
     }

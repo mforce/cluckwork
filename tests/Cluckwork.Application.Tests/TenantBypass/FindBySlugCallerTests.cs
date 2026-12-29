@@ -28,7 +28,7 @@ public sealed class FindBySlugCallerTests
             ?? throw new InvalidOperationException("repo root not found");
 
         var references = GuardScanner.EnumerateSourceFiles(Path.Combine(repoRoot, "src"))
-            .SelectMany(file => References(CompatibilityExceptionScanner.Parse(file))
+            .SelectMany(file => References(CompatibilityExceptionScanner.ParseRealTree(file))
                 .Select(name => GuardScanner.EnclosingSymbolOf(name, file)))
             .ToList();
 

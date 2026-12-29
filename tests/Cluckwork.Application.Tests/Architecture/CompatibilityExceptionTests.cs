@@ -1,3 +1,4 @@
+using Cluckwork.Application.Tests.TenantBypass;
 using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Application.Tests.Architecture;
@@ -333,6 +334,67 @@ public sealed class CompatibilityExceptionTests : IDisposable
 
         Assert.Equal(["OrderTotals", "Orders", "SpecialShared"], CompatibilityExceptionScanner
             .QueriedTables(context.Model.FindEntityType(typeof(MappedOrder))!).Distinct().Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void NestedTempFixtureUnderRealSrc_ReReadsFileFreshOnRewrite()
+    {
+        var repoRoot = GuardScanner.FindRepoRoot(AppContext.BaseDirectory)
+            ?? throw new InvalidOperationException("repo root not found");
+        var nestedRoot = Path.Combine(
+            repoRoot, "src", CompatibilityExceptionScanner.SemanticProject, "obj",
+            "nested-fixture-" + Guid.NewGuid().ToString("N"));
+        var nestedSrc = Path.Combine(nestedRoot, "src");
+        var probePath = Path.Combine(nestedSrc, CompatibilityExceptionScanner.SemanticProject, "Probe.cs");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(probePath)!);
+            File.WriteAllText(Path.Combine(nestedSrc, CompatibilityExceptionScanner.SemanticProject, "FixtureDb.cs"), FixtureDb);
+            Assert.False(CompatibilityExceptionScanner.IsRealSrcRoot(nestedSrc));
+
+            var ledger = ModuleLedger.Validate(new ModuleLedger(
+                [
+                    new("Hub", "platform", ["Cluckwork.Temp"], []),
+                    new("Finance", "module", ["Cluckwork.Domain.Modules.Finance"], [])
+                    {
+                        Contract = ["Cluckwork.Domain.Modules.Finance.Expenses.Expense"],
+                    },
+                ],
+                [], []));
+
+            File.WriteAllText(probePath, """
+                using Cluckwork.Domain.Modules.Finance.Expenses;
+                using Microsoft.EntityFrameworkCore;
+                namespace Cluckwork.Temp;
+                public class Probe(Cluckwork.Temp.FixtureDb db)
+                {
+                    public object Run() => db.Expenses.IgnoreQueryFilters().Count();
+                }
+                """);
+
+            Assert.NotEmpty(GuardScanner.Scan(nestedSrc, []).Unexcused);
+            Assert.Single(GuardScanner.ScanFilterFreeSet(nestedSrc, ["Expenses"]));
+            Assert.NotEmpty(CompatibilityExceptionScanner.Evaluate(CompatibilityExceptionScanner.Scan(nestedSrc, ledger)));
+
+            File.WriteAllText(probePath, """
+                namespace Cluckwork.Temp;
+                public class Probe(Cluckwork.Temp.FixtureDb db)
+                {
+                    public object Run() => db.GetHashCode();
+                }
+                """);
+
+            Assert.Empty(GuardScanner.Scan(nestedSrc, []).Unexcused);
+            Assert.Empty(GuardScanner.ScanFilterFreeSet(nestedSrc, ["Expenses"]));
+            Assert.Empty(CompatibilityExceptionScanner.Evaluate(CompatibilityExceptionScanner.Scan(nestedSrc, ledger)));
+        }
+        finally
+        {
+            if (Directory.Exists(nestedRoot))
+            {
+                Directory.Delete(nestedRoot, recursive: true);
+            }
+        }
     }
 
     public sealed class Total { public long Amount { get; set; } }

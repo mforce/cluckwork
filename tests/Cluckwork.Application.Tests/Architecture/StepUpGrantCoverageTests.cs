@@ -29,10 +29,8 @@ public sealed class StepUpGrantCoverageTests
         {
             // Compile adds a pathless implicit-usings tree, even if no production files were found.
             Assert.Contains(project.SyntaxTrees, tree => !string.IsNullOrEmpty(tree.FilePath));
-            var diagnostics = project == infrastructure
-                ? CompatibilityExceptionScanner.RealTreeInfrastructureErrors.Value
-                : project.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
-            var errors = diagnostics
+            if (project == infrastructure) continue;
+            var errors = project.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
                 .Where(d => InDiscoverySyntax(d) || (project.AssemblyName, d.Id) switch
                 {
                     (application or "Cluckwork.Api", "CS8795") => false, // Source generators supply partial implementations.

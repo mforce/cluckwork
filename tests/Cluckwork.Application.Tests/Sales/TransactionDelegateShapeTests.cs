@@ -89,7 +89,7 @@ public sealed class TransactionDelegateShapeTests
             $"source walk saw only {files.Count} files, expected at least {GuardScanner.RealTreeFileFloor}");
 
         var violations = FindViolations(files.Select(file =>
-            (Path.GetRelativePath(root, file).Replace('\\', '/'), CompatibilityExceptionScanner.Parse(file))), out var inScope);
+            (Path.GetRelativePath(root, file).Replace('\\', '/'), CompatibilityExceptionScanner.ParseRealTree(file))), out var inScope);
         Assert.True(violations.Count == 0, string.Join("\n\n", violations));
 
         // Keep a known delegate in scope so an empty walk cannot pass.
@@ -131,7 +131,6 @@ public sealed class TransactionDelegateShapeTests
 
         foreach (var (file, tree) in sources)
         {
-
             foreach (var diag in tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
             {
                 parseErrors.Add(

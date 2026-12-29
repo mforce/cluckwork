@@ -117,8 +117,8 @@ public static class ModuleLedgerScanner
         ValidateEdgeCells(ledger, ownerKinds, registryErrors);
 
         var files = GuardScanner.EnumerateSourceFiles(srcRoot);
-
-        var floor = IsRealRepo(srcFull) ? RealTreeFileFloor : files.Count;
+        var isRealSrc = CompatibilityExceptionScanner.IsRealSrcRoot(srcFull);
+        var floor = isRealSrc ? RealTreeFileFloor : files.Count;
 
         var parseErrors = new List<string>();
         var rawEdges = new List<CrossOwnerEdge>();
@@ -129,7 +129,9 @@ public static class ModuleLedgerScanner
         foreach (var file in files)
         {
             var relative = Relative(repoRoot, file);
-            var tree = CompatibilityExceptionScanner.Parse(file);
+            var tree = isRealSrc
+                ? CompatibilityExceptionScanner.ParseRealTree(file)
+                : CompatibilityExceptionScanner.Parse(file);
             var root = tree.GetCompilationUnitRoot();
             AddErrors(parseErrors, relative, tree.GetDiagnostics());
             var project = ProjectRootNamespace(srcFull, file);
@@ -151,7 +153,7 @@ public static class ModuleLedgerScanner
                 continue;
             }
 
-            var compilation = CompatibilityExceptionScanner.IsRealSrcRoot(srcFull)
+            var compilation = isRealSrc
                 ? CompatibilityExceptionScanner.RealTreeProjectCompilation(project.Key)
                 : CompatibilityExceptionScanner.Compile(project.Key, project.Select(s => s.Tree),
                     CompatibilityExceptionScanner.ImplicitUsings, CompatibilityExceptionScanner.References(project.Key));
@@ -419,8 +421,8 @@ public static class ModuleLedgerScanner
         _ => [],
     };
 
-    // A project is compiled from source against its siblings' built assemblies; an assembly older
-    // than its own source can bind a member to the wrong type and still produce no diagnostic.
+    // Real-tree projects that do not bind a sibling from source compile against its built assembly;
+    // an assembly older than its own source can bind a member to the wrong type and still produce no diagnostic.
     private static void AddStaleAssemblies(List<string> errors, string srcFull, string repoRoot)
     {
         foreach (var project in Directory.GetDirectories(srcFull))
@@ -659,10 +661,6 @@ public static class ModuleLedgerScanner
         var slash = relative.IndexOf('/', StringComparison.Ordinal);
         return slash > 0 ? relative[..slash] : "<global>";
     }
-
-    private static bool IsRealRepo(string srcRoot) =>
-        GuardScanner.FindRepoRoot(AppContext.BaseDirectory) is string root
-        && string.Equals(Path.GetFullPath(srcRoot), Path.Combine(root, "src"), StringComparison.Ordinal);
 
     private static string Relative(string repoRoot, string file) =>
         NormalizePath(Path.GetRelativePath(repoRoot, file));

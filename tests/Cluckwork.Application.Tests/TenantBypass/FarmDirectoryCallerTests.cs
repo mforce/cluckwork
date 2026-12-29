@@ -38,7 +38,7 @@ public sealed class FarmDirectoryCallerTests
 
         var namers = files
             .Select(file => Path.GetRelativePath(repoRoot, file).Replace('\\', '/'))
-            .Where(relative => NamesWatchedType(CompatibilityExceptionScanner.Parse(Path.Combine(repoRoot, relative))))
+            .Where(relative => NamesWatchedType(CompatibilityExceptionScanner.ParseRealTree(Path.Combine(repoRoot, relative))))
             .ToList();
 
         var outside = namers

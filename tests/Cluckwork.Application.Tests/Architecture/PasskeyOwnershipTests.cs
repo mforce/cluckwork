@@ -393,10 +393,14 @@ public sealed class PasskeyOwnershipTests
     {
         var (infrastructure, dependents) = CompatibilityExceptionScanner.VerifiedRealTreeInfrastructureAndDependents();
         return dependents.Prepend(infrastructure)
-            .SelectMany(compilation => compilation.SyntaxTrees.Where(t => t.FilePath.Length > 0).Select(tree => (Compilation: compilation, Tree: tree)))
+            .SelectMany(compilation => compilation.SyntaxTrees
+                .Where(t => t.FilePath.Length > 0)
+                .Select(tree => (Compilation: compilation, Tree: tree)))
             .AsParallel()
             .AsOrdered()
-            .SelectMany(item => WalkTree(CompatibilityExceptionScanner.SemanticModelFor(item.Compilation, item.Tree), item.Tree, srcRoot))
+            .SelectMany(item => WalkTree(
+                CompatibilityExceptionScanner.SemanticModelFor(item.Compilation, item.Tree),
+                item.Tree, srcRoot))
             .ToList();
     }
 

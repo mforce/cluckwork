@@ -16,7 +16,7 @@ public sealed class SourcePreprocessorTests
         Assert.True(files.Count >= GuardScanner.RealTreeFileFloor,
             $"source walk saw only {files.Count} files, expected at least {GuardScanner.RealTreeFileFloor}");
 
-        var inactive = files.SelectMany(file => FindInactiveLines(CompatibilityExceptionScanner.Parse(file))
+        var inactive = files.SelectMany(file => FindInactiveLines(CompatibilityExceptionScanner.ParseRealTree(file))
             .Select(line => $"{Path.GetRelativePath(repoRoot, file).Replace('\\', '/')}:{line}"))
             .ToList();
         Assert.True(inactive.Count == 0,

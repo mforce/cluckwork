@@ -22,7 +22,7 @@ public sealed partial class EggLotLockSqlTests
 
         var sites = new List<(string Where, string Sql)>();
         foreach (var file in GuardScanner.EnumerateSourceFiles(src))
-            sites.AddRange(FindLockStatements(CompatibilityExceptionScanner.Parse(file), Path.GetRelativePath(src, file)));
+            sites.AddRange(FindLockStatements(CompatibilityExceptionScanner.ParseRealTree(file), Path.GetRelativePath(src, file)));
 
         Assert.True(sites.Count >= 3, $"found {sites.Count} FOR UPDATE statements over EggLots, expected at least 3");
         var unordered = sites.Where(s => !s.Sql.EndsWith("ORDER BY \"ProductionDate\", \"Id\" FOR UPDATE", StringComparison.Ordinal))

@@ -34,7 +34,7 @@ public sealed class InsightsReadOnlyTests
         var files = GuardScanner.EnumerateSourceFiles(
             Path.Combine(RepoRoot, "src", "Cluckwork.Infrastructure", "Modules", "Insights", "Repositories"));
         Assert.True(files.Count >= 4, "Insights read-session source is missing");
-        var violations = FindUnapprovedOperations(files.Select(CompatibilityExceptionScanner.Parse));
+        var violations = FindUnapprovedOperations(files.Select(CompatibilityExceptionScanner.ParseRealTree));
         Assert.True(violations.Count == 0, string.Join("\n", violations));
     }
 
@@ -64,7 +64,7 @@ public sealed class InsightsReadOnlyTests
             .ToList();
         Assert.True(files.Count >= 80, $"read only {files.Count} Api source files");
         foreach (var file in files)
-            Assert.False(NamesReadSessionPort(CompatibilityExceptionScanner.Parse(file)), file);
+            Assert.False(NamesReadSessionPort(CompatibilityExceptionScanner.ParseRealTree(file)), file);
     }
 
     [Fact]
@@ -140,11 +140,11 @@ public sealed class InsightsReadOnlyTests
 
     private static IReadOnlyList<string> FindUnapprovedOperations(IEnumerable<SyntaxTree> sources)
     {
-        var orderingTree = CompatibilityExceptionScanner.Parse(Path.Combine(RepoRoot, "src",
+        var orderingTree = CompatibilityExceptionScanner.ParseRealTree(Path.Combine(RepoRoot, "src",
             "Cluckwork.Infrastructure", "Persistence", "BusinessRecordOrdering.cs"));
         var trees = sources.Append(orderingTree).Append(ImplicitUsingsTree.Value).ToArray();
         var compilation = CSharpCompilation.Create("InsightsReadSessionGuard", trees,
-            CompatibilityExceptionScanner.References(""),
+            CompatibilityExceptionScanner.References(),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
         Assert.True(errors.Length == 0, string.Join("\n", errors.Select(e => e.ToString())));

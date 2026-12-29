@@ -26,7 +26,7 @@ public sealed class NamespaceFolderAgreementTests
                 .Select(file => Path.GetRelativePath(src, file).Replace(Path.DirectorySeparatorChar, '/')))
             .ToList();
 
-        var violations = files.Select(f => Violation(f, CompatibilityExceptionScanner.Parse(Path.Combine(src, f)))).OfType<string>().ToList();
+        var violations = files.Select(f => Violation(f, CompatibilityExceptionScanner.ParseRealTree(Path.Combine(src, f)))).OfType<string>().ToList();
 
         Assert.True(files.Count >= 500, $"read only {files.Count} source files");
         Assert.True(violations.Count == 0, "namespace differs from folder:\n  " + string.Join("\n  ", violations));
