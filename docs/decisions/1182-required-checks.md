@@ -51,8 +51,8 @@ is documentation only) or `image_skip=true` (every changed path is one the
 container image cannot read). A skip for any other reason, a cancellation or a
 failure fails it. It is not in `publish.needs`, which already waits on `image`.
 
-`image-summary` and `web` (amended by #1656 below) are the only summary-style
-jobs that may be required. The
+`image-summary`, `integration-summary` (amended by #1653 below), and `web`
+(amended by #1656 below) are the only summary-style jobs that may be required. The
 classifier's self-test is not: it moved to
 `.github/workflows/ci-scripts-tests.yml`, which is path-filtered, and a required
 check from a path-filtered workflow waits at "Expected" forever on a PR outside
@@ -128,6 +128,22 @@ GitHub enforces the ruleset at merge time. **Nothing in this repository can see
 the ruleset**, so no test fails when a `ci.yml` change breaks a required name;
 it relies on review. The symptom is a PR whose checks all pass but whose merge
 box still waits on a check named in the ruleset.
+
+## Amendment 2026-12-29: `integration-summary` holds `Tests (integration)` (#1653)
+
+When `Tests (integration)` split into 4 parallel shards in `integration-tests`,
+`ci.yml` added a second required summary job, `integration-summary`, with
+`name: Tests (integration)` so ruleset `24852475` keeps its exact seven check
+names without requiring four separate shard names.
+
+Unlike `image-summary`, integration tests are never skippable on any PR or
+event: `integration-summary` needs `[integration-tests]`, runs under
+`if: ${{ always() }}`, and exits 0 ONLY when
+`needs.integration-tests.result == 'success'` (failing closed on `failure`,
+`cancelled`, `skipped`, or empty). Like `image-summary`, it is not in
+`publish.needs`, which waits directly on `integration-tests`.
+`.github/scripts/integration-shard.test.mjs` pins `integration-summary`'s exact
+name, trigger, `needs`, and bash exit codes across all outcomes.
 
 ## Amendment (2026-12-29): `web` adopts the summary-job pattern (#1656)
 

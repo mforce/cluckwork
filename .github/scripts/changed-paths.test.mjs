@@ -459,7 +459,7 @@ test("ci.yml wires web-checks, 2-shard web-tests, fail-closed web summary/merge,
   const publishKeys = extractJobTopLevelKeys(rawJobs.get("publish"));
   assert.equal(
     publishKeys.get("needs"),
-    "[tests, build-and-test, web-checks, web-tests, web, image]",
+    "[tests, integration-tests, build-and-test, web-checks, web-tests, web, image]",
     "publish.needs must gate on web-checks, web-tests, and web",
   );
 });

@@ -47,7 +47,7 @@ adds the `image_skip` clause described under the amendment below. **Both gates
 are `pull_request`-only**: the classify step short-circuits to
 `docs_only=false` and `image_skip=false` on every other event without consulting
 git, because `publish` declares
-`needs: [tests, build-and-test, web-checks, web-tests, web, image]` and
+`needs: [tests, integration-tests, build-and-test, web-checks, web-tests, web, image]` and
 a job whose `needs` dependency was skipped is skipped too. A push to `main` that
 skipped `image` would publish
 no `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351 a release
@@ -287,7 +287,7 @@ under `if: ${{ always() }}`, exits 0 without checkout/npm only when both
 upstream jobs were skipped and `docs_only=true`, fails closed on any other
 non-success state, and otherwise normalizes and merges both Vitest V8 coverage
 blobs before enforcing `web/vite.config.ts` thresholds. `publish.needs` now
-lists `[tests, build-and-test, web-checks, web-tests, web, image]`.
+lists `[tests, integration-tests, build-and-test, web-checks, web-tests, web, image]`.
 `changed-paths.test.mjs` pins the upstream `docs_only` conditions, executes the
 real `Check web prerequisites` script across its 11-row truth table, pins all
 post-gate `if:` guards and merge commands, and pins `publish.needs`.
