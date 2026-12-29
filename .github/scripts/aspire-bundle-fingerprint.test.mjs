@@ -416,7 +416,7 @@ test("the aspire-fingerprint job is exactly a fresh download, an emit and an upl
     steps: [
       { uses: "actions/checkout@v7", with: { "persist-credentials": "false" } },
       { id: "aspire", run: '.github/scripts/aspire-bundle-fingerprint.sh --changed >>"$GITHUB_OUTPUT"' },
-      { if: CHANGED, uses: "actions/setup-dotnet@v6", with: { "dotnet-version": "10.0.x", cache: "false" } },
+      { if: CHANGED, uses: "actions/setup-dotnet@v6", with: { "dotnet-version": "11.0.x", cache: "false" } },
       {
         if: CHANGED,
         env: { HOME: "${{ runner.temp }}/home", NUGET_PACKAGES: "${{ runner.temp }}/nuget-packages" },

@@ -378,6 +378,43 @@ class PreCommitTest(unittest.TestCase):
             self.check("feat/x, .cs staged, cluckwork.hookTests=false", result, "allow")
             self.assertNotIn(".NET unit tests", result.stdout + result.stderr)
 
+    def test_global_json_triggers_dotnet_unit_tests_only_at_root(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo = Repo(root)
+            run(repo.work, "config", "cluckwork.hookTests", "true", check=True)
+            shim = os.path.join(root, "bin")
+            os.mkdir(shim)
+            calls = os.path.join(root, "dotnet.calls")
+            with open(os.path.join(shim, "dotnet"), "w") as f:
+                f.write(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{calls}"\nexit 0\n')
+            os.chmod(os.path.join(shim, "dotnet"), 0o755)
+            env = {**ENV, "PATH": shim + os.pathsep + ENV["PATH"]}
+
+            os.mkdir(os.path.join(repo.work, "sub"))
+            for rel in ("notes.json", os.path.join("sub", "global.json")):
+                with open(os.path.join(repo.work, rel), "w") as f:
+                    f.write("{}\n")
+                run(repo.work, "add", rel, check=True)
+            unrelated = subprocess.run(["git", "commit", "-q", "-m", "chore: unrelated json"],
+                                       cwd=repo.work, capture_output=True, text=True, env=env)
+            self.check("feat/x, non-root json staged, cluckwork.hookTests=true", unrelated, "allow")
+            self.assertFalse(os.path.exists(calls), "non-root JSON must not run .NET unit tests")
+
+            with open(os.path.join(repo.work, "global.json"), "w") as f:
+                f.write('{"sdk":{"version":"11.0.101"}}\n')
+            run(repo.work, "add", "global.json", check=True)
+            triggered = subprocess.run(["git", "commit", "-q", "-m", "build: update global.json"],
+                                       cwd=repo.work, capture_output=True, text=True, env=env)
+            self.check("feat/x, root global.json staged, cluckwork.hookTests=true", triggered, "allow")
+            self.assertTrue(os.path.exists(calls), "root global.json must trigger .NET unit tests")
+            with open(calls) as f:
+                lines = [line.strip() for line in f if line.strip()]
+            self.assertEqual(
+                ["test tests/Cluckwork.Domain.Tests --nologo -v q",
+                 "test tests/Cluckwork.Application.Tests --nologo -v q"],
+                lines,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

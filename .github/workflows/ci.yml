@@ -238,11 +238,12 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
           cache: ${{ runner.environment != 'self-hosted' }}
           cache-dependency-path: |
             **/*.csproj
             Directory.Packages.props
+            global.json
 
       - name: Restore dependencies
         run: dotnet restore Cluckwork.slnx --locked-mode
@@ -358,11 +359,12 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
           cache: ${{ runner.environment != 'self-hosted' }}
           cache-dependency-path: |
             **/*.csproj
             Directory.Packages.props
+            global.json
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -619,7 +621,7 @@ jobs:
         if: steps.aspire.outputs.changed == 'true'
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
           cache: false
 
       - name: Fetch the Aspire CLI bundle into an empty home
@@ -763,9 +765,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /tmp/.buildx-cache
-          key: ${{ matrix.cache_prefix }}${{ hashFiles('src/Cluckwork.Api/Dockerfile', '**/packages.lock.json', 'web/package-lock.json', 'Directory.Build.props', 'Directory.Packages.props', '.dockerignore') }}-${{ github.sha }}
+          key: ${{ matrix.cache_prefix }}${{ hashFiles('src/Cluckwork.Api/Dockerfile', '**/packages.lock.json', 'web/package-lock.json', 'Directory.Build.props', 'Directory.Packages.props', 'global.json', '.dockerignore') }}-${{ github.sha }}
           restore-keys: |
-            ${{ matrix.cache_prefix }}${{ hashFiles('src/Cluckwork.Api/Dockerfile', '**/packages.lock.json', 'web/package-lock.json', 'Directory.Build.props', 'Directory.Packages.props', '.dockerignore') }}-
+            ${{ matrix.cache_prefix }}${{ hashFiles('src/Cluckwork.Api/Dockerfile', '**/packages.lock.json', 'web/package-lock.json', 'Directory.Build.props', 'Directory.Packages.props', 'global.json', '.dockerignore') }}-
             ${{ matrix.cache_prefix }}
 
       # Build the exact image the container ships: the multi-stage Dockerfile
@@ -787,7 +789,8 @@ jobs:
           rm -rf /tmp/.buildx-cache
           mv /tmp/.buildx-cache-new /tmp/.buildx-cache
 
-      # #315 — prove --locked-mode is enforced in the Docker restore: perturb an
+      # #315 — prove --locked-mode is enforced in the Docker restore (which also
+      # asserts `test -s global.json` before restore): perturb an
       # exact-pinned PackageVersion WITHOUT refreshing its lock and assert the
       # build fails (NU1004). `--target build` stops at the restore/publish stage
       # (skips the SPA/web stage), so this is a fast negative check on a throwaway
@@ -806,10 +809,10 @@ jobs:
           # Management), so the perturbation edits the PackageVersion there. The
           # version is read, not hard-coded, so a Dependabot bump of the pin
           # cannot leave the guard without a target (#1350).
-          pin='<PackageVersion Include="Microsoft.OpenApi" Version="'
+          pin='<PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="'
           current="$(sed -n "s#.*${pin}\([^\"]*\)\".*#\1#p" Directory.Packages.props)"
           [ -n "$current" ] \
-            || { echo "::error::drift-guard perturbation target not found: no Microsoft.OpenApi PackageVersion in Directory.Packages.props"; exit 1; }
+            || { echo "::error::drift-guard perturbation target not found: no OpenIddict.EntityFrameworkCore PackageVersion in Directory.Packages.props"; exit 1; }
           sed -i "s#${pin}${current}\"#${pin}${current}-lockdrift\"#" Directory.Packages.props
           if docker build --progress=plain --target build -f src/Cluckwork.Api/Dockerfile -t cluckwork-lockdrift:ci . > "$log" 2>&1 ; then
             echo "::error::Docker restore succeeded with a stale packages.lock.json — --locked-mode is not enforced"
