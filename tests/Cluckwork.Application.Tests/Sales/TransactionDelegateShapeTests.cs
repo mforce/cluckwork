@@ -106,7 +106,7 @@ public sealed class TransactionDelegateShapeTests
                 async Task Handle() => await unitOfWork.ExecuteInTransactionAsync(async () =>
                 {
                     await unitOfWork.SaveChangesAsync();
-            #if NET10_0
+            #if NET10_0_OR_GREATER
                     return false;
             #else
                     return true;

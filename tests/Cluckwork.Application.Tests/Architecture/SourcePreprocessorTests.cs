@@ -25,10 +25,10 @@ public sealed class SourcePreprocessorTests
 
     [Theory]
     [InlineData("#if FOO\nclass Hidden {}\n#endif", 2)]
-    [InlineData("#if !NET10_0\nclass Hidden {}\n#endif", 2)]
-    [InlineData("#if NET10_0\nclass Visible {}\n#else\nclass Hidden {}\n#endif", 4)]
-    [InlineData("#if FOO\nclass Hidden {}\n#elif NET10_0\nclass Visible {}\n#endif", 2)]
-    [InlineData("#if NET10_0\nclass Visible {}\n#elif FOO\nclass Hidden {}\n#endif", 4)]
+    [InlineData("#if !NET10_0_OR_GREATER\nclass Hidden {}\n#endif", 2)]
+    [InlineData("#if NET10_0_OR_GREATER\nclass Visible {}\n#else\nclass Hidden {}\n#endif", 4)]
+    [InlineData("#if FOO\nclass Hidden {}\n#elif NET10_0_OR_GREATER\nclass Visible {}\n#endif", 2)]
+    [InlineData("#if NET10_0_OR_GREATER\nclass Visible {}\n#elif FOO\nclass Hidden {}\n#endif", 4)]
     public void InactiveRegion_IsReported(string source, int line)
     {
         Assert.Equal([line], FindInactiveLines(CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions)));
@@ -37,7 +37,7 @@ public sealed class SourcePreprocessorTests
     // NETCOREAPP3_1_OR_GREATER is an SDK compatibility symbol a hand list
     // omitted (#1053); the guards read the build's own DefineConstants now.
     [Theory]
-    [InlineData("NET10_0")]
+    [InlineData("NET10_0_OR_GREATER")]
     [InlineData("NETCOREAPP3_1_OR_GREATER")]
     public void ActiveFrameworkRegion_IsAccepted(string symbol)
     {

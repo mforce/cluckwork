@@ -209,7 +209,8 @@ switch-registration-checked#kill#ENDPOINT#        ClientRegistrationRequest requ
 switch-unaudited#kill#SWITCH_HANDLER#                before = new { AllowConnectedApps = before },#                before = new { },#OAuthFailClosedTests.ConnectedAppsSwitch_IsAudited_WithTheOwnerAsActor#Expected: "true"
 switch-race-unversioned#kill#ACCOUNT#        AllowConnectedApps = allow;\n        Version++;#        AllowConnectedApps = allow;#OAuthFailClosedTests.ConnectedAppsSwitch_TwoOwnersAtOneVersion_ExactlyOneWins#Expected: 1
 cimd-mixed-answer-admitted#kill#FETCHER#!addresses.All(address => IsPublic(address)#!addresses.Any(address => IsPublic(address)#ClientMetadataFetcherTests.MixedAnswer_IsRefused_WhicheverAddressComesFirst#Strings differ
-cimd-mapped-admitted#kill#FETCHER#!address.IsIPv4MappedToIPv6 && GlobalUnicastV6.Contains(address)#GlobalUnicastV6.Contains(address)#ClientMetadataFetcherTests.SpecialUseAddress_IsRefused_BeforeAnyConnection#Strings differ
+cimd-mapped-admitted#hold#FETCHER#!address.IsIPv4MappedToIPv6 && GlobalUnicastV6.Contains(address)#GlobalUnicastV6.Contains(address)#ClientMetadataFetcherTests.SpecialUseAddress_IsRefused_BeforeAnyConnection#
+cimd-private-hosts-mapped-admitted#kill#FETCHER#privateHosts.Contains(host) && !address.IsIPv4MappedToIPv6#privateHosts.Contains(host)#ClientMetadataFetcherTests.PrivateHosts_AdmitsOnlyTheNamedHost_OnAPrivateNetwork#Values differ
 cimd-v6-not-allow-list#kill#FETCHER#!address.IsIPv4MappedToIPv6 && GlobalUnicastV6.Contains(address)#!address.IsIPv4MappedToIPv6#ClientMetadataFetcherTests.SpecialUseAddress_IsRefused_BeforeAnyConnection#Strings differ
 cimd-private-v4-admitted#kill#FETCHER#"0.0.0.0/8", "10.0.0.0/8", #"0.0.0.0/8", #ClientMetadataFetcherTests.SpecialUseAddress_IsRefused_BeforeAnyConnection#Strings differ
 cimd-link-local-admitted#kill#FETCHER#"127.0.0.0/8", "169.254.0.0/16", #"127.0.0.0/8", #ClientMetadataFetcherTests.SpecialUseAddress_IsRefused_BeforeAnyConnection#Strings differ

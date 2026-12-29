@@ -109,7 +109,7 @@ non-image set is: `docs/`, `specs/`, `product-model/`, `graphify-out/`,
 `.agents/`, `.github/ISSUE_TEMPLATE/`,
 `.github/pull_request_template.md`, a root `*.md`, and `LICENSE`. Everything
 else is image-relevant, including `src/`, `web/`, the Dockerfile,
-`Directory.Build.props`, `Directory.Packages.props`, `Cluckwork.slnx`,
+`Directory.Build.props`, `Directory.Packages.props`, `global.json`, `Cluckwork.slnx`,
 `.editorconfig`, `.dockerignore`, `.github/workflows/ci.yml`, and any top-level
 directory nobody has classified yet.
 

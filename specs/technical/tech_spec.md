@@ -12,7 +12,7 @@ The offline queue in §6 describes planned work.
 
 | # | Decision | Choice | Rationale |
 |---|---|---|---|
-| KD-1 | Backend | .NET 10 (LTS), C#, Minimal APIs, vertical-slice architecture | Stated requirement; LTS; slices map 1:1 to functional use cases |
+| KD-1 | Backend | .NET 11 (STS), C#, Minimal APIs, vertical-slice architecture | Follow every .NET major once core providers reach GA (24-month STS shares .NET 10's 2028-11-14 end of support; see [1435](../../docs/decisions/1435-dotnet-release-cadence.md)); slices map 1:1 to functional use cases |
 | KD-2 | Database | PostgreSQL through EF Core | Keep provider-specific persistence behind ports so a future port has a clear boundary (see §5) |
 | KD-3 | Tenancy | **Multi-tenant on one shared database, row-level** | Several farm accounts can share one deployment and migration path (see §4) |
 | KD-4 | Offline | **Local-first for data capture only**; allocation/financial stay online | Daily entry must work in low-connectivity barns. Allocation needs server row locks and cannot be safely queued offline (see §6) |

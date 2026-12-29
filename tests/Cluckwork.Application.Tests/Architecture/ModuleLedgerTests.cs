@@ -431,10 +431,10 @@ public sealed class ModuleLedgerTests : IDisposable
     }
 
     [Fact]
-    public void Net10PreprocessorSymbol_EnablesAnEdge()
+    public void Net10OrGreaterPreprocessorSymbol_EnablesAnEdge()
     {
         WriteSource("src/Blue.cs", BlueSource);
-        WriteSource("src/Red.cs", "namespace Cluckwork.Temp.Red; public class R {\n#if NET10_0\nCluckwork.Temp.Blue.B? Held;\n#endif\n}");
+        WriteSource("src/Red.cs", "namespace Cluckwork.Temp.Red; public class R {\n#if NET10_0_OR_GREATER\nCluckwork.Temp.Blue.B? Held;\n#endif\n}");
 
         var edge = Assert.Single(Scan(Ledger([])).LiveEdges);
         Assert.Equal(("Red", "Blue"), (edge.From, edge.To));

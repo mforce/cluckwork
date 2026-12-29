@@ -107,7 +107,7 @@ public static class GuardScanner
         // queries can embed row locks before any composed filter runs. src/ uses
         // FromSql, ExecuteSqlAsync, and SqlQuery. Keep the other EF Core 10
         // overloads (ExecuteSql, ExecuteSqlRaw*, FromSqlRaw, SqlQueryRaw), the
-        // legacy *Interpolated spellings (still warning-free on .NET 10), and
+        // legacy *Interpolated spellings (obsolete on EF Core 11), and
         // the reserved FromSqlAsync and SqlQueryInterpolated spellings banned
         // defensively so no raw query or lock slips past an unbanned name.
         ["SqlQueryRaw"] = BypassKind.RawSql,

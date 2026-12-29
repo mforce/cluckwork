@@ -49,7 +49,7 @@ public sealed class ExportSnapshotSourceTests
                 private static string[] DatasetNames = ["customers"];
                 public object GetDataset(string dataset) => dataset switch
                 {
-            #if NET10_0
+            #if NET10_0_OR_GREATER
                     "customers" => requestDb.Customers,
             #else
                     "customers" => activeDb.Customers,

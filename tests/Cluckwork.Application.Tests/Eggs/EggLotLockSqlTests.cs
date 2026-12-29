@@ -37,7 +37,7 @@ public sealed partial class EggLotLockSqlTests
         var sites = FindLockStatements(CSharpSyntaxTree.ParseText(""""
             class Repo
             {
-            #if NET10_0
+            #if NET10_0_OR_GREATER
                 private const string Sql = """SELECT * FROM "EggLots" FOR UPDATE""";
             #endif
             }

@@ -3,7 +3,7 @@ namespace Cluckwork.Infrastructure.Time;
 // #264 — Cluckwork's farm-clock date logic (the daily-entry "today" boundary,
 // the 7-day auto-lock sweep, FIFO lot availability) resolves IANA zones via
 // TimeZoneInfo.FindSystemTimeZoneById, which needs the runtime image to carry
-// the tz database. The Debian `aspnet:10.0` base ships it, but nothing pinned or
+// the tz database. The Ubuntu `aspnet:11.0` base ships it, but nothing pinned or
 // tested that: switching to an Alpine/chiseled image WITHOUT tzdata would throw
 // for EVERY farm's date logic at once — a fleet-wide outage that FarmClock's
 // fail-closed design would otherwise surface only as a per-request
@@ -44,7 +44,7 @@ public static class TimeZoneAvailability
             throw new InvalidOperationException(
                 $"{context}: the runtime cannot resolve IANA time zone '{timeZoneId}'. " +
                 "Cluckwork's farm-clock date logic requires the image to contain the tz database. " +
-                "Use a base image that ships it (e.g. the Debian mcr.microsoft.com/dotnet/aspnet:10.0 " +
+                "Use a base image that ships it (e.g. the Ubuntu mcr.microsoft.com/dotnet/aspnet:11.0 " +
                 "image), not a tzdata-less Alpine/chiseled base.", ex);
         }
     }
