@@ -128,3 +128,33 @@ So these remain **unguarded**, and a reviewer has to catch them by reading:
   rather than silently, and so needs no guard.
 
 A properly parsed replacement is worth having and is a separate piece of work.
+
+## Amendment 2026-12-29: 4-way integration sharding (#1653)
+
+`Tests (integration)` grew to 3,619 tests (~13m 00s wall clock on 4 vCPU, 2,426s
+CPU) and was the last required check to finish on 93% of merged PRs. It moves
+out of `tests` into its own 4-shard matrix job, `integration-tests` (`fail-fast:
+true`, `matrix.include` shards `1..4`, no `if:`, no `continue-on-error`), behind
+the required summary job `integration-summary` (`name: Tests (integration)`,
+keeping ruleset `24852475` unchanged; see [#1182](1182-required-checks.md)).
+`tests` keeps the three fast legs (`domain`, `application`, `apphost`), and
+`publish.needs` waits directly on both `tests` and `integration-tests`.
+
+Each shard discovers every test method live via `dotnet test --no-build
+--list-tests -- xUnit.PreEnumerateTheories=false`, partitions all discovered
+classes deterministically through `.github/scripts/integration-shard.mjs`
+(using advisory timing hints in `integration-shard-weights.json` with a
+`max(1.0, methodCount * 0.7)` fallback so newly added classes can never be
+dropped), and writes an exact `FullyQualifiedName=` `.runsettings` filter.
+
+**Accepted trade-off:** a fast `domain`, `application`, or `apphost` failure no
+longer cancels `integration-tests` (sibling jobs do not cross-cancel in GitHub
+Actions). Within `integration-tests`, `fail-fast: true` still cancels the other
+three shards on any failure, and the wall-clock reduction (~8 minutes saved per
+green run) outweighs the lost cross-matrix cancellation.
+
+`.github/scripts/integration-shard.test.mjs` parses `ci.yml` with
+`workflow-yaml.mjs` and enforces `fail-fast: true`, unconditional scheduling,
+exact matrix legs (`domain`/`application`/`apphost` in `tests`; shards `1..4` in
+`integration-tests`), `integration-summary` fail-closed exit codes, and direct
+`publish.needs` membership.

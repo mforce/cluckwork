@@ -82,7 +82,7 @@ jobs:
       - name: Generate en_US.UTF-8 locale for workflow-ref parity test
         run: sudo locale-gen en_US.UTF-8
       # Node and the runner's Python 3, no toolchain setup needed.
-      # 10 steps hits GitHub Actions' concurrent background-step cap; an 11th queues.
+      # GitHub Actions runs up to 10 background steps concurrently; any extra queues briefly.
       - parallel:
           - name: Run the classifier self-tests
             run: node --test .github/scripts/changed-paths.test.mjs
@@ -100,6 +100,8 @@ jobs:
             run: node --test .github/scripts/publish-sign.test.mjs
           - name: Run the release runner isolation self-tests
             run: node --test .github/scripts/release-runner-isolation.test.mjs
+          - name: Run the integration sharding self-tests
+            run: node --test .github/scripts/integration-shard.test.mjs
           - name: Run the Aspire bundle fingerprint self-tests
             run: node --test .github/scripts/aspire-bundle-fingerprint.test.mjs
           - name: Run the agent git-guard table test
