@@ -79,11 +79,8 @@ public static class AdapterReachScanner
             .ToDictionary(g => g.Key, g => g.First().Kind, StringComparer.Ordinal);
         ValidateRegistry(ledger, kinds, errors);
 
-        var isRealSrc = CompatibilityExceptionScanner.IsRealSrcRoot(srcFull);
         var roots = GuardScanner.EnumerateSourceFiles(srcFull)
-            .Select(file => (isRealSrc
-                ? CompatibilityExceptionScanner.ParseRealTree(file)
-                : CompatibilityExceptionScanner.Parse(file)).GetCompilationUnitRoot()).ToList();
+            .Select(file => CompatibilityExceptionScanner.Parse(srcFull, file).GetCompilationUnitRoot()).ToList();
         var parseErrors = roots.SelectMany(root => root.SyntaxTree.GetDiagnostics())
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => $"{Relative(repoRoot, d.Location.SourceTree!.FilePath)}:" +
@@ -261,7 +258,9 @@ public static class AdapterReachScanner
                 a.Reaches.Where(owner => !reached.Contains((a.Symbol, owner))).Order(StringComparer.Ordinal).ToArray()))
             .Where(a => (a.Reaches.Count > 0 || !reachedSymbols.Contains(a.Symbol)) && !opaque.Contains(a.Symbol))
             .OrderBy(a => a.Symbol, StringComparer.Ordinal).ToList();
-        var floor = isRealSrc ? (peers ? RealTreePeerFloor : RealTreeAdapterFloor) : count;
+        var floor = CompatibilityExceptionScanner.IsRealSrcRoot(srcFull)
+            ? (peers ? RealTreePeerFloor : RealTreeAdapterFloor)
+            : count;
         return new AdapterReachReport(ordered, undeclared, loosenable, persistence, unresolved.ToList(),
             parseErrors, errors, count, floor)
         {

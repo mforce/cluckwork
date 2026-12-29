@@ -129,9 +129,7 @@ public static class ModuleLedgerScanner
         foreach (var file in files)
         {
             var relative = Relative(repoRoot, file);
-            var tree = isRealSrc
-                ? CompatibilityExceptionScanner.ParseRealTree(file)
-                : CompatibilityExceptionScanner.Parse(file);
+            var tree = CompatibilityExceptionScanner.Parse(srcFull, file);
             var root = tree.GetCompilationUnitRoot();
             AddErrors(parseErrors, relative, tree.GetDiagnostics());
             var project = ProjectRootNamespace(srcFull, file);

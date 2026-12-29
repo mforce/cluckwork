@@ -76,7 +76,7 @@ public static class CompatibilityExceptionScanner
     private static readonly ConcurrentDictionary<string, Lazy<CSharpCompilation>> RealSrcCompilations = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<CSharpCompilation, ConcurrentDictionary<SyntaxTree, SemanticModel>> RealSrcSemanticModels = new();
     private static readonly Lazy<IReadOnlyList<string>> RealInfrastructureDependents = new(() =>
-        RealSrcRoot is null ? [] : ProjectsReferencing(RealSrcRoot, SemanticProject).ToList());
+        ProjectsReferencing(RequireRealSrcRoot(), SemanticProject).ToList());
 
     private static readonly Lazy<IReadOnlyList<(string AssemblyName, MetadataReference Reference)>> AllMetadataReferences = new(() =>
     {
@@ -110,13 +110,16 @@ public static class CompatibilityExceptionScanner
             ? models.GetOrAdd(tree, static (t, c) => c.GetSemanticModel(t), cs)
             : compilation.GetSemanticModel(tree);
 
+    private static string RequireRealSrcRoot() =>
+        RealSrcRoot ?? throw new InvalidOperationException("Cluckwork.slnx not found");
+
     internal static CSharpCompilation RealTreeProjectCompilation(string project) =>
         RealSrcCompilations.GetOrAdd(project, static name => new Lazy<CSharpCompilation>(() =>
         {
-            var src = RealSrcRoot ?? throw new InvalidOperationException("Cluckwork.slnx not found");
+            var src = RequireRealSrcRoot();
             var trees = GuardScanner.EnumerateSourceFiles(Path.Combine(src, name)).Select(ParseRealTree);
             var isDependent = RealInfrastructureDependents.Value.Contains(name, StringComparer.Ordinal);
-            var usings = isDependent || name == "Cluckwork.Api" ? ImplicitUsings + WebImplicitUsings : ImplicitUsings;
+            var usings = isDependent ? ImplicitUsings + WebImplicitUsings : ImplicitUsings;
             var references = isDependent
                 ? References(name, SemanticProject).Append(RealTreeProjectCompilation(SemanticProject).ToMetadataReference())
                 : References(name);
@@ -192,13 +195,13 @@ public static class CompatibilityExceptionScanner
         {
             var files = GuardScanner.EnumerateSourceFiles(Path.Combine(srcFull, SemanticProject));
             compiledFileCount = files.Count;
-            compilation = Compile(SemanticProject, files.Select(Parse), ImplicitUsings, References(SemanticProject));
+            compilation = Compile(SemanticProject, files.Select(file => Parse(srcFull, file)), ImplicitUsings, References(SemanticProject));
             compileErrors = compilation.GetDiagnostics()
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
                 .Select(d => $"{Relative(repoRoot, d.Location.SourceTree?.FilePath ?? "")}:{Line(d.Location)}: {d.Id} {d.GetMessage()}")
                 .ToList();
             lenient = ProjectsReferencing(srcFull, SemanticProject)
-                .Select(p => Compile(p, GuardScanner.EnumerateSourceFiles(Path.Combine(srcFull, p)).Select(Parse),
+                .Select(p => Compile(p, GuardScanner.EnumerateSourceFiles(Path.Combine(srcFull, p)).Select(file => Parse(srcFull, file)),
                     ImplicitUsings + WebImplicitUsings, References(p, SemanticProject).Append(compilation.ToMetadataReference())))
                 .ToList();
         }
@@ -408,7 +411,10 @@ public static class CompatibilityExceptionScanner
         }
     }
 
-    internal static SyntaxTree Parse(string file) =>
+    internal static SyntaxTree Parse(string srcRoot, string file) =>
+        IsRealSrcRoot(srcRoot) ? ParseRealTree(file) : Parse(file);
+
+    private static SyntaxTree Parse(string file) =>
         CSharpSyntaxTree.ParseText(File.ReadAllText(file), ModuleLedgerScanner.ParseOptions, file);
 
     internal static SyntaxTree ParseRealTree(string file) =>

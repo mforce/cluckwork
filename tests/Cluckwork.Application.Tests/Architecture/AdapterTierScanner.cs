@@ -37,8 +37,7 @@ public static class AdapterTierScanner
         var errors = new List<string>(ledger.RegistryErrors);
 
         var files = GuardScanner.EnumerateSourceFiles(srcFull);
-        var isRealSrc = CompatibilityExceptionScanner.IsRealSrcRoot(srcFull);
-        var floor = isRealSrc ? RealTreeFileFloor : files.Count;
+        var floor = CompatibilityExceptionScanner.IsRealSrcRoot(srcFull) ? RealTreeFileFloor : files.Count;
 
         var parseErrors = new List<string>();
         var toolTypes = new List<(string Namespace, ToolType Type)>();
@@ -48,9 +47,7 @@ public static class AdapterTierScanner
         foreach (var file in files)
         {
             var relative = Relative(repoRoot, file);
-            var tree = isRealSrc
-                ? CompatibilityExceptionScanner.ParseRealTree(file)
-                : CompatibilityExceptionScanner.Parse(file);
+            var tree = CompatibilityExceptionScanner.Parse(srcFull, file);
             var root = tree.GetCompilationUnitRoot();
 
             foreach (var diagnostic in tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
