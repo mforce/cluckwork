@@ -432,8 +432,11 @@ jobs:
       - name: Verify schema docs are current
         run: tools/schema-docs/generate.sh --check --no-build
 
-  web:
-    name: Web typecheck, test, and build
+  # #1656 — non-Vitest web checks run on their own runner with native `parallel:`
+  # steps so lint, audits, pure-Node self-tests, and build+SW verification fail
+  # fast (~65s) without competing for CPU with the Vitest shards.
+  web-checks:
+    name: Web lint, audit and build
     runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
     needs: [changes]
     # #782 — skipped only when the pull request changed nothing but documentation.
@@ -444,11 +447,9 @@ jobs:
     # main would skip `publish` with it. Do not "simplify" either half; together
     # they are the difference between fail-closed and fail-open.
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
-    # #686 — 20, not 10. The two npm audit steps below are each bounded at 240s,
-    # so their bounded worst case is 8 minutes; at the old 10 the job could be
-    # killed before typecheck/test/build ran at all, which is exactly what
-    # happened on 2026-09-04 (job cancelled at 10m16s with npm audit still
-    # hanging, PRs #685 and #687, neither of which touched web/).
+    # #686 — 20, not 10. The two npm audit steps below are each bounded at 240s
+    # (+30s --kill-after), so even an advisory-endpoint hang leaves headroom for
+    # lint and build.
     timeout-minutes: 20
     defaults:
       run:
@@ -479,125 +480,224 @@ jobs:
             web/package-lock.json
             web/lint/package-lock.json
 
-      # The gate ships with its own node:test self-tests; run them before trusting
-      # its verdict. No app toolchain needed — pure Node, so it runs before npm ci.
-      # Referenced via ../ from the job's web working-directory; node:test imports
-      # are relative to the test file, so the cwd doesn't matter.
-      - name: Test the vulnerability gate
-        run: node --test ../.github/scripts/vuln-gate.test.mjs
+      # #1656 — overlap the six pure-Node self-tests (none read web/node_modules)
+      # with `npm ci`, and wait for all seven before running the npm-dependent
+      # audits, lint, and build below.
+      - parallel:
+          # The gate ships with its own node:test self-tests; run them before
+          # trusting its verdict. Referenced via ../ from web/; node:test
+          # imports are relative to the test file.
+          - name: Test the vulnerability gate
+            run: node --test ../.github/scripts/vuln-gate.test.mjs
 
-      - name: Test the lockfix classifier
-        run: node --test ../.github/scripts/lockfix.test.mjs
+          - name: Test the lockfix classifier
+            run: node --test ../.github/scripts/lockfix.test.mjs
 
-      # Same shape as the two gates above: pure Node, self-tested before it is
-      # trusted to gate a real build later in this job (#825).
-      - name: Test the precache-ceiling guard
-        run: node --test scripts/verify-sw.test.mjs
+          # Same shape as the two gates above: pure Node, self-tested before it
+          # is trusted to gate a real build later in this job (#825).
+          - name: Test the precache-ceiling guard
+            run: node --test scripts/verify-sw.test.mjs
 
-      # Node 26 strips the types from .pi/extensions/git-guard.ts; the test drives
-      # the extension against the real git_guard.py with the runner's Python 3.
-      - name: Test the Pi git-guard extension
-        run: node --test ../tools/agent-guard/pi_extension_test.mjs
+          # Node 26 strips the types from .pi/extensions/git-guard.ts; the test
+          # drives the extension against the real git_guard.py with Python 3.
+          - name: Test the Pi git-guard extension
+            run: node --test ../tools/agent-guard/pi_extension_test.mjs
 
-      # Runs before npm ci with the runner's Git, Bash, Python 3 and jq.
-      - name: Test simulation harnesses
-        run: node --test ../tools/simulation/harness-login-body.test.mjs ../tools/simulation/capture-build.test.mjs
+          # Runs with the runner's Git, Bash, Python 3 and jq.
+          - name: Test simulation harnesses
+            run: node --test ../tools/simulation/harness-login-body.test.mjs ../tools/simulation/capture-build.test.mjs
 
-      # #1281 — the harnesses' authenticator codes: the RFC 6238 vectors, the
-      # step rule and the retry bound for the TypeScript, Python and k6 helpers.
-      - name: Test the harnesses' authenticator codes
-        run: node --test ../tools/simulation/ui/src/totp.test.mjs ../tools/simulation/k6/totp.test.mjs
+          # #1281 — the harnesses' authenticator codes: the RFC 6238 vectors,
+          # the step rule and the retry bound for the TS, Python and k6 helpers.
+          - name: Test the harnesses' authenticator codes
+            run: node --test ../tools/simulation/ui/src/totp.test.mjs ../tools/simulation/k6/totp.test.mjs
+
+          - name: Install dependencies
+            run: npm ci
+
+      # #1656 — overlap independent post-install gates: each writes to a
+      # disjoint path (npm-audit-prod.json, npm-audit-all.json, lint/, dist/).
+      - parallel:
+          # BLOCKING gate (#146) on PRODUCTION dependencies: shipped code
+          # carries no known high+ advisory. `--omit=dev` scopes it to what
+          # reaches the browser. Capture to a file (`|| true` drops npm's exit)
+          # so vuln-gate is the sole arbiter. `--exceptions ../…` resolves from
+          # repo root. `timeout --kill-after=30s 240s` (#686, #687) prevents an
+          # advisory-endpoint hang from eating the job budget and still fails
+          # closed via vuln-gate when tripped.
+          - name: Audit prod npm dependencies (high+, blocking)
+            run: |
+              timeout --kill-after=30s 240s npm audit --omit=dev --json > npm-audit-prod.json || true
+              node ../.github/scripts/vuln-gate.mjs --ecosystem npm --level high \
+                --exceptions ../.github/security-exceptions.json < npm-audit-prod.json
+
+          # ADVISORY only (never blocks) on the full tree, dev dependencies
+          # included (#686). Bounded identically to the blocking audit above.
+          - name: Audit all npm dependencies (moderate+, advisory only)
+            run: |
+              timeout --kill-after=30s 240s npm audit --json > npm-audit-all.json || true
+              node ../.github/scripts/vuln-gate.mjs --ecosystem npm --level moderate --warn-only \
+                --exceptions ../.github/security-exceptions.json < npm-audit-all.json
+
+          # web/lint has its own install: typescript-eslint cannot load TS 7.
+          # Suppressions may only shrink (web/AGENTS.md); on push/dispatch there
+          # is no PR base and only the path check runs.
+          - name: Lint and check suppressions
+            env:
+              BASE_SHA: ${{ github.event.pull_request.base.sha }}
+            run: |
+              npm ci --prefix lint
+              npm run lint
+              shopt -s failglob && node --test lint/*.test.mjs
+              if [ -n "$BASE_SHA" ]; then
+                git fetch --no-tags --depth=1 origin "$BASE_SHA"
+                node lint/check-suppressions.mjs --base "$BASE_SHA"
+              else
+                node lint/check-suppressions.mjs
+              fi
+
+          # #142 — build and assert the guarantees of the GENERATED service
+          # worker, not just the config meant to produce it.
+          - name: Typecheck, build, and verify service worker
+            run: |
+              npm run build
+              npm run verify:sw
+
+  # #1656 — 2-way Vitest shard matrix. Each shard collects V8 coverage into a
+  # blob report via vitest.shard.config.ts (thresholds cleared only for partial
+  # collection); the `web` summary job below merges both blobs and enforces all
+  # thresholds from web/vite.config.ts fail-closed.
+  web-tests:
+    name: Web tests (${{ matrix.shard }}/2)
+    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
+    needs: [changes]
+    # #782 — same fail-closed docs_only skip condition as web-checks.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - shard: 1
+          - shard: 2
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
+
+      - name: Configure npm cache path
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+            echo "npm_config_cache=$RUNNER_TOOL_CACHE/npm-cache" >> "$GITHUB_ENV"
+          else
+            echo "npm_config_cache=$RUNNER_TEMP/npm-cache" >> "$GITHUB_ENV"
+          fi
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: ${{ runner.environment != 'self-hosted' && 'npm' || '' }}
+          package-manager-cache: false
+          cache-dependency-path: |
+            web/package-lock.json
+            web/lint/package-lock.json
 
       - name: Install dependencies
         run: npm ci
 
-      # BLOCKING gate (#146) on PRODUCTION dependencies: shipped code carries no
-      # known high+ advisory. `--omit=dev` scopes it to what reaches the browser.
-      #
-      # `npm audit` exits non-zero whenever it finds ANY vulnerability, at any
-      # severity. Under Actions' default `pipefail`, piping it straight into the
-      # gate would let npm's exit — not the gate's threshold — decide the step, so
-      # a below-high advisory would wrongly fail it. Capture to a file (`|| true`
-      # drops npm's exit) and let the gate be the sole arbiter.
-      # `--exceptions ../…`: this job runs from `web/`, so the gate's default
-      # (repo-root) exceptions path would resolve to a nonexistent
-      # `web/.github/…` and silently drop every npm exception — leaving an
-      # excepted advisory blocking anyway (#146 review). Point it at the real file.
-      #
-      # `timeout --kill-after=30s 240s` (#686): npm's advisory endpoint can HANG
-      # rather than fail,
-      # and an unbounded hang eats the whole job budget — on 2026-09-04 it killed
-      # the job before typecheck/test/build ran. 240s is sized above the slowest
-      # SUCCESSFUL call observed that day (3m14s), so a merely slow endpoint still
-      # produces a real verdict; it is not 120s for that reason. A bound that
-      # trips yields no report, and that is deliberate: this BLOCKING step then
-      # fails closed via vuln-gate, because "we could not check" is not "clean".
-      #
-      # `--kill-after` is NOT optional (CodeRabbit review of #687): bare `timeout`
-      # sends SIGTERM and never escalates, so a child blocked in a network read
-      # outlives its own bound — which is exactly what the 2026-09-04 cancellation
-      # logged: "Terminate orphan process: pid (2611) (npm audit)". Verified
-      # against a process that ignores SIGTERM: bare `timeout` returns 124 while
-      # the child keeps running; with `--kill-after` it returns 137 and the child
-      # is gone. Worst case per call is therefore 270s, and both calls still fit
-      # the 20-minute job budget with room for the build.
-      - name: Audit prod npm dependencies (high+, blocking)
-        run: |
-          timeout --kill-after=30s 240s npm audit --omit=dev --json > npm-audit-prod.json || true
-          node ../.github/scripts/vuln-gate.mjs --ecosystem npm --level high \
-            --exceptions ../.github/security-exceptions.json < npm-audit-prod.json
+      - name: Run Vitest shard ${{ matrix.shard }}/2 with V8 coverage
+        run: npx vitest run --config vitest.shard.config.ts --shard=${{ matrix.shard }}/2 --reporter=default --reporter=blob --coverage
 
-      # ADVISORY only (never blocks) on the full tree, dev dependencies included.
-      # A build-tooling advisory (vite, vitest, eslint…) does not ship to users,
-      # so it surfaces in the log without wedging unrelated PRs. Bump the dep, or
-      # promote this to a blocking step, when one actually appears.
-      #
-      # Bounded the same way as the blocking step above, `--kill-after` included. When the
-      # bound trips, vuln-gate warns and exits 0 rather than failing the build
-      # (#686) — never blocking has to hold for an outage too, not just for a
-      # finding.
-      - name: Audit all npm dependencies (moderate+, advisory only)
-        run: |
-          timeout --kill-after=30s 240s npm audit --json > npm-audit-all.json || true
-          node ../.github/scripts/vuln-gate.mjs --ecosystem npm --level moderate --warn-only \
-            --exceptions ../.github/security-exceptions.json < npm-audit-all.json
+      - name: Upload Vitest shard blob
+        uses: actions/upload-artifact@v7
+        with:
+          name: vitest-blob-${{ matrix.shard }}-of-2
+          path: web/.vitest/blob/blob-${{ matrix.shard }}-2.json
+          if-no-files-found: error
+          retention-days: 1
 
-      # web/lint has its own install: typescript-eslint cannot load TypeScript 7.
-      - name: Lint
-        run: |
-          npm ci --prefix lint
-          npm run lint
-          shopt -s failglob && node --test lint/*.test.mjs
+  # #1182 / #1656 — required check `Web typecheck, test, and build` in ruleset
+  # 24852475. Mirrors `image-summary` for `docs_only` skips (exits 0 in ~3s
+  # without checkout/npm when both upstream web jobs were skipped for docs_only),
+  # fails closed on any failure/cancellation/unexpected skip, and when both
+  # upstream jobs succeed, merges the two Vitest V8 coverage blobs and enforces
+  # every threshold in web/vite.config.ts.
+  web:
+    name: Web typecheck, test, and build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    needs: [changes, web-checks, web-tests]
+    if: ${{ always() }}
 
-      # Suppressions may only shrink (web/AGENTS.md). On push and dispatch there
-      # is no PR base, and only the path check runs: main takes changes only
-      # through PRs, which ran the growth check. A rule the base config did not
-      # apply to a file may add that file's baseline.
-      - name: Check lint suppressions
+    steps:
+      - name: Check web prerequisites
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          WEB_CHECKS_RESULT: ${{ needs.web-checks.result }}
+          WEB_TESTS_RESULT: ${{ needs.web-tests.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
         run: |
-          if [ -n "$BASE_SHA" ]; then
-            git fetch --no-tags --depth=1 origin "$BASE_SHA"
-            node lint/check-suppressions.mjs --base "$BASE_SHA"
-          else
-            node lint/check-suppressions.mjs
+          if [ "$WEB_CHECKS_RESULT" = "success" ] && [ "$WEB_TESTS_RESULT" = "success" ]; then
+            exit 0
           fi
+          if [ "$WEB_CHECKS_RESULT" = "skipped" ] && [ "$WEB_TESTS_RESULT" = "skipped" ] \
+            && [ "$DOCS_ONLY" = "true" ]; then
+            exit 0
+          fi
+          echo "::error::Web jobs ended web-checks='$WEB_CHECKS_RESULT', web-tests='$WEB_TESTS_RESULT' (docs_only='$DOCS_ONLY')."
+          exit 1
 
-      - name: Test with coverage gate
-        run: npm run test:coverage
+      - name: Check out repository
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
 
-      - name: Typecheck and build
-        run: npm run build
+      - name: Configure npm cache path
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        run: echo "npm_config_cache=$RUNNER_TEMP/npm-cache" >> "$GITHUB_ENV"
 
-      # #142 — assert the guarantees of the GENERATED service worker, not just
-      # the config meant to produce it. The unit tests mock
-      # navigator.serviceWorker entirely and the .NET tests use a placeholder
-      # sw.js, so without this a narrowed denylist regex or an added
-      # runtimeCaching rule would ship with every other check green, silently
-      # letting the worker answer /api from cache.
-      - name: Verify service-worker guarantees
-        run: npm run verify:sw
+      - name: Setup Node
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          package-manager-cache: false
+          cache-dependency-path: |
+            web/package-lock.json
+            web/lint/package-lock.json
+
+      - name: Install dependencies
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        working-directory: web
+        run: npm ci
+
+      - name: Download Vitest shard blobs
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: vitest-blob-*-of-2
+          path: web/.vitest/blob
+          merge-multiple: true
+
+      - name: Merge Vitest reports and enforce coverage thresholds
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        working-directory: web
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          blobs=(.vitest/blob/blob-*-2.json)
+          if [ "${#blobs[@]}" -ne 2 ] || [ ! -s .vitest/blob/blob-1-2.json ] || [ ! -s .vitest/blob/blob-2-2.json ]; then
+            echo "::error::Expected 2 non-empty Vitest shard blobs (blob-1-2.json and blob-2-2.json), found ${#blobs[@]}."
+            exit 1
+          fi
+          npx vitest run --merge-reports=.vitest/blob --coverage
 
   # Dependabot NuGet PRs only (#1453). When the PR moves Aspire.Hosting.AppHost,
   # fingerprint a fresh download of that version's Aspire CLI bundle and leave
@@ -1054,7 +1154,7 @@ jobs:
     # change both without a workflow edit.
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    needs: [tests, build-and-test, web, image]
+    needs: [tests, build-and-test, web-checks, web-tests, web, image]
     # Push runs come only from main and release/v*.*.x (the trigger filter);
     # the first step below holds the exact vX.Y.x shape. A release branch's
     # creation push is skipped: it carries the tag's commit, which main

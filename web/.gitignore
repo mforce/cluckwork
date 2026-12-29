@@ -6,5 +6,6 @@ dist-ssr
 .vite
 *.tsbuildinfo
 coverage
+.vitest
 # CI vulnerability-gate capture files (#146)
 npm-audit-*.json

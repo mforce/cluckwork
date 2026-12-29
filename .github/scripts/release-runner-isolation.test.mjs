@@ -13,7 +13,7 @@ import {
 
 // Exact GitHub-hosted runner labels and moved ci.yml jobs audited across .github/workflows/.
 const GITHUB_HOSTED_LABELS = new Set(["ubuntu-26.04", "ubuntu-26.04-arm"]);
-const MOVED_CI_JOBS = ["build-and-test", "image", "tests", "web"];
+const MOVED_CI_JOBS = ["build-and-test", "image", "tests", "web-checks", "web-tests"];
 const IMAGE_ARCHS = ["amd64", "arm64"];
 const ALLOWED_CONTEXT_PATHS = new Set([
   "github.event_name",

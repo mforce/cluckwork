@@ -51,12 +51,29 @@ is documentation only) or `image_skip=true` (every changed path is one the
 container image cannot read). A skip for any other reason, a cancellation or a
 failure fails it. It is not in `publish.needs`, which already waits on `image`.
 
-`image-summary` is the only summary-style job that may be required. The
+`image-summary` and `web` (amended by #1656 below) are the only summary-style
+jobs that may be required. The
 classifier's self-test is not: it moved to
 `.github/workflows/ci-scripts-tests.yml`, which is path-filtered, and a required
 check from a path-filtered workflow waits at "Expected" forever on a PR outside
 the filter. It still paints the PR red on the runs where it does run, which is
 all it needs to do ([#782](782-ci-job-gating.md)).
+
+### Amendment (2026-12-29): `web` adopts the summary-job pattern (#1656)
+
+#1656 split the web pipeline into `web-checks` (lint, audits, pure-Node
+self-tests, build and service-worker verification) and a 2-shard `web-tests`
+matrix (`matrix.shard` 1/2 and 2/2), both gated by `docs_only != 'true'`. As
+with `image`, a skipped matrix reports an unexpanded leg name rather than its
+per-shard names, so `web` (`Web typecheck, test, and build`) adopts the same
+`always()` summary-job pattern: on `docs_only=true` with both upstream jobs
+skipped it exits 0 without checking out or installing dependencies; on any
+failure, cancellation or unexpected skip it fails closed; and when both
+upstream jobs succeed it merges the two Vitest V8 coverage blobs and enforces
+every threshold in `web/vite.config.ts`. Unlike `image-summary`, `web` stays in
+`publish.needs` alongside `web-checks` and `web-tests` because `web` owns the
+merged coverage gate. The required check name in ruleset `24852475` stays
+`Web typecheck, test, and build` with no ruleset change.
 
 All seven are `ci.yml` jobs. The names live in the ruleset, not in this
 repository. Renaming a job's `name:` or a matrix value one of them matches
