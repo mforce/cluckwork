@@ -41,6 +41,29 @@ function parseNeedsList(rawNeeds) {
   return m[1].split(",").map((s) => unquoteYamlScalar(s)).filter(Boolean);
 }
 
+function normalizeShellStatements(script) {
+  return script
+    .replace(/\\\n[ \t]*/g, " ")
+    .split("\n")
+    .map((l) => l.trim().replace(/[ \t]+/g, " "))
+    .filter(Boolean);
+}
+
+function extractFoldedStepRun(stepLines) {
+  const runIdx = stepLines.findIndex((line) => /^        run:\s*>-\s*$/.test(line));
+  assert.ok(runIdx >= 0, "step missing folded block-scalar run: >-");
+  const body = [];
+  for (let i = runIdx + 1; i < stepLines.length; i++) {
+    const line = stepLines[i];
+    if (line.trim() === "") continue;
+    const lead = /^ +/.exec(line)?.[0].length ?? 0;
+    if (lead <= 8) break;
+    body.push(line.trim());
+  }
+  assert.ok(body.length > 0, "extracted run: >- command is empty");
+  return body.join(" ").replace(/[ \t]+/g, " ");
+}
+
 test("parseListedMethods parses one-FQN-per-line output, nested classes, generics, and deduplicates overloads", () => {
   const input = formatFqnList([
     "Cluckwork.Api.IntegrationTests.ZTests.MethodB",
@@ -123,7 +146,7 @@ test("case-colliding classes and methods stay in one shard and never duplicate a
   const grouped = groupMethodsByClass(parsed);
   assert.equal(grouped.size, 4, "Probe.Capital and Probe.CAPITAL must fold into one class group");
 
-  const shards = partitionClasses(grouped, 4, {});
+  const shards = partitionClasses(grouped, 4, new Map());
   const shardsContainingProbeCapital = shards.filter((s) =>
     s.methods.some((m) => m.toLowerCase().startsWith("probe.capital.")),
   );
@@ -147,13 +170,12 @@ test("partitionClasses is complete, pairwise disjoint, class-cohesive, determini
     "Cluckwork.Api.IntegrationTests.Outer+NestedTests.N2",
     "Cluckwork.Api.IntegrationTests.SmallTests.S1",
   ];
-  const weights = {
-    ...loadAdvisoryWeights(WEIGHTS_PATH),
-    "Cluckwork.Api.IntegrationTests.DeletedLegacyTests": 999.0,
-  };
-  assert.ok(Object.keys(loadAdvisoryWeights(WEIGHTS_PATH)).length >= 10, "weights floor");
+  const committedWeights = loadAdvisoryWeights(WEIGHTS_PATH);
+  assert.ok(committedWeights.size >= 10, "weights floor");
+  const weights = new Map(committedWeights);
+  weights.set("cluckwork.api.integrationtests.deletedlegacytests", 999.0);
 
-  for (const activeWeights of [weights, {}]) {
+  for (const activeWeights of [weights, new Map()]) {
     const groupedA = groupMethodsByClass(sampleMethods);
     const groupedB = groupMethodsByClass([...sampleMethods].reverse());
     const shardsA = partitionClasses(groupedA, 4, activeWeights);
@@ -184,7 +206,7 @@ test("partitionClasses is complete, pairwise disjoint, class-cohesive, determini
     }
   }
 
-  assert.throws(() => partitionClasses(groupMethodsByClass(["Ns.A.M1", "Ns.B.M1"]), 4, {}));
+  assert.throws(() => partitionClasses(groupMethodsByClass(["Ns.A.M1", "Ns.B.M1"]), 4, new Map()));
 });
 
 test("CLI reads --list-file, writes valid .runsettings across all 4 shards, and fails closed on bad inputs", (t) => {
@@ -240,6 +262,17 @@ test("CLI reads --list-file, writes valid .runsettings across all 4 shards, and 
   );
   assert.notEqual(badWeightsRes.status, 0);
 
+  for (const dupFlag of [
+    ["--shard", "1", "--shard", "2", "--total", "4", "--list-file", listPath, "--out", badOut],
+    ["--shard", "1", "--total", "4", "--total", "4", "--list-file", listPath, "--out", badOut],
+    ["--shard", "1", "--total", "4", "--list-file", listPath, "--list-file", listPath, "--out", badOut],
+    ["--shard", "1", "--total", "4", "--list-file", listPath, "--out", badOut, "--out", badOut],
+    ["--shard", "1", "--total", "4", "--weights", WEIGHTS_PATH, "--weights", WEIGHTS_PATH, "--list-file", listPath, "--out", badOut],
+  ]) {
+    const dupRes = spawnSync(process.execPath, [CLI, ...dupFlag], { encoding: "utf8" });
+    assert.notEqual(dupRes.status, 0, `duplicate flag must fail closed: ${dupFlag.join(" ")}`);
+  }
+
   const dupCaseWeights = join(dir, "dup-case-weights.json");
   writeFileSync(dupCaseWeights, JSON.stringify({ "Ns.ATests": 10, "Ns.atests": 20 }));
   assert.throws(() => loadAdvisoryWeights(dupCaseWeights));
@@ -271,6 +304,11 @@ test("ci.yml wires tests, integration-tests (4 shards, fail-fast), integration-s
   assert.ok(testsTestStep, "tests missing Test step");
   assert.equal(testsTestStep.has("if"), false, "tests Test step must not carry if:");
   assert.equal(testsTestStep.has("continue-on-error"), false, "tests Test step must not carry continue-on-error:");
+  assert.equal(
+    testsTestStep.get("run"),
+    "dotnet test ${{ matrix.project }} --configuration Release --no-restore --verbosity normal",
+    "tests Test step must run the exact matrix.project dotnet test command",
+  );
 
   // `integration-tests` runs 4 shards, fail-fast: true, unconditional.
   const intLines = rawJobs.get("integration-tests");
@@ -298,25 +336,20 @@ test("ci.yml wires tests, integration-tests (4 shards, fail-fast), integration-s
   assert.equal(intMaps[testStepIdx].has("continue-on-error"), false, "Test step must not carry continue-on-error:");
 
   const shardScript = extractStepRunScript(intSteps[shardStepIdx]);
-  const expectedRunSettingsPath = '"$RUNNER_TEMP/integration-shard-${{ matrix.shard }}.runsettings"';
-  assert.match(shardScript, /^set -euo pipefail$/m, "Compute shard test filter must set -euo pipefail");
-  assert.match(
-    shardScript,
-    /dotnet vstest tests\/Cluckwork\.Api\.IntegrationTests\/bin\/Release\/net11\.0\/Cluckwork\.Api\.IntegrationTests\.dll[\s\\]+--ListFullyQualifiedTests\s+--ListTestsTargetPath:"\$list_file"[\s\\]+--\s+xUnit\.PreEnumerateTheories=false/,
+  assert.deepEqual(
+    normalizeShellStatements(shardScript),
+    [
+      "set -euo pipefail",
+      'list_file="$RUNNER_TEMP/integration-tests-fqn-${{ matrix.shard }}.txt"',
+      'dotnet vstest tests/Cluckwork.Api.IntegrationTests/bin/Release/net11.0/Cluckwork.Api.IntegrationTests.dll --ListFullyQualifiedTests --ListTestsTargetPath:"$list_file" -- xUnit.PreEnumerateTheories=false',
+      'node .github/scripts/integration-shard.mjs --shard "${{ matrix.shard }}" --total 4 --weights .github/scripts/integration-shard-weights.json --list-file "$list_file" --out "$RUNNER_TEMP/integration-shard-${{ matrix.shard }}.runsettings"',
+    ],
+    "Compute shard test filter must run the exact discovery and sharding commands",
   );
-  assert.match(shardScript, /node \.github\/scripts\/integration-shard\.mjs/);
-  assert.match(shardScript, /--shard\s+"\$\{\{\s*matrix\.shard\s*\}\}"/);
-  assert.match(shardScript, /(?:^|\s)--total\s+4(?:\s|\\|$)/m);
-  assert.match(shardScript, /--weights\s+\.github\/scripts\/integration-shard-weights\.json(?:\s|\\|$)/m);
-  assert.match(shardScript, /--list-file\s+"\$list_file"(?:\s|\\|$)/m);
-  assert.ok(
-    shardScript.includes(`--out ${expectedRunSettingsPath}`),
-    `Compute shard test filter must write --out ${expectedRunSettingsPath}`,
-  );
-  const testStepText = intSteps[testStepIdx].join("\n");
-  assert.ok(
-    testStepText.includes(`--settings ${expectedRunSettingsPath}`),
-    `Test step must pass --settings ${expectedRunSettingsPath}`,
+  assert.equal(
+    extractFoldedStepRun(intSteps[testStepIdx]),
+    'dotnet test tests/Cluckwork.Api.IntegrationTests --configuration Release --no-build --verbosity normal --settings "$RUNNER_TEMP/integration-shard-${{ matrix.shard }}.runsettings" --blame-hang-timeout 5m --blame-hang-dump-type mini --results-directory TestResults --logger "trx;LogFileName=integration-shard-${{ matrix.shard }}.trx"',
+    "integration-tests Test step must run the exact sharded dotnet test command",
   );
 
   const uploadArtifacts = intSteps

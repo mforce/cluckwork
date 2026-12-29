@@ -45,7 +45,7 @@ would stop all four running on exactly the changes they were written to catch.
 adds the `image_skip` clause described under the amendment below. **Both gates
 are `pull_request`-only**: the classify step short-circuits to
 `docs_only=false` and `image_skip=false` on every other event without consulting
-git, because `publish` declares `needs: [tests, build-and-test, web, image]` and
+git, because `publish` declares `needs: [tests, integration-tests, build-and-test, web, image]` and
 a job whose `needs` dependency was skipped is skipped too. A push to `main` that
 skipped `image` would publish
 no `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351 a release

@@ -34,9 +34,11 @@ name: CI scripts and guards
 # verification gate, public keys and cross-workflow cosign pin,
 # `publish-sign.test.mjs` pins `ci.yml`'s `publish` cosign signing step,
 # environment and permissions, `release-runner-isolation.test.mjs` audits every
-# workflow file's runner isolation, and `git_guard_test.py` loads the Hermes
-# plugin directly. `ci.yml` and `release-please.yml` stay listed alongside
-# `.github/workflows/**` because existing guard tests assert them explicitly.
+# workflow file's runner isolation, `integration-shard.test.mjs` pins `ci.yml`'s
+# `tests`, `integration-tests`, `integration-summary`, and `publish.needs`
+# wiring, and `git_guard_test.py` loads the Hermes plugin directly. `ci.yml` and
+# `release-please.yml` stay listed alongside `.github/workflows/**` because
+# existing guard tests assert them explicitly.
 
 on:
   pull_request:

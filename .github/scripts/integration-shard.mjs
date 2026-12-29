@@ -83,7 +83,8 @@ export function parseListedMethods(content) {
 
 // Groups methods by ASCII case-folded class name so two classes differing only
 // by case land in the same shard and cannot both match a case-insensitive
-// `FullyQualifiedName=` filter on two shards.
+// `FullyQualifiedName=` filter on two shards. Assumes `methods` came from
+// `parseListedMethods` (already validated and case-folded deduplicated).
 export function groupMethodsByClass(methods) {
   if (!Array.isArray(methods) || methods.length === 0) {
     throw new Error("Cannot group an empty method list");
@@ -95,21 +96,17 @@ export function groupMethodsByClass(methods) {
     const foldedClass = className.toLowerCase();
     let entry = groupsByFolded.get(foldedClass);
     if (!entry) {
-      entry = { canonicalName: className, methodsByFolded: new Map() };
+      entry = { canonicalName: className, methods: [] };
       groupsByFolded.set(foldedClass, entry);
     } else if (compareCodeUnits(className, entry.canonicalName) < 0) {
       entry.canonicalName = className;
     }
-    const foldedMethod = method.toLowerCase();
-    const prev = entry.methodsByFolded.get(foldedMethod);
-    if (!prev || compareCodeUnits(method, prev) < 0) {
-      entry.methodsByFolded.set(foldedMethod, method);
-    }
+    entry.methods.push(method);
   }
   const sorted = new Map();
   const entries = [...groupsByFolded.values()].sort((a, b) => compareCodeUnits(a.canonicalName, b.canonicalName));
   for (const entry of entries) {
-    sorted.set(entry.canonicalName, [...entry.methodsByFolded.values()].sort(compareCodeUnits));
+    sorted.set(entry.canonicalName, entry.methods.sort(compareCodeUnits));
   }
   return sorted;
 }
@@ -119,40 +116,32 @@ export function loadAdvisoryWeights(weightsPath) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(`Weights file must be a JSON object: ${weightsPath}`);
   }
-  const validated = {};
-  const seenFolded = new Set();
+  const weightsByFolded = new Map();
   for (const [className, value] of Object.entries(raw)) {
     if (!CLASS_NAME_PATTERN.test(className)) {
       throw new Error(`Invalid class name in weights file: ${JSON.stringify(className)}`);
     }
     const folded = className.toLowerCase();
-    if (seenFolded.has(folded)) {
+    if (weightsByFolded.has(folded)) {
       throw new Error(`Duplicate case-folded class name in weights file: ${JSON.stringify(className)}`);
     }
-    seenFolded.add(folded);
     if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
       throw new Error(`Invalid weight for ${className}: ${JSON.stringify(value)}`);
     }
-    validated[className] = value;
+    weightsByFolded.set(folded, value);
   }
-  return validated;
+  return weightsByFolded;
 }
 
-export function partitionClasses(classMethods, totalShards, weights = {}) {
+export function partitionClasses(classMethods, totalShards, weightsByFolded = new Map()) {
   if (!Number.isInteger(totalShards) || totalShards < 1) {
     throw new Error(`totalShards must be a positive integer, got ${totalShards}`);
   }
   if (!(classMethods instanceof Map) || classMethods.size < totalShards) {
     throw new Error(`Expected at least ${totalShards} test classes, found ${classMethods instanceof Map ? classMethods.size : 0}`);
   }
-
-  const weightsByFolded = new Map();
-  for (const [className, value] of Object.entries(weights)) {
-    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-      throw new Error(`Invalid weight for ${className}: ${JSON.stringify(value)}`);
-    }
-    const folded = className.toLowerCase();
-    weightsByFolded.set(folded, (weightsByFolded.get(folded) ?? 0) + value);
+  if (!(weightsByFolded instanceof Map)) {
+    throw new Error("weightsByFolded must be a Map produced by loadAdvisoryWeights");
   }
 
   const entries = [];
@@ -241,8 +230,10 @@ function parseCliArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === "--shard" || flag === "--total" || flag === "--out" || flag === "--weights" || flag === "--list-file") {
+      const key = flag.slice(2);
+      if (Object.hasOwn(args, key)) throw new Error(`Duplicate argument: ${flag}`);
       if (i + 1 >= argv.length) throw new Error(`Missing value for ${flag}`);
-      args[flag.slice(2)] = argv[++i];
+      args[key] = argv[++i];
     } else {
       throw new Error(`Unknown argument: ${flag}`);
     }
@@ -262,7 +253,7 @@ function main() {
   const rawList = listFile ? readFileSync(listFile, "utf8") : readFileSync(0, "utf8");
   const methods = parseListedMethods(rawList);
   const classMethods = groupMethodsByClass(methods);
-  const weights = weightsPath ? loadAdvisoryWeights(weightsPath) : {};
+  const weights = weightsPath ? loadAdvisoryWeights(weightsPath) : new Map();
   const shards = partitionClasses(classMethods, total, weights);
   const selected = shards[shard - 1];
   const xml = buildRunSettingsXml(selected.methods);

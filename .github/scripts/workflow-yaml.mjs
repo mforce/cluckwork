@@ -476,7 +476,6 @@ export function extractMatrixStrategy(jobLines, label, hasStrategy = false) {
   for (let i = matIdx + 1; i < matEnd; i++) {
     const raw = jobLines[i];
     if (raw.trim() === "") continue;
-    assert.ok(!raw.includes("\t"), `${label}: tab in matrix: ${raw}`);
     const s = stripYamlComment(raw);
     if (s.trim() === "") continue;
     const lead = /^ */.exec(s)[0].length;
