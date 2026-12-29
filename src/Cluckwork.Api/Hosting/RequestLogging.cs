@@ -44,10 +44,10 @@ public static class RequestLogging
                 {
                     // Serilog.AspNetCore 11 suppresses OperationCanceledException and
                     // IOException whenever RequestAborted is set, falling back to the
-                    // exception collected on IDiagnosticContext. Preserve real server
-                    // faults that overlapped a client disconnect (#1435).
-                    if (httpContext.RequestAborted.IsCancellationRequested
-                        && exception is OperationCanceledException or IOException)
+                    // exception collected on IDiagnosticContext. Collect unconditionally
+                    // here because Serilog re-reads RequestAborted after GetLevel,
+                    // enrichment, and collector completion (#1435).
+                    if (exception is OperationCanceledException or IOException)
                         diagnosticContext.SetException(exception);
 
                     return LogEventLevel.Error;

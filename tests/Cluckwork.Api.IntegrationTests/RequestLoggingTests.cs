@@ -1,14 +1,21 @@
+using Cluckwork.Api.Hosting;
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Application.Modules.Access.Contracts;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using FluentValidation;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Serilog;
+using Serilog.AspNetCore;
 using Serilog.Core;
 using Serilog.Events;
+using Serilog.Extensions.Hosting;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -291,6 +298,58 @@ public sealed class RequestLoggingTests(RequestLoggingFactory factory)
         Assert.Equal(LogEventLevel.Error, completion.Level);
         var io = Assert.IsType<IOException>(completion.Exception);
         Assert.Equal("server-io-fault probe", io.Message);
+    }
+
+    // Serilog 11 re-reads RequestAborted after GetLevel, enrichment, and
+    // collector completion. If the client disconnects in that window, the
+    // server fault must still keep its exception on the Error completion.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Server_fault_keeps_its_exception_when_abort_arrives_after_level_selection(
+        bool cancellationFault, bool lateAbort)
+    {
+        using var aborted = new CancellationTokenSource();
+        Exception fault = cancellationFault
+            ? new OperationCanceledException("server-timeout probe", new CancellationToken(true))
+            : new IOException("server-io probe");
+        var sink = new RequestLoggingFactory.CollectingSink();
+        using var logger = new LoggerConfiguration()
+            .MinimumLevel.Verbose()
+            .WriteTo.Sink(sink)
+            .CreateLogger();
+        var services = new ServiceCollection();
+        services.AddSingleton<ILogger>(logger);
+        services.AddSingleton(new DiagnosticContext(logger));
+        services.AddSingleton<IDiagnosticContext>(sp => sp.GetRequiredService<DiagnosticContext>());
+        services.AddOptions<RequestLoggingOptions>();
+        using var provider = services.BuildServiceProvider();
+
+        var app = new ApplicationBuilder(provider);
+        app.UseCluckworkRequestLogging();
+        var options = provider.GetRequiredService<IOptions<RequestLoggingOptions>>().Value;
+        var enrich = options.EnrichDiagnosticContext;
+        options.EnrichDiagnosticContext = (diagnostic, context) =>
+        {
+            if (lateAbort)
+                aborted.Cancel();
+            enrich?.Invoke(diagnostic, context);
+        };
+        app.Use(_ => _ => Task.FromException(fault));
+
+        var context = new DefaultHttpContext
+        {
+            RequestAborted = aborted.Token
+        };
+        context.Request.Path = "/api/v1/auth/login";
+
+        await Assert.ThrowsAnyAsync<Exception>(() => app.Build()(context));
+
+        var completion = Assert.Single(sink.Events);
+        Assert.Equal(LogEventLevel.Error, completion.Level);
+        Assert.Same(fault, completion.Exception);
     }
 
     // Hangs up once the server has entered the validator; returns the request's
