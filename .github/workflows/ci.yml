@@ -402,10 +402,10 @@ jobs:
         run: .github/scripts/aspire-bundle-fingerprint.sh "$ASPIRE_HOME/bundle"
 
       # #1658 — overlap the three independent post-restore tasks: NuGet audit
-      # reads project.assets.json, image pre-pull warms Postgres + tbls for
-      # schema-docs without duplicating pins, and Build compiles Release. Because
-      # `parallel:` waits for every sibling before failing, a NuGet vulnerability
-      # still surfaces even if Build fails.
+      # reads project.assets.json (--no-restore avoids racing Build on obj/),
+      # image pre-pull warms Postgres + tbls for schema-docs without duplicating
+      # pins, and Build compiles Release; `parallel:` runs them concurrently and
+      # waits for the group before Verify schema docs.
       - parallel:
           # BLOCKING gate (#146). `dotnet list package --vulnerable` always exits 0,
           # so the script parses its JSON and fails the job on any advisory at high or
@@ -413,7 +413,7 @@ jobs:
           # silently change the shape the parser depends on.
           - name: Audit NuGet dependencies (high+, blocking)
             run: |
-              dotnet list package --vulnerable --include-transitive --format json --output-version 1 \
+              dotnet list package --vulnerable --include-transitive --no-restore --format json --output-version 1 \
                 | node .github/scripts/vuln-gate.mjs --ecosystem nuget --level high
 
           - name: Pre-pull schema-docs container images

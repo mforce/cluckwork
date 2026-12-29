@@ -103,6 +103,9 @@ function expandParallelStep(stepLines, keys, { preserveBlank }) {
   return children;
 }
 
+// Default `expandParallel: false` rejects any `parallel:` step so ordered jobs
+// (publish, promote) cannot hide steps inside an unexpanded wrapper.
+// `expandParallel: true` expands valid `parallel:` blocks strictly.
 export function extractSteps(jobLines, { preserveBlank = false, stripDash = false, expandParallel = false } = {}) {
   const stepsIdx = jobLines.findIndex((line) => /^    steps:\s*$/.test(stripYamlComment(line)));
   assert.ok(stepsIdx >= 0, "job missing steps: key");
@@ -119,12 +122,12 @@ export function extractSteps(jobLines, { preserveBlank = false, stripDash = fals
     if (current && (preserveBlank || line.trim() !== "")) current.push(line);
   }
   assert.ok(rawSteps.length >= 1, "steps: block is empty");
-  const steps = expandParallel
-    ? rawSteps.flatMap((step) => {
-        const keys = extractStepTopLevelKeys(step);
-        return keys.has("parallel") ? expandParallelStep(step, keys, { preserveBlank }) : [step];
-      })
-    : rawSteps;
+  const steps = rawSteps.flatMap((step) => {
+    const keys = extractStepTopLevelKeys(step);
+    if (!keys.has("parallel")) return [step];
+    assert.ok(expandParallel, "parallel: step is not allowed unless expandParallel is true");
+    return expandParallelStep(step, keys, { preserveBlank });
+  });
   return stripDash ? steps.map((s) => [s[0].slice(8), ...s.slice(1)]) : steps;
 }
 
