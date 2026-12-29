@@ -7,8 +7,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
-  extractJobTopLevelKeys, extractSteps, extractStepTopLevelKeys,
-  extractTriggerPathBlocks, splitWorkflowJobs, stripYamlComment, unquoteYamlScalar,
+  extractJobTopLevelKeys, extractMatrixRows, extractSteps, extractStepTopLevelKeys,
+  extractTriggerPathBlocks, splitWorkflowJobs,
 } from "./workflow-yaml.mjs";
 
 // Exact GitHub-hosted runner labels and moved ci.yml jobs audited across .github/workflows/.
@@ -121,54 +121,6 @@ function assertNoSkippedJobEntries(allLines, label) {
     }
     assert.ok(sawJob, `${label}: unexpected line before first job: ${line}`);
   }
-}
-
-// Bounded block-style matrix.include reader for expression jobs: stays strictly
-// inside `strategy:` -> `matrix:`, rejects non-block `strategy:` (such as flow
-// style) and rejects any matrix key other than `include:`.
-function extractMatrixRows(jobLines, label, hasStrategy = false) {
-  const stratIdx = jobLines.findIndex((l) => /^    strategy:(?:[ \t]|$)/.test(stripYamlComment(l)));
-  if (stratIdx < 0) {
-    assert.ok(!hasStrategy, `${label}: unread strategy key`);
-    return [{}];
-  }
-  assert.match(stripYamlComment(jobLines[stratIdx]), /^    strategy:\s*$/, `${label}: strategy must be a block mapping: ${jobLines[stratIdx]}`);
-  const blockEnd = (start, maxIndent) => {
-    for (let i = start + 1; i < jobLines.length; i++) {
-      const s = stripYamlComment(jobLines[i]);
-      if (s.trim() !== "" && /^ */.exec(s)[0].length <= maxIndent) return i;
-    }
-    return jobLines.length;
-  };
-  const stratEnd = blockEnd(stratIdx, 4);
-  const matIdx = jobLines.findIndex((l, i) => i > stratIdx && i < stratEnd && /^      matrix:\s*$/.test(stripYamlComment(l)));
-  assert.ok(matIdx > stratIdx, `${label}: strategy block missing matrix:`);
-  const matEnd = Math.min(blockEnd(matIdx, 6), stratEnd);
-  let sawInclude = false;
-  const rows = [];
-  let row = null;
-  for (let i = matIdx + 1; i < matEnd; i++) {
-    const raw = jobLines[i];
-    if (raw.trim() === "") continue;
-    assert.ok(!raw.includes("\t"), `${label}: tab in matrix: ${raw}`);
-    const s = stripYamlComment(raw);
-    if (s.trim() === "") continue;
-    const lead = /^ */.exec(s)[0].length;
-    if (lead === 8) {
-      assert.match(s, /^        include:\s*$/, `${label}: disallowed matrix key outside include: ${raw}`);
-      assert.ok(!sawInclude, `${label}: duplicate matrix.include`);
-      sawInclude = true;
-      continue;
-    }
-    assert.ok(sawInclude, `${label}: unexpected matrix line before include: ${raw}`);
-    const first = /^          - ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(s);
-    if (first) { row = { [first[1]]: unquoteYamlScalar(first[2]) }; rows.push(row); continue; }
-    const kv = /^            ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(s);
-    assert.ok(kv && row, `${label}: unreadable matrix.include line: ${raw}`);
-    row[kv[1]] = unquoteYamlScalar(kv[2]);
-  }
-  assert.ok(sawInclude && rows.length >= 1, `${label}: matrix.include is missing or empty`);
-  return rows;
 }
 
 function loadAllWorkflows() {

@@ -426,6 +426,85 @@ export function extractJobPermissions(jobLines) {
   return permEntries.sort();
 }
 
+// Bounded block-style `strategy:` -> `matrix.include` reader. Rejects non-block
+// `strategy:` (such as flow style), tabs, duplicate `fail-fast`/`include`, and
+// any matrix key other than `include:`. Returns `{ failFast, rows }`.
+export function extractMatrixStrategy(jobLines, label, hasStrategy = false) {
+  const stratIdx = jobLines.findIndex((l) => /^    strategy:(?:[ \t]|$)/.test(stripYamlComment(l)));
+  if (stratIdx < 0) {
+    assert.ok(!hasStrategy, `${label}: unread strategy key`);
+    return { failFast: null, rows: [{}] };
+  }
+  assert.match(
+    stripYamlComment(jobLines[stratIdx]),
+    /^    strategy:\s*$/,
+    `${label}: strategy must be a block mapping: ${jobLines[stratIdx]}`,
+  );
+  const blockEnd = (start, maxIndent) => {
+    for (let i = start + 1; i < jobLines.length; i++) {
+      const s = stripYamlComment(jobLines[i]);
+      if (s.trim() !== "" && /^ */.exec(s)[0].length <= maxIndent) return i;
+    }
+    return jobLines.length;
+  };
+  const stratEnd = blockEnd(stratIdx, 4);
+  let failFast = null;
+  let matIdx = -1;
+  for (let i = stratIdx + 1; i < stratEnd; i++) {
+    const raw = jobLines[i];
+    if (raw.trim() === "") continue;
+    assert.ok(!raw.includes("\t"), `${label}: tab in strategy: ${raw}`);
+    const s = stripYamlComment(raw);
+    if (s.trim() === "") continue;
+    const lead = /^ */.exec(s)[0].length;
+    if (lead === 6) {
+      const ff = /^      fail-fast:[ \t]+(.+)$/.exec(s);
+      if (ff) {
+        assert.equal(failFast, null, `${label}: duplicate fail-fast`);
+        failFast = unquoteYamlScalar(ff[1]);
+      } else if (/^      matrix:\s*$/.test(s)) {
+        assert.equal(matIdx, -1, `${label}: duplicate matrix:`);
+        matIdx = i;
+      }
+    }
+  }
+  assert.ok(matIdx > stratIdx, `${label}: strategy block missing matrix:`);
+  const matEnd = Math.min(blockEnd(matIdx, 6), stratEnd);
+  let sawInclude = false;
+  const rows = [];
+  let row = null;
+  for (let i = matIdx + 1; i < matEnd; i++) {
+    const raw = jobLines[i];
+    if (raw.trim() === "") continue;
+    assert.ok(!raw.includes("\t"), `${label}: tab in matrix: ${raw}`);
+    const s = stripYamlComment(raw);
+    if (s.trim() === "") continue;
+    const lead = /^ */.exec(s)[0].length;
+    if (lead === 8) {
+      assert.match(s, /^        include:\s*$/, `${label}: disallowed matrix key outside include: ${raw}`);
+      assert.ok(!sawInclude, `${label}: duplicate matrix.include`);
+      sawInclude = true;
+      continue;
+    }
+    assert.ok(sawInclude, `${label}: unexpected matrix line before include: ${raw}`);
+    const first = /^          - ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(s);
+    if (first) {
+      row = { [first[1]]: unquoteYamlScalar(first[2]) };
+      rows.push(row);
+      continue;
+    }
+    const kv = /^            ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(s);
+    assert.ok(kv && row, `${label}: unreadable matrix.include line: ${raw}`);
+    row[kv[1]] = unquoteYamlScalar(kv[2]);
+  }
+  assert.ok(sawInclude && rows.length >= 1, `${label}: matrix.include is missing or empty`);
+  return { failFast, rows };
+}
+
+export function extractMatrixRows(jobLines, label, hasStrategy = false) {
+  return extractMatrixStrategy(jobLines, label, hasStrategy).rows;
+}
+
 // Strict parser for `paths:` trigger blocks under `on:` (indent 4 `paths:`,
 // indent 6 `- <pattern>` entries).
 export function extractTriggerPathBlocks(rawText, { expectedBlocks = 2, label = "workflow" } = {}) {

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Deterministic, class-level sharding for Cluckwork.Api.IntegrationTests (#1653).
-// Reads `dotnet test --no-build --list-tests -- xUnit.PreEnumerateTheories=false`
-// from stdin, partitions all discovered classes across N shards via greedy LPT
-// with optional advisory timing hints, and writes a VSTest `.runsettings` file
-// using exact `FullyQualifiedName=` matches.
+// Reads one-FQN-per-line output from `dotnet vstest --ListFullyQualifiedTests
+// --ListTestsTargetPath:... -- xUnit.PreEnumerateTheories=false`, partitions all
+// discovered classes across N shards via greedy LPT with optional advisory timing
+// hints, and writes a VSTest `.runsettings` file using exact `FullyQualifiedName=`
+// matches and `<TreatNoTestsAsError>true</TreatNoTestsAsError>`.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-export const LIST_MARKER = "The following Tests are available:";
 export const DEFAULT_WEIGHT_PER_METHOD = 0.7;
 export const MIN_CLASS_WEIGHT = 1.0;
 
@@ -42,31 +42,22 @@ function validateMethodName(method) {
   }
 }
 
-export function parseListedMethods(stdout) {
-  if (typeof stdout !== "string" || stdout.length === 0) {
-    throw new Error("Empty --list-tests output");
+export function parseListedMethods(content) {
+  if (typeof content !== "string" || content.length === 0) {
+    throw new Error("Empty --ListFullyQualifiedTests output");
   }
-  if (/[\u0085\u2028\u2029]/.test(stdout)) {
-    throw new Error("Unexpected Unicode line separator in --list-tests output");
+  if (/[\u0085\u2028\u2029]/.test(content)) {
+    throw new Error("Unexpected Unicode line separator in --ListFullyQualifiedTests output");
   }
-  const normalized = stdout.replace(/\r\n/g, "\n");
+  const normalized = content.replace(/\r\n/g, "\n");
   if (normalized.includes("\r")) {
-    throw new Error("Unexpected bare CR in --list-tests output");
-  }
-  const lines = normalized.split("\n");
-  const markerIndices = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i] === LIST_MARKER) markerIndices.push(i);
-  }
-  if (markerIndices.length !== 1) {
-    throw new Error(`Expected exactly one '${LIST_MARKER}' header, found ${markerIndices.length}`);
+    throw new Error("Unexpected bare CR in --ListFullyQualifiedTests output");
   }
 
-  const seen = new Set();
-  const methods = [];
+  const lines = normalized.split("\n");
+  const methodsByFolded = new Map();
   let sawTrailingBlank = false;
-  for (let i = markerIndices[0] + 1; i < lines.length; i++) {
-    const line = lines[i];
+  for (const line of lines) {
     if (line === "") {
       sawTrailingBlank = true;
       continue;
@@ -74,42 +65,51 @@ export function parseListedMethods(stdout) {
     if (sawTrailingBlank) {
       throw new Error(`Unexpected content after trailing blank line: ${JSON.stringify(line)}`);
     }
-    if (!/^    \S/.test(line)) {
-      throw new Error(`Unexpected non-test line after '${LIST_MARKER}': ${JSON.stringify(line)}`);
-    }
-    const method = line.slice(4);
-    validateMethodName(method);
-    if (!seen.has(method)) {
-      seen.add(method);
-      methods.push(method);
+    validateMethodName(line);
+    // VSTest's `FullyQualifiedName=` comparison is ASCII case-insensitive; keep
+    // one canonical spelling per case-folded FQN so duplicate clauses never emit.
+    const folded = line.toLowerCase();
+    const prev = methodsByFolded.get(folded);
+    if (!prev || compareCodeUnits(line, prev) < 0) {
+      methodsByFolded.set(folded, line);
     }
   }
 
-  if (methods.length === 0) {
-    throw new Error(`No test methods found after '${LIST_MARKER}'`);
+  if (methodsByFolded.size === 0) {
+    throw new Error("No test methods found in --ListFullyQualifiedTests output");
   }
-  return methods.sort(compareCodeUnits);
+  return [...methodsByFolded.values()].sort(compareCodeUnits);
 }
 
+// Groups methods by ASCII case-folded class name so two classes differing only
+// by case land in the same shard and cannot both match a case-insensitive
+// `FullyQualifiedName=` filter on two shards.
 export function groupMethodsByClass(methods) {
   if (!Array.isArray(methods) || methods.length === 0) {
     throw new Error("Cannot group an empty method list");
   }
-  const map = new Map();
+  const groupsByFolded = new Map();
   for (const method of methods) {
-    validateMethodName(method);
     const dot = method.lastIndexOf(".");
     const className = method.slice(0, dot);
-    let list = map.get(className);
-    if (!list) {
-      list = [];
-      map.set(className, list);
+    const foldedClass = className.toLowerCase();
+    let entry = groupsByFolded.get(foldedClass);
+    if (!entry) {
+      entry = { canonicalName: className, methodsByFolded: new Map() };
+      groupsByFolded.set(foldedClass, entry);
+    } else if (compareCodeUnits(className, entry.canonicalName) < 0) {
+      entry.canonicalName = className;
     }
-    if (!list.includes(method)) list.push(method);
+    const foldedMethod = method.toLowerCase();
+    const prev = entry.methodsByFolded.get(foldedMethod);
+    if (!prev || compareCodeUnits(method, prev) < 0) {
+      entry.methodsByFolded.set(foldedMethod, method);
+    }
   }
   const sorted = new Map();
-  for (const className of [...map.keys()].sort(compareCodeUnits)) {
-    sorted.set(className, map.get(className).sort(compareCodeUnits));
+  const entries = [...groupsByFolded.values()].sort((a, b) => compareCodeUnits(a.canonicalName, b.canonicalName));
+  for (const entry of entries) {
+    sorted.set(entry.canonicalName, [...entry.methodsByFolded.values()].sort(compareCodeUnits));
   }
   return sorted;
 }
@@ -120,10 +120,16 @@ export function loadAdvisoryWeights(weightsPath) {
     throw new Error(`Weights file must be a JSON object: ${weightsPath}`);
   }
   const validated = {};
+  const seenFolded = new Set();
   for (const [className, value] of Object.entries(raw)) {
     if (!CLASS_NAME_PATTERN.test(className)) {
       throw new Error(`Invalid class name in weights file: ${JSON.stringify(className)}`);
     }
+    const folded = className.toLowerCase();
+    if (seenFolded.has(folded)) {
+      throw new Error(`Duplicate case-folded class name in weights file: ${JSON.stringify(className)}`);
+    }
+    seenFolded.add(folded);
     if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
       throw new Error(`Invalid weight for ${className}: ${JSON.stringify(value)}`);
     }
@@ -140,20 +146,24 @@ export function partitionClasses(classMethods, totalShards, weights = {}) {
     throw new Error(`Expected at least ${totalShards} test classes, found ${classMethods instanceof Map ? classMethods.size : 0}`);
   }
 
+  const weightsByFolded = new Map();
+  for (const [className, value] of Object.entries(weights)) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+      throw new Error(`Invalid weight for ${className}: ${JSON.stringify(value)}`);
+    }
+    const folded = className.toLowerCase();
+    weightsByFolded.set(folded, (weightsByFolded.get(folded) ?? 0) + value);
+  }
+
   const entries = [];
   for (const [className, methods] of classMethods.entries()) {
     if (!Array.isArray(methods) || methods.length === 0) {
       throw new Error(`Test class has no methods: ${className}`);
     }
-    let weight;
-    if (Object.hasOwn(weights, className)) {
-      weight = weights[className];
-      if (typeof weight !== "number" || !Number.isFinite(weight) || weight <= 0) {
-        throw new Error(`Invalid weight for ${className}: ${JSON.stringify(weight)}`);
-      }
-    } else {
-      weight = Math.max(MIN_CLASS_WEIGHT, methods.length * DEFAULT_WEIGHT_PER_METHOD);
-    }
+    const folded = className.toLowerCase();
+    const weight = weightsByFolded.has(folded)
+      ? weightsByFolded.get(folded)
+      : Math.max(MIN_CLASS_WEIGHT, methods.length * DEFAULT_WEIGHT_PER_METHOD);
     entries.push({ className, methods, weight });
   }
 
@@ -188,12 +198,14 @@ export function partitionClasses(classMethods, totalShards, weights = {}) {
     shard.methods.sort(compareCodeUnits);
     shard.estimatedWeight = Math.round(shard.estimatedWeight * 10) / 10;
     for (const c of shard.classes) {
-      if (seenClasses.has(c)) throw new Error(`Duplicate class across shards: ${c}`);
-      seenClasses.add(c);
+      const folded = c.toLowerCase();
+      if (seenClasses.has(folded)) throw new Error(`Duplicate class across shards: ${c}`);
+      seenClasses.add(folded);
     }
     for (const m of shard.methods) {
-      if (seenMethods.has(m)) throw new Error(`Duplicate method across shards: ${m}`);
-      seenMethods.add(m);
+      const folded = m.toLowerCase();
+      if (seenMethods.has(folded)) throw new Error(`Duplicate method across shards: ${m}`);
+      seenMethods.add(folded);
     }
   }
   if (seenClasses.size !== classMethods.size) {
@@ -202,15 +214,8 @@ export function partitionClasses(classMethods, totalShards, weights = {}) {
   return shards;
 }
 
-export function escapeXml(text) {
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
+// Every character allowed by `validateMethodName` (`[A-Za-z0-9_.+`]`) plus `=`
+// and `|` is XML-safe without entity escaping.
 export function buildRunSettingsXml(methods) {
   if (!Array.isArray(methods) || methods.length === 0) {
     throw new Error("Cannot build .runsettings for an empty method list");
@@ -223,7 +228,8 @@ export function buildRunSettingsXml(methods) {
     '<?xml version="1.0" encoding="utf-8"?>',
     "<RunSettings>",
     "  <RunConfiguration>",
-    `    <TestCaseFilter>${escapeXml(filter)}</TestCaseFilter>`,
+    "    <TreatNoTestsAsError>true</TreatNoTestsAsError>",
+    `    <TestCaseFilter>${filter}</TestCaseFilter>`,
     "  </RunConfiguration>",
     "</RunSettings>",
     "",
@@ -234,7 +240,7 @@ function parseCliArgs(argv) {
   const args = {};
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
-    if (flag === "--shard" || flag === "--total" || flag === "--out" || flag === "--weights") {
+    if (flag === "--shard" || flag === "--total" || flag === "--out" || flag === "--weights" || flag === "--list-file") {
       if (i + 1 >= argv.length) throw new Error(`Missing value for ${flag}`);
       args[flag.slice(2)] = argv[++i];
     } else {
@@ -248,13 +254,13 @@ function parseCliArgs(argv) {
     throw new Error(`--shard must be an integer in 1..${total}, got ${args.shard}`);
   }
   if (!args.out) throw new Error("--out is required");
-  return { shard, total, out: args.out, weightsPath: args.weights };
+  return { shard, total, out: args.out, weightsPath: args.weights, listFile: args["list-file"] };
 }
 
 function main() {
-  const { shard, total, out, weightsPath } = parseCliArgs(process.argv.slice(2));
-  const stdin = readFileSync(0, "utf8");
-  const methods = parseListedMethods(stdin);
+  const { shard, total, out, weightsPath, listFile } = parseCliArgs(process.argv.slice(2));
+  const rawList = listFile ? readFileSync(listFile, "utf8") : readFileSync(0, "utf8");
+  const methods = parseListedMethods(rawList);
   const classMethods = groupMethodsByClass(methods);
   const weights = weightsPath ? loadAdvisoryWeights(weightsPath) : {};
   const shards = partitionClasses(classMethods, total, weights);

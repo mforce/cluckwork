@@ -54,7 +54,7 @@ jobs:
   # not outside it.
   #
   # THE HAZARD THIS IS SHAPED AROUND. `publish` declares
-  # `needs: [tests, build-and-test, web, image]`, and a job whose `needs` dependency was
+  # `needs: [tests, integration-tests, build-and-test, web, image]`, and a job whose `needs` dependency was
   # skipped is skipped too. A push to `main` that skipped `image` would therefore
   # publish no `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351
   # a release drafted there can never be promoted — it stays a draft with no git
@@ -259,13 +259,14 @@ jobs:
         run: dotnet test ${{ matrix.project }} --configuration Release --no-restore --verbosity normal
 
   # #1653 — shard Cluckwork.Api.IntegrationTests across 4 parallel matrix legs
-  # with fail-fast: true. Each shard discovers every test method live via
-  # `dotnet test --list-tests -- xUnit.PreEnumerateTheories=false`, partitions
-  # all discovered classes deterministically via `.github/scripts/integration-shard.mjs`
-  # (advisory hints in `integration-shard-weights.json` with automatic fallback
-  # for new classes), and executes its exact `FullyQualifiedName=` `.runsettings`
-  # filter. Unconditional on every event and never skippable; `publish.needs`
-  # waits directly on this job.
+  # with fail-fast: true. Each shard discovers every test method's real FQN live
+  # via `dotnet vstest --ListFullyQualifiedTests --ListTestsTargetPath:... --
+  # xUnit.PreEnumerateTheories=false`, partitions all discovered classes
+  # deterministically via `.github/scripts/integration-shard.mjs` (advisory hints
+  # in `integration-shard-weights.json` with automatic fallback for new classes),
+  # and executes its exact `FullyQualifiedName=` `.runsettings` filter with
+  # `TreatNoTestsAsError=true`. Unconditional on every event and never skippable;
+  # `publish.needs` waits directly on this job.
   integration-tests:
     name: Tests (integration ${{ matrix.shard }}/4)
     runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
@@ -300,7 +301,6 @@ jobs:
             echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-home"
             echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
             echo "NUGET_PACKAGES=$nuget_root/nuget-packages"
-            echo "ASPIRE_HOME=$RUNNER_TEMP/aspire"
           } >> "$GITHUB_ENV"
 
       - name: Setup .NET SDK
@@ -331,13 +331,16 @@ jobs:
       - name: Compute shard test filter
         run: |
           set -euo pipefail
-          dotnet test tests/Cluckwork.Api.IntegrationTests --configuration Release --no-build \
-            --list-tests -- xUnit.PreEnumerateTheories=false \
-            | node .github/scripts/integration-shard.mjs \
-                --shard "${{ matrix.shard }}" \
-                --total 4 \
-                --weights .github/scripts/integration-shard-weights.json \
-                --out "$RUNNER_TEMP/integration-shard-${{ matrix.shard }}.runsettings"
+          list_file="$RUNNER_TEMP/integration-tests-fqn-${{ matrix.shard }}.txt"
+          dotnet vstest tests/Cluckwork.Api.IntegrationTests/bin/Release/net11.0/Cluckwork.Api.IntegrationTests.dll \
+            --ListFullyQualifiedTests --ListTestsTargetPath:"$list_file" \
+            -- xUnit.PreEnumerateTheories=false
+          node .github/scripts/integration-shard.mjs \
+            --shard "${{ matrix.shard }}" \
+            --total 4 \
+            --weights .github/scripts/integration-shard-weights.json \
+            --list-file "$list_file" \
+            --out "$RUNNER_TEMP/integration-shard-${{ matrix.shard }}.runsettings"
 
       - name: Test
         run: >-
@@ -395,8 +398,9 @@ jobs:
           echo "::error::The integration test shards ended '$INTEGRATION_RESULT'."
           exit 1
 
-  # No longer runs tests (#775): the four test projects are legs of the `tests`
-  # matrix above, so a failing group can cancel the others. What is left here is
+  # No longer runs tests (#775 / #1653): the three fast test projects are legs of
+  # `tests` and `Cluckwork.Api.IntegrationTests` runs across 4 shards in
+  # `integration-tests` above. What is left here is
   # the work that has to happen exactly once per run rather than once per leg —
   # the blocking NuGet advisory gate (#146) and the schema-docs freshness check
   # (#417) — plus the solution build both of them reuse. That build is also what

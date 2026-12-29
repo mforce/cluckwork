@@ -11,35 +11,28 @@ import { fileURLToPath } from "node:url";
 
 import {
   buildRunSettingsXml,
-  escapeXml,
   groupMethodsByClass,
-  LIST_MARKER,
   loadAdvisoryWeights,
   parseListedMethods,
   partitionClasses,
 } from "./integration-shard.mjs";
 import {
   extractJobTopLevelKeys,
+  extractMatrixStrategy,
   extractStepMapping,
   extractStepRunScript,
   extractSteps,
   extractStepTopLevelKeys,
   extractTriggerPathBlocks,
   splitWorkflowJobs,
-  stripYamlComment,
   unquoteYamlScalar,
 } from "./workflow-yaml.mjs";
 
 const CLI = fileURLToPath(new URL("./integration-shard.mjs", import.meta.url));
 const WEIGHTS_PATH = fileURLToPath(new URL("./integration-shard-weights.json", import.meta.url));
 
-function formatListTests(methods) {
-  return [
-    "Test run for /tmp/Cluckwork.Api.IntegrationTests.dll (.NETCoreApp,Version=v11.0)",
-    LIST_MARKER,
-    ...methods.map((m) => `    ${m}`),
-    "",
-  ].join("\n");
+function formatFqnList(methods) {
+  return `${methods.join("\n")}\n`;
 }
 
 function parseNeedsList(rawNeeds) {
@@ -48,66 +41,8 @@ function parseNeedsList(rawNeeds) {
   return m[1].split(",").map((s) => unquoteYamlScalar(s)).filter(Boolean);
 }
 
-function extractStrategyAndMatrixInclude(jobLines, label) {
-  const stratIdx = jobLines.findIndex((l) => /^    strategy:\s*$/.test(stripYamlComment(l)));
-  assert.ok(stratIdx >= 0, `${label}: missing block strategy:`);
-  let stratEnd = jobLines.length;
-  for (let i = stratIdx + 1; i < jobLines.length; i++) {
-    const s = stripYamlComment(jobLines[i]);
-    if (s.trim() !== "" && /^ */.exec(s)[0].length <= 4) {
-      stratEnd = i;
-      break;
-    }
-  }
-  let failFast = null;
-  let matIdx = -1;
-  for (let i = stratIdx + 1; i < stratEnd; i++) {
-    const s = stripYamlComment(jobLines[i]);
-    if (/^      fail-fast:[ \t]+/.test(s)) {
-      assert.equal(failFast, null, `${label}: duplicate fail-fast`);
-      failFast = unquoteYamlScalar(s.split(":")[1]);
-    } else if (/^      matrix:\s*$/.test(s)) {
-      matIdx = i;
-    }
-  }
-  assert.ok(matIdx > stratIdx, `${label}: missing matrix: under strategy:`);
-  let matEnd = stratEnd;
-  for (let i = matIdx + 1; i < stratEnd; i++) {
-    const s = stripYamlComment(jobLines[i]);
-    if (s.trim() !== "" && /^ */.exec(s)[0].length <= 6) {
-      matEnd = i;
-      break;
-    }
-  }
-  let sawInclude = false;
-  const rows = [];
-  let row = null;
-  for (let i = matIdx + 1; i < matEnd; i++) {
-    const s = stripYamlComment(jobLines[i]);
-    if (s.trim() === "") continue;
-    const lead = /^ */.exec(s)[0].length;
-    if (lead === 8) {
-      assert.match(s, /^        include:\s*$/, `${label}: disallowed matrix key: ${jobLines[i]}`);
-      sawInclude = true;
-      continue;
-    }
-    assert.ok(sawInclude, `${label}: unexpected matrix line before include: ${jobLines[i]}`);
-    const first = /^          - ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(s);
-    if (first) {
-      row = { [first[1]]: unquoteYamlScalar(first[2]) };
-      rows.push(row);
-      continue;
-    }
-    const kv = /^            ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(s);
-    assert.ok(kv && row, `${label}: unreadable matrix.include line: ${jobLines[i]}`);
-    row[kv[1]] = unquoteYamlScalar(kv[2]);
-  }
-  assert.ok(sawInclude && rows.length >= 1, `${label}: empty matrix.include`);
-  return { failFast, rows };
-}
-
-test("parseListedMethods parses clean output, nested classes, generics, and deduplicates overloads", () => {
-  const input = formatListTests([
+test("parseListedMethods parses one-FQN-per-line output, nested classes, generics, and deduplicates overloads", () => {
+  const input = formatFqnList([
     "Cluckwork.Api.IntegrationTests.ZTests.MethodB",
     "Cluckwork.Api.IntegrationTests.OuterTests+InnerTests.NestedCase",
     "Cluckwork.Api.IntegrationTests.OuterTests+Mid+Leaf.DeepNested",
@@ -132,31 +67,28 @@ test("parseListedMethods parses clean output, nested classes, generics, and dedu
   ]);
 });
 
-test("parseListedMethods and buildRunSettingsXml reject VSTest filter metacharacters and malformed input", () => {
-  for (const ch of ["|", "&", "~", "=", "!", "(", ")", "\\"]) {
+test("parseListedMethods and buildRunSettingsXml reject VSTest filter metacharacters, XML specials, and malformed lines", () => {
+  for (const ch of ["|", "&", "~", "=", "!", "(", ")", "\\", "<", ">", '"', "'"]) {
     const badMethod = `Cluckwork.Api.IntegrationTests.BadTests.Case${ch}One`;
-    assert.throws(() => parseListedMethods(formatListTests([badMethod])), /metacharacter/, `parse ${ch}`);
-    assert.throws(() => buildRunSettingsXml([badMethod]), /metacharacter/, `build ${ch}`);
+    assert.throws(() => parseListedMethods(formatFqnList([badMethod])), `parse rejected ${ch}`);
+    assert.throws(() => buildRunSettingsXml([badMethod]), `build rejected ${ch}`);
   }
-  for (const [label, badStdout] of [
+  for (const [label, badList] of [
     ["empty string", ""],
-    ["missing header", "    Cluckwork.Api.IntegrationTests.ATests.M1\n"],
-    ["duplicate header", `${formatListTests(["Ns.A.M1"])}\n${formatListTests(["Ns.B.M2"])}`],
-    ["zero methods", `Test run for foo.dll\n${LIST_MARKER}\n`],
-    ["unexpected footer line", `${formatListTests(["Ns.A.M1"])}Total tests: 1\n`],
-    ["unindented line after marker", `${LIST_MARKER}\nNs.A.M1\n`],
-    ["content after trailing blank line", `${LIST_MARKER}\n    Ns.A.M1\n\n    Ns.B.M2\n`],
-    ["Unicode NEL", `${LIST_MARKER}\n    Ns.A.M1\u0085    Ns.B.M2\n`],
-    ["bare CR", `${LIST_MARKER}\r    Ns.A.M1\n`],
-    ["method without class prefix", formatListTests(["BareMethod"])],
-    ["space inside method", formatListTests(["Ns.A.Bad Name"])],
+    ["only blank lines", "\n\n"],
+    ["leading whitespace", "    Cluckwork.Api.IntegrationTests.ATests.M1\n"],
+    ["console banner line", "The following Tests are available:\nNs.A.M1\n"],
+    ["content after trailing blank line", "Ns.A.M1\n\nNs.B.M2\n"],
+    ["Unicode NEL", "Ns.A.M1\u0085Ns.B.M2\n"],
+    ["bare CR", "Ns.A.M1\rNs.B.M2\n"],
+    ["method without class prefix", "BareMethod\n"],
+    ["space inside method", "Ns.A.Bad Name\n"],
   ]) {
-    assert.throws(() => parseListedMethods(badStdout), label);
+    assert.throws(() => parseListedMethods(badList), label);
   }
 });
 
-test("escapeXml escapes all XML special characters and buildRunSettingsXml emits exact FullyQualifiedName filter", () => {
-  assert.equal(escapeXml(`a&b<c>d"e'f`), "a&amp;b&lt;c&gt;d&quot;e&apos;f");
+test("buildRunSettingsXml sets TreatNoTestsAsError and emits exact FullyQualifiedName filter", () => {
   const xml = buildRunSettingsXml([
     "Cluckwork.Api.IntegrationTests.Outer+Inner.First",
     "Cluckwork.Api.IntegrationTests.Second.Run",
@@ -167,13 +99,39 @@ test("escapeXml escapes all XML special characters and buildRunSettingsXml emits
       '<?xml version="1.0" encoding="utf-8"?>',
       "<RunSettings>",
       "  <RunConfiguration>",
+      "    <TreatNoTestsAsError>true</TreatNoTestsAsError>",
       "    <TestCaseFilter>FullyQualifiedName=Cluckwork.Api.IntegrationTests.Outer+Inner.First|FullyQualifiedName=Cluckwork.Api.IntegrationTests.Second.Run</TestCaseFilter>",
       "  </RunConfiguration>",
       "</RunSettings>",
       "",
     ].join("\n"),
   );
-  assert.throws(() => buildRunSettingsXml([]), /empty method list/);
+  assert.throws(() => buildRunSettingsXml([]));
+});
+
+test("case-colliding classes and methods stay in one shard and never duplicate across VSTest case-insensitive filters", () => {
+  const methods = [
+    "Probe.Capital.Case",
+    "Probe.CAPITAL.Case",
+    "Probe.Capital.Other",
+    "Probe.CAPITAL.Second",
+    "Probe.Alpha.Run",
+    "Probe.Beta.Run",
+    "Probe.Gamma.Run",
+  ];
+  const parsed = parseListedMethods(formatFqnList(methods));
+  const grouped = groupMethodsByClass(parsed);
+  assert.equal(grouped.size, 4, "Probe.Capital and Probe.CAPITAL must fold into one class group");
+
+  const shards = partitionClasses(grouped, 4, {});
+  const shardsContainingProbeCapital = shards.filter((s) =>
+    s.methods.some((m) => m.toLowerCase().startsWith("probe.capital.")),
+  );
+  assert.equal(shardsContainingProbeCapital.length, 1, "case-colliding class members must live in exactly one shard");
+  assert.deepEqual(
+    shardsContainingProbeCapital[0].methods.map((m) => m.toLowerCase()).sort(),
+    ["probe.capital.case", "probe.capital.other", "probe.capital.second"],
+  );
 });
 
 test("partitionClasses is complete, pairwise disjoint, class-cohesive, deterministic, and handles new and stale classes", () => {
@@ -226,13 +184,10 @@ test("partitionClasses is complete, pairwise disjoint, class-cohesive, determini
     }
   }
 
-  assert.throws(
-    () => partitionClasses(groupMethodsByClass(["Ns.A.M1", "Ns.B.M1"]), 4, {}),
-    /at least 4 test classes/,
-  );
+  assert.throws(() => partitionClasses(groupMethodsByClass(["Ns.A.M1", "Ns.B.M1"]), 4, {}));
 });
 
-test("CLI writes valid .runsettings across all 4 shards and fails closed on bad inputs", (t) => {
+test("CLI reads --list-file, writes valid .runsettings across all 4 shards, and fails closed on bad inputs", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "integration-shard-cli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -244,18 +199,21 @@ test("CLI writes valid .runsettings across all 4 shards and fails closed on bad 
     "Cluckwork.Api.IntegrationTests.DTests.M1",
     "Cluckwork.Api.IntegrationTests.ETests.M1",
   ];
-  const stdin = formatListTests(methods);
+  const listPath = join(dir, "fqn-list.txt");
+  writeFileSync(listPath, formatFqnList(methods));
+
   const emittedMethods = [];
   for (let shard = 1; shard <= 4; shard++) {
     const outPath = join(dir, `shard-${shard}.runsettings`);
     const res = spawnSync(
       process.execPath,
-      [CLI, "--shard", String(shard), "--total", "4", "--weights", WEIGHTS_PATH, "--out", outPath],
-      { input: stdin, encoding: "utf8" },
+      [CLI, "--shard", String(shard), "--total", "4", "--weights", WEIGHTS_PATH, "--list-file", listPath, "--out", outPath],
+      { encoding: "utf8" },
     );
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, new RegExp(`^Shard ${shard}/4:`));
     const xml = readFileSync(outPath, "utf8");
+    assert.match(xml, /<TreatNoTestsAsError>true<\/TreatNoTestsAsError>/);
     const m = /<TestCaseFilter>([^<]+)<\/TestCaseFilter>/.exec(xml);
     assert.ok(m, `missing TestCaseFilter in shard ${shard}`);
     for (const clause of m[1].split("|")) {
@@ -268,8 +226,8 @@ test("CLI writes valid .runsettings across all 4 shards and fails closed on bad 
   const badOut = join(dir, "bad.runsettings");
   const badRes = spawnSync(
     process.execPath,
-    [CLI, "--shard", "5", "--total", "4", "--out", badOut],
-    { input: stdin, encoding: "utf8" },
+    [CLI, "--shard", "5", "--total", "4", "--list-file", listPath, "--out", badOut],
+    { encoding: "utf8" },
   );
   assert.notEqual(badRes.status, 0);
 
@@ -277,29 +235,42 @@ test("CLI writes valid .runsettings across all 4 shards and fails closed on bad 
   writeFileSync(badWeights, JSON.stringify({ "Ns.ATests": -5 }));
   const badWeightsRes = spawnSync(
     process.execPath,
-    [CLI, "--shard", "1", "--total", "4", "--weights", badWeights, "--out", badOut],
-    { input: stdin, encoding: "utf8" },
+    [CLI, "--shard", "1", "--total", "4", "--weights", badWeights, "--list-file", listPath, "--out", badOut],
+    { encoding: "utf8" },
   );
   assert.notEqual(badWeightsRes.status, 0);
+
+  const dupCaseWeights = join(dir, "dup-case-weights.json");
+  writeFileSync(dupCaseWeights, JSON.stringify({ "Ns.ATests": 10, "Ns.atests": 20 }));
+  assert.throws(() => loadAdvisoryWeights(dupCaseWeights));
 });
 
 test("ci.yml wires tests, integration-tests (4 shards, fail-fast), integration-summary (Tests (integration)), and publish.needs", () => {
   const raw = readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8");
   const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 8, label: "ci.yml" });
 
-  // `tests` runs only the 3 fast projects, fail-fast: true, unconditional.
+  // `tests` runs only the 3 fast projects, fail-fast: true, unconditional, exact project paths.
   const testsLines = rawJobs.get("tests");
   assert.ok(testsLines, "ci.yml missing tests job");
   const testsKeys = extractJobTopLevelKeys(testsLines);
   assert.equal(testsKeys.has("if"), false, "tests job must not carry job-level if:");
   assert.equal(testsKeys.has("continue-on-error"), false, "tests job must not carry continue-on-error:");
-  const testsStrategy = extractStrategyAndMatrixInclude(testsLines, "ci.yml:tests");
+  const testsStrategy = extractMatrixStrategy(testsLines, "ci.yml:tests", testsKeys.has("strategy"));
   assert.equal(testsStrategy.failFast, "true", "tests must set fail-fast: true");
   assert.deepEqual(
-    testsStrategy.rows.map((r) => r.group).sort(),
-    ["apphost", "application", "domain"],
-    "tests matrix must hold only apphost, application, domain",
+    testsStrategy.rows.map((r) => [r.group, r.project]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    [
+      ["apphost", "tests/Cluckwork.AppHost.Tests"],
+      ["application", "tests/Cluckwork.Application.Tests"],
+      ["domain", "tests/Cluckwork.Domain.Tests"],
+    ],
+    "tests matrix must hold exact group/project pairs for apphost, application, domain",
   );
+  const testsSteps = extractSteps(testsLines, { preserveBlank: true });
+  const testsTestStep = testsSteps.map(extractStepTopLevelKeys).find((m) => m.get("name") === "Test");
+  assert.ok(testsTestStep, "tests missing Test step");
+  assert.equal(testsTestStep.has("if"), false, "tests Test step must not carry if:");
+  assert.equal(testsTestStep.has("continue-on-error"), false, "tests Test step must not carry continue-on-error:");
 
   // `integration-tests` runs 4 shards, fail-fast: true, unconditional.
   const intLines = rawJobs.get("integration-tests");
@@ -307,7 +278,7 @@ test("ci.yml wires tests, integration-tests (4 shards, fail-fast), integration-s
   const intKeys = extractJobTopLevelKeys(intLines);
   assert.equal(intKeys.has("if"), false, "integration-tests must not carry job-level if:");
   assert.equal(intKeys.has("continue-on-error"), false, "integration-tests must not carry continue-on-error:");
-  const intStrategy = extractStrategyAndMatrixInclude(intLines, "ci.yml:integration-tests");
+  const intStrategy = extractMatrixStrategy(intLines, "ci.yml:integration-tests", intKeys.has("strategy"));
   assert.equal(intStrategy.failFast, "true", "integration-tests must set fail-fast: true");
   assert.deepEqual(
     intStrategy.rows.map((r) => r.shard),
@@ -322,14 +293,31 @@ test("ci.yml wires tests, integration-tests (4 shards, fail-fast), integration-s
   assert.ok(shardStepIdx >= 0, "integration-tests missing 'Compute shard test filter' step");
   assert.ok(testStepIdx > shardStepIdx, "Test step must run after Compute shard test filter");
   assert.equal(intMaps[shardStepIdx].has("if"), false, "Compute shard test filter must be unconditional");
+  assert.equal(intMaps[shardStepIdx].has("continue-on-error"), false, "Compute shard test filter must not carry continue-on-error:");
   assert.equal(intMaps[testStepIdx].has("if"), false, "Test step must be unconditional");
+  assert.equal(intMaps[testStepIdx].has("continue-on-error"), false, "Test step must not carry continue-on-error:");
+
   const shardScript = extractStepRunScript(intSteps[shardStepIdx]);
-  assert.match(shardScript, /--list-tests\s+--\s+xUnit\.PreEnumerateTheories=false/);
+  const expectedRunSettingsPath = '"$RUNNER_TEMP/integration-shard-${{ matrix.shard }}.runsettings"';
+  assert.match(shardScript, /^set -euo pipefail$/m, "Compute shard test filter must set -euo pipefail");
+  assert.match(
+    shardScript,
+    /dotnet vstest tests\/Cluckwork\.Api\.IntegrationTests\/bin\/Release\/net11\.0\/Cluckwork\.Api\.IntegrationTests\.dll[\s\\]+--ListFullyQualifiedTests\s+--ListTestsTargetPath:"\$list_file"[\s\\]+--\s+xUnit\.PreEnumerateTheories=false/,
+  );
   assert.match(shardScript, /node \.github\/scripts\/integration-shard\.mjs/);
-  assert.match(shardScript, /--total 4/);
-  assert.match(shardScript, /--weights \.github\/scripts\/integration-shard-weights\.json/);
+  assert.match(shardScript, /--shard\s+"\$\{\{\s*matrix\.shard\s*\}\}"/);
+  assert.match(shardScript, /(?:^|\s)--total\s+4(?:\s|\\|$)/m);
+  assert.match(shardScript, /--weights\s+\.github\/scripts\/integration-shard-weights\.json(?:\s|\\|$)/m);
+  assert.match(shardScript, /--list-file\s+"\$list_file"(?:\s|\\|$)/m);
+  assert.ok(
+    shardScript.includes(`--out ${expectedRunSettingsPath}`),
+    `Compute shard test filter must write --out ${expectedRunSettingsPath}`,
+  );
   const testStepText = intSteps[testStepIdx].join("\n");
-  assert.match(testStepText, /--settings\s+"\$RUNNER_TEMP\/integration-shard-\$\{\{\s*matrix\.shard\s*\}\}\.runsettings"/);
+  assert.ok(
+    testStepText.includes(`--settings ${expectedRunSettingsPath}`),
+    `Test step must pass --settings ${expectedRunSettingsPath}`,
+  );
 
   const uploadArtifacts = intSteps
     .map((step, i) => ({ step, map: intMaps[i] }))
