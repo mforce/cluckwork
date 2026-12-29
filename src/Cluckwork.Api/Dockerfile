@@ -45,7 +45,15 @@ COPY src/Cluckwork.Infrastructure/Cluckwork.Infrastructure.csproj src/Cluckwork.
 COPY src/Cluckwork.Api/Cluckwork.Api.csproj src/Cluckwork.Api/packages.lock.json src/Cluckwork.Api/
 COPY src/Cluckwork.Analyzers/Cluckwork.Analyzers.csproj src/Cluckwork.Analyzers/packages.lock.json src/Cluckwork.Analyzers/
 RUN dotnet restore src/Cluckwork.Api/Cluckwork.Api.csproj --locked-mode
-COPY . .
+# #1659 — copy only the inputs `dotnet publish` reads (.editorconfig for
+# EnforceCodeStyleInBuild and the five restored projects) so edits to web/,
+# docs/, tests/, AppHost, or root release files keep the publish layer cached.
+COPY .editorconfig ./
+COPY src/Cluckwork.Domain/ src/Cluckwork.Domain/
+COPY src/Cluckwork.Application/ src/Cluckwork.Application/
+COPY src/Cluckwork.Infrastructure/ src/Cluckwork.Infrastructure/
+COPY src/Cluckwork.Api/ src/Cluckwork.Api/
+COPY src/Cluckwork.Analyzers/ src/Cluckwork.Analyzers/
 RUN dotnet publish src/Cluckwork.Api/Cluckwork.Api.csproj -c Release -o /out --no-restore
 
 # --- Runtime: API serves both the JSON API and the SPA from wwwroot ---
