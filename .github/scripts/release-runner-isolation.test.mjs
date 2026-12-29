@@ -325,7 +325,7 @@ test("ci-scripts-tests.yml triggers on all workflows and runs release-runner-iso
     assertPositiveTriggerPaths(entries);
   }
   const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 1, label: "ci-scripts-tests.yml" });
-  const steps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true })
+  const steps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true, expandParallel: true })
     .map(extractStepTopLevelKeys)
     .filter((m) => m.get("name") === "Run the release runner isolation self-tests");
   assert.equal(steps.length, 1, "expected exactly one Run the release runner isolation self-tests step");

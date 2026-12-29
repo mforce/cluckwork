@@ -364,7 +364,7 @@ test("ci-scripts-tests.yml triggers on ci.yml for pull_request and push and runs
     assert.ok(entries.includes(".github/scripts/**"), "paths block missing .github/scripts/**");
   }
   const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 1, label: "ci-scripts-tests.yml" });
-  const scriptSteps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true }).map(extractStepTopLevelKeys);
+  const scriptSteps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true, expandParallel: true }).map(extractStepTopLevelKeys);
   const signTestSteps = scriptSteps.filter((m) => m.get("name") === "Run the publish cosign signing self-tests");
   assert.equal(signTestSteps.length, 1, "expected exactly one Run the publish cosign signing self-tests step");
   assert.deepEqual([...signTestSteps[0].keys()].sort(), ["name", "run"]);
@@ -570,4 +570,105 @@ test("scanDirsForSentinels enforces its floor on roots, sentinels, and inspected
   const leakedFile = join(emptyDir, "leak.txt");
   writeFileSync(leakedFile, "contains sentinel here\n");
   assert.deepEqual(scanDirsForSentinels([emptyDir, populatedDir], ["sentinel"]), [leakedFile]);
+});
+
+test("extractSteps leaves parallel blocks unexpanded by default and validates them strictly when expandParallel is true", () => {
+  const jobLines = [
+    "    runs-on: ubuntu-26.04",
+    "    steps:",
+    "      - name: First",
+    "        run: echo first",
+    "      - parallel:",
+    "          - name: Branch A",
+    "            run: echo a",
+    "          - name: Branch B",
+    "            run: |",
+    "              # comment inside shell body",
+    "              echo b",
+  ];
+
+  // Default expandParallel=false keeps parallel: unexpanded so ordered jobs
+  // (publish, promote) fail closed if steps are wrapped in a parallel block.
+  const defaultSteps = extractSteps(jobLines, { preserveBlank: true });
+  assert.equal(defaultSteps.length, 2);
+  assert.deepEqual([...extractStepTopLevelKeys(defaultSteps[1]).keys()], ["parallel"]);
+
+  const expanded = extractSteps(jobLines, { preserveBlank: true, expandParallel: true });
+  assert.equal(expanded.length, 3);
+  assert.deepEqual(
+    expanded.map((s) => extractStepTopLevelKeys(s).get("name")),
+    ["First", "Branch A", "Branch B"],
+  );
+  assert.equal(extractStepRunScript(expanded[2]), "# comment inside shell body\necho b");
+
+  const badParallelJobs = [
+    [
+      "wrapper if: after parallel",
+      [
+        "    steps:",
+        "      - parallel:",
+        "          - name: Test",
+        "            run: echo ok",
+        "        if: false",
+      ],
+      /must not carry sibling keys/,
+    ],
+    [
+      "wrapper if: before parallel",
+      [
+        "    steps:",
+        "      - if: false",
+        "        parallel:",
+        "          - name: Test",
+        "            run: echo ok",
+      ],
+      /must not carry sibling keys/,
+    ],
+    [
+      "wrapper continue-on-error",
+      [
+        "    steps:",
+        "      - parallel:",
+        "          - name: Test",
+        "            run: echo ok",
+        "        continue-on-error: true",
+      ],
+      /must not carry sibling keys/,
+    ],
+    [
+      "inline value after parallel:",
+      ["    steps:", "      - parallel: []"],
+      /no inline value/,
+    ],
+    [
+      "empty parallel block",
+      ["    steps:", "      - parallel:", "      - name: Next", "        run: echo ok"],
+      /parallel: block is empty/,
+    ],
+    [
+      "nested parallel block",
+      [
+        "    steps:",
+        "      - parallel:",
+        "          - parallel:",
+        "              - name: Inner",
+        "                run: echo ok",
+      ],
+      /nested parallel: blocks are not allowed/,
+    ],
+    [
+      "tab indentation inside parallel",
+      ["    steps:", "      - parallel:", "\t- name: Tabbed", "            run: echo ok"],
+      /tab indentation/,
+    ],
+    [
+      "under-indented child inside parallel",
+      ["    steps:", "      - parallel:", "          - name: Test", "          run: echo ok"],
+      /unexpected indentation/,
+    ],
+  ];
+
+  for (const [label, lines, pattern] of badParallelJobs) {
+    assert.throws(() => extractSteps(lines, { preserveBlank: true, expandParallel: true }), pattern, label);
+  }
 });
