@@ -106,21 +106,18 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "deps"
-    # Microsoft.EntityFrameworkCore.Design pulls Microsoft.CodeAnalysis.Workspaces.MSBuild,
-    # which pins Workspaces.Common to its own Roslyn version exactly. Moving
-    # these two ahead of EF fails restore with NU1608 (#1110). Lift the hold
-    # when EF Core Design ships on the newer Roslyn.
+    # Cluckwork.Analyzers cannot reference a Roslyn newer than the compiler in
+    # the oldest SDK global.json allows (5.12.0 in SDK 11.0.101; 5.13.0 fails
+    # builds with CS9057, #859/#1435), and Microsoft.EntityFrameworkCore.Design
+    # pins Microsoft.CodeAnalysis.Workspaces.Common to its own Roslyn version
+    # (moving ahead fails restore with NU1608, #1110).
     ignore:
       - dependency-name: "Microsoft.CodeAnalysis.CSharp"
       - dependency-name: "Microsoft.CodeAnalysis.CSharp.Workspaces"
-      # The .NET 11 move is one planned PR (#1435): the 11.0 Identity and Data
-      # Protection packages need EF Core 11, which waits on a stable Npgsql
-      # provider. A lone 11.0 package on net10.0 ships 11.0 assemblies over the
-      # 10.0 runtime (#1430, #1431). Serilog's ASP.NET Core packages follow the
-      # .NET major too. Remove every entry below when the move lands.
+      # Direct .NET release-train majors move together with TargetFramework in
+      # one planned PR once core providers ship GA targets; see
+      # docs/decisions/1435-dotnet-release-cadence.md (#1435, #1583).
       - dependency-name: "Microsoft.AspNetCore.*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "Microsoft.Bcl.Cryptography"
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.EntityFrameworkCore*"
         update-types: ["version-update:semver-major"]
@@ -130,14 +127,6 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "dotnet-ef"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "Serilog.AspNetCore"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "Serilog.Extensions.Logging"
-        update-types: ["version-update:semver-major"]
-      # MCP 2.5.0 requires Microsoft.Extensions.* 11.0.1 or later on net10.0.
-      # Hold major and minor updates until the .NET 11 move (#1641).
-      - dependency-name: "ModelContextProtocol.AspNetCore"
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       nuget-minor-patch:
         patterns: ["*"]

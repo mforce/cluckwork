@@ -42,12 +42,12 @@ the Money tab for revenue, expenses, and basic profit.
 
 ## Quick start
 
-- Backend: C# / .NET 10 (ASP.NET Core minimal APIs), PostgreSQL (EF Core), Redis
+- Backend: C# / .NET 11 (ASP.NET Core minimal APIs), PostgreSQL (EF Core), Redis
 - Frontend: React 19 and Vite (TypeScript), served by the API in a single app container on one origin
 
 ### Local development with Aspire
 
-Aspire is the preferred full-stack development path. Prerequisites: the .NET 10
+Aspire is the preferred full-stack development path. Prerequisites: the .NET 11
 SDK, Node 26+, Docker, and Aspire CLI 17.0.
 
 1. On a fresh clone, generate a local JWT RSA keypair into `src/Cluckwork.Api`

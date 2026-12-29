@@ -1,6 +1,6 @@
 # Measure the integration suite
 
-Run from the repository root with Python 3, .NET 10, and access to Docker.
+Run from the repository root with Python 3, .NET 11, and access to Docker.
 Build separately so compilation does not enter the test wall clock:
 
 ```bash

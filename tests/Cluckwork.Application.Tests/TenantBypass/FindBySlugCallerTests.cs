@@ -47,7 +47,7 @@ public sealed class FindBySlugCallerTests
     [InlineData("class H { Func<string, CancellationToken, Task<Account?>> F(IAccountRepository a) => a.FindBySlugAsync; }")]
     [InlineData("class H { Task Run(IServiceProvider s) => s.GetRequiredService<IAccountRepository>().FindBySlugAsync(\"x\"); }")]
     [InlineData("class H { string N = nameof(IAccountRepository.FindBySlugAsync); }")]
-    [InlineData("class H {\n#if NET10_0\n Task Run(IAccountRepository a) => a.FindBySlugAsync(\"x\");\n#endif\n}")]
+    [InlineData("class H {\n#if NET10_0_OR_GREATER\n Task Run(IAccountRepository a) => a.FindBySlugAsync(\"x\");\n#endif\n}")]
     [InlineData("class H {\n#if NETCOREAPP3_1_OR_GREATER\n Task Run(IAccountRepository a) => a.FindBySlugAsync(\"x\");\n#endif\n}")]
     public void AReferenceIsSeen(string source) => Assert.NotEmpty(References(source));
 
