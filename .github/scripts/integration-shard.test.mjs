@@ -52,12 +52,20 @@ function normalizeShellStatements(script) {
 function extractFoldedStepRun(stepLines) {
   const runIdx = stepLines.findIndex((line) => /^        run:\s*>-\s*$/.test(line));
   assert.ok(runIdx >= 0, "step missing folded block-scalar run: >-");
+  let indent = null;
+  let sawBlankAfterBody = false;
   const body = [];
   for (let i = runIdx + 1; i < stepLines.length; i++) {
     const line = stepLines[i];
-    if (line.trim() === "") continue;
+    if (line.trim() === "") {
+      if (body.length > 0) sawBlankAfterBody = true;
+      continue;
+    }
     const lead = /^ +/.exec(line)?.[0].length ?? 0;
     if (lead <= 8) break;
+    assert.equal(sawBlankAfterBody, false, "interior blank line not allowed in run: >- block");
+    if (indent === null) indent = lead;
+    assert.equal(lead, indent, `ragged indentation in run: >- block: ${line}`);
     body.push(line.trim());
   }
   assert.ok(body.length > 0, "extracted run: >- command is empty");
@@ -402,6 +410,73 @@ test("ci.yml wires tests, integration-tests (4 shards, fail-fast), integration-s
   assert.ok(publishNeeds.includes("tests"), "publish.needs must include tests");
   assert.ok(publishNeeds.includes("integration-tests"), "publish.needs must include integration-tests");
   assert.ok(!publishNeeds.includes("integration-summary"), "publish.needs must depend on integration-tests, not integration-summary");
+});
+
+test("plain-scalar run continuations and ragged or blank-split folded run blocks fail closed", () => {
+  for (const [label, stepLines] of [
+    [
+      "continued --list-tests under plain run:",
+      [
+        "      - name: Test",
+        "        run: dotnet test ${{ matrix.project }} --configuration Release --no-restore --verbosity normal",
+        "          --list-tests",
+      ],
+    ],
+    [
+      "continued || true under plain run:",
+      [
+        "      - name: Test",
+        "        run: dotnet test ${{ matrix.project }} --configuration Release --no-restore --verbosity normal",
+        "          || true",
+      ],
+    ],
+  ]) {
+    assert.throws(() => extractStepTopLevelKeys(stepLines), label);
+  }
+
+  // Block-scalar `run: |` and `run: >-` continue to parse cleanly.
+  assert.equal(
+    extractStepTopLevelKeys([
+      "      - name: Block",
+      "        run: |",
+      "          echo ok",
+    ]).get("run"),
+    "|",
+  );
+  assert.equal(
+    extractFoldedStepRun([
+      "      - name: Folded",
+      "        run: >-",
+      "          dotnet test proj",
+      "          --no-build",
+      "",
+    ]),
+    "dotnet test proj --no-build",
+  );
+
+  for (const [label, stepLines] of [
+    [
+      "over-indented --settings inside run: >-",
+      [
+        "      - name: Test",
+        "        run: >-",
+        "          dotnet test tests/Cluckwork.Api.IntegrationTests --no-build",
+        "            --settings shard.runsettings",
+      ],
+    ],
+    [
+      "interior blank line inside run: >-",
+      [
+        "      - name: Test",
+        "        run: >-",
+        "          dotnet test tests/Cluckwork.Api.IntegrationTests --no-build",
+        "",
+        "          --settings shard.runsettings",
+      ],
+    ],
+  ]) {
+    assert.throws(() => extractFoldedStepRun(stepLines), label);
+  }
 });
 
 test("ci-scripts-tests.yml triggers on ci.yml and scripts and runs integration-shard.test.mjs", () => {
