@@ -76,28 +76,31 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
-      # Node and the runner's Python 3, no toolchain setup needed.
-      - name: Run the classifier self-tests
-        run: node --test .github/scripts/changed-paths.test.mjs
-      - name: Run the git hooks table test
-        run: python3 tools/agent-guard/git_hooks_test.py
-      - name: Run the image-scan issue logic self-tests
-        run: node --test .github/scripts/image-scan-issues.test.mjs
-      - name: Run the nightly E2E issue reporting self-tests
-        run: node --test .github/scripts/e2e-nightly-issue.test.mjs
-      - name: Run the release-line decision self-tests
-        run: node --test .github/scripts/release-line.test.mjs
       # The workflow-ref parity test checks LC_ALL=C against a non-ASCII digit
-      # under en_US.UTF-8; generate the locale on runners that ship only C.UTF-8.
+      # under en_US.UTF-8; generate the locale on runners that ship only C.UTF-8
+      # before the parallel test block runs.
       - name: Generate en_US.UTF-8 locale for workflow-ref parity test
         run: sudo locale-gen en_US.UTF-8
-      - name: Run the promote cosign verification self-tests
-        run: node --test .github/scripts/promote-verify.test.mjs
-      - name: Run the publish cosign signing self-tests
-        run: node --test .github/scripts/publish-sign.test.mjs
-      - name: Run the release runner isolation self-tests
-        run: node --test .github/scripts/release-runner-isolation.test.mjs
-      - name: Run the Aspire bundle fingerprint self-tests
-        run: node --test .github/scripts/aspire-bundle-fingerprint.test.mjs
-      - name: Run the agent git-guard table test
-        run: python3 tools/agent-guard/git_guard_test.py
+      # Node and the runner's Python 3, no toolchain setup needed.
+      # 10 steps hits GitHub Actions' concurrent background-step cap; an 11th queues.
+      - parallel:
+          - name: Run the classifier self-tests
+            run: node --test .github/scripts/changed-paths.test.mjs
+          - name: Run the git hooks table test
+            run: python3 tools/agent-guard/git_hooks_test.py
+          - name: Run the image-scan issue logic self-tests
+            run: node --test .github/scripts/image-scan-issues.test.mjs
+          - name: Run the nightly E2E issue reporting self-tests
+            run: node --test .github/scripts/e2e-nightly-issue.test.mjs
+          - name: Run the release-line decision self-tests
+            run: node --test .github/scripts/release-line.test.mjs
+          - name: Run the promote cosign verification self-tests
+            run: node --test .github/scripts/promote-verify.test.mjs
+          - name: Run the publish cosign signing self-tests
+            run: node --test .github/scripts/publish-sign.test.mjs
+          - name: Run the release runner isolation self-tests
+            run: node --test .github/scripts/release-runner-isolation.test.mjs
+          - name: Run the Aspire bundle fingerprint self-tests
+            run: node --test .github/scripts/aspire-bundle-fingerprint.test.mjs
+          - name: Run the agent git-guard table test
+            run: python3 tools/agent-guard/git_guard_test.py

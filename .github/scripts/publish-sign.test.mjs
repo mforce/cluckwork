@@ -364,7 +364,7 @@ test("ci-scripts-tests.yml triggers on ci.yml for pull_request and push and runs
     assert.ok(entries.includes(".github/scripts/**"), "paths block missing .github/scripts/**");
   }
   const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 1, label: "ci-scripts-tests.yml" });
-  const scriptSteps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true }).map(extractStepTopLevelKeys);
+  const scriptSteps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true, expandParallel: true }).map(extractStepTopLevelKeys);
   const signTestSteps = scriptSteps.filter((m) => m.get("name") === "Run the publish cosign signing self-tests");
   assert.equal(signTestSteps.length, 1, "expected exactly one Run the publish cosign signing self-tests step");
   assert.deepEqual([...signTestSteps[0].keys()].sort(), ["name", "run"]);
@@ -570,4 +570,139 @@ test("scanDirsForSentinels enforces its floor on roots, sentinels, and inspected
   const leakedFile = join(emptyDir, "leak.txt");
   writeFileSync(leakedFile, "contains sentinel here\n");
   assert.deepEqual(scanDirsForSentinels([emptyDir, populatedDir], ["sentinel"]), [leakedFile]);
+});
+
+test("extractSteps rejects parallel blocks by default and validates them strictly when expandParallel is true", () => {
+  const jobLines = [
+    "    runs-on: ubuntu-26.04",
+    "    steps:",
+    "      - name: First",
+    "        run: echo first",
+    "      - parallel:",
+    "          - name: Branch A",
+    "            run: echo a",
+    "          - name: Branch B",
+    "            run: |",
+    "              # comment inside shell body",
+    "              echo b",
+  ];
+
+  // Default expandParallel=false fails closed on any parallel: step so ordered
+  // jobs (publish, promote) cannot hide steps inside a parallel wrapper.
+  assert.throws(() => extractSteps(jobLines, { preserveBlank: true }), "default mode must reject parallel: block");
+  assert.throws(
+    () => extractSteps(["    steps:", "      - parallel: []"], { preserveBlank: true }),
+    "default mode must reject inline parallel:",
+  );
+
+  // Inserting a parallel: block (or a leading standalone `-` + indented parallel:)
+  // into ci.yml's real publish job (before Sign, outside the sign..record window)
+  // must fail closed rather than hiding upload-artifact or attest-build-provenance.
+  const ciRaw = readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8");
+  const { jobs: ciJobs, rawJobs: ciRawJobs } = splitWorkflowJobs(ciRaw, { minJobs: 6, label: "ci.yml" });
+  const publishLines = ciJobs.get("publish");
+  const publishRawLines = ciRawJobs.get("publish");
+  const stepsIdx = publishLines.findIndex((line) => /^    steps:\s*$/.test(line));
+  assert.ok(stepsIdx >= 0, "publish job missing steps: key");
+  for (const [label, hiddenLines] of [
+    [
+      "hidden upload-artifact in publish",
+      ["      - parallel:", "          - name: hidden upload", "            uses: actions/upload-artifact@v7"],
+    ],
+    [
+      "hidden attest-build-provenance in publish",
+      ["      - parallel:", "          - name: hidden attest", "            uses: actions/attest-build-provenance@v2"],
+    ],
+    [
+      "leading standalone dash with indented parallel: in publish",
+      ["      -", "        parallel:", "          - name: sneaky upload", "            uses: actions/upload-artifact@v7"],
+    ],
+  ]) {
+    const mutatedPublish = [
+      ...publishRawLines.slice(0, stepsIdx + 1),
+      ...hiddenLines,
+      ...publishRawLines.slice(stepsIdx + 1),
+    ];
+    assert.throws(() => extractSteps(mutatedPublish, { preserveBlank: true }), label);
+  }
+
+  const expanded = extractSteps(jobLines, { preserveBlank: true, expandParallel: true });
+  assert.equal(expanded.length, 3);
+  assert.deepEqual(
+    expanded.map((s) => extractStepTopLevelKeys(s).get("name")),
+    ["First", "Branch A", "Branch B"],
+  );
+  assert.equal(extractStepRunScript(expanded[2]), "# comment inside shell body\necho b");
+
+  const badParallelJobs = [
+    [
+      "wrapper if: after parallel",
+      [
+        "    steps:",
+        "      - parallel:",
+        "          - name: Test",
+        "            run: echo ok",
+        "        if: false",
+      ],
+    ],
+    [
+      "wrapper if: before parallel",
+      [
+        "    steps:",
+        "      - if: false",
+        "        parallel:",
+        "          - name: Test",
+        "            run: echo ok",
+      ],
+    ],
+    [
+      "wrapper continue-on-error",
+      [
+        "    steps:",
+        "      - parallel:",
+        "          - name: Test",
+        "            run: echo ok",
+        "        continue-on-error: true",
+      ],
+    ],
+    [
+      "inline value after parallel:",
+      ["    steps:", "      - parallel: []"],
+    ],
+    [
+      "anchor on parallel: with child steps",
+      [
+        "    steps:",
+        "      - parallel: &p",
+        "          - name: Test",
+        "            run: echo ok",
+      ],
+    ],
+    [
+      "empty parallel block",
+      ["    steps:", "      - parallel:", "      - name: Next", "        run: echo ok"],
+    ],
+    [
+      "nested parallel block",
+      [
+        "    steps:",
+        "      - parallel:",
+        "          - parallel:",
+        "              - name: Inner",
+        "                run: echo ok",
+      ],
+    ],
+    [
+      "tab indentation inside parallel",
+      ["    steps:", "      - parallel:", "\t- name: Tabbed", "            run: echo ok"],
+    ],
+    [
+      "under-indented child inside parallel",
+      ["    steps:", "      - parallel:", "          - name: Test", "          run: echo ok"],
+    ],
+  ];
+
+  for (const [label, lines] of badParallelJobs) {
+    assert.throws(() => extractSteps(lines, { preserveBlank: true, expandParallel: true }), label);
+  }
 });

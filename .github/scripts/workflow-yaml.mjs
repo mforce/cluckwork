@@ -70,23 +70,66 @@ export function splitWorkflowJobs(rawText, { minJobs = 1, label = "workflow" } =
   return { preamble, jobs, rawJobs, allLines: lines };
 }
 
-export function extractSteps(jobLines, { preserveBlank = false, stripDash = false } = {}) {
+function expandParallelStep(stepLines, keys, { preserveBlank }) {
+  assert.deepEqual([...keys.keys()], ["parallel"], "parallel: step must not carry sibling keys");
+  assert.equal(keys.get("parallel"), "", "parallel: must open a block sequence with no inline value");
+  const children = [];
+  let current = null;
+  for (let i = 1; i < stepLines.length; i++) {
+    const rawLine = stepLines[i];
+    if (rawLine.trim() === "") {
+      if (current && preserveBlank) current.push("");
+      continue;
+    }
+    const lead = /^ */.exec(rawLine)[0].length;
+    if (/^          - /.test(rawLine)) {
+      current = [rawLine.slice(4)];
+      children.push(current);
+      continue;
+    }
+    if (stripYamlComment(rawLine).trim() === "") {
+      if (current && lead >= 12) current.push(rawLine.slice(4));
+      continue;
+    }
+    assert.ok(current !== null, `unexpected line before first parallel child step: ${rawLine}`);
+    assert.ok(lead >= 12, `unexpected indentation (${lead}) inside parallel: ${rawLine}`);
+    current.push(rawLine.slice(4));
+  }
+  assert.ok(children.length >= 1, "parallel: block is empty");
+  for (const child of children) {
+    assert.ok(!extractStepTopLevelKeys(child).has("parallel"), "nested parallel: blocks are not allowed");
+  }
+  return children;
+}
+
+// Validates each step's top-level keys strictly. Default `expandParallel: false`
+// rejects any `parallel:` step so ordered jobs (publish, promote) cannot hide
+// steps inside a parallel wrapper; `expandParallel: true` expands valid blocks.
+export function extractSteps(jobLines, { preserveBlank = false, stripDash = false, expandParallel = false } = {}) {
   const stepsIdx = jobLines.findIndex((line) => /^    steps:\s*$/.test(stripYamlComment(line)));
   assert.ok(stepsIdx >= 0, "job missing steps: key");
-  const steps = [];
+  const rawSteps = [];
   let current = null;
   for (let i = stepsIdx + 1; i < jobLines.length; i++) {
     const line = jobLines[i];
-    if (/^    \S/.test(stripYamlComment(line))) break;
+    const stripped = stripYamlComment(line);
+    if (/^    \S/.test(stripped)) break;
     if (/^      - /.test(line)) {
-      current = [stripDash ? line.slice(8) : line];
-      steps.push(current);
+      current = [line];
+      rawSteps.push(current);
       continue;
     }
-    if (current && (preserveBlank || line.trim() !== "")) current.push(line);
+    if (!current) assert.equal(stripped.trim(), "", `unexpected line before first step: ${line}`);
+    else if (preserveBlank || line.trim() !== "") current.push(line);
   }
-  assert.ok(steps.length >= 1, "steps: block is empty");
-  return steps;
+  assert.ok(rawSteps.length >= 1, "steps: block is empty");
+  const steps = rawSteps.flatMap((step) => {
+    const keys = extractStepTopLevelKeys(step);
+    if (!keys.has("parallel")) return [step];
+    assert.ok(expandParallel, "parallel: step is not allowed unless expandParallel is true");
+    return expandParallelStep(step, keys, { preserveBlank });
+  });
+  return stripDash ? steps.map((s) => [s[0].slice(8), ...s.slice(1)]) : steps;
 }
 
 export function extractStepRunScript(stepLines) {

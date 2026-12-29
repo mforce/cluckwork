@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # #417 — generate (or verify) the committed PostgreSQL schema docs in docs/schema/.
 #
-#   tools/schema-docs/generate.sh          regenerate docs/schema/ in place
-#   tools/schema-docs/generate.sh --check  regenerate into a temp dir and diff
-#                                          against the committed docs; exit 1
-#                                          on any difference (CI staleness gate)
+#   tools/schema-docs/generate.sh                   regenerate docs/schema/ in place
+#   tools/schema-docs/generate.sh --check           regenerate into a temp dir and diff
+#                                                   against the committed docs; exit 1
+#                                                   on any difference (CI staleness gate)
+#   tools/schema-docs/generate.sh --check --no-build  skip `dotnet build` (CI after Build)
+#   tools/schema-docs/generate.sh --pull-only       pre-pull pinned Postgres and tbls images
 #
 # Mechanism: start an ephemeral digest-pinned Postgres, apply the repository
 # migrations with the existing `migrate` CLI verb, run digest-pinned tbls
@@ -27,7 +29,36 @@ POSTGRES_IMAGE="postgres:18.4-trixie@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3
 TBLS_IMAGE="ghcr.io/k1low/tbls@sha256:5d194e7baa9d14e740ee41f29985b8cb7601926fca019a4bb0c34b8c937bd8cb"
 
 MODE="generate"
-if [ "${1:-}" = "--check" ]; then MODE="check"; fi
+NO_BUILD=0
+PULL_ONLY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check) MODE="check" ;;
+    --no-build) NO_BUILD=1 ;;
+    --pull-only) PULL_ONLY=1 ;;
+    *)
+      echo "Usage: tools/schema-docs/generate.sh [--check] [--no-build] | --pull-only" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+if [ "$PULL_ONLY" -eq 1 ]; then
+  if [ "$MODE" = "check" ] || [ "$NO_BUILD" -eq 1 ]; then
+    echo "Error: --pull-only cannot be combined with --check or --no-build." >&2
+    exit 2
+  fi
+  docker image inspect "$POSTGRES_IMAGE" >/dev/null 2>&1 || docker pull -q "$POSTGRES_IMAGE" >/dev/null
+  docker image inspect "$TBLS_IMAGE" >/dev/null 2>&1 || docker pull -q "$TBLS_IMAGE" >/dev/null
+  exit 0
+fi
+
+APP_DLL="src/Cluckwork.Api/bin/Release/net11.0/Cluckwork.Api.dll"
+if [ "$NO_BUILD" -eq 1 ] && [ ! -f "$APP_DLL" ]; then
+  echo "Error: $APP_DLL not found; omit --no-build or build Release first." >&2
+  exit 1
+fi
 
 NET="schema-docs-net-$$"
 PG="schema-docs-pg-$$"
@@ -57,12 +88,11 @@ done
 
 PORT="$(docker inspect -f '{{ (index (index .NetworkSettings.Ports "5432/tcp") 0).HostPort }}' "$PG")"
 
-# Always build — an existence check would happily reuse a stale assembly
-# after a migration was added and document the PREVIOUS schema as current.
-# The incremental build is near-free when everything is already fresh (CI's
-# Build step just ran; locally MSBuild skips up-to-date projects).
-APP_DLL="src/Cluckwork.Api/bin/Release/net11.0/Cluckwork.Api.dll"
-dotnet build Cluckwork.slnx --configuration Release
+# Build by default so a local invocation never reuses a stale assembly after a
+# migration is added. CI passes --no-build right after its own Release build.
+if [ "$NO_BUILD" -eq 0 ]; then
+  dotnet build Cluckwork.slnx --configuration Release
+fi
 
 # Testing environment — the same one the integration-test factory uses, and
 # for the same reason: not Development (which would pull the developer's
