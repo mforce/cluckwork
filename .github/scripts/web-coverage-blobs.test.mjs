@@ -175,13 +175,25 @@ test("rejects missing, extra, or empty shard blob files", () => {
   });
 });
 
-test("fails closed on unmappable source paths, mixed shard roots, or mismatched entry.path", () => {
-  withScratchWeb(["src/lib/languageHint.ts"], ({ webRoot }) => {
+test("fails closed on unmappable source paths, directory-valued paths, mixed shard roots, or mismatched entry.path", () => {
+  withScratchWeb(["src/lib/languageHint.ts", "src/api/refresh.ts"], ({ webRoot }) => {
     const unmapped = makeFlattedBlob({
       webRoot: "/runner-1/_work/cluckwork/cluckwork/web",
       sourceRelPaths: ["src/lib/doesNotExist.ts"],
     });
     assert.throws(() => normalizeBlobTable(unmapped, webRoot, "blob-1-2.json"), /cannot map coverage path/);
+
+    const dirOnly = makeFlattedBlob({
+      webRoot: "/runner-1/_work/cluckwork/cluckwork/web",
+      sourceRelPaths: ["src/api"],
+    });
+    assert.throws(() => normalizeBlobTable(dirOnly, webRoot, "blob-1-2.json"), /cannot map coverage path/);
+
+    const dirSecond = makeFlattedBlob({
+      webRoot: "/runner-1/_work/cluckwork/cluckwork/web",
+      sourceRelPaths: ["src/lib/languageHint.ts", "src/api"],
+    });
+    assert.throws(() => normalizeBlobTable(dirSecond, webRoot, "blob-1-2.json"), /existing regular file/);
 
     const mixed = makeFlattedBlob({
       webRoot: "/runner-1/_work/cluckwork/cluckwork/web",

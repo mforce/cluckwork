@@ -39,13 +39,15 @@ would stop all four running on exactly the changes they were written to catch.
 
 ## The rule
 
-`ci.yml`'s `changes` job computes `docs_only`, and `web` and `image` carry
+`ci.yml`'s `changes` job computes `docs_only`, and `web-checks`, `web-tests`
+(see the #1656 amendment below; formerly a single `web` job) and `image` carry
 `needs: [changes]` plus
 `if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}`; `image`
 adds the `image_skip` clause described under the amendment below. **Both gates
 are `pull_request`-only**: the classify step short-circuits to
 `docs_only=false` and `image_skip=false` on every other event without consulting
-git, because `publish` declares `needs: [tests, build-and-test, web, image]` and
+git, because `publish` declares
+`needs: [tests, build-and-test, web-checks, web-tests, web, image]` and
 a job whose `needs` dependency was skipped is skipped too. A push to `main` that
 skipped `image` would publish
 no `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351 a release
@@ -275,7 +277,7 @@ inside a YAML string. That is the one place a reader should be most careful, and
 it is why the step carries the #351 hazard in a comment directly above it rather
 than a pointer to one.
 
-### Amendment (2026-12-29): `web` split into `web-checks`, 2-shard `web-tests`, and `web` summary/merge (#1656)
+## Amendment (2026-12-29): `web` split into `web-checks`, 2-shard `web-tests`, and `web` summary/merge (#1656)
 
 #1656 split the single `web` job into `web-checks` (lint, audits, pure-Node
 self-tests, build and service-worker checks) and a 2-shard `web-tests` matrix,

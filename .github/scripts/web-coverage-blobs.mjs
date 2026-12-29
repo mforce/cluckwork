@@ -44,6 +44,14 @@ function hasPathTraversal(relPath) {
   return relPath.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
 }
 
+function isRegularFile(filePath) {
+  try {
+    return statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function detectShardWebRoot(firstKey, targetWebRoot) {
   if (typeof firstKey !== "string" || !firstKey.startsWith("/") || firstKey.includes("\\") || firstKey.includes("\0")) {
     throw new Error(`coverage map key is not a clean absolute POSIX path: ${JSON.stringify(firstKey)}`);
@@ -55,7 +63,7 @@ function detectShardWebRoot(firstKey, targetWebRoot) {
     if (idx < 0) break;
     const prefix = firstKey.slice(0, idx);
     const rel = firstKey.slice(idx + 1);
-    if (prefix.length > 0 && !hasPathTraversal(rel) && existsSync(join(targetWebRoot, rel))) {
+    if (prefix.length > 0 && !hasPathTraversal(rel) && isRegularFile(join(targetWebRoot, rel))) {
       matches.push(prefix);
     }
     searchFrom = idx + 1;
@@ -110,8 +118,8 @@ export function normalizeBlobTable(table, webRoot, label = "blob") {
       throw new Error(`${label}: coverage key '${key}' does not share shard root '${shardWebRoot}'`);
     }
     const rel = key.slice(shardWebRoot.length + 1);
-    if (hasPathTraversal(rel) || !existsSync(join(targetWebRoot, rel))) {
-      throw new Error(`${label}: coverage path '${key}' cannot be mapped to an existing file under '${targetWebRoot}'`);
+    if (hasPathTraversal(rel) || !isRegularFile(join(targetWebRoot, rel))) {
+      throw new Error(`${label}: coverage path '${key}' cannot be mapped to an existing regular file under '${targetWebRoot}'`);
     }
     const entryRef = coverageMap[key];
     if (!isFlattedIndex(entryRef, table.length)) {

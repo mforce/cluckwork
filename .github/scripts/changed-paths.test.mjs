@@ -28,6 +28,7 @@ import {
   splitWorkflowJobs,
   stripShellComments,
   stripYamlComment,
+  unquoteYamlScalar,
 } from "./workflow-yaml.mjs";
 
 const CLI = fileURLToPath(new URL("./changed-paths.mjs", import.meta.url));
@@ -328,17 +329,47 @@ test("ci.yml wires web-checks, 2-shard web-tests, fail-closed web summary/merge,
     );
   }
 
-  // Pin exact web-tests strategy: fail-fast: true and distinct shards [1, 2].
+  // Pin exact web-tests strategy: fail-fast: true and walk every matrix.include
+  // row strictly (without filtering out quoted values) to require exact ["1", "2"].
   const webTestsLines = rawJobs.get("web-tests");
+  const stratIdx = webTestsLines.findIndex((l) => /^    strategy:\s*$/.test(stripYamlComment(l)));
+  assert.ok(stratIdx >= 0, "web-tests missing block strategy:");
+  const blockEnd = (start, maxIndent) => {
+    for (let i = start + 1; i < webTestsLines.length; i++) {
+      const s = stripYamlComment(webTestsLines[i]);
+      if (s.trim() !== "" && /^ */.exec(s)[0].length <= maxIndent) return i;
+    }
+    return webTestsLines.length;
+  };
+  const stratEnd = blockEnd(stratIdx, 4);
   const failFastLines = webTestsLines
+    .slice(stratIdx + 1, stratEnd)
     .map(stripYamlComment)
     .filter((l) => /^      fail-fast:\s+/.test(l));
   assert.deepEqual(failFastLines, ["      fail-fast: true"], "web-tests must set strategy.fail-fast: true");
-  const shardValues = webTestsLines
-    .map((l) => /^          - shard:\s+([0-9]+)$/.exec(stripYamlComment(l)))
-    .filter(Boolean)
-    .map((m) => Number(m[1]));
-  assert.deepEqual(shardValues, [1, 2], `web-tests must declare exact shards [1, 2], found ${JSON.stringify(shardValues)}`);
+
+  const matIdx = webTestsLines.findIndex(
+    (l, i) => i > stratIdx && i < stratEnd && /^      matrix:\s*$/.test(stripYamlComment(l)),
+  );
+  assert.ok(matIdx > stratIdx, "web-tests strategy missing matrix:");
+  const matEnd = Math.min(blockEnd(matIdx, 6), stratEnd);
+  const shardValues = [];
+  let sawInclude = false;
+  for (let i = matIdx + 1; i < matEnd; i++) {
+    const s = stripYamlComment(webTestsLines[i]);
+    if (s.trim() === "") continue;
+    if (/^        include:\s*$/.test(s)) {
+      assert.ok(!sawInclude, "web-tests has duplicate matrix.include");
+      sawInclude = true;
+      continue;
+    }
+    assert.ok(sawInclude, `web-tests unexpected matrix line before include: ${webTestsLines[i]}`);
+    const rowMatch = /^          - ([A-Za-z0-9_-]+):\s+(.+)$/.exec(s);
+    assert.ok(rowMatch, `web-tests unreadable matrix.include row: ${webTestsLines[i]}`);
+    assert.equal(rowMatch[1], "shard", `web-tests unexpected matrix key '${rowMatch[1]}'`);
+    shardValues.push(unquoteYamlScalar(rowMatch[2]));
+  }
+  assert.deepEqual(shardValues, ["1", "2"], `web-tests must declare exact shards ["1", "2"], found ${JSON.stringify(shardValues)}`);
 
   // Pin exact shard run command and artifact retention on web-tests.
   const webTestsSteps = extractSteps(webTestsLines, { preserveBlank: true });

@@ -174,10 +174,10 @@ jobs:
   # default and is stated here anyway, because setting it to false would silently
   # give the saving back.
   #
-  # `web` and `image` stay separate jobs on purpose. They are ~3m38s and ~1m57s
-  # against this matrix's ~9m40s worst leg, so they have normally finished before
-  # a .NET failure could cancel anything, and folding them in would mean splitting
-  # the web job's typecheck, build and two npm audit gates away from its tests.
+  # The web pipeline (`web-checks`, `web-tests`, `web`) and `image` stay separate
+  # from this .NET test matrix on purpose (#775, #1656): they are gated on
+  # `changes` (`docs_only` / `image_skip`) and manage their own fan-out and
+  # summary checks rather than sharing .NET's `fail-fast` matrix.
   #
   # Deliberately NOT gated on `changes`, for the same reason `build-and-test` is
   # not (#782): a job `publish` needs must never be skipped on a push to main, or

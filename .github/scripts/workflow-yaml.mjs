@@ -156,13 +156,13 @@ export function extractStepRunScript(stepLines) {
   return script;
 }
 
-const SINGLE_LINE_STEP_KEYS = new Set(["name", "id", "uses", "if"]);
+const SINGLE_LINE_STEP_KEYS = new Set(["name", "id", "uses", "if", "run"]);
 
 // Strict top-level key reader for a single step returned by `extractSteps`
 // (indent 6 dash + single space, indent 8 keys). Returns a Map of key ->
 // raw trimmed rest-of-line value. Rejects wider dash spacing, spaces before
 // `:`, quoted keys, tabs, duplicate keys, multiline plain-scalar continuations
-// under pinned step fields (`name`, `id`, `uses`, `if`), and any unreadable
+// under pinned step fields (`name`, `id`, `uses`, `if`, `run`), and any unreadable
 // key-level line instead of skipping them.
 export function extractStepTopLevelKeys(stepLines) {
   assert.ok(Array.isArray(stepLines) && stepLines.length >= 1, "step is empty");
