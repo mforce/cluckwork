@@ -132,6 +132,7 @@ public sealed partial class OAuthFailClosedTests
 
         Assert.Equal(HttpStatusCode.BadRequest, preview.StatusCode);
         Assert.Empty(factory.MetadataNetwork.Resolves);
+        Assert.Empty(factory.MetadataServer.Requests);
     }
 
     // A failed fetch or a document that breaks a rule leaves nothing behind (draft §5.2).
@@ -613,7 +614,6 @@ public sealed partial class OAuthFailClosedTests
             builder.UseSetting("OAuth:ClientMetadata:Enabled", enabled.ToString());
             builder.ConfigureTestServices(services =>
             {
-                services.RemoveAll<ClientMetadataFetcher>();
                 services.AddSingleton(_ => network.Fetcher());
                 if (counterClock is null) return;
                 services.RemoveAll<IFixedWindowCounter>();

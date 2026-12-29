@@ -45,15 +45,11 @@ internal sealed class SharedPostgresDatabase : IAsyncDisposable
         // One server carries every fixture pool. The default 100 connections is now a
         // cluster-wide budget; exhaustion would fail whichever unrelated fixture connects next.
         // The sampled peak was 39 on 12 cores: 39 / 12 * 32 cores * 2 headroom = 208.
-        // Ephemeral test databases are dropped on exit, so crash-durability flushes are disabled
-        // and Postgres 18's PGDATA volume (/var/lib/postgresql) lives on tmpfs.
+        // Ephemeral test databases are dropped on exit; Testcontainers.PostgreSql already disables
+        // fsync/synchronous_commit/full_page_writes, and tmpfs keeps Postgres 18's PGDATA in memory.
         var container = new PostgreSqlBuilder(image)
             .WithTmpfsMount("/var/lib/postgresql")
-            .WithCommand(
-                "-c", "max_connections=208",
-                "-c", "fsync=off",
-                "-c", "synchronous_commit=off",
-                "-c", "full_page_writes=off")
+            .WithCommand("-c", "max_connections=208")
             .Build();
         await container.StartAsync();
         var cluster = new Cluster(container);

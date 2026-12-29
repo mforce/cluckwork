@@ -157,6 +157,7 @@ public sealed class McpToolErrorTests(McpToolErrorFactory factory)
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
+            // Detach from McpToolErrorFactory.Sink so async abort completions cannot leak into later tests.
             services.RemoveAll<ILogEventSink>();
             services.AddSingleton<ILogEventSink>(sink);
             services.AddSingleton(entered);
@@ -208,7 +209,7 @@ public sealed class McpToolErrorTests(McpToolErrorFactory factory)
 
     internal sealed class Sink : ILogEventSink
     {
-        private readonly ConcurrentDictionary<ActivityTraceId, byte> cleared = new();
+        private readonly HashSet<ActivityTraceId> cleared = [];
 
         public ConcurrentQueue<LogEvent> Events { get; } = new();
         public void Emit(LogEvent logEvent) => Events.Enqueue(logEvent);
@@ -220,11 +221,11 @@ public sealed class McpToolErrorTests(McpToolErrorFactory factory)
         {
             foreach (var e in Events)
                 if (e.TraceId is { } trace)
-                    cleared.TryAdd(trace, 0);
+                    cleared.Add(trace);
             Events.Clear();
         }
 
-        public IEnumerable<LogEvent> Observed => Events.Where(e => e.TraceId is not { } trace || !cleared.ContainsKey(trace));
+        public IEnumerable<LogEvent> Observed => Events.Where(e => e.TraceId is not { } trace || !cleared.Contains(trace));
     }
 
     [McpServerToolType]
