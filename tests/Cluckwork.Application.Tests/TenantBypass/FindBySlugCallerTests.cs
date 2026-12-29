@@ -1,4 +1,5 @@
 using Cluckwork.Application.Tests.Architecture;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -27,7 +28,7 @@ public sealed class FindBySlugCallerTests
             ?? throw new InvalidOperationException("repo root not found");
 
         var references = GuardScanner.EnumerateSourceFiles(Path.Combine(repoRoot, "src"))
-            .SelectMany(file => References(File.ReadAllText(file))
+            .SelectMany(file => References(CompatibilityExceptionScanner.ParseRealTree(file))
                 .Select(name => GuardScanner.EnclosingSymbolOf(name, file)))
             .ToList();
 
@@ -49,15 +50,16 @@ public sealed class FindBySlugCallerTests
     [InlineData("class H { string N = nameof(IAccountRepository.FindBySlugAsync); }")]
     [InlineData("class H {\n#if NET10_0_OR_GREATER\n Task Run(IAccountRepository a) => a.FindBySlugAsync(\"x\");\n#endif\n}")]
     [InlineData("class H {\n#if NETCOREAPP3_1_OR_GREATER\n Task Run(IAccountRepository a) => a.FindBySlugAsync(\"x\");\n#endif\n}")]
-    public void AReferenceIsSeen(string source) => Assert.NotEmpty(References(source));
+    public void AReferenceIsSeen(string source) =>
+        Assert.NotEmpty(References(CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions)));
 
     [Fact]
     public void ADeclarationIsNotAReference() =>
-        Assert.Empty(References(
-            "class R : IAccountRepository { public Task<Account?> FindBySlugAsync(string s, CancellationToken ct) => null!; }"));
+        Assert.Empty(References(CSharpSyntaxTree.ParseText(
+            "class R : IAccountRepository { public Task<Account?> FindBySlugAsync(string s, CancellationToken ct) => null!; }",
+            ModuleLedgerScanner.ParseOptions)));
 
-    private static IEnumerable<IdentifierNameSyntax> References(string source) =>
-        CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions)
-            .GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
+    private static IEnumerable<IdentifierNameSyntax> References(SyntaxTree tree) =>
+        tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
             .Where(name => name.Identifier.ValueText == Member);
 }

@@ -92,9 +92,6 @@ public sealed class PasskeyOwnershipTests
     // Position is the node's start in its file, so two hits of one member compare by order in the tree.
     private sealed record Hit(string Kind, string Container, string Method, string Name, string Location, int Position = 0);
 
-    internal static readonly Lazy<(Compilation Infrastructure, IReadOnlyList<Compilation> Dependents)> Compilations =
-        new(() => TwoFactorOwnershipTests.InfrastructureAndDependents(SourceRoot()));
-
     private static readonly Lazy<IReadOnlyList<Hit>> RealTree = new(() => Walk(SourceRoot()));
 
     [Fact]
@@ -370,7 +367,7 @@ public sealed class PasskeyOwnershipTests
     // The fixture must compile, or names would bind to nothing.
     private static IReadOnlyList<Hit> WalkSource(string type)
     {
-        var infrastructure = Compilations.Value.Infrastructure;
+        var infrastructure = CompatibilityExceptionScanner.VerifiedRealTreeInfrastructureAndDependents().Infrastructure;
         var source = $"""
             using Cluckwork.Infrastructure.Modules.Access.Identity;
             using Cluckwork.Infrastructure.Persistence;
@@ -394,12 +391,17 @@ public sealed class PasskeyOwnershipTests
 
     private static IReadOnlyList<Hit> Walk(string srcRoot)
     {
-        var (infrastructure, dependents) = Compilations.Value;
-        var hits = new List<Hit>();
-        foreach (var compilation in dependents.Prepend(infrastructure))
-            foreach (var tree in compilation.SyntaxTrees.Where(t => t.FilePath.Length > 0))
-                hits.AddRange(WalkTree(compilation.GetSemanticModel(tree), tree, srcRoot));
-        return hits;
+        var (infrastructure, dependents) = CompatibilityExceptionScanner.VerifiedRealTreeInfrastructureAndDependents();
+        return dependents.Prepend(infrastructure)
+            .SelectMany(compilation => compilation.SyntaxTrees
+                .Where(t => t.FilePath.Length > 0)
+                .Select(tree => (Compilation: compilation, Tree: tree)))
+            .AsParallel()
+            .AsOrdered()
+            .SelectMany(item => WalkTree(
+                CompatibilityExceptionScanner.SemanticModelFor(item.Compilation, item.Tree),
+                item.Tree, srcRoot))
+            .ToList();
     }
 
     private static IEnumerable<Hit> WalkTree(SemanticModel model, SyntaxTree tree, string srcRoot)

@@ -86,10 +86,6 @@ public static class GuardScanner
     // detecting a walk that skips Api, Application or Infrastructure.
     internal const int RealTreeFileFloor = 700;
 
-    private static bool IsRealRepo(string srcRoot) =>
-        FindRepoRoot(AppContext.BaseDirectory) is string root
-        && string.Equals(Path.GetFullPath(srcRoot), Path.Combine(root, "src"), StringComparison.Ordinal);
-
     // Banned method names by kind. Matched on the method name segment only
     // (receiver-independent) — a bypass is a bypass on any receiver.
     private static readonly Dictionary<string, BypassKind> BannedMethods = new()
@@ -150,11 +146,7 @@ public static class GuardScanner
         // fail — the reviewer named this as a false-green. The real-tree test
         // passes a static minimum derived from the committed tree; a temp tree
         // passes 0 (its floor is the parse-error guard, not a count).
-        var floor = files.Count; // overridden below for the real tree
-        if (IsRealRepo(srcRoot))
-        {
-            floor = RealTreeFileFloor;
-        }
+        var floor = CompatibilityExceptionScanner.IsRealSrcRoot(srcFull) ? RealTreeFileFloor : files.Count;
 
         var occurrences = new List<BypassOccurrence>();
         var parseErrors = new List<string>();
@@ -162,11 +154,13 @@ public static class GuardScanner
         var rawSqlViolations = new List<string>();
         var rawSqlExecutionViolations = new List<string>();
 
+        var parsed = new List<(string File, CompilationUnitSyntax Root)>(files.Count);
+
         foreach (var file in files)
         {
-            var text = File.ReadAllText(file);
-            var tree = CSharpSyntaxTree.ParseText(text, ModuleLedgerScanner.ParseOptions, path: file);
+            var tree = CompatibilityExceptionScanner.Parse(srcFull, file);
             var root = tree.GetCompilationUnitRoot();
+            parsed.Add((file, root));
 
             foreach (var diag in tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
             {
@@ -388,10 +382,8 @@ public static class GuardScanner
         // predicate, but this walk *proves* it. Dropping the AccountId from a
         // lock query (M4) goes red here even though the site is still
         // allow-listed.
-        foreach (var file in files)
+        foreach (var (file, root2) in parsed)
         {
-            var tree2 = CSharpSyntaxTree.ParseText(File.ReadAllText(file), ModuleLedgerScanner.ParseOptions, path: file);
-            var root2 = tree2.GetCompilationUnitRoot();
             foreach (var invocation in root2.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 var name = invocation.Expression;
@@ -844,7 +836,8 @@ public static class GuardScanner
     public static IReadOnlyList<BypassOccurrence> ScanFilterFreeSet(
         string srcRoot, IReadOnlyCollection<string> filterFreePropertyNames)
     {
-        var repoRoot = Path.GetDirectoryName(Path.GetFullPath(srcRoot))
+        var srcFull = Path.GetFullPath(srcRoot);
+        var repoRoot = Path.GetDirectoryName(srcFull)
             ?? throw new InvalidOperationException("GuardScanner: cannot derive a root from the given src root.");
 
         var names = new HashSet<string>(filterFreePropertyNames, StringComparer.Ordinal);
@@ -852,7 +845,7 @@ public static class GuardScanner
 
         foreach (var file in EnumerateSourceFiles(srcRoot))
         {
-            var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file), ModuleLedgerScanner.ParseOptions, path: file);
+            var tree = CompatibilityExceptionScanner.Parse(srcFull, file);
             var root = tree.GetCompilationUnitRoot();
 
             foreach (var access in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())

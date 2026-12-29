@@ -1,4 +1,5 @@
 using Cluckwork.Application.Tests.TenantBypass;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -25,7 +26,7 @@ public sealed class NamespaceFolderAgreementTests
                 .Select(file => Path.GetRelativePath(src, file).Replace(Path.DirectorySeparatorChar, '/')))
             .ToList();
 
-        var violations = files.Select(f => Violation(f, File.ReadAllText(Path.Combine(src, f)))).OfType<string>().ToList();
+        var violations = files.Select(f => Violation(f, CompatibilityExceptionScanner.ParseRealTree(Path.Combine(src, f)))).OfType<string>().ToList();
 
         Assert.True(files.Count >= 500, $"read only {files.Count} source files");
         Assert.True(violations.Count == 0, "namespace differs from folder:\n  " + string.Join("\n  ", violations));
@@ -52,12 +53,12 @@ public sealed class NamespaceFolderAgreementTests
         "namespace Cluckwork.Domain.Common.Architecture.Modules; class ExampleModuleRules;",
         "declares namespace 'Cluckwork.Domain.Common.Architecture.Modules'; its folder is 'Cluckwork.Domain.Common.Architecture'")]
     public void Violation_ComparesTheDeclaredNamespaceWithTheFolder(string path, string source, string? expected) =>
-        Assert.Equal(expected is null ? null : $"{path}: {expected}", Violation(path, source));
+        Assert.Equal(expected is null ? null : $"{path}: {expected}", Violation(path, CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions)));
 
     // path is relative to src/, with '/' separators.
-    private static string? Violation(string path, string source)
+    private static string? Violation(string path, SyntaxTree tree)
     {
-        var root = CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions).GetRoot();
+        var root = tree.GetRoot();
         var namespaces = root.DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>().ToList();
         var directory = path[..path.LastIndexOf('/')];
         var folder = directory == RulesDirectory ? "Cluckwork.Domain.Common.Architecture" : directory.Replace('/', '.');

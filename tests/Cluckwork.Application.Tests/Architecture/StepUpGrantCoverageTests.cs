@@ -13,24 +13,23 @@ public sealed class StepUpGrantCoverageTests
     private const string Users = "Cluckwork.Application.Modules.Access.Users.";
     private const string Identity = "Cluckwork.Infrastructure.Modules.Access.Identity.";
     private const string Result = "Cluckwork.Domain.Common.Result";
-    private static Compilation Production => PasskeyOwnershipTests.Compilations.Value.Infrastructure;
+    private static Compilation Production => CompatibilityExceptionScanner.VerifiedRealTreeInfrastructureAndDependents().Infrastructure;
 
     [Fact]
     public void EveryTokenBearingAccessMethodDefersWorkUntilValidationSucceeds()
     {
-        var (infrastructure, dependents) = PasskeyOwnershipTests.Compilations.Value;
+        var (infrastructure, dependents) = CompatibilityExceptionScanner.VerifiedRealTreeInfrastructureAndDependents();
         const string application = "Cluckwork.Application";
         var src = Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)!, "src");
         var projects = dependents.Select(p => WithRestoredPackageReferences(src, p)).Prepend(infrastructure).ToDictionary(c => c.AssemblyName!);
         foreach (var project in CompatibilityExceptionScanner.ProjectsReferencing(src, application).Prepend(application))
             if (!projects.ContainsKey(project))
-                projects.Add(project, CompatibilityExceptionScanner.Compile(project,
-                    GuardScanner.EnumerateSourceFiles(Path.Combine(src, project)).Select(CompatibilityExceptionScanner.Parse),
-                    CompatibilityExceptionScanner.ImplicitUsings, CompatibilityExceptionScanner.References(project)));
+                projects.Add(project, CompatibilityExceptionScanner.RealTreeProjectCompilation(project));
         foreach (var project in projects.Values)
         {
             // Compile adds a pathless implicit-usings tree, even if no production files were found.
             Assert.Contains(project.SyntaxTrees, tree => !string.IsNullOrEmpty(tree.FilePath));
+            if (project == infrastructure) continue;
             var errors = project.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
                 .Where(d => InDiscoverySyntax(d) || (project.AssemblyName, d.Id) switch
                 {
@@ -185,7 +184,7 @@ public sealed class StepUpGrantCoverageTests
     private static IBlockOperation Body(Compilation compilation, IMethodSymbol method)
     {
         var node = method.OriginalDefinition.DeclaringSyntaxReferences.Single().GetSyntax();
-        var operation = (IMethodBodyOperation)compilation.GetSemanticModel(node.SyntaxTree).GetOperation(node)!;
+        var operation = (IMethodBodyOperation)CompatibilityExceptionScanner.SemanticModelFor(compilation, node.SyntaxTree).GetOperation(node)!;
         return (operation.BlockBody ?? operation.ExpressionBody)!;
     }
 

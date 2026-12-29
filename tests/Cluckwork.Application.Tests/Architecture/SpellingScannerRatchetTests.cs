@@ -45,7 +45,7 @@ public sealed class SpellingScannerRatchetTests
             "#1043 IFarmDirectory caller allow-list; matches callers by name."),
         ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.TenantBypass.FindBySlugCallerTests"] = (1,
             "#1061 FindBySlugAsync caller allow-list; matches callers by name."),
-        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.TenantBypass.GuardScanner"] = (45,
+        ["Cluckwork.Application.Tests: Cluckwork.Application.Tests.TenantBypass.GuardScanner"] = (44,
             "#584 tenant-bypass scanner; matches banned methods by name, keyed by #632 token hash."),
     };
 

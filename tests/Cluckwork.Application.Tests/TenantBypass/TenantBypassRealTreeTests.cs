@@ -1,3 +1,4 @@
+using Cluckwork.Application.Tests.Architecture;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,12 +20,14 @@ public sealed class TenantBypassRealTreeTests
         Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)
             ?? throw new InvalidOperationException("repo root not found"), "src");
 
+    private static readonly Lazy<GuardReport> RealReport = new(() => GuardScanner.Scan(SrcRoot(), BypassAllowList.Entries));
+
     // The build gate. Every failure message names the offending site or
     // stale entry, so a red build tells you exactly what to fix or excuse.
     [Fact]
     public void RealSourceTree_AllBypassesAreAllowListed()
     {
-        var report = GuardScanner.Scan(SrcRoot(), BypassAllowList.Entries);
+        var report = RealReport.Value;
         var failures = GuardScanner.Evaluate(report);
         Assert.True(failures.Count == 0,
             "tenant-bypass guard failed:\n  " + string.Join("\n  ", failures));
@@ -37,7 +40,7 @@ public sealed class TenantBypassRealTreeTests
             "Cluckwork.Infrastructure.Modules.Access.Identity.SessionLogout.ExecuteLineageFenceAsync(string currentHash, " +
             "string[] ancestorHashes, Guid rootUserId, Guid rootAccountId, int rootIssuedEpoch, " +
             "DateTimeOffset now, string rotatedStamp, CancellationToken ct)";
-        var report = GuardScanner.Scan(SrcRoot(), BypassAllowList.Entries);
+        var report = RealReport.Value;
         var occurrence = Assert.Single(report.Occurrences, candidate =>
             candidate.Kind == BypassKind.RawSql
             && candidate.EnclosingSymbol == symbol
@@ -82,13 +85,7 @@ public sealed class TenantBypassRealTreeTests
         // excluded here — the ban on them is the discovery floor's job, and
         // an in-memory `user.Roles` is not a DB query at all (the scanner's
         // receiver check drops it).
-        using var db = new AppDbContext(
-            new DbContextOptionsBuilder<AppDbContext>()
-                .UseNpgsql("Host=localhost;Database=unreachable;Username=unreachable;Password=unreachable")
-                .Options,
-            new TenantContext(), new FlockScope());
-
-        var filterFreeEntityTypes = db.Model.GetEntityTypes()
+        var filterFreeEntityTypes = CompatibilityExceptionScanner.RealModel.Value.GetEntityTypes()
             .Where(e => e.GetDeclaredQueryFilters().Count == 0)
             .Select(e => e.ClrType)
             .ToHashSet();

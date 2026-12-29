@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Xml.Linq;
 using Cluckwork.Application.Tests.TenantBypass;
 using Cluckwork.Infrastructure.Persistence;
@@ -68,6 +70,73 @@ public static class CompatibilityExceptionScanner
         typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
         genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters);
 
+    private static readonly string? RealRepoRoot = GuardScanner.FindRepoRoot(AppContext.BaseDirectory);
+    private static readonly string? RealSrcRoot = RealRepoRoot is null ? null : Path.GetFullPath(Path.Combine(RealRepoRoot, "src"));
+    private static readonly ConcurrentDictionary<string, SyntaxTree> RealSrcTrees = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Lazy<CSharpCompilation>> RealSrcCompilations = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<CSharpCompilation, ConcurrentDictionary<SyntaxTree, SemanticModel>> RealSrcSemanticModels = new();
+    private static readonly Lazy<IReadOnlyList<string>> RealInfrastructureDependents = new(() =>
+        ProjectsReferencing(RequireRealSrcRoot(), SemanticProject).ToList());
+
+    private static readonly Lazy<IReadOnlyList<(string AssemblyName, MetadataReference Reference)>> AllMetadataReferences = new(() =>
+    {
+        var platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+        return platform.Concat(Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
+            .Distinct(StringComparer.Ordinal)
+            .Select(p => (Path.GetFileNameWithoutExtension(p), (MetadataReference)MetadataReference.CreateFromFile(p)))
+            .ToArray();
+    });
+
+    internal static readonly Lazy<(CSharpCompilation Infrastructure, IReadOnlyList<CSharpCompilation> Dependents)>
+        RealTreeInfrastructureAndDependents = new(() =>
+        {
+            var infrastructure = RealTreeProjectCompilation(SemanticProject);
+            var dependents = RealInfrastructureDependents.Value
+                .Select(RealTreeProjectCompilation)
+                .ToList();
+            return (infrastructure, dependents);
+        });
+
+    internal static readonly Lazy<ImmutableArray<Diagnostic>> RealTreeInfrastructureErrors = new(() =>
+        RealTreeInfrastructureAndDependents.Value.Infrastructure.GetDiagnostics()
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .ToImmutableArray());
+
+    internal static bool IsRealSrcRoot(string srcRoot) =>
+        RealSrcRoot is not null && string.Equals(Path.GetFullPath(srcRoot), RealSrcRoot, StringComparison.Ordinal);
+
+    internal static SemanticModel SemanticModelFor(Compilation compilation, SyntaxTree tree) =>
+        compilation is CSharpCompilation cs && RealSrcSemanticModels.TryGetValue(cs, out var models)
+            ? models.GetOrAdd(tree, static (t, c) => c.GetSemanticModel(t), cs)
+            : compilation.GetSemanticModel(tree);
+
+    private static string RequireRealSrcRoot() =>
+        RealSrcRoot ?? throw new InvalidOperationException("Cluckwork.slnx not found");
+
+    internal static CSharpCompilation RealTreeProjectCompilation(string project) =>
+        RealSrcCompilations.GetOrAdd(project, static name => new Lazy<CSharpCompilation>(() =>
+        {
+            var src = RequireRealSrcRoot();
+            var trees = GuardScanner.EnumerateSourceFiles(Path.Combine(src, name)).Select(ParseRealTree);
+            var isDependent = RealInfrastructureDependents.Value.Contains(name, StringComparer.Ordinal);
+            var usings = isDependent ? ImplicitUsings + WebImplicitUsings : ImplicitUsings;
+            var references = isDependent
+                ? References(name, SemanticProject).Append(RealTreeProjectCompilation(SemanticProject).ToMetadataReference())
+                : References(name);
+            var compilation = Compile(name, trees, usings, references);
+            RealSrcSemanticModels.TryAdd(compilation, new());
+            return compilation;
+        })).Value;
+
+    internal static (CSharpCompilation Infrastructure, IReadOnlyList<CSharpCompilation> Dependents)
+        VerifiedRealTreeInfrastructureAndDependents()
+    {
+        var errors = RealTreeInfrastructureErrors.Value.Take(5).ToList();
+        Assert.True(errors.Count == 0,
+            "the Infrastructure compile has errors, so names would bind to nothing:\n" + string.Join("\n", errors));
+        return RealTreeInfrastructureAndDependents.Value;
+    }
+
     internal static readonly Lazy<IModel> RealModel = new(() =>
     {
         var options = new DbContextOptionsBuilder<AppDbContext>()
@@ -107,91 +176,135 @@ public static class CompatibilityExceptionScanner
         string? OwnerOf(INamespaceSymbol ns) =>
             ModuleLedgerScanner.Resolve(index, ns.ToDisplayString(), declared: true)?.Owner;
 
-        var files = GuardScanner.EnumerateSourceFiles(Path.Combine(srcFull, SemanticProject));
-        var compilation = Compile(SemanticProject, files.Select(Parse), ImplicitUsings, References(SemanticProject));
-        var compileErrors = compilation.GetDiagnostics()
-            .Where(d => d.Severity == DiagnosticSeverity.Error)
-            .Select(d => $"{Relative(repoRoot, d.Location.SourceTree?.FilePath ?? "")}:{Line(d.Location)}: {d.Id} {d.GetMessage()}")
+        var isRealSrc = IsRealSrcRoot(srcFull);
+        CSharpCompilation compilation;
+        List<string> compileErrors;
+        List<CSharpCompilation> lenient;
+        int compiledFileCount;
+        if (isRealSrc)
+        {
+            var (infrastructure, dependents) = RealTreeInfrastructureAndDependents.Value;
+            compilation = infrastructure;
+            compiledFileCount = compilation.SyntaxTrees.Count(t => t.FilePath.Length > 0);
+            compileErrors = RealTreeInfrastructureErrors.Value
+                .Select(d => $"{Relative(repoRoot, d.Location.SourceTree?.FilePath ?? "")}:{Line(d.Location)}: {d.Id} {d.GetMessage()}")
+                .ToList();
+            lenient = [.. dependents];
+        }
+        else
+        {
+            var files = GuardScanner.EnumerateSourceFiles(Path.Combine(srcFull, SemanticProject));
+            compiledFileCount = files.Count;
+            compilation = Compile(SemanticProject, files.Select(file => Parse(srcFull, file)), ImplicitUsings, References(SemanticProject));
+            compileErrors = compilation.GetDiagnostics()
+                .Where(d => d.Severity == DiagnosticSeverity.Error)
+                .Select(d => $"{Relative(repoRoot, d.Location.SourceTree?.FilePath ?? "")}:{Line(d.Location)}: {d.Id} {d.GetMessage()}")
+                .ToList();
+            lenient = ProjectsReferencing(srcFull, SemanticProject)
+                .Select(p => Compile(p, GuardScanner.EnumerateSourceFiles(Path.Combine(srcFull, p)).Select(file => Parse(srcFull, file)),
+                    ImplicitUsings + WebImplicitUsings, References(p, SemanticProject).Append(compilation.ToMetadataReference())))
+                .ToList();
+        }
+
+        var entityTables = EntityTables.Value;
+        var allTrees = lenient.Prepend(compilation)
+            .SelectMany(current => current.SyntaxTrees.Where(t => t.FilePath.Length > 0).Select(tree => (Current: current, Tree: tree)))
             .ToList();
-        var lenient = ProjectsReferencing(srcFull, SemanticProject)
-            .Select(p => Compile(p, GuardScanner.EnumerateSourceFiles(Path.Combine(srcFull, p)).Select(Parse),
-                ImplicitUsings + WebImplicitUsings, References(SemanticProject).Append(compilation.ToMetadataReference())))
-            .ToList();
+
+        (List<DbSetRead> Reads, List<string> Unresolved, List<string> Guarded) ScanTree((CSharpCompilation Current, SyntaxTree Tree) item)
+        {
+            var model = SemanticModelFor(item.Current, item.Tree);
+            var file = Relative(repoRoot, item.Tree.FilePath);
+            var treeReads = new List<DbSetRead>();
+            var treeUnresolved = new List<string>();
+            var treeGuarded = new List<string>();
+            foreach (var expression in item.Tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
+            {
+                if (expression is not (MemberAccessExpressionSyntax or InvocationExpressionSyntax or IdentifierNameSyntax)
+                    || model.GetTypeInfo(expression).Type is not INamedTypeSymbol { TypeArguments: [var entity] } type
+                    || !IsDbSet(type))
+                {
+                    continue;
+                }
+
+                var member = EnclosingMember(model, expression);
+                var symbol = member is INamedTypeSymbol named ? Key(named) : $"{Key(member.ContainingType)}.{member.Name}";
+                var location = $"{symbol} at {file}:{Line(expression.GetLocation())}";
+                if (entity is not INamedTypeSymbol namedEntity)
+                {
+                    treeUnresolved.Add($"{location} obtains DbSet<{entity.Name}> of a type parameter, so the walk " +
+                        "cannot tell which table it reads; obtain the set with a concrete entity type");
+                    continue;
+                }
+
+                if (!entityTables.TryGetValue(Key(namedEntity), out var tables))
+                {
+                    treeUnresolved.Add($"{location} obtains DbSet<{Key(namedEntity)}>, " +
+                        "which maps to no table in AppDbContext's model");
+                    continue;
+                }
+
+                foreach (var table in tables)
+                {
+                    if (!tableOwners.TryGetValue(table, out var module) || !contracted.ContainsKey(module))
+                    {
+                        continue;
+                    }
+
+                    if (member is IPropertySymbol property && IsDbSet(property.Type))
+                    {
+                        treeGuarded.Add(property.Name);
+                    }
+
+                    treeReads.Add(new DbSetRead(symbol, module, table, Allowance(member, module, expression), file,
+                        Line(expression.GetLocation())));
+                }
+            }
+
+            return (treeReads, treeUnresolved, treeGuarded);
+        }
+
+        var treeResults = isRealSrc
+            ? allTrees.AsParallel().AsOrdered().Select(ScanTree).ToList()
+            : allTrees.Select(ScanTree).ToList();
 
         var reads = new List<DbSetRead>();
         var unresolved = new List<string>();
         var guardedProperties = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var current in lenient.Prepend(compilation))
+        foreach (var result in treeResults)
         {
-            foreach (var tree in current.SyntaxTrees.Where(t => t.FilePath.Length > 0))
-            {
-                var model = current.GetSemanticModel(tree);
-                var file = Relative(repoRoot, tree.FilePath);
-                foreach (var expression in tree.GetRoot().DescendantNodes().OfType<ExpressionSyntax>())
-                {
-                    if (expression is not (MemberAccessExpressionSyntax or InvocationExpressionSyntax or IdentifierNameSyntax)
-                        || model.GetTypeInfo(expression).Type is not INamedTypeSymbol { TypeArguments: [var entity] } type
-                        || !IsDbSet(type))
-                    {
-                        continue;
-                    }
-
-                    var member = EnclosingMember(model, expression);
-                    var symbol = member is INamedTypeSymbol named ? Key(named) : $"{Key(member.ContainingType)}.{member.Name}";
-                    var location = $"{symbol} at {file}:{Line(expression.GetLocation())}";
-                    if (entity is not INamedTypeSymbol namedEntity)
-                    {
-                        unresolved.Add($"{location} obtains DbSet<{entity.Name}> of a type parameter, so the walk " +
-                            "cannot tell which table it reads; obtain the set with a concrete entity type");
-                        continue;
-                    }
-
-                    if (!EntityTables.Value.TryGetValue(Key(namedEntity), out var tables))
-                    {
-                        unresolved.Add($"{location} obtains DbSet<{Key(namedEntity)}>, " +
-                            "which maps to no table in AppDbContext's model");
-                        continue;
-                    }
-
-                    foreach (var table in tables)
-                    {
-                        if (!tableOwners.TryGetValue(table, out var module) || !contracted.ContainsKey(module))
-                        {
-                            continue;
-                        }
-
-                        if (member is IPropertySymbol property && IsDbSet(property.Type))
-                        {
-                            guardedProperties.Add(property.Name);
-                        }
-
-                        reads.Add(new DbSetRead(symbol, module, table, Allowance(member, module, expression), file,
-                            Line(expression.GetLocation())));
-                    }
-                }
-            }
+            reads.AddRange(result.Reads);
+            unresolved.AddRange(result.Unresolved);
+            guardedProperties.UnionWith(result.Guarded);
         }
 
         // A name a lenient project cannot bind might be a guarded read the walk cannot see.
-        foreach (var current in lenient)
+        var lenientTrees = lenient
+            .SelectMany(current => current.SyntaxTrees.Where(t => t.FilePath.Length > 0).Select(tree => (Current: current, Tree: tree)))
+            .ToList();
+
+        List<string> ScanLenientTree((CSharpCompilation Current, SyntaxTree Tree) item)
         {
-            foreach (var tree in current.SyntaxTrees.Where(t => t.FilePath.Length > 0))
+            var model = SemanticModelFor(item.Current, item.Tree);
+            var hits = new List<string>();
+            foreach (var node in item.Tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>())
             {
-                var model = current.GetSemanticModel(tree);
-                foreach (var node in tree.GetRoot().DescendantNodes().OfType<SimpleNameSyntax>())
+                var candidate = node is GenericNameSyntax { Identifier.ValueText: "Set" }
+                    || (node.Parent is MemberAccessExpressionSyntax access && access.Name == node
+                        && guardedProperties.Contains(node.Identifier.ValueText));
+                if (candidate && model.GetSymbolInfo(node).Symbol is null)
                 {
-                    var candidate = node is GenericNameSyntax { Identifier.ValueText: "Set" }
-                        || (node.Parent is MemberAccessExpressionSyntax access && access.Name == node
-                            && guardedProperties.Contains(node.Identifier.ValueText));
-                    if (candidate && model.GetSymbolInfo(node).Symbol is null)
-                    {
-                        unresolved.Add($"{SyntacticKey(node)} at {Relative(repoRoot, tree.FilePath)}:{Line(node.GetLocation())}: " +
-                            $"'{node}' does not bind in {current.AssemblyName}, so it could be a DbSet read the walk cannot classify");
-                    }
+                    hits.Add($"{SyntacticKey(node)} at {Relative(repoRoot, item.Tree.FilePath)}:{Line(node.GetLocation())}: " +
+                        $"'{node}' does not bind in {item.Current.AssemblyName}, so it could be a DbSet read the walk cannot classify");
                 }
             }
+
+            return hits;
         }
 
+        unresolved.AddRange(isRealSrc
+            ? lenientTrees.AsParallel().AsOrdered().SelectMany(ScanLenientTree)
+            : lenientTrees.SelectMany(ScanLenientTree));
 
         var distinct = reads
             .GroupBy(r => (r.Symbol, r.Reaches, r.Table))
@@ -224,7 +337,7 @@ public static class CompatibilityExceptionScanner
         }
 
         return new CompatibilityExceptionReport(distinct, undeclared, unlisted, stale, unresolved.Distinct().ToList(), compileErrors,
-            registryErrors, files.Count);
+            registryErrors, compiledFileCount);
 
         string Allowance(ISymbol member, string module, ExpressionSyntax expression)
         {
@@ -298,8 +411,14 @@ public static class CompatibilityExceptionScanner
         }
     }
 
-    internal static SyntaxTree Parse(string file) =>
+    internal static SyntaxTree Parse(string srcRoot, string file) =>
+        IsRealSrcRoot(srcRoot) ? ParseRealTree(file) : Parse(file);
+
+    private static SyntaxTree Parse(string file) =>
         CSharpSyntaxTree.ParseText(File.ReadAllText(file), ModuleLedgerScanner.ParseOptions, file);
+
+    internal static SyntaxTree ParseRealTree(string file) =>
+        RealSrcTrees.GetOrAdd(Path.GetFullPath(file), static path => Parse(path));
 
     internal static CSharpCompilation Compile(string assembly, IEnumerable<SyntaxTree> trees, string implicitUsings,
         IEnumerable<MetadataReference> references) =>
@@ -367,14 +486,10 @@ public static class CompatibilityExceptionScanner
         return member is null ? type : $"{type}.{member}";
     }
 
-    internal static IEnumerable<MetadataReference> References(string compiled)
-    {
-        var platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
-        return platform.Concat(Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
-            .Where(p => Path.GetFileNameWithoutExtension(p) != compiled)
-            .Distinct(StringComparer.Ordinal)
-            .Select(p => MetadataReference.CreateFromFile(p));
-    }
+    internal static IEnumerable<MetadataReference> References(params string[] excluded) =>
+        AllMetadataReferences.Value
+            .Where(r => !excluded.Contains(r.AssemblyName, StringComparer.Ordinal))
+            .Select(r => r.Reference);
 
     private static string Key(INamedTypeSymbol type) => type.ToDisplayString(TypeFormat);
 
