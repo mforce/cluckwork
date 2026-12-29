@@ -148,8 +148,9 @@ internal sealed class ClientMetadataFetcher(
             ? Floor
             : TimeSpan.FromTicks(Math.Clamp((cacheControl?.MaxAge ?? Default).Ticks, Floor.Ticks, Ceiling.Ticks));
 
-    // An IPv4-mapped IPv6 address is refused before any range is consulted: .NET 10's
-    // IPNetwork.Contains places ::ffff:10.0.0.1 inside 2000::/3.
+    // An IPv4-mapped IPv6 address is refused before any range is consulted (.NET 10's
+    // IPNetwork.Contains placed ::ffff:10.0.0.1 inside 2000::/3; kept as a second layer on
+    // .NET 11, where IPv4 IPNetworks still match mapped IPv6 addresses).
     internal static bool IsPublic(IPAddress address) => address.AddressFamily switch
     {
         AddressFamily.InterNetwork => !RefusedV4.Any(network => network.Contains(address)),

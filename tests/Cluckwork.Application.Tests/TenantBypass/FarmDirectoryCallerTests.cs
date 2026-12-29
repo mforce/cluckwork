@@ -54,14 +54,14 @@ public sealed class FarmDirectoryCallerTests
         Assert.Contains("src/Cluckwork.Infrastructure/Jobs/DailyEntryLockSweep.cs", namers);
     }
 
-    // The compiler builds `#if NET10_0` code, so the walk must parse it too.
+    // The compiler builds `#if NET10_0_OR_GREATER` code, so the walk must parse it too.
     [Fact]
     public void ANameInsideAnActiveFrameworkConditional_IsSeen()
     {
         Assert.True(NamesWatchedType("""
             class Endpoint
             {
-            #if NET10_0
+            #if NET10_0_OR_GREATER
                 void Leak(IFarmDirectory directory) { }
             #endif
             }

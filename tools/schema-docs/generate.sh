@@ -54,7 +54,7 @@ if [ "$PULL_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-APP_DLL="src/Cluckwork.Api/bin/Release/net10.0/Cluckwork.Api.dll"
+APP_DLL="src/Cluckwork.Api/bin/Release/net11.0/Cluckwork.Api.dll"
 if [ "$NO_BUILD" -eq 1 ] && [ ! -f "$APP_DLL" ]; then
   echo "Error: $APP_DLL not found; omit --no-build or build Release first." >&2
   exit 1

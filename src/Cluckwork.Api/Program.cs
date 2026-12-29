@@ -11,7 +11,6 @@ using Cluckwork.Infrastructure.RateLimiting;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Serilog;
 
 // #266 — the `healthcheck` verb is the container HEALTHCHECK probe. It only GETs
 // the already-running serving process's /health/ready over loopback, so — unlike
@@ -213,78 +212,12 @@ app.UseStaticFiles(new StaticFileOptions
         : null
 });
 
-// One structured completion line per request (#214): method, path, status,
-// elapsed — the request's TraceId rides on every event via Serilog. Mounted
-// after static files so hashed-asset hits don't flood the log; health probes
-// are demoted below Information for the same reason.
-app.UseSerilogRequestLogging(options =>
-{
-    // Pin the middleware to THIS host's logger. Its default is the process-wide
-    // static Log.Logger, which any co-hosted Serilog app (the integration-test
-    // suite runs many) reassigns and disposes — completions would silently go
-    // to another host's pipeline.
-    options.Logger = app.Services.GetRequiredService<Serilog.ILogger>();
-    // No dedicated BadHttpRequestException arm here (#398 review, Codex): a
-    // 400 binding failure is now caught by UseCluckworkBindingFailureResponse
-    // immediately below, which does NOT rethrow, so by the time a completion
-    // reaches this callback it is either (a) an ordinary sub-500 response
-    // with `exception` null — falls through to Information via the existing
-    // status-code check, no special-casing needed — or (b) a genuine
-    // unhandled exception (anything that middleware didn't catch, including
-    // a non-400 BadHttpRequestException like the #309 413/415 cases), which
-    // correctly stays Error. Adding an arm for the exception TYPE here would
-    // be dead code: nothing reaching this point is a 400
-    // BadHttpRequestException anymore.
-    options.GetLevel = (httpContext, _, exception) =>
-        // Health first — a FAILING probe (503 during a DB outage) must not
-        // escalate to Error while orchestrators poll every few seconds. The
-        // exception-handler re-execution at /error is demoted too: the
-        // original request already logged its Error completion, a second
-        // line would double-count every failed request. A client that hung up
-        // mid-request is not a server fault, though Serilog still writes its
-        // hardcoded 500 with the cancellation attached. Only a cancellation of
-        // RequestAborted itself counts: another token that fired while the
-        // client also left is still a server fault.
-        httpContext.Request.Path.StartsWithSegments("/health")
-        || httpContext.Features.Get<IExceptionHandlerFeature>() is not null
-            ? Serilog.Events.LogEventLevel.Verbose
-            : exception is OperationCanceledException canceled
-              && httpContext.RequestAborted.IsCancellationRequested
-              && (canceled.CancellationToken == httpContext.RequestAborted
-                  // MCP SDK 2.3.0 links RequestAborted with its transport-disposed
-                  // token (StreamableHttpServerTransport.cs:243), and a linked
-                  // token cannot be traced back to its source.
-                  || CluckworkMcp.IsPath(httpContext.Request.Path))
-                ? Serilog.Events.LogEventLevel.Information
-            : exception is not null || httpContext.Response.StatusCode >= 500
-                ? Serilog.Events.LogEventLevel.Error
-                : Serilog.Events.LogEventLevel.Information;
-    // #493 — the entity-scoped audit history feature's success metric: is the
-    // per-record "Audit history" link actually being used? Range check, not
-    // an exact 200 — the endpoint only returns Results.Ok today, but a metric
-    // in Program.cs shouldn't be coupled to one endpoint's exact status
-    // literal. Known, accepted limitation (not fixed here — would need
-    // response-body inspection, disproportionate for a one-line log
-    // enrichment): this also counts a syntactically valid but non-matching
-    // entityId (all-zeros, or a cross-tenant read — AuditTests.cs's own
-    // Viewer_NeverCrossesTenants proves that returns 200 with an empty
-    // array too) as a "successful scoped read." It measures requests, not
-    // distinct users or sessions — the request logs carry no actor identity
-    // today, and adding one is out of scope for this ticket.
-    options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
-    {
-        var isEntityScopedAuditRead =
-            httpContext.Request.Path == "/api/v1/audit"
-            && httpContext.Request.Query.ContainsKey("entityId")
-            && httpContext.Response.StatusCode is >= 200 and < 300;
-
-        if (isEntityScopedAuditRead)
-            diagnosticContext.Set("EntityScopedAuditRequest", true);
-    };
-});
+// One structured completion line per request (#214), mounted after static
+// files so hashed-asset hits do not flood the log; see Hosting/RequestLogging.cs.
+app.UseCluckworkRequestLogging();
 
 // #398 review (Codex) — must be registered IMMEDIATELY after
-// UseSerilogRequestLogging (i.e. INSIDE it), so a JSON-binding failure is
+// UseCluckworkRequestLogging (i.e. INSIDE it), so a JSON-binding failure is
 // caught and answered here, before Serilog's own exception handling ever
 // sees it. Full reasoning in Hosting/BindingFailureResponse.cs. Does not
 // change the relative order of anything already below it.

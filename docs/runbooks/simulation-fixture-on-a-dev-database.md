@@ -38,7 +38,7 @@ does force the destructive path is a **polluted account**,
 
 **Prerequisites:**
 
-- .NET 10 SDK, and a running local PostgreSQL (Compose dev stack or Aspire).
+- .NET 11 SDK, and a running local PostgreSQL (Compose dev stack or Aspire).
 - An **Owner** in the default account — `bootstrap-admin`, per
   [`first-admin-provisioning.md`](first-admin-provisioning.md). Without one the
   seed exits `1` with `Simulation seed prerequisites missing:` before writing a

@@ -76,7 +76,7 @@ jobs:
       - name: Setup .NET SDK
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
           # No cache: a privileged workflow_run reading a PR-populated cache is a
           # documented poisoning surface, and this job restores fresh anyway.
           cache: false

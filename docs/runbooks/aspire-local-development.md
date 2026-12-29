@@ -18,7 +18,7 @@ date; a partial observability or persistence check is not a drill pass.
 
 ## Prerequisites
 
-Install the .NET 10 SDK, Node/npm, `curl`, `jq`, and a Docker-compatible
+Install the .NET 11 SDK, Node/npm, `curl`, `jq`, and a Docker-compatible
 container engine. Use Aspire CLI 17.0. The following installs that version only
 under this worktree; it does not alter a global Aspire installation:
 

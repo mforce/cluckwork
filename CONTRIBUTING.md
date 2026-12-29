@@ -38,7 +38,7 @@ environment inherits it and loses these checks.
 
 ## Local development
 
-Prerequisites: **.NET 10 SDK**, **Docker**, **Node 26+**, **Aspire CLI 17.0**.
+Prerequisites: **.NET 11 SDK**, **Docker**, **Node 26+**, **Aspire CLI 17.0**.
 
 `dotnet build Cluckwork.slnx` compiles the Aspire AppHost, which takes its
 dashboard and orchestrator from an extracted Aspire CLI bundle.
