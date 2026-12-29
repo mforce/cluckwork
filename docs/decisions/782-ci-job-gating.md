@@ -131,17 +131,17 @@ reads `ci.yml` and asserts each of the three appears exactly once, because a
 correct predicate wired into two of three places is the failure this design can
 least afford.
 
-**What it gives up, stated exactly.** A change under `tests/` or `tools/` is
-still copied into the build stage by the Dockerfile's `COPY . .` (only `.git`
-and `.github` are excluded from the build context), so it can invalidate that
-layer and force a `dotnet publish`. What it cannot do is change the published
-app: no project the Dockerfile publishes references either tree, and neither
-reaches the runtime stage. So the runtime bytes cannot differ, and what a
-`tests/`-only pull request no longer gets is the incidental proof that the image
-still builds and boots on a day nobody touched `src/` or `web/`.
-`build-and-test` still builds the whole solution on that pull request, so a
-compile break is still caught; only the container build and its boot smoke test
-are skipped. The same holds for the documentation and spec trees.
+**What it gives up, stated exactly.** As of #1659, `src/Cluckwork.Api/Dockerfile`
+copies `.editorconfig` and only the five restored `.NET` projects into the build
+stage rather than `COPY . .`, so changes under `tests/` or `tools/` no longer
+enter the build stage or invalidate `dotnet publish`. Neither tree is referenced
+by any published project or reaches the runtime stage, so the runtime bytes
+cannot differ; what a `tests/`-only pull request no longer gets is the
+incidental proof that the image still builds and boots on a day nobody touched
+`src/` or `web/`. `build-and-test` still builds the whole solution on that pull
+request, so a compile break is still caught; only the container build and its
+boot smoke test are skipped. The same holds for the documentation and spec
+trees.
 
 ## Why not the obvious alternative
 
