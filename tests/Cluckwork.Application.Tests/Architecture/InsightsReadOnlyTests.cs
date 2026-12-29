@@ -73,7 +73,7 @@ public sealed class InsightsReadOnlyTests
         Assert.True(NamesReadSessionPort("""
             class Endpoint
             {
-            #if NET10_0
+            #if NET10_0_OR_GREATER
                 void Read(IReportQueries queries) { }
             #endif
             }
@@ -89,7 +89,7 @@ public sealed class InsightsReadOnlyTests
     }
 
     [Theory]
-    [InlineData("\n#if NET10_0\nawait db.SaveChangesAsync();\n#endif\n")]
+    [InlineData("\n#if NET10_0_OR_GREATER\nawait db.SaveChangesAsync();\n#endif\n")]
     [InlineData("Func<CancellationToken, Task<int>> save = db.SaveChangesAsync; await save(ct);")]
     [InlineData("await Task.Run(db.SaveChanges, ct);")]
     [InlineData("_ = new Cluckwork.Application.Tests.Architecture.InsightsReadOnlyTests.ExternalWriteProbe(db);")]

@@ -68,6 +68,7 @@ Starting a new record: copy [`TEMPLATE.md`](TEMPLATE.md).
 | [Retire style guards with a named successor (#824)](824-style-guard-conversion.md) | web/AGENTS · Text and styling |
 | [Help prose naming a control: checked by review, not by a guard (#688)](688-i18n-help-label-pairing.md) | web/AGENTS · Text and styling |
 | [CI security gates, lock-file healing, Dependabot, action pinning (#146)](146-ci-security-gates.md) | .github/AGENTS · Workflow rules |
+| [Follow every .NET major once core providers ship GA targets (#1435, #1583)](1435-dotnet-release-cadence.md) | AGENTS · Git / PR workflow |
 | [Releases and image publishing — internals (#351)](351-releases.md) | .github/AGENTS · Releases and image publishing · and [`docs/releasing.md`](../releasing.md) |
 | [Publish amd64 and arm64 images (#995)](995-multi-arch-images.md) | .github/AGENTS · Releases and image publishing |
 | [Both JWT keys checked at boot, serving-only (#510)](510-jwt-key-boot-check.md) | src/AGENTS · Enforced rules and their records |

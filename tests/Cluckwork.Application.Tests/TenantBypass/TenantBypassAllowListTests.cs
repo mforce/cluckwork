@@ -88,7 +88,7 @@ public sealed class TenantBypassAllowListTests : IDisposable
             namespace A;
             public class R
             {
-            #if NET10_0
+            #if NET10_0_OR_GREATER
                 public object Bad() => db.EggLots.IgnoreQueryFilters();
             #endif
             }
@@ -106,7 +106,7 @@ public sealed class TenantBypassAllowListTests : IDisposable
             namespace A;
             public class R
             {
-            #if NET10_0
+            #if NET10_0_OR_GREATER
                 public object Bad() => db.EggLots.FromSqlRaw("SELECT * FROM eggs FOR UPDATE");
             #endif
             }

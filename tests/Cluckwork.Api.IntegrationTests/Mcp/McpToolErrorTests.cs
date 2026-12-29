@@ -174,14 +174,17 @@ public sealed class McpToolErrorTests(McpToolErrorFactory factory)
 
         // The request's completion is written as the server unwinds, after the client gave up.
         var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (!sink.Observed.Any(IsAbortedCompletion) && DateTime.UtcNow < deadline)
+        while (!sink.Observed.Any(IsRequestCompletion) && DateTime.UtcNow < deadline)
             await Task.Delay(50);
-        var completion = Assert.Single(sink.Observed, IsAbortedCompletion);
+        var completion = Assert.Single(sink.Observed, IsRequestCompletion);
         Assert.Equal(LogEventLevel.Information, completion.Level);
+        Assert.Null(completion.Exception);
         Assert.DoesNotContain(sink.Observed, e => e.Level >= LogEventLevel.Error);
 
-        static bool IsAbortedCompletion(LogEvent e) =>
-            e.Exception is OperationCanceledException && e.Properties.ContainsKey("StatusCode");
+        static bool IsRequestCompletion(LogEvent e) =>
+            e.Properties.TryGetValue("SourceContext", out var source)
+            && source is ScalarValue { Value: "Serilog.AspNetCore.RequestLoggingMiddleware" }
+            && e.Properties.ContainsKey("StatusCode");
     }
 
     private static void AssertLoggedBelowError(Sink sink, string tool)

@@ -1,14 +1,21 @@
+using Cluckwork.Api.Hosting;
 using Cluckwork.Api.Modules.Access.Auth;
 using Cluckwork.Application.Modules.Access.Contracts;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Cluckwork.Api.IntegrationTests.Infrastructure;
 using FluentValidation;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Serilog;
+using Serilog.AspNetCore;
 using Serilog.Core;
 using Serilog.Events;
+using Serilog.Extensions.Hosting;
 
 namespace Cluckwork.Api.IntegrationTests;
 
@@ -61,6 +68,20 @@ internal sealed class TimeoutThenHangUpLoginValidator : AbstractValidator<LoginR
             Entered.TrySetResult();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.Delay(Timeout.Infinite, ct));
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(timedOut);
+        });
+}
+
+// A login validator that throws an IOException after the client hangs up.
+internal sealed class IoFaultAfterHangUpLoginValidator : AbstractValidator<LoginRequest>
+{
+    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public IoFaultAfterHangUpLoginValidator() =>
+        RuleFor(r => r.Email).CustomAsync(async (_, _, ct) =>
+        {
+            Entered.TrySetResult();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Task.Delay(Timeout.Infinite, ct));
+            throw new IOException("server-io-fault probe");
         });
 }
 
@@ -238,8 +259,9 @@ public sealed class RequestLoggingTests(RequestLoggingFactory factory)
         Assert.Empty(CompletionEventsFor("/error"));
     }
 
-    // A client that hangs up mid-request is not a server fault. Serilog still
-    // reports its hardcoded 500 with the cancellation attached, but below Error.
+    // A client that hangs up mid-request is not a server fault. Serilog 11
+    // suppresses the client cancellation exception on the completion event,
+    // which is demoted below Error.
     [Fact]
     public async Task Client_abort_is_not_logged_at_error()
     {
@@ -248,11 +270,12 @@ public sealed class RequestLoggingTests(RequestLoggingFactory factory)
         var completion = await HangUpDuringLoginAsync(validator, validator.Entered.Task);
 
         Assert.Equal(LogEventLevel.Information, completion.Level);
+        Assert.Null(completion.Exception);
         Assert.DoesNotContain(factory.Sink.Events, e => e.TraceId == completion.TraceId && e.Level >= LogEventLevel.Error);
     }
 
     // The server's own timeout fired first; the client leaving afterwards does
-    // not turn that server fault into a hang-up.
+    // not turn that server fault into a hang-up or drop its exception.
     [Fact]
     public async Task Server_cancellation_overlapping_a_client_abort_is_still_logged_at_error()
     {
@@ -261,10 +284,77 @@ public sealed class RequestLoggingTests(RequestLoggingFactory factory)
         var completion = await HangUpDuringLoginAsync(validator, validator.Entered.Task);
 
         Assert.Equal(LogEventLevel.Error, completion.Level);
+        Assert.IsAssignableFrom<OperationCanceledException>(completion.Exception);
+    }
+
+    // A server IOException that escapes after the client has disconnected is
+    // still a server fault and keeps its exception on Serilog 11.
+    [Fact]
+    public async Task Server_io_fault_overlapping_a_client_abort_is_still_logged_at_error()
+    {
+        var validator = new IoFaultAfterHangUpLoginValidator();
+
+        var completion = await HangUpDuringLoginAsync(validator, validator.Entered.Task);
+
+        Assert.Equal(LogEventLevel.Error, completion.Level);
+        var io = Assert.IsType<IOException>(completion.Exception);
+        Assert.Equal("server-io-fault probe", io.Message);
+    }
+
+    // Serilog 11 re-reads RequestAborted after GetLevel, enrichment, and
+    // collector completion. If the client disconnects in that window, the
+    // server fault must still keep its exception on the Error completion.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Server_fault_keeps_its_exception_when_abort_arrives_after_level_selection(
+        bool cancellationFault, bool lateAbort)
+    {
+        using var aborted = new CancellationTokenSource();
+        Exception fault = cancellationFault
+            ? new OperationCanceledException("server-timeout probe", new CancellationToken(true))
+            : new IOException("server-io probe");
+        var sink = new RequestLoggingFactory.CollectingSink();
+        using var logger = new LoggerConfiguration()
+            .MinimumLevel.Verbose()
+            .WriteTo.Sink(sink)
+            .CreateLogger();
+        var services = new ServiceCollection();
+        services.AddSingleton<ILogger>(logger);
+        services.AddSingleton(new DiagnosticContext(logger));
+        services.AddSingleton<IDiagnosticContext>(sp => sp.GetRequiredService<DiagnosticContext>());
+        services.AddOptions<RequestLoggingOptions>();
+        using var provider = services.BuildServiceProvider();
+
+        var app = new ApplicationBuilder(provider);
+        app.UseCluckworkRequestLogging();
+        var options = provider.GetRequiredService<IOptions<RequestLoggingOptions>>().Value;
+        var enrich = options.EnrichDiagnosticContext;
+        options.EnrichDiagnosticContext = (diagnostic, context) =>
+        {
+            if (lateAbort)
+                aborted.Cancel();
+            enrich?.Invoke(diagnostic, context);
+        };
+        app.Use(_ => _ => Task.FromException(fault));
+
+        var context = new DefaultHttpContext
+        {
+            RequestAborted = aborted.Token
+        };
+        context.Request.Path = "/api/v1/auth/login";
+
+        await Assert.ThrowsAnyAsync<Exception>(() => app.Build()(context));
+
+        var completion = Assert.Single(sink.Events);
+        Assert.Equal(LogEventLevel.Error, completion.Level);
+        Assert.Same(fault, completion.Exception);
     }
 
     // Hangs up once the server has entered the validator; returns the request's
-    // completion, which carries the escaping cancellation.
+    // completion event.
     private async Task<LogEvent> HangUpDuringLoginAsync(IValidator<LoginRequest> validator, Task entered)
     {
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
@@ -286,9 +376,7 @@ public sealed class RequestLoggingTests(RequestLoggingFactory factory)
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (!CompletionEventsFor("/api/v1/auth/login").Any(e => e.TraceId == traceId) && DateTime.UtcNow < deadline)
             await Task.Delay(50);
-        var completion = CompletionFor("/api/v1/auth/login", traceId);
-        Assert.IsAssignableFrom<OperationCanceledException>(completion.Exception);
-        return completion;
+        return CompletionFor("/api/v1/auth/login", traceId);
     }
 
     // The negative control: a cancellation the server raised itself, with the

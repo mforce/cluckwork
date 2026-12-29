@@ -37,7 +37,7 @@ public sealed class FilterFreeSetIdentityTests : IDisposable
             namespace Fixture;
             public sealed class Repo
             {
-            #if NET10_0
+            #if NET10_0_OR_GREATER
                 public object Query() => db.Users.ToList();
             #endif
             }
