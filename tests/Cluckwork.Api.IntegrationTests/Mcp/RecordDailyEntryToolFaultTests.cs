@@ -18,7 +18,7 @@ namespace Cluckwork.Api.IntegrationTests.Mcp;
 // #809 — the #307 suites cover these paths over HTTP only; the tool reaches the protocol
 // through its own adapter, so the stolen lease and the lost commit acknowledgment are
 // proven again here.
-public sealed class McpIdempotencyFaultFactory : CluckworkWebApplicationFactory
+public sealed class McpIdempotencyFaultFactory : McpWebApplicationFactory
 {
     public TransientCommitFaultInterceptor CommitFault { get; } = new();
 
@@ -50,9 +50,8 @@ public sealed class RecordDailyEntryToolFaultTests(McpIdempotencyFaultFactory fa
     [Fact]
     public async Task StolenLease_RollsTheWriteBack_AndTheKeyRecovers()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, [OAuthScopes.WriteDailyEntries]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, [OAuthScopes.WriteDailyEntries]));
         var arguments = Arguments(farm.FlockName);
 
         factory.Thief.ArmOnce(factory.ConnectionString, farm.User.AccountId);
@@ -74,9 +73,8 @@ public sealed class RecordDailyEntryToolFaultTests(McpIdempotencyFaultFactory fa
     [Fact]
     public async Task NullFlock_IsRefusedBeforeTheKeyIsClaimed()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, [OAuthScopes.WriteDailyEntries]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, [OAuthScopes.WriteDailyEntries]));
 
         factory.Claims.Reset();
         var missing = await CallAsync(client, With(Arguments(farm.FlockName), "flock", null));
@@ -94,9 +92,8 @@ public sealed class RecordDailyEntryToolFaultTests(McpIdempotencyFaultFactory fa
     [Fact]
     public async Task LostCommitAcknowledgment_ReturnsThePublishedEntry_WrittenOnce()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, [OAuthScopes.WriteDailyEntries]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, [OAuthScopes.WriteDailyEntries]));
 
         factory.CommitFault.ArmOnce();
         var reply = await RecordAsync(client, Arguments(farm.FlockName));
