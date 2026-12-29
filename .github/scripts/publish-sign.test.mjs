@@ -595,21 +595,32 @@ test("extractSteps rejects parallel blocks by default and validates them strictl
     "default mode must reject inline parallel:",
   );
 
-  // Inserting a parallel: block into ci.yml's real publish job (before Sign,
-  // outside the sign..record window) must fail closed rather than hiding
-  // actions/upload-artifact or actions/attest-build-provenance.
+  // Inserting a parallel: block (or a leading standalone `-` + indented parallel:)
+  // into ci.yml's real publish job (before Sign, outside the sign..record window)
+  // must fail closed rather than hiding upload-artifact or attest-build-provenance.
   const ciRaw = readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8");
-  const publishRawLines = splitWorkflowJobs(ciRaw, { minJobs: 6, label: "ci.yml" }).rawJobs.get("publish");
-  const stepsIdx = publishRawLines.findIndex((line) => /^    steps:\s*$/.test(line));
-  for (const [label, hiddenAction] of [
-    ["hidden upload-artifact in publish", "actions/upload-artifact@v7"],
-    ["hidden attest-build-provenance in publish", "actions/attest-build-provenance@v2"],
+  const { jobs: ciJobs, rawJobs: ciRawJobs } = splitWorkflowJobs(ciRaw, { minJobs: 6, label: "ci.yml" });
+  const publishLines = ciJobs.get("publish");
+  const publishRawLines = ciRawJobs.get("publish");
+  const stepsIdx = publishLines.findIndex((line) => /^    steps:\s*$/.test(line));
+  assert.ok(stepsIdx >= 0, "publish job missing steps: key");
+  for (const [label, hiddenLines] of [
+    [
+      "hidden upload-artifact in publish",
+      ["      - parallel:", "          - name: hidden upload", "            uses: actions/upload-artifact@v7"],
+    ],
+    [
+      "hidden attest-build-provenance in publish",
+      ["      - parallel:", "          - name: hidden attest", "            uses: actions/attest-build-provenance@v2"],
+    ],
+    [
+      "leading standalone dash with indented parallel: in publish",
+      ["      -", "        parallel:", "          - name: sneaky upload", "            uses: actions/upload-artifact@v7"],
+    ],
   ]) {
     const mutatedPublish = [
       ...publishRawLines.slice(0, stepsIdx + 1),
-      "      - parallel:",
-      `          - name: ${label}`,
-      `            uses: ${hiddenAction}`,
+      ...hiddenLines,
       ...publishRawLines.slice(stepsIdx + 1),
     ];
     assert.throws(() => extractSteps(mutatedPublish, { preserveBlank: true }), label);
@@ -657,6 +668,15 @@ test("extractSteps rejects parallel blocks by default and validates them strictl
     [
       "inline value after parallel:",
       ["    steps:", "      - parallel: []"],
+    ],
+    [
+      "anchor on parallel: with child steps",
+      [
+        "    steps:",
+        "      - parallel: &p",
+        "          - name: Test",
+        "            run: echo ok",
+      ],
     ],
     [
       "empty parallel block",

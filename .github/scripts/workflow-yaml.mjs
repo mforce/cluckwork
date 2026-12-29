@@ -82,7 +82,6 @@ function expandParallelStep(stepLines, keys, { preserveBlank }) {
       continue;
     }
     const lead = /^ */.exec(rawLine)[0].length;
-    assert.notEqual(rawLine[lead], "\t", `tab indentation inside parallel: ${rawLine}`);
     if (/^          - /.test(rawLine)) {
       current = [rawLine.slice(4)];
       children.push(current);
@@ -103,9 +102,9 @@ function expandParallelStep(stepLines, keys, { preserveBlank }) {
   return children;
 }
 
-// Default `expandParallel: false` rejects any `parallel:` step so ordered jobs
-// (publish, promote) cannot hide steps inside an unexpanded wrapper.
-// `expandParallel: true` expands valid `parallel:` blocks strictly.
+// Validates each step's top-level keys strictly. Default `expandParallel: false`
+// rejects any `parallel:` step so ordered jobs (publish, promote) cannot hide
+// steps inside a parallel wrapper; `expandParallel: true` expands valid blocks.
 export function extractSteps(jobLines, { preserveBlank = false, stripDash = false, expandParallel = false } = {}) {
   const stepsIdx = jobLines.findIndex((line) => /^    steps:\s*$/.test(stripYamlComment(line)));
   assert.ok(stepsIdx >= 0, "job missing steps: key");
@@ -113,13 +112,15 @@ export function extractSteps(jobLines, { preserveBlank = false, stripDash = fals
   let current = null;
   for (let i = stepsIdx + 1; i < jobLines.length; i++) {
     const line = jobLines[i];
-    if (/^    \S/.test(stripYamlComment(line))) break;
+    const stripped = stripYamlComment(line);
+    if (/^    \S/.test(stripped)) break;
     if (/^      - /.test(line)) {
       current = [line];
       rawSteps.push(current);
       continue;
     }
-    if (current && (preserveBlank || line.trim() !== "")) current.push(line);
+    if (!current) assert.equal(stripped.trim(), "", `unexpected line before first step: ${line}`);
+    else if (preserveBlank || line.trim() !== "") current.push(line);
   }
   assert.ok(rawSteps.length >= 1, "steps: block is empty");
   const steps = rawSteps.flatMap((step) => {
