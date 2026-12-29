@@ -29,7 +29,7 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 namespace Cluckwork.Api.IntegrationTests;
 
 // Shared host for default OAuth tests; stays well under the per-minute budgets (300 refused
-// bearers, 60 metadata fetches — shared tests spend ~45 and ~30). Budget tests use isolated hosts.
+// bearers, 60 metadata fetches — shared tests spend ~45 and ~30). Budget tests use isolated counters.
 public sealed class OAuthFailClosedFactory : CluckworkWebApplicationFactory, IAsyncLifetime
 {
     private MetadataDocumentServer? _metadataServer;
@@ -66,19 +66,16 @@ public sealed class OAuthFailClosedFactory : CluckworkWebApplicationFactory, IAs
     internal void ResetMetadata()
     {
         var server = MetadataServer;
-        var network = MetadataNetwork;
         server.Requests.Clear();
         server.Respond = context => server.Serves(
             MetadataDocumentServer.Document("https://app.test" + context.Request.Path, OAuthFailClosedTests.RedirectUri))(context);
-        network.Resolves.Clear();
-        network.Dials.Clear();
-        network.Answer = _ => [FakeNetwork.Public];
-        network.BeforeDial = null;
+        MetadataNetwork.Resolves.Clear();
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
+        builder.UseSetting("OAuth:ClientMetadata:Enabled", "true");
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IStartupFilter, OAuthFailClosedTests.Probe>();

@@ -41,6 +41,7 @@ public sealed class McpToolErrorTests(McpToolErrorFactory factory)
     : IClassFixture<McpToolErrorFactory>, IDisposable
 {
     public void Dispose() => factory.Sink.Clear();
+
     private const string Entry =
         "\"idempotencyKey\":\"k\",\"flock\":\"Any\",\"date\":\"2026-10-11\",\"totalEggs\":1,"
         + "\"crackedEggs\":0,\"dirtyEggs\":0,\"discardedEggs\":0,\"mortalityCount\":0";
