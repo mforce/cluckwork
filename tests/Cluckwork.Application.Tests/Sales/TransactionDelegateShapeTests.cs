@@ -89,7 +89,7 @@ public sealed class TransactionDelegateShapeTests
             $"source walk saw only {files.Count} files, expected at least {GuardScanner.RealTreeFileFloor}");
 
         var violations = FindViolations(files.Select(file =>
-            (Path.GetRelativePath(root, file).Replace('\\', '/'), File.ReadAllText(file))), out var inScope);
+            (Path.GetRelativePath(root, file).Replace('\\', '/'), CompatibilityExceptionScanner.Parse(file))), out var inScope);
         Assert.True(violations.Count == 0, string.Join("\n\n", violations));
 
         // Keep a known delegate in scope so an empty walk cannot pass.
@@ -114,13 +114,14 @@ public sealed class TransactionDelegateShapeTests
                 });
             }
             """;
-        var violations = FindViolations([("Fixture.cs", source)], out _);
+        var violations = FindViolations(
+            [("Fixture.cs", CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions, path: "Fixture.cs"))], out _);
 
         Assert.Contains("exits the `ExecuteInTransactionAsync` delegate **after** its inner `SaveChangesAsync`",
             Assert.Single(violations), StringComparison.Ordinal);
     }
 
-    private static List<string> FindViolations(IEnumerable<(string File, string Text)> sources,
+    private static List<string> FindViolations(IEnumerable<(string File, SyntaxTree Tree)> sources,
         out List<InScopeDelegate> inScope)
     {
         var parseErrors = new List<string>();
@@ -128,9 +129,8 @@ public sealed class TransactionDelegateShapeTests
         var siteShapeFailures = new List<string>();
         inScope = new List<InScopeDelegate>();
 
-        foreach (var (file, text) in sources)
+        foreach (var (file, tree) in sources)
         {
-            var tree = CSharpSyntaxTree.ParseText(text, ModuleLedgerScanner.ParseOptions, path: file);
 
             foreach (var diag in tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
             {

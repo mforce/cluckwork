@@ -22,7 +22,7 @@ public sealed partial class EggLotLockSqlTests
 
         var sites = new List<(string Where, string Sql)>();
         foreach (var file in GuardScanner.EnumerateSourceFiles(src))
-            sites.AddRange(FindLockStatements(File.ReadAllText(file), Path.GetRelativePath(src, file)));
+            sites.AddRange(FindLockStatements(CompatibilityExceptionScanner.Parse(file), Path.GetRelativePath(src, file)));
 
         Assert.True(sites.Count >= 3, $"found {sites.Count} FOR UPDATE statements over EggLots, expected at least 3");
         var unordered = sites.Where(s => !s.Sql.EndsWith("ORDER BY \"ProductionDate\", \"Id\" FOR UPDATE", StringComparison.Ordinal))
@@ -34,22 +34,22 @@ public sealed partial class EggLotLockSqlTests
     [Fact]
     public void UnorderedLockInAnActiveFrameworkConditional_IsSeen()
     {
-        var sites = FindLockStatements(""""
+        var sites = FindLockStatements(CSharpSyntaxTree.ParseText(""""
             class Repo
             {
             #if NET10_0
                 private const string Sql = """SELECT * FROM "EggLots" FOR UPDATE""";
             #endif
             }
-            """", "Fixture.cs");
+            """", ModuleLedgerScanner.ParseOptions), "Fixture.cs");
 
         Assert.Equal("SELECT * FROM \"EggLots\" FOR UPDATE", Assert.Single(sites).Sql);
     }
 
-    private static List<(string Where, string Sql)> FindLockStatements(string source, string file)
+    private static List<(string Where, string Sql)> FindLockStatements(SyntaxTree tree, string file)
     {
         var sites = new List<(string Where, string Sql)>();
-        var root = CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions).GetRoot();
+        var root = tree.GetRoot();
         foreach (var node in root.DescendantNodes())
         {
             var text = node switch

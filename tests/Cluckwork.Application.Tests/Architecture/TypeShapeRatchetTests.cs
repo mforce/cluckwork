@@ -77,12 +77,19 @@ public sealed class TypeShapeRatchetTests
         return Directory.EnumerateDirectories(src).Select(Path.GetFileName).OfType<string>()
             .Where(p => File.Exists(Path.Combine(src, p, p + ".csproj")))
             .AsParallel()
-            .Select(project => (Compilation)CompatibilityExceptionScanner.Compile(project,
-                GuardScanner.EnumerateSourceFiles(Path.Combine(src, project))
-                    .Where(f => !IsMigration(Path.GetRelativePath(src, f).Replace('\\', '/')))
-                    .Select(CompatibilityExceptionScanner.Parse),
-                CompatibilityExceptionScanner.ImplicitUsings + (project == "Cluckwork.Api" ? CompatibilityExceptionScanner.WebImplicitUsings : ""),
-                CompatibilityExceptionScanner.References(project)))
+            .Select(project =>
+            {
+                var compilation = CompatibilityExceptionScanner.RealTreeProjectCompilation(project);
+                if (project != CompatibilityExceptionScanner.SemanticProject)
+                {
+                    return (Compilation)compilation;
+                }
+
+                var migrations = compilation.SyntaxTrees
+                    .Where(t => t.FilePath.Length > 0 && IsMigration(Path.GetRelativePath(src, t.FilePath).Replace('\\', '/')))
+                    .ToList();
+                return (Compilation)(migrations.Count == 0 ? compilation : compilation.RemoveSyntaxTrees(migrations));
+            })
             .ToList()
             .SelectMany(c => Shapes(src, c)).ToDictionary(StringComparer.Ordinal);
     });
@@ -177,7 +184,7 @@ public sealed class TypeShapeRatchetTests
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var tree in compilation.SyntaxTrees.Where(t => t.FilePath.Length > 0))
         {
-            var model = compilation.GetSemanticModel(tree);
+            var model = CompatibilityExceptionScanner.SemanticModelFor(compilation, tree);
             foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
                 if (model.GetDeclaredSymbol(declaration) is not INamedTypeSymbol type || !seen.Add(type))

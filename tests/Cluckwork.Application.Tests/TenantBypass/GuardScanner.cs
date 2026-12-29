@@ -162,11 +162,13 @@ public static class GuardScanner
         var rawSqlViolations = new List<string>();
         var rawSqlExecutionViolations = new List<string>();
 
+        var parsed = new List<(string File, CompilationUnitSyntax Root)>(files.Count);
+
         foreach (var file in files)
         {
-            var text = File.ReadAllText(file);
-            var tree = CSharpSyntaxTree.ParseText(text, ModuleLedgerScanner.ParseOptions, path: file);
+            var tree = CompatibilityExceptionScanner.Parse(file);
             var root = tree.GetCompilationUnitRoot();
+            parsed.Add((file, root));
 
             foreach (var diag in tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
             {
@@ -388,10 +390,8 @@ public static class GuardScanner
         // predicate, but this walk *proves* it. Dropping the AccountId from a
         // lock query (M4) goes red here even though the site is still
         // allow-listed.
-        foreach (var file in files)
+        foreach (var (file, root2) in parsed)
         {
-            var tree2 = CSharpSyntaxTree.ParseText(File.ReadAllText(file), ModuleLedgerScanner.ParseOptions, path: file);
-            var root2 = tree2.GetCompilationUnitRoot();
             foreach (var invocation in root2.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 var name = invocation.Expression;
@@ -852,7 +852,7 @@ public static class GuardScanner
 
         foreach (var file in EnumerateSourceFiles(srcRoot))
         {
-            var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file), ModuleLedgerScanner.ParseOptions, path: file);
+            var tree = CompatibilityExceptionScanner.Parse(file);
             var root = tree.GetCompilationUnitRoot();
 
             foreach (var access in root.DescendantNodes().OfType<MemberAccessExpressionSyntax>())

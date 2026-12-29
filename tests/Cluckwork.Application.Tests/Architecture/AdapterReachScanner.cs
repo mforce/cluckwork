@@ -79,9 +79,8 @@ public static class AdapterReachScanner
             .ToDictionary(g => g.Key, g => g.First().Kind, StringComparer.Ordinal);
         ValidateRegistry(ledger, kinds, errors);
 
-        var roots = GuardScanner.EnumerateSourceFiles(srcFull).Select(file =>
-            CSharpSyntaxTree.ParseText(File.ReadAllText(file), ModuleLedgerScanner.ParseOptions, file)
-                .GetCompilationUnitRoot()).ToList();
+        var roots = GuardScanner.EnumerateSourceFiles(srcFull)
+            .Select(file => CompatibilityExceptionScanner.Parse(file).GetCompilationUnitRoot()).ToList();
         var parseErrors = roots.SelectMany(root => root.SyntaxTree.GetDiagnostics())
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .Select(d => $"{Relative(repoRoot, d.Location.SourceTree!.FilePath)}:" +

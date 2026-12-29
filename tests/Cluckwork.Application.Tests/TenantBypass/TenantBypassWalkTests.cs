@@ -10,6 +10,12 @@ public sealed class TenantBypassWalkTests
         Path.Combine(GuardScanner.FindRepoRoot(AppContext.BaseDirectory)
             ?? throw new InvalidOperationException("repo root not found"), "src");
 
+    // These tests assert what the walk finds, not what is excused. Their allow-list path never existed (it
+    // omitted TenantBypass/), so they have always run with no entries; the empty list keeps that (#859).
+    private static readonly IReadOnlyList<AllowListEntry> NoAllowList = [];
+
+    private static readonly Lazy<GuardReport> UnexcusedReport = new(() => GuardScanner.Scan(SrcRoot(), NoAllowList));
+
     [Fact]
     public void Walk_SeesTheWholeSourceTree()
     {
@@ -33,7 +39,7 @@ public sealed class TenantBypassWalkTests
     [Fact]
     public void Walk_ParsesEveryFileWithoutErrors()
     {
-        var report = GuardScanner.Scan(SrcRoot(), NoAllowList);
+        var report = UnexcusedReport.Value;
 
         Assert.Empty(report.ParseErrors);
     }
@@ -84,7 +90,7 @@ public sealed class TenantBypassWalkTests
     [Fact]
     public void Walk_FindsTheIgnoreQueryFiltersBaseline()
     {
-        var report = GuardScanner.Scan(SrcRoot(), NoAllowList);
+        var report = UnexcusedReport.Value;
         var iqf = report.Occurrences.Where(o => o.Kind == BypassKind.IgnoreQueryFilters).ToList();
 
         // Baseline pinned 2026-08-22: 36 code occurrences (52 total grep hits
@@ -104,7 +110,7 @@ public sealed class TenantBypassWalkTests
     [Fact]
     public void Walk_FindsRawSqlAndIdentityBans()
     {
-        var report = GuardScanner.Scan(SrcRoot(), NoAllowList);
+        var report = UnexcusedReport.Value;
 
         // 8 src files use raw-SQL APIs (FromSql*/ExecuteSql*/SqlQuery) — the
         // FOR UPDATE/audit paths. The walk must find at least their
@@ -126,10 +132,6 @@ public sealed class TenantBypassWalkTests
         // exists; Task 3 allow-lists or fixes each.
         _ = identity; // exercised by the real-tree test in Task 3
     }
-
-    // These tests assert what the walk finds, not what is excused. Their allow-list path never existed (it
-    // omitted TenantBypass/), so they have always run with no entries; the empty list keeps that (#859).
-    private static readonly IReadOnlyList<AllowListEntry> NoAllowList = [];
 
     // #732 review round 1 (F7) — excuse matching is Any() over (file, symbol), so two
     // rows carrying the SAME key both "match" every occurrence under it and neither can

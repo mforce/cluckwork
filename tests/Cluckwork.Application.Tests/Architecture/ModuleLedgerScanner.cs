@@ -151,11 +151,13 @@ public static class ModuleLedgerScanner
                 continue;
             }
 
-            var compilation = CompatibilityExceptionScanner.Compile(project.Key, project.Select(s => s.Tree),
-                CompatibilityExceptionScanner.ImplicitUsings, CompatibilityExceptionScanner.References(project.Key));
+            var compilation = CompatibilityExceptionScanner.IsRealSrcRoot(srcFull)
+                ? CompatibilityExceptionScanner.RealTreeProjectCompilation(project.Key)
+                : CompatibilityExceptionScanner.Compile(project.Key, project.Select(s => s.Tree),
+                    CompatibilityExceptionScanner.ImplicitUsings, CompatibilityExceptionScanner.References(project.Key));
             var results = bound.AsParallel().AsOrdered().Select(file =>
             {
-                var model = compilation.GetSemanticModel(file.Tree);
+                var model = CompatibilityExceptionScanner.SemanticModelFor(compilation, file.Tree);
                 var errors = new List<string>();
                 var edges = new List<CrossOwnerEdge>();
                 // A source generator implements a partial method (CS8795); the stub hides no reference.

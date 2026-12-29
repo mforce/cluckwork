@@ -48,7 +48,7 @@ public static class AdapterTierScanner
         foreach (var file in files)
         {
             var relative = Relative(repoRoot, file);
-            var tree = CSharpSyntaxTree.ParseText(File.ReadAllText(file), ModuleLedgerScanner.ParseOptions, file);
+            var tree = CompatibilityExceptionScanner.Parse(file);
             var root = tree.GetCompilationUnitRoot();
 
             foreach (var diagnostic in tree.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
