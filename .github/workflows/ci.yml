@@ -45,17 +45,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Gate for `web` and `image` on documentation-only pull requests (#782). About
-  # 17% of merged PRs here change nothing but prose, and those two jobs are ~340s
-  # of the ~900s such a PR spends. `build-and-test` is deliberately NOT gated:
-  # four of its checks are load-bearing on a markdown-only change (the #508
-  # tracked-file pin sweeps, the tenancy-docs freshness sweep, and
-  # `schema-docs/generate.sh --check`), so prose is inside the suite's scope here,
-  # not outside it.
+  # Gate for `web-checks`, `web-tests` and `image` on documentation-only pull
+  # requests (#782, #1656). About 17% of merged PRs here change nothing but
+  # prose, and those jobs are ~340s of the ~900s such a PR spends.
+  # `build-and-test` is deliberately NOT gated: four of its checks are
+  # load-bearing on a markdown-only change (the #508 tracked-file pin sweeps,
+  # the tenancy-docs freshness sweep, and `schema-docs/generate.sh --check`), so
+  # prose is inside the suite's scope here, not outside it.
   #
   # THE HAZARD THIS IS SHAPED AROUND. `publish` declares
-  # `needs: [tests, build-and-test, web, image]`, and a job whose `needs` dependency was
-  # skipped is skipped too. A push to `main` that skipped `image` would therefore
+  # `needs: [tests, build-and-test, web-checks, web-tests, web, image]`, and a
+  # job whose `needs` dependency was skipped is skipped too. A push to `main`
+  # that skipped `image` would therefore
   # publish no `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351
   # a release drafted there can never be promoted — it stays a draft with no git
   # tag, needing exactly the repair dispatch described at the top of this file.
@@ -72,18 +73,19 @@ jobs:
   # prefer "walk everything, exclude deliberately" for exactly this reason. It
   # computes predicates of the form "is EVERY changed path in this closed set?"
   # instead. An unclassified path is code, so a new top-level directory runs the
-  # full suite until someone deliberately says otherwise. `web` and `image` share
-  # the documentation predicate by construction rather than by a coincidence that
-  # could drift; `image` adds the wider, separate set described in the next
-  # paragraph.
+  # full suite until someone deliberately says otherwise. `web-checks`,
+  # `web-tests` and `image` share the documentation predicate by construction
+  # rather than by a coincidence that could drift; `image` adds the wider,
+  # separate set described in the next paragraph.
   #
   # WHY `if:` AND NOT `on.pull_request.paths`. A path filter gates the WHOLE
-  # workflow, so it cannot skip two jobs and keep `build-and-test`. It also leaves
-  # any REQUIRED check that lives in the filtered-out workflow stuck in `Expected`
-  # forever, so the PR can never merge. `main` requires checks from this workflow
-  # (#1182, `.github/AGENTS.md`), so a path filter here would wedge every docs PR.
-  # A job skipped by `if:` reports as skipped, which satisfies a required check;
-  # a skipped MATRIX job is the exception, handled by `image-summary` below.
+  # workflow, so it cannot skip those jobs and keep `build-and-test`. It also
+  # leaves any REQUIRED check that lives in the filtered-out workflow stuck in
+  # `Expected` forever, so the PR can never merge. `main` requires checks from
+  # this workflow (#1182, `.github/AGENTS.md`), so a path filter here would wedge
+  # every docs PR. A job skipped by `if:` reports as skipped, which satisfies a
+  # required check; a skipped MATRIX job is the exception, handled by `web` and
+  # `image-summary` below.
   #
   # The changed paths come from plain `git diff`, not a third-party action:
   # `docs/decisions/146-ci-security-gates.md` cites the 2025-03 `tj-actions/changed-files`
@@ -92,8 +94,8 @@ jobs:
   # A SECOND PREDICATE, `image_skip`, answers a narrower question than
   # `docs_only`: does this pull request touch nothing the container image reads?
   # It is a separate closed set, not a widening of the documentation set, and
-  # the two must not be merged. `specs/` is code for `docs_only` because the
-  # `web` job reads GLOSSARY.md, but it cannot reach the image, so it is
+  # the two must not be merged. `specs/` is code for `docs_only` because
+  # `web-tests` reads GLOSSARY.md, but it cannot reach the image, so it is
   # non-image; `tests/` and `tools/` are non-image for the same reason. The
   # classifier's own self-tests live in `.github/workflows/ci-scripts-tests.yml`,
   # path-filtered and with no dependents, because a guard inside this
@@ -103,15 +105,16 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     # THIS JOB MUST NEVER REPORT A FAILURE, and `continue-on-error` is how that is
-    # guaranteed rather than hoped for. `web` and `image` are ancestors of
-    # `publish`, and GitHub's own `needs` documentation says "a failure applies to
-    # all jobs in the dependency chain from the point of failure onwards" — so a
-    # `changes` that failed for any reason (a flaky checkout, a lost runner, the
-    # 5-minute timeout) would skip `publish` even though `web` and `image` ran and
-    # passed under their `!cancelled()` condition. That is the no-image-on-main
-    # hazard above, arriving by a new route. With `continue-on-error` the job's
-    # conclusion is success, the chain is unbroken, and a failed classification
-    # simply leaves `docs_only` empty, which runs both jobs.
+    # guaranteed rather than hoped for. `web-checks`, `web-tests` and `image` are
+    # ancestors of `publish`, and GitHub's own `needs` documentation says "a
+    # failure applies to all jobs in the dependency chain from the point of
+    # failure onwards" — so a `changes` that failed for any reason (a flaky
+    # checkout, a lost runner, the 5-minute timeout) would skip `publish` even
+    # though those jobs ran and passed under their `!cancelled()` condition. That
+    # is the no-image-on-main hazard above, arriving by a new route. With
+    # `continue-on-error` the job's conclusion is success, the chain is unbroken,
+    # and a failed classification simply leaves `docs_only` empty, which runs all
+    # gated jobs.
     continue-on-error: true
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
@@ -557,11 +560,14 @@ jobs:
               fi
 
           # #142 — build and assert the guarantees of the GENERATED service
-          # worker, not just the config meant to produce it.
+          # worker, not just the config meant to produce it. Also run the live
+          # Vitest foreign-root coverage-blob test here (where web/node_modules
+          # is installed; ci-scripts-tests.yml runs the pure-Node unit tests).
           - name: Typecheck, build, and verify service worker
             run: |
               npm run build
               npm run verify:sw
+              WEB_COVERAGE_BLOBS_VITEST=1 node --test ../.github/scripts/web-coverage-blobs.test.mjs
 
   # #1656 — 2-way Vitest shard matrix. Each shard collects V8 coverage into a
   # blob report via vitest.shard.config.ts (thresholds cleared only for partial
@@ -620,7 +626,7 @@ jobs:
           name: vitest-blob-${{ matrix.shard }}-of-2
           path: web/.vitest/blob/blob-${{ matrix.shard }}-2.json
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   # #1182 / #1656 — required check `Web typecheck, test, and build` in ruleset
   # 24852475. Mirrors `image-summary` for `docs_only` skips (exits 0 in ~3s
@@ -691,12 +697,7 @@ jobs:
         working-directory: web
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          blobs=(.vitest/blob/blob-*-2.json)
-          if [ "${#blobs[@]}" -ne 2 ] || [ ! -s .vitest/blob/blob-1-2.json ] || [ ! -s .vitest/blob/blob-2-2.json ]; then
-            echo "::error::Expected 2 non-empty Vitest shard blobs (blob-1-2.json and blob-2-2.json), found ${#blobs[@]}."
-            exit 1
-          fi
+          node ../.github/scripts/web-coverage-blobs.mjs --dir .vitest/blob --expected-shards 2 --web-root "$PWD"
           npx vitest run --merge-reports=.vitest/blob --coverage
 
   # Dependabot NuGet PRs only (#1453). When the PR moves Aspire.Hosting.AppHost,
@@ -1139,14 +1140,16 @@ jobs:
   # idempotent per commit, free of ordering hazards, and impossible to race: two
   # merges publish two different names.
   #
-  # Gated on tests, build-and-test, web AND image: those run in parallel, so only
-  # a job downstream of all four knows the run was green. `tests` joined that list
-  # with #775 — it holds every test project, which `build-and-test` used to run —
-  # and per #351 a job that should gate a release belongs in this `needs`, because
-  # this list is exactly what the digest artifact proves. Naming the matrix job
-  # once covers all of its legs: `needs` is satisfied only when every leg
-  # succeeded, and a leg cancelled by `fail-fast` is not a success. The same
-  # dependency on `image` waits for both native architecture legs (#995).
+  # Gated on tests, build-and-test, web-checks, web-tests, web AND image: those
+  # run in parallel (with `web` merging V8 coverage after `web-checks` and
+  # `web-tests`), so only a job downstream of all six knows the run was green.
+  # `tests` joined that list with #775 — it holds every test project, which
+  # `build-and-test` used to run — and per #351 a job that should gate a release
+  # belongs in this `needs`, because this list is exactly what the digest
+  # artifact proves. Naming each matrix job once covers all of its legs: `needs`
+  # is satisfied only when every leg succeeded, and a leg cancelled by
+  # `fail-fast` is not a success. The same dependency on `image` waits for both
+  # native architecture legs (#995).
   publish:
     name: Publish the commit image
     # Pin the publisher's OS: the push-output digest parser and dry-run index

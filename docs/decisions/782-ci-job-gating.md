@@ -274,3 +274,18 @@ future editor cannot widen it, because the thing to assert lives in a shell `if`
 inside a YAML string. That is the one place a reader should be most careful, and
 it is why the step carries the #351 hazard in a comment directly above it rather
 than a pointer to one.
+
+### Amendment (2026-12-29): `web` split into `web-checks`, 2-shard `web-tests`, and `web` summary/merge (#1656)
+
+#1656 split the single `web` job into `web-checks` (lint, audits, pure-Node
+self-tests, build and service-worker checks) and a 2-shard `web-tests` matrix,
+both gated by the same fail-closed `!cancelled() && needs.changes.outputs.docs_only != 'true'`
+condition. The required `web` job (`Web typecheck, test, and build`) now runs
+under `if: ${{ always() }}`, exits 0 without checkout/npm only when both
+upstream jobs were skipped and `docs_only=true`, fails closed on any other
+non-success state, and otherwise normalizes and merges both Vitest V8 coverage
+blobs before enforcing `web/vite.config.ts` thresholds. `publish.needs` now
+lists `[tests, build-and-test, web-checks, web-tests, web, image]`.
+`changed-paths.test.mjs` pins the upstream `docs_only` conditions, executes the
+real `Check web prerequisites` script across its 11-row truth table, pins all
+post-gate `if:` guards and merge commands, and pins `publish.needs`.

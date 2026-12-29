@@ -59,22 +59,6 @@ check from a path-filtered workflow waits at "Expected" forever on a PR outside
 the filter. It still paints the PR red on the runs where it does run, which is
 all it needs to do ([#782](782-ci-job-gating.md)).
 
-### Amendment (2026-12-29): `web` adopts the summary-job pattern (#1656)
-
-#1656 split the web pipeline into `web-checks` (lint, audits, pure-Node
-self-tests, build and service-worker verification) and a 2-shard `web-tests`
-matrix (`matrix.shard` 1/2 and 2/2), both gated by `docs_only != 'true'`. As
-with `image`, a skipped matrix reports an unexpanded leg name rather than its
-per-shard names, so `web` (`Web typecheck, test, and build`) adopts the same
-`always()` summary-job pattern: on `docs_only=true` with both upstream jobs
-skipped it exits 0 without checking out or installing dependencies; on any
-failure, cancellation or unexpected skip it fails closed; and when both
-upstream jobs succeed it merges the two Vitest V8 coverage blobs and enforces
-every threshold in `web/vite.config.ts`. Unlike `image-summary`, `web` stays in
-`publish.needs` alongside `web-checks` and `web-tests` because `web` owns the
-merged coverage gate. The required check name in ruleset `24852475` stays
-`Web typecheck, test, and build` with no ruleset change.
-
 All seven are `ci.yml` jobs. The names live in the ruleset, not in this
 repository. Renaming a job's `name:` or a matrix value one of them matches
 (`matrix.group`), or adding an `on.pull_request.paths` filter to `ci.yml`,
@@ -144,3 +128,20 @@ GitHub enforces the ruleset at merge time. **Nothing in this repository can see
 the ruleset**, so no test fails when a `ci.yml` change breaks a required name;
 it relies on review. The symptom is a PR whose checks all pass but whose merge
 box still waits on a check named in the ruleset.
+
+## Amendment (2026-12-29): `web` adopts the summary-job pattern (#1656)
+
+#1656 split the web pipeline into `web-checks` (lint, audits, pure-Node
+self-tests, build and service-worker verification) and a 2-shard `web-tests`
+matrix (`matrix.shard` 1/2 and 2/2), both gated by `docs_only != 'true'`. As
+with `image`, a skipped matrix reports an unexpanded leg name rather than its
+per-shard names, so `web` (`Web typecheck, test, and build`) adopts the same
+`always()` summary-job pattern: on `docs_only=true` with both upstream jobs
+skipped it exits 0 without checking out or installing dependencies; on any
+failure, cancellation or unexpected skip it fails closed; and when both
+upstream jobs succeed it normalizes foreign checkout paths across both Vitest
+V8 coverage blobs (`.github/scripts/web-coverage-blobs.mjs`), merges them, and
+enforces every threshold in `web/vite.config.ts`. Unlike `image-summary`, `web`
+stays in `publish.needs` alongside `web-checks` and `web-tests` because `web`
+owns the merged coverage gate. The required check name in ruleset `24852475`
+stays `Web typecheck, test, and build` with no ruleset change.
