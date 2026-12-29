@@ -317,3 +317,7 @@ When you make a type contract, you change which callers the guards allow. Review
 ## Amendment · split adapter contracts (#1489)
 
 FlockAssignmentsContract now reads flock display names and assignment rows. It replaces AccessModule as the Access witness on the Farm and Flock Management edges.
+
+## Amendment · Roslyn 5.9.0 under .NET 11 SDK 11.0.101 (#1435)
+
+Moving to `.NET 11` pinned `global.json` to SDK `11.0.101` (`rollForward: "latestFeature"`), which ships compiler `5.12.0`, and moved `Microsoft.EntityFrameworkCore.Design` to `11.0.1`, which depends on `Microsoft.CodeAnalysis.Workspaces.MSBuild` `5.9.0`. Both `Microsoft.CodeAnalysis.CSharp` and `Microsoft.CodeAnalysis.CSharp.Workspaces` moved from `5.0.0` to `5.9.0`. Both Dependabot holds in `.github/dependabot.yml` stay in place because NuGet already carries `5.13.0`, which exceeds SDK `11.0.101`'s `5.12.0` compiler and fails builds with `CS9057`, and moving ahead of `Microsoft.EntityFrameworkCore.Design` fails restore with `NU1608`.

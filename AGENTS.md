@@ -1,6 +1,6 @@
 # AGENTS.md: Cluckwork
 
-Poultry egg-farm management system. Backend: .NET 10 (C#), layered DDD, Postgres via EF Core. Frontend: React 19 + Vite SPA in `web/`.
+Poultry egg-farm management system. Backend: .NET 11 (C#), layered DDD, Postgres via EF Core. Frontend: React 19 + Vite SPA in `web/`.
 
 This file is the index and the rules that apply everywhere. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) for setup, tests, schema changes, commit messages and dependencies. Read [`docs/architecture.md`](docs/architecture.md) before you move middleware or add an aggregate state, and [`specs/product/GLOSSARY.md`](specs/product/GLOSSARY.md) before you name or model a domain concept. [`product-model/`](product-model/README.md) says what each action does today, who may do it and when it is refused. It can lag the code, and the code wins.
 
@@ -108,7 +108,7 @@ The app never names or branches on a hosting provider. Flag a hardcoded provider
 - The PR title is the release note: it becomes the squash commit subject that release-please parses. Use a conventional title (`feat(scope): …`). A bad title drops the changelog entry with a green run.
 - Close an issue with `Closes #N` on its own line in the PR body, never in the title. Check what will close with `gh api graphql` on `closingIssuesReferences`.
 - Never hand-edit `.release-please-manifest.json` or `version.txt`.
-- A package add or bump commits the regenerated `packages.lock.json` files in the same commit. NuGet versions live only in `Directory.Packages.props`.
+- A package add or bump commits the regenerated `packages.lock.json` files in the same commit. NuGet versions live only in `Directory.Packages.props`. Follow every `.NET` major once `Npgsql`, `OpenIddict`, and `Aspire` ship GA targets; hold direct next-major Dependabot bumps until then and allow compatible transitive `System.*` and `Microsoft.Extensions.*` majors. → [`1435-dotnet-release-cadence.md`](docs/decisions/1435-dotnet-release-cadence.md)
 - If your PR ships work that another open issue claims, amend that issue in the same PR. Leave its body as written, and add an amendment at its top linking to a comment that names what shipped and where, what remains, and which acceptance criteria the shipped code deliberately does not meet. A criterion nobody will implement needs a follow-up issue or a recorded won't-fix.
 
 ## graphify
