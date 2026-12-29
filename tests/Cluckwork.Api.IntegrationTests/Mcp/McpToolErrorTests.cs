@@ -2,13 +2,14 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
-using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Mcp;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Server;
@@ -18,12 +19,28 @@ using static Cluckwork.Api.IntegrationTests.Mcp.McpConnection;
 
 namespace Cluckwork.Api.IntegrationTests.Mcp;
 
+public sealed class McpToolErrorFactory : McpWebApplicationFactory
+{
+    internal McpToolErrorTests.Sink Sink { get; } = new();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<ILogEventSink>(Sink);
+            services.AddMcpServer().WithTools<McpToolErrorTests.FaultTools>().WithTools<McpToolErrorTests.ConstructionFaultTools>();
+        });
+    }
+}
+
 // #1227 — what a model and the log see when a tool call fails: a bad argument is named with
 // its expected shape, a tool's own refusal logs below Error with no stack trace, and any
 // other exception stays an Error whose text never reaches the model.
-public sealed class McpToolErrorTests(CluckworkWebApplicationFactory factory)
-    : IClassFixture<CluckworkWebApplicationFactory>
+public sealed class McpToolErrorTests(McpToolErrorFactory factory)
+    : IClassFixture<McpToolErrorFactory>, IDisposable
 {
+    public void Dispose() => factory.Sink.Clear();
     private const string Entry =
         "\"idempotencyKey\":\"k\",\"flock\":\"Any\",\"date\":\"2026-10-11\",\"totalEggs\":1,"
         + "\"crackedEggs\":0,\"dirtyEggs\":0,\"discardedEggs\":0,\"mortalityCount\":0";
@@ -52,23 +69,19 @@ public sealed class McpToolErrorTests(CluckworkWebApplicationFactory factory)
     [MemberData(nameof(BadArguments))]
     public async Task BadArgument_IsNamedWithItsShape_AndLogsNoError(string tool, string scope, string arguments, string expected)
     {
-        var sink = new Sink();
-        using var host = Host(sink);
-        await using var client = await ConnectAsync(host, sink, scope);
+        await using var client = await ConnectAsync(factory, factory.Sink, scope);
 
         var text = await ErrorAsync(client, tool, Parse(arguments));
 
         Assert.Equal($"An error occurred invoking '{tool}': {expected}", text);
-        AssertLoggedBelowError(sink, tool);
+        AssertLoggedBelowError(factory.Sink, tool);
     }
 
     // The SDK reads integers from strings, and the check binds as the SDK does.
     [Fact]
     public async Task NumericString_StillBinds()
     {
-        var sink = new Sink();
-        using var host = Host(sink);
-        await using var client = await ConnectAsync(host, sink, OAuthScopes.ReadFarm);
+        await using var client = await ConnectAsync(factory, factory.Sink, OAuthScopes.ReadFarm);
 
         var page = await PageAsync<JsonElement>(client, "cluckwork_list_flocks", Parse("""{"limit":"2"}"""));
 
@@ -78,15 +91,13 @@ public sealed class McpToolErrorTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task NotFoundRefusal_ReachesTheModel_AndLogsNoError()
     {
-        var sink = new Sink();
-        using var host = Host(sink);
-        await using var client = await ConnectAsync(host, sink, OAuthScopes.ReadFarm);
+        await using var client = await ConnectAsync(factory, factory.Sink, OAuthScopes.ReadFarm);
 
         var text = await ErrorAsync(client, "cluckwork_list_daily_entries", new() { ["flock"] = "No Such Flock" });
 
         Assert.Equal("An error occurred invoking 'cluckwork_list_daily_entries': No flock you can see is named or numbered 'No Such Flock'.", text);
-        AssertLoggedBelowError(sink, "cluckwork_list_daily_entries");
-        Assert.DoesNotContain(sink.Observed, e => Render(e).Contains("No Such Flock"));
+        AssertLoggedBelowError(factory.Sink, "cluckwork_list_daily_entries");
+        Assert.DoesNotContain(factory.Sink.Observed, e => Render(e).Contains("No Such Flock"));
     }
 
     // Each argument here is valid, so a JsonException or ArgumentException from the body is
@@ -97,14 +108,12 @@ public sealed class McpToolErrorTests(CluckworkWebApplicationFactory factory)
     [InlineData(FaultTools.Argument)]
     public async Task UnexpectedException_LogsAtError_AndLeaksNothing(string tool)
     {
-        var sink = new Sink();
-        using var host = Host(sink);
-        await using var client = await ConnectAsync(host, sink, OAuthScopes.ReadFarm);
+        await using var client = await ConnectAsync(factory, factory.Sink, OAuthScopes.ReadFarm);
 
         var text = await ErrorAsync(client, tool, new() { ["date"] = "2026-10-11" });
 
         Assert.Equal($"An error occurred invoking '{tool}'.", text);
-        var error = Assert.Single(sink.Observed, e => e.Level == LogEventLevel.Error);
+        var error = Assert.Single(factory.Sink.Observed, e => e.Level == LogEventLevel.Error);
         Assert.Contains(FaultTools.Secret, error.Exception?.Message);
     }
 
@@ -114,28 +123,24 @@ public sealed class McpToolErrorTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task ConstructionFault_LogsAtError_UnlessAnArgumentIsBad()
     {
-        var sink = new Sink();
-        using var host = Host(sink);
-        await using var client = await ConnectAsync(host, sink, OAuthScopes.ReadFarm);
+        await using var client = await ConnectAsync(factory, factory.Sink, OAuthScopes.ReadFarm);
 
         var fault = await ErrorAsync(client, ConstructionFaultTools.Name, Parse("""{"date":"2026-10-11"}"""));
-        var error = Assert.Single(sink.Observed, e => e.Level == LogEventLevel.Error);
-        sink.Clear();
+        var error = Assert.Single(factory.Sink.Observed, e => e.Level == LogEventLevel.Error);
+        factory.Sink.Clear();
         var bad = await ErrorAsync(client, ConstructionFaultTools.Name, Parse("""{"date":"10/11/2026"}"""));
 
         Assert.Equal($"An error occurred invoking '{ConstructionFaultTools.Name}'.", fault);
         Assert.Contains(FaultTools.Secret, error.Exception?.ToString());
         Assert.Equal($"An error occurred invoking '{ConstructionFaultTools.Name}': date must be a date, YYYY-MM-DD.", bad);
-        AssertLoggedBelowError(sink, ConstructionFaultTools.Name);
+        AssertLoggedBelowError(factory.Sink, ConstructionFaultTools.Name);
     }
 
     // A tool's protocol error stays a JSON-RPC error, as the SDK sends it.
     [Fact]
     public async Task ProtocolError_StaysAJsonRpcError()
     {
-        var sink = new Sink();
-        using var host = Host(sink);
-        await using var client = await ConnectAsync(host, sink, OAuthScopes.ReadFarm);
+        await using var client = await ConnectAsync(factory, factory.Sink, OAuthScopes.ReadFarm);
 
         var refused = await Assert.ThrowsAsync<McpProtocolException>(() =>
             client.CallToolAsync(FaultTools.Protocol, new Dictionary<string, object?> { ["date"] = "2026-10-11" }).AsTask());
@@ -150,8 +155,10 @@ public sealed class McpToolErrorTests(CluckworkWebApplicationFactory factory)
     {
         var sink = new Sink();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var host = Host(sink).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
+            services.RemoveAll<ILogEventSink>();
+            services.AddSingleton<ILogEventSink>(sink);
             services.AddSingleton(entered);
             services.AddMcpServer().WithTools<HangingTools>();
         }));
@@ -184,13 +191,6 @@ public sealed class McpToolErrorTests(CluckworkWebApplicationFactory factory)
         Assert.Equal($"\"{tool}\"", refusal.Properties["Tool"].ToString());
     }
 
-    private WebApplicationFactory<Program> Host(Sink sink) =>
-        McpConnection.Host(factory).WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            services.AddSingleton<ILogEventSink>(sink);
-            services.AddMcpServer().WithTools<FaultTools>().WithTools<ConstructionFaultTools>();
-        }));
-
     // Only the call under test is left in the sink.
     private async Task<McpClient> ConnectAsync(WebApplicationFactory<Program> host, Sink sink, string scope)
     {
@@ -206,9 +206,9 @@ public sealed class McpToolErrorTests(CluckworkWebApplicationFactory factory)
     private static string Render(LogEvent e) =>
         string.Join('\n', [e.RenderMessage(), .. e.Properties.Values.Select(v => v.ToString()), e.Exception?.ToString() ?? ""]);
 
-    private sealed class Sink : ILogEventSink
+    internal sealed class Sink : ILogEventSink
     {
-        private readonly HashSet<ActivityTraceId> cleared = [];
+        private readonly ConcurrentDictionary<ActivityTraceId, byte> cleared = new();
 
         public ConcurrentQueue<LogEvent> Events { get; } = new();
         public void Emit(LogEvent logEvent) => Events.Enqueue(logEvent);
@@ -220,11 +220,11 @@ public sealed class McpToolErrorTests(CluckworkWebApplicationFactory factory)
         {
             foreach (var e in Events)
                 if (e.TraceId is { } trace)
-                    cleared.Add(trace);
+                    cleared.TryAdd(trace, 0);
             Events.Clear();
         }
 
-        public IEnumerable<LogEvent> Observed => Events.Where(e => e.TraceId is not { } trace || !cleared.Contains(trace));
+        public IEnumerable<LogEvent> Observed => Events.Where(e => e.TraceId is not { } trace || !cleared.ContainsKey(trace));
     }
 
     [McpServerToolType]

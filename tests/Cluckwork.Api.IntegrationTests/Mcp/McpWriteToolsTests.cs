@@ -20,8 +20,8 @@ namespace Cluckwork.Api.IntegrationTests.Mcp;
 // #1311 and #1313 — the submit, feed, water, purchase and expense tools through the real OAuth
 // flow and the SDK's client. Each runs its REST route's handler, so these pin what the tool
 // adds: its gates, name resolution, idempotency, the reply and the audit attribution.
-public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
-    : IClassFixture<CluckworkWebApplicationFactory>
+public sealed class McpWriteToolsTests(McpWebApplicationFactory factory)
+    : IClassFixture<McpWebApplicationFactory>
 {
     private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
     private static readonly string[] Submit = [OAuthScopes.WriteDailyEntries, OAuthScopes.SubmitDailyEntries];
@@ -58,9 +58,8 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task Submit_ByTheRecordedId_MakesTheLots_AndTheAuditRowNamesTheApp()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Submit));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Submit));
         var entryId = (await RecordAsync(client, Arguments(farm.FlockName, grades: [new { grade = "Large", quantity = 94 }])))
             .GetProperty("dailyEntryId").GetGuid();
 
@@ -82,9 +81,8 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task Submit_ByFlockAndDate_Retried_MakesOneSetOfLots_AndANewKeyIsRefused()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Submit));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Submit));
         var entryId = (await RecordAsync(client, Arguments(farm.FlockName, grades: [new { grade = "Large", quantity = 94 }])))
             .GetProperty("dailyEntryId").GetGuid();
         var submit = new Dictionary<string, object?> { ["idempotencyKey"] = "s1", ["flock"] = farm.FlockName.ToUpperInvariant(), ["date"] = Today.ToString("yyyy-MM-dd") };
@@ -105,9 +103,8 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task Submit_WithNeitherOrBothWaysToNameTheEntry_IsRefused()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Submit));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Submit));
 
         var neither = await ErrorAsync(client, DailyEntryTools.SubmitDailyEntry, new() { ["idempotencyKey"] = "s" });
         var both = await ErrorAsync(client, DailyEntryTools.SubmitDailyEntry,
@@ -125,12 +122,11 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task RestrictedWorker_SubmitsTheirFlock_AndCannotSeeAnothersDraft()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, role: null);
         var mine = await AssignNewFlockAsync(farm);
-        var manager = await ConnectAsync(host, await IssueAsync(host, await ManagerOfAsync(farm), Submit));
+        var manager = await ConnectAsync(factory, await IssueAsync(factory, await ManagerOfAsync(farm), Submit));
         var othersEntry = (await RecordAsync(manager, Arguments(farm.FlockId.ToString()))).GetProperty("dailyEntryId").GetGuid();
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Submit));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Submit));
         var myEntry = (await RecordAsync(client, Arguments(mine.ToString(), grades: [new { grade = "Large", quantity = 94 }]))).GetProperty("dailyEntryId").GetGuid();
 
         var submitted = await CallAsync(client, DailyEntryTools.SubmitDailyEntry, new() { ["idempotencyKey"] = "a", ["dailyEntryId"] = myEntry });
@@ -149,11 +145,10 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task FeedUsage_ByNames_DrainsStock_NeverEchoesTheNote_AndTheAuditRowNamesTheApp()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
         var item = await CreateItemAsync(farm.User.Jwt, "Layer Mash", "Feed", defaultCost: 250);
         await PurchaseOverRestAsync(farm.User.Jwt, item, 100m);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Operations));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Operations));
 
         var raw = await RawAsync(client, InventoryTools.RecordFeedUsage, new()
         {
@@ -177,11 +172,10 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task FeedUsage_Retried_RecordsOnce()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
         var item = await CreateItemAsync(farm.User.Jwt, "Grower", "Feed", defaultCost: 100);
         await PurchaseOverRestAsync(farm.User.Jwt, item, 100m);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Operations));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Operations));
         var arguments = new Dictionary<string, object?>
         {
             ["idempotencyKey"] = "f1", ["flock"] = farm.FlockName, ["item"] = item.ToString(),
@@ -199,13 +193,12 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task RestrictedWorker_RecordsFeedAndWaterOnlyForTheirFlock()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, role: null);
         var mine = await AssignNewFlockAsync(farm);
         var owner = await factory.LoginForAccessTokenAsync(farm.User.OwnerEmail);
         var item = await CreateItemAsync(owner, "Starter", "Feed", defaultCost: 100);
         await PurchaseOverRestAsync(owner, item, 100m);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Operations));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Operations));
         Dictionary<string, object?> Feed(string flock) => new()
         {
             ["idempotencyKey"] = Guid.NewGuid().ToString(), ["flock"] = flock, ["item"] = "Starter",
@@ -233,7 +226,6 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task ItemNames_ResolveAmongActiveItems_AndASharedNameIsRefusedWithTheIds()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
         var first = await CreateItemAsync(farm.User.Jwt, "Oyster Shell", "Supplement", defaultCost: 100);
         var second = await CreateItemAsync(farm.User.Jwt, "Oyster Shell Two", "Supplement", defaultCost: 100);
@@ -244,7 +236,7 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
                 .ExecuteUpdateAsync(s => s.SetProperty(i => i.Name, "Oyster Shell").SetProperty(i => i.FarmId, Guid.NewGuid()));
             await db.InventoryItems.Where(i => i.Id == retired).ExecuteUpdateAsync(s => s.SetProperty(i => i.Active, false));
         });
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Operations));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Operations));
         Dictionary<string, object?> Purchase(string item) => new()
         {
             ["idempotencyKey"] = Guid.NewGuid().ToString(), ["item"] = item, ["receivedDate"] = Today.ToString("yyyy-MM-dd"), ["quantity"] = 5m,
@@ -264,10 +256,9 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task Purchase_TakesADecimalUnitCost_AndRefusesMoreDecimalsThanTheCurrencyHas()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
         var item = await CreateItemAsync(farm.User.Jwt, "Bran", "Feed", defaultCost: null);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Operations));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Operations));
         Dictionary<string, object?> Purchase(decimal cost) => new()
         {
             ["idempotencyKey"] = Guid.NewGuid().ToString(), ["item"] = "Bran", ["receivedDate"] = Today.ToString("yyyy-MM-dd"),
@@ -289,9 +280,8 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task WaterUsage_FromMeterReadings_StoresTheDifference_AndTheAuditRowNamesTheApp()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Operations));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Operations));
 
         var reply = await CallAsync(client, InventoryTools.RecordWaterUsage, new()
         {
@@ -309,13 +299,12 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task Expense_ByCategoryName_RecordsTheAmount_NeverEchoesTheDescription_AndNamesTheApp()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
         var category = await CreateCategoryAsync(farm.User.Jwt, "Utilities");
         // Expenses belong to the account's own farm, and so must the flock one names.
         var flockId = await factory.SeedFlockAsync(farm.User.AccountId, SeedDefaults.FarmId);
         var flockName = $"Flock-{flockId.ToString()[..8]}";
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, [OAuthScopes.WriteExpenses]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, [OAuthScopes.WriteExpenses]));
 
         var raw = await RawAsync(client, ExpenseTools.RecordExpense, new()
         {
@@ -341,10 +330,9 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task Expense_WhenTheCurrencyChangesBeforeTheHandlersLock_IsRefused_AndNothingIsRecorded()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
         await CreateCategoryAsync(farm.User.Jwt, "Feedstore");
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, [OAuthScopes.WriteExpenses]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, [OAuthScopes.WriteExpenses]));
 
         var refused = await RaceTheCurrencyChangeAsync(farm, client, ExpenseTools.RecordExpense, new()
         {
@@ -359,10 +347,9 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task Purchase_WhenTheCurrencyChangesBeforeTheHandlersLock_IsRefused_AndNothingIsRecorded()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
         var item = await CreateItemAsync(farm.User.Jwt, "Grit", "Supplement", defaultCost: null);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Operations));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Operations));
 
         var refused = await RaceTheCurrencyChangeAsync(farm, client, InventoryTools.RecordInventoryPurchase, new()
         {
@@ -399,11 +386,10 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task TwoTools_SameCallerKey_DoNotCollide()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
         var item = await CreateItemAsync(farm.User.Jwt, "Pellets", "Feed", defaultCost: 100);
         await PurchaseOverRestAsync(farm.User.Jwt, item, 50m);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Operations));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Operations));
         var yesterday = Today.AddDays(-1).ToString("yyyy-MM-dd");
 
         var feed = await CallAsync(client, InventoryTools.RecordFeedUsage, new()
@@ -420,9 +406,8 @@ public sealed class McpWriteToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task Worker_WithTheExpensePermission_IsRefusedTheTool()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, role: null);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, Writes));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, Writes));
 
         var refused = await Assert.ThrowsAsync<ModelContextProtocol.McpProtocolException>(() => client.CallToolAsync(ExpenseTools.RecordExpense,
             new Dictionary<string, object?> { ["idempotencyKey"] = "e", ["category"] = "x", ["date"] = Today.ToString("yyyy-MM-dd"), ["description"] = "d", ["amount"] = 1m }).AsTask());

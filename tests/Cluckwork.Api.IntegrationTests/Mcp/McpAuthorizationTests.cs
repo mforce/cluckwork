@@ -19,8 +19,8 @@ namespace Cluckwork.Api.IntegrationTests.Mcp;
 // #806 — who reaches /mcp and what they see: the challenge and discovery a client needs
 // to connect, the token audience, role ∩ scope on tools/list and tools/call, and the
 // shared request checks driven through the real route rather than a probe.
-public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory)
-    : IClassFixture<CluckworkWebApplicationFactory>
+public sealed class McpAuthorizationTests(McpWebApplicationFactory factory)
+    : IClassFixture<McpWebApplicationFactory>
 {
     // Discovery advertises every scope, so a client that asks for all of them gets each tool (#1311, #1313).
     private static readonly string[] EveryScope =
@@ -43,12 +43,11 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [InlineData("2025-11-25")]
     public async Task ForeignOrMalformedOrigin_Gets403_AndTheIssuersOriginConnects(string protocolVersion)
     {
-        using var host = Host(factory);
-        var token = await IssueAsync(host, await SeedAsync(factory, Roles.Manager), [OAuthScopes.ReadFarm]);
+        var token = await IssueAsync(factory, await SeedAsync(factory, Roles.Manager), [OAuthScopes.ReadFarm]);
 
-        var foreign = await Assert.ThrowsAsync<HttpRequestException>(() => ConnectAsync(host, token, protocolVersion, "https://untrusted.example"));
-        var malformed = await Assert.ThrowsAsync<HttpRequestException>(() => ConnectAsync(host, token, protocolVersion, "null"));
-        await using var client = await ConnectAsync(host, token, protocolVersion, "https://localhost");
+        var foreign = await Assert.ThrowsAsync<HttpRequestException>(() => ConnectAsync(factory, token, protocolVersion, "https://untrusted.example"));
+        var malformed = await Assert.ThrowsAsync<HttpRequestException>(() => ConnectAsync(factory, token, protocolVersion, "null"));
+        await using var client = await ConnectAsync(factory, token, protocolVersion, "https://localhost");
 
         Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, malformed.StatusCode);
@@ -60,11 +59,10 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [InlineData("2025-11-25")]
     public async Task McpClient_ConnectsAndCallsATool_OnBothProtocolRevisions(string protocolVersion)
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
-        var token = await IssueAsync(host, user, [OAuthScopes.ReadFarm]);
+        var token = await IssueAsync(factory, user, [OAuthScopes.ReadFarm]);
 
-        await using var client = await ConnectAsync(host, token, protocolVersion);
+        await using var client = await ConnectAsync(factory, token, protocolVersion);
         var result = await client.CallToolAsync(ProbeTools.Read);
 
         Assert.Equal(protocolVersion, client.NegotiatedProtocolVersion);
@@ -100,10 +98,9 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [Fact]
     public async Task HiddenTool_IsRefused_WhenCalledAnyway()
     {
-        using var host = Host(factory);
-        var token = await IssueAsync(host, await SeedAsync(factory, Roles.Manager), [OAuthScopes.ReadFarm]);
+        var token = await IssueAsync(factory, await SeedAsync(factory, Roles.Manager), [OAuthScopes.ReadFarm]);
 
-        await using var client = await ConnectAsync(host, token);
+        await using var client = await ConnectAsync(factory, token);
         var refused = await Assert.ThrowsAsync<McpProtocolException>(() => client.CallToolAsync(ProbeTools.Write).AsTask());
         var realWrite = await Assert.ThrowsAsync<McpProtocolException>(() => client.CallToolAsync(DailyEntryTools.RecordDailyEntry).AsTask());
 
@@ -115,9 +112,7 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [Fact]
     public async Task NoToken_Gets401_NamingTheProtectedResourceMetadata()
     {
-        using var host = Host(factory);
-
-        using var response = await PostAsync(host, bearer: null, Initialize);
+        using var response = await PostAsync(factory, bearer: null, Initialize);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal($"Bearer resource_metadata=\"{ResourceMetadata}\"", response.Headers.WwwAuthenticate.ToString());
@@ -126,9 +121,7 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [Fact]
     public async Task ProtectedResourceMetadata_NamesTheIssuerAndTheScopes()
     {
-        using var host = Host(factory);
-
-        var metadata = await OAuthServerTests.HttpsClient(host, bearer: null).GetFromJsonAsync<JsonElement>(ResourceMetadata);
+        var metadata = await OAuthServerTests.HttpsClient(factory, bearer: null).GetFromJsonAsync<JsonElement>(ResourceMetadata);
 
         Assert.Equal(McpUrl, metadata.GetProperty("resource").GetString());
         Assert.Equal(["https://localhost/"], metadata.GetProperty("authorization_servers").EnumerateArray().Select(s => s.GetString()));
@@ -140,7 +133,7 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [Fact]
     public async Task Challenge_NamesTheIssuer_NotTheRequestHost()
     {
-        using var host = Host(factory).WithWebHostBuilder(builder => builder.UseSetting("AllowedHosts", "*"));
+        using var host = factory.WithWebHostBuilder(builder => builder.UseSetting("AllowedHosts", "*"));
         var request = new HttpRequestMessage(HttpMethod.Post, "https://internal.example/mcp")
         {
             Content = new StringContent(Initialize, System.Text.Encoding.UTF8, "application/json"),
@@ -167,10 +160,9 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [Fact]
     public async Task TokenIssuedForAnotherResource_IsRefused()
     {
-        using var host = Host(factory);
-        var token = await IssueAsync(host, await SeedAsync(factory, Roles.Manager), [OAuthScopes.ReadFarm], OtherResource);
+        var token = await IssueAsync(factory, await SeedAsync(factory, Roles.Manager), [OAuthScopes.ReadFarm], OtherResource);
 
-        using var response = await PostAsync(host, token, Initialize);
+        using var response = await PostAsync(factory, token, Initialize);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -182,10 +174,9 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [InlineData(null)]
     public async Task TokenForMcp_IsAccepted(string? resource)
     {
-        using var host = Host(factory);
-        var token = await IssueAsync(host, await SeedAsync(factory, Roles.Manager), [OAuthScopes.ReadFarm], resource);
+        var token = await IssueAsync(factory, await SeedAsync(factory, Roles.Manager), [OAuthScopes.ReadFarm], resource);
 
-        using var response = await PostAsync(host, token, Initialize);
+        using var response = await PostAsync(factory, token, Initialize);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -193,14 +184,13 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [Fact]
     public async Task UnregisteredResource_IsRefused_AtAuthorizeAndAtTheTokenEndpoint()
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
-        var clientId = await OAuthServerTests.RegisterClientAsync(host.Services);
+        var clientId = await OAuthServerTests.RegisterClientAsync(factory.Services);
         const string elsewhere = "https://elsewhere.example/api";
 
         using var denied = await OAuthServerTests.SendAuthorizeAsync(
-            host, user.Jwt, AuthorizeQuery(clientId, Guid.NewGuid().ToString("N"), [OAuthScopes.ReadFarm], elsewhere));
-        using var redeemed = await RedeemAsync(host, clientId, "cw806-code", "cw806-verifier", "https://client.example/callback", elsewhere);
+            factory, user.Jwt, AuthorizeQuery(clientId, Guid.NewGuid().ToString("N"), [OAuthScopes.ReadFarm], elsewhere));
+        using var redeemed = await RedeemAsync(factory, clientId, "cw806-code", "cw806-verifier", "https://client.example/callback", elsewhere);
 
         // Refused before the redirect URI is trusted, so OpenIddict answers directly.
         Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
@@ -229,10 +219,9 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [Fact]
     public async Task SessionJwt_IsRefused()
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
 
-        using var response = await PostAsync(host, user.Jwt, Initialize);
+        using var response = await PostAsync(factory, user.Jwt, Initialize);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -241,10 +230,9 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [Fact]
     public async Task FarmSwitchOff_RefusesTheConnection_OnTheNextRequest()
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
-        var token = await IssueAsync(host, user, [OAuthScopes.ReadFarm]);
-        await AssertAcceptedAsync(host, token);
+        var token = await IssueAsync(factory, user, [OAuthScopes.ReadFarm]);
+        await AssertAcceptedAsync(factory, token);
 
         var owner = factory.CreateAuthedClient(await factory.LoginForAccessTokenAsync(user.OwnerEmail));
         var version = (await owner.GetFromJsonAsync<JsonNode>("/api/v1/account"))!["version"]!.GetValue<int>();
@@ -255,7 +243,7 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
         off.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         Assert.Equal(HttpStatusCode.NoContent, (await owner.SendAsync(off)).StatusCode);
 
-        await AssertRefusedAsync(host, token, "Auth.ConnectedAppsOff");
+        await AssertRefusedAsync(factory, token, "Auth.ConnectedAppsOff");
     }
 
     // Each shared check, tripped after the token was issued, refuses the next request.
@@ -265,10 +253,9 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [InlineData("Auth.CredentialsSuperseded")]
     public async Task SharedCheck_RefusesTheConnection_WithAChallenge(string title)
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
-        var token = await IssueAsync(host, user, [OAuthScopes.ReadFarm]);
-        await AssertAcceptedAsync(host, token);
+        var token = await IssueAsync(factory, user, [OAuthScopes.ReadFarm]);
+        await AssertAcceptedAsync(factory, token);
 
         await factory.WithTenantScopeAsync(user.AccountId, db => title switch
         {
@@ -280,14 +267,13 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.CredentialEpoch, u => u.CredentialEpoch + 1)),
         });
 
-        await AssertRefusedAsync(host, token, title);
+        await AssertRefusedAsync(factory, token, title);
     }
 
     // #388 through /mcp: a Worker's tool call sees exactly the flocks assigned to them.
     [Fact]
     public async Task AssignedWorker_ToolSeesOnlyTheirFlocks()
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, role: null);
         var assigned = await factory.SeedFlockAsync(user.AccountId, Guid.NewGuid());
         await factory.SeedFlockAsync(user.AccountId, Guid.NewGuid());
@@ -296,9 +282,9 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
             db.UserRoleAssignments.Add(UserRoleAssignment.Create(Guid.NewGuid(), user.AccountId, user.Id, null, null, assigned));
             await db.SaveChangesAsync();
         });
-        var token = await IssueAsync(host, user, [OAuthScopes.ReadFarm]);
+        var token = await IssueAsync(factory, user, [OAuthScopes.ReadFarm]);
 
-        await using var client = await ConnectAsync(host, token);
+        await using var client = await ConnectAsync(factory, token);
         var caller = Assert.IsType<TextContentBlock>(Assert.Single((await client.CallToolAsync(ProbeTools.Read)).Content)).Text;
 
         Assert.EndsWith($"/True/{assigned}", caller);
@@ -309,10 +295,9 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [Fact]
     public async Task Challenge_LeadsToTheAuthorizationServer()
     {
-        using var host = Host(factory);
-        using var http = OAuthServerTests.HttpsClient(host, bearer: null);
+        using var http = OAuthServerTests.HttpsClient(factory, bearer: null);
 
-        using var challenge = await PostAsync(host, bearer: null, Initialize);
+        using var challenge = await PostAsync(factory, bearer: null, Initialize);
         var metadataUrl = challenge.Headers.WwwAuthenticate.Single().Parameter!.Split('"')[1];
         var metadata = await http.GetFromJsonAsync<JsonElement>(metadataUrl);
         var issuer = Assert.Single(metadata.GetProperty("authorization_servers").EnumerateArray()).GetString()!;
@@ -327,19 +312,18 @@ public sealed class McpAuthorizationTests(CluckworkWebApplicationFactory factory
     [Fact]
     public async Task Disconnect_RefusesTheConnection_OnTheNextRequest()
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
-        var token = await IssueAsync(host, user, [OAuthScopes.ReadFarm]);
-        await AssertAcceptedAsync(host, token);
+        var token = await IssueAsync(factory, user, [OAuthScopes.ReadFarm]);
+        await AssertAcceptedAsync(factory, token);
 
-        await using (var scope = host.Services.CreateAsyncScope())
+        await using (var scope = factory.Services.CreateAsyncScope())
         {
             var authorizations = scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>();
             await foreach (var authorization in authorizations.FindBySubjectAsync(user.Id.ToString()))
                 Assert.True(await authorizations.TryRevokeAsync(authorization), "the authorization was not revoked");
         }
 
-        using var response = await PostAsync(host, token, Initialize);
+        using var response = await PostAsync(factory, token, Initialize);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Contains(ResourceMetadata, response.Headers.WwwAuthenticate.ToString());
     }

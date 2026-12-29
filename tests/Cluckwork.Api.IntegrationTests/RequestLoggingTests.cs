@@ -196,6 +196,7 @@ public sealed class RequestLoggingTests(RequestLoggingFactory factory)
             builder.UseSetting("ConnectionStrings:Default",
                 "Host=127.0.0.1;Port=1;Database=x;Username=x;Password=x;Timeout=1;Command Timeout=1");
             builder.UseSetting("Database:MigrateOnStartup", "false");
+            builder.UseSetting("Database:Resilience:MaxRetryCount", "0");
         });
 
         var response = await broken.CreateClient().GetAsync("/health/ready");

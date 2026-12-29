@@ -31,14 +31,13 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task MetadataClient_ConnectsListsAuditsAndDisconnects_LikeAnyOther()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
 
-        var app = await ConnectAsync(metadata.Host, user, [ReadScope], clientId: url);
-        using var read = await Client(metadata.Host, app.Token).GetAsync(Probe.Read);
-        var listed = await Client(metadata.Host, user.Jwt).GetFromJsonAsync<JsonElement>("/api/v1/me/connected-apps");
-        using var disconnected = await DisconnectAsync(metadata.Host, user.Jwt,
+        var app = await ConnectAsync(factory, user, [ReadScope], clientId: url);
+        using var read = await Client(factory, app.Token).GetAsync(Probe.Read);
+        var listed = await Client(factory, user.Jwt).GetFromJsonAsync<JsonElement>("/api/v1/me/connected-apps");
+        using var disconnected = await DisconnectAsync(factory, user.Jwt,
             $"/api/v1/me/connected-apps?clientId={Uri.EscapeDataString(url)}");
 
         Assert.Equal(HttpStatusCode.OK, read.StatusCode);
@@ -47,32 +46,30 @@ public sealed partial class OAuthFailClosedTests
         Assert.Equal("Doc Client", entry.GetProperty("appName").GetString());
         Assert.Equal([(AuditActions.UserAppConnected, user.Id, url, ReadScope)], await ConnectionAuditAsync(user));
         Assert.Equal(HttpStatusCode.NoContent, disconnected.StatusCode);
-        using var after = await Client(metadata.Host, app.Token).GetAsync(Probe.Read);
+        using var after = await Client(factory, app.Token).GetAsync(Probe.Read);
         Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
     }
 
     [Fact]
     public async Task MetadataClient_IsRefused_WhenTheFarmTurnsAppsOff()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
-        var app = await ConnectAsync(metadata.Host, user, [ReadScope], clientId: NewDocumentUrl());
+        var app = await ConnectAsync(factory, user, [ReadScope], clientId: NewDocumentUrl());
 
         await SwitchConnectedAppsAsync(user, on: false);
 
-        await AssertRefusedAsync(metadata.Host, app.Token, "Auth.ConnectedAppsOff");
+        await AssertRefusedAsync(factory, app.Token, "Auth.ConnectedAppsOff");
     }
 
     // The domain is what Cluckwork checked; the name is still the app's own claim.
     [Fact]
     public async Task Consent_AndPreview_NameTheVerifiedDomain()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var query = AuthorizeParameters(NewDocumentUrl(), NewVerifier(), ReadScope);
 
-        using var consent = await OAuthServerTests.SendAuthorizeAsync(metadata.Host, user.Jwt, query);
-        using var preview = await OAuthServerTests.SendAuthorizeAsync(metadata.Host, jwt: null, query, consent: "preview");
+        using var consent = await OAuthServerTests.SendAuthorizeAsync(factory, user.Jwt, query);
+        using var preview = await OAuthServerTests.SendAuthorizeAsync(factory, jwt: null, query, consent: "preview");
 
         var body = await consent.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("app.test", body.GetProperty("verifiedDomain").GetString());
@@ -85,17 +82,16 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task StoredCopy_IsReused_UntilItExpires()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
 
-        await AskConsentAsync(metadata, user, url);
-        await AskConsentAsync(metadata, user, url);
-        Assert.Single(metadata.Server.Requests);
+        await AskConsentAsync(factory, user, url);
+        await AskConsentAsync(factory, user, url);
+        Assert.Single(factory.MetadataServer.Requests);
 
         await ExpireStoredCopyAsync(url);
-        await AskConsentAsync(metadata, user, url);
-        Assert.Equal(2, metadata.Server.Requests.Count);
+        await AskConsentAsync(factory, user, url);
+        Assert.Equal(2, factory.MetadataServer.Requests.Count);
     }
 
     // A refetch replaces what the stored copy allowed: the document's new redirect URI
@@ -103,18 +99,17 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task Refetch_AppliesTheNewDocument()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
-        await AskConsentAsync(metadata, user, url);
+        await AskConsentAsync(factory, user, url);
 
         const string moved = "https://client.example/moved";
-        metadata.Server.Respond = metadata.Server.Serves(MetadataDocumentServer.Document(url, moved));
+        factory.MetadataServer.Respond = factory.MetadataServer.Serves(MetadataDocumentServer.Document(url, moved));
         await ExpireStoredCopyAsync(url);
         var query = AuthorizeParameters(url, NewVerifier(), ReadScope);
-        using var old = await OAuthServerTests.SendAuthorizeAsync(metadata.Host, user.Jwt, query);
+        using var old = await OAuthServerTests.SendAuthorizeAsync(factory, user.Jwt, query);
         query["redirect_uri"] = moved;
-        using var updated = await OAuthServerTests.SendAuthorizeAsync(metadata.Host, user.Jwt, query);
+        using var updated = await OAuthServerTests.SendAuthorizeAsync(factory, user.Jwt, query);
 
         Assert.Equal(HttpStatusCode.BadRequest, old.StatusCode);
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
@@ -130,14 +125,13 @@ public sealed partial class OAuthFailClosedTests
     [InlineData("code_challenge_method", null)]
     public async Task MalformedRequest_IsRefused_BeforeAnyFetch(string parameter, string? value)
     {
-        await using var metadata = await MetadataHostAsync();
         var query = AuthorizeParameters(NewDocumentUrl(), NewVerifier(), ReadScope);
         if (value is null) query.Remove(parameter); else query[parameter] = value;
 
-        using var preview = await OAuthServerTests.SendAuthorizeAsync(metadata.Host, null, query, consent: "preview");
+        using var preview = await OAuthServerTests.SendAuthorizeAsync(factory, null, query, consent: "preview");
 
         Assert.Equal(HttpStatusCode.BadRequest, preview.StatusCode);
-        Assert.Empty(metadata.Network.Resolves);
+        Assert.Empty(factory.MetadataNetwork.Resolves);
     }
 
     // A failed fetch or a document that breaks a rule leaves nothing behind (draft §5.2).
@@ -146,13 +140,12 @@ public sealed partial class OAuthFailClosedTests
     [InlineData(200, "text/html")]
     public async Task UnusableDocument_IsRefused_AndNotStored(int status, string contentType)
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
-        metadata.Server.Respond = metadata.Server.Serves(MetadataDocumentServer.Document(url, RedirectUri), contentType, status);
+        factory.MetadataServer.Respond = factory.MetadataServer.Serves(MetadataDocumentServer.Document(url, RedirectUri), contentType, status);
 
         using var response = await OAuthServerTests.SendAuthorizeAsync(
-            metadata.Host, user.Jwt, AuthorizeParameters(url, NewVerifier(), ReadScope));
+            factory, user.Jwt, AuthorizeParameters(url, NewVerifier(), ReadScope));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(Errors.InvalidRequest, await AuthorizeErrorOf(response));
@@ -163,15 +156,14 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task DocumentWithAnIssuerInItsRedirect_IsRefused_AndNotStored()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
         const string fixation = RedirectUri + "?iss=https%3A%2F%2Fevil.example";
-        metadata.Server.Respond = metadata.Server.Serves(MetadataDocumentServer.Document(url, fixation));
+        factory.MetadataServer.Respond = factory.MetadataServer.Serves(MetadataDocumentServer.Document(url, fixation));
         var query = AuthorizeParameters(url, NewVerifier(), ReadScope);
         query["redirect_uri"] = fixation;
 
-        using var response = await OAuthServerTests.SendAuthorizeAsync(metadata.Host, user.Jwt, query);
+        using var response = await OAuthServerTests.SendAuthorizeAsync(factory, user.Jwt, query);
 
         var body = await response.Content.ReadAsStringAsync();
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -185,13 +177,12 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task DocumentNamingAnotherClient_IsRefused_AndNotStored()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
-        metadata.Server.Respond = metadata.Server.Serves(MetadataDocumentServer.Document(url + "x", RedirectUri));
+        factory.MetadataServer.Respond = factory.MetadataServer.Serves(MetadataDocumentServer.Document(url + "x", RedirectUri));
 
         using var response = await OAuthServerTests.SendAuthorizeAsync(
-            metadata.Host, user.Jwt, AuthorizeParameters(url, NewVerifier(), ReadScope));
+            factory, user.Jwt, AuthorizeParameters(url, NewVerifier(), ReadScope));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.False(await StoredAsync(url), "a document naming another client was stored");
@@ -202,13 +193,12 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task DocumentOfferingNone_BesideASignedAssertion_ReachesConsent()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
-        metadata.Server.Respond = metadata.Server.Serves(MetadataDocumentServer.ChatGptDocument(url, RedirectUri));
+        factory.MetadataServer.Respond = factory.MetadataServer.Serves(MetadataDocumentServer.ChatGptDocument(url, RedirectUri));
 
         using var response = await OAuthServerTests.SendAuthorizeAsync(
-            metadata.Host, user.Jwt, AuthorizeParameters(url, NewVerifier(), ReadScope));
+            factory, user.Jwt, AuthorizeParameters(url, NewVerifier(), ReadScope));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("ChatGPT", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("clientName").GetString());
@@ -217,14 +207,13 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task DocumentNotOfferingNone_IsRefused_AndNotStored()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
-        metadata.Server.Respond = metadata.Server.Serves(
+        factory.MetadataServer.Respond = factory.MetadataServer.Serves(
             MetadataDocumentServer.ChatGptDocument(url, RedirectUri, offered: """["private_key_jwt"]"""));
 
         using var response = await OAuthServerTests.SendAuthorizeAsync(
-            metadata.Host, user.Jwt, AuthorizeParameters(url, NewVerifier(), ReadScope));
+            factory, user.Jwt, AuthorizeParameters(url, NewVerifier(), ReadScope));
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("error_description:token_endpoint_auth_method must be none; this server accepts public clients only.",
@@ -240,19 +229,18 @@ public sealed partial class OAuthFailClosedTests
     [InlineData(ClientAuthenticationMethods.PrivateKeyJwt, "client_assertion_type")]
     public async Task ClientAuthentication_AtTheTokenEndpoint_IsRefused(string method, string named)
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
-        metadata.Server.Respond = metadata.Server.Serves(MetadataDocumentServer.ChatGptDocument(url, RedirectUri));
+        factory.MetadataServer.Respond = factory.MetadataServer.Serves(MetadataDocumentServer.ChatGptDocument(url, RedirectUri));
         var verifier = NewVerifier();
-        var code = await AuthorizeAsync(metadata.Host, user.Jwt, url, verifier, ReadScope);
+        var code = await AuthorizeAsync(factory, user.Jwt, url, verifier, ReadScope);
 
-        using var refused = await Client(metadata.Host, bearer: null).SendAsync(AuthenticatedRedeem(url, code, verifier, method));
+        using var refused = await Client(factory, bearer: null).SendAsync(AuthenticatedRedeem(url, code, verifier, method));
 
         var body = await refused.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(Errors.InvalidClient, body.GetProperty("error").GetString());
         Assert.Contains(named, body.GetProperty("error_description").GetString());
-        using var redeemed = await RedeemAsync(metadata.Host, url, code, verifier);
+        using var redeemed = await RedeemAsync(factory, url, code, verifier);
         Assert.Equal(HttpStatusCode.OK, redeemed.StatusCode);
     }
 
@@ -326,16 +314,15 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task ManyUrls_ShareOneGlobalBudget()
     {
-        await using var metadata = await MetadataHostAsync();
-        metadata.Server.Respond = metadata.Server.Serves("", status: 404);
-        using var fetcher = metadata.Network.Fetcher();
-        var resolver = BudgetResolver(metadata, fetcher);
+        factory.MetadataServer.Respond = factory.MetadataServer.Serves("", status: 404);
+        using var fetcher = factory.MetadataNetwork.Fetcher();
+        var resolver = BudgetResolver(factory, fetcher);
 
         var outcomes = new List<string>();
         for (var i = 0; i <= ClientMetadataDocuments.GlobalBudget.Limit; i++)
             outcomes.Add((await resolver.EnsureFreshAsync(NewDocumentUrl(), CancellationToken.None)).Error.Code);
 
-        Assert.Equal(ClientMetadataDocuments.GlobalBudget.Limit, metadata.Server.Requests.Count);
+        Assert.Equal(ClientMetadataDocuments.GlobalBudget.Limit, factory.MetadataServer.Requests.Count);
         Assert.All(outcomes[..^1], code => Assert.Equal(Errors.InvalidRequest, code));
         Assert.Equal(Errors.TemporarilyUnavailable, outcomes[^1]);
     }
@@ -346,30 +333,29 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task ApprovedApp_IsRefreshed_PastADrainedGlobalBudget()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var approved = NewDocumentUrl();
         var unapproved = NewDocumentUrl();
         var served = new[] { new Uri(approved).AbsolutePath, new Uri(unapproved).AbsolutePath };
-        metadata.Server.Respond = context => served.Contains(context.Request.Path.Value)
-            ? metadata.Server.Serves(MetadataDocumentServer.Document("https://app.test" + context.Request.Path, RedirectUri))(context)
-            : metadata.Server.Serves("", status: 404)(context);
-        await ConnectAsync(metadata.Host, user, [ReadScope], clientId: approved);
-        await AskConsentAsync(metadata, user, unapproved);
+        factory.MetadataServer.Respond = context => served.Contains(context.Request.Path.Value)
+            ? factory.MetadataServer.Serves(MetadataDocumentServer.Document("https://app.test" + context.Request.Path, RedirectUri))(context)
+            : factory.MetadataServer.Serves("", status: 404)(context);
+        await ConnectAsync(factory, user, [ReadScope], clientId: approved);
+        await AskConsentAsync(factory, user, unapproved);
         await ExpireStoredCopyAsync(approved);
         await ExpireStoredCopyAsync(unapproved);
-        using var fetcher = metadata.Network.Fetcher();
-        var resolver = BudgetResolver(metadata, fetcher);
+        using var fetcher = factory.MetadataNetwork.Fetcher();
+        var resolver = BudgetResolver(factory, fetcher);
         for (var i = 0; i < ClientMetadataDocuments.GlobalBudget.Limit; i++)
             await resolver.EnsureFreshAsync(NewDocumentUrl(), CancellationToken.None);
-        var fetchedBefore = metadata.Server.Requests.Count;
+        var fetchedBefore = factory.MetadataServer.Requests.Count;
 
         var refreshed = await resolver.EnsureFreshAsync(approved, CancellationToken.None);
         var notApproved = await resolver.EnsureFreshAsync(unapproved, CancellationToken.None);
         var unknown = await resolver.EnsureFreshAsync(NewDocumentUrl(), CancellationToken.None);
 
         Assert.True(refreshed.IsSuccess, "an approved app was refused while strangers drained the global budget");
-        Assert.Equal(fetchedBefore + 1, metadata.Server.Requests.Count);
+        Assert.Equal(fetchedBefore + 1, factory.MetadataServer.Requests.Count);
         Assert.Equal(Errors.TemporarilyUnavailable, notApproved.Error.Code);
         Assert.Equal(Errors.TemporarilyUnavailable, unknown.Error.Code);
     }
@@ -383,7 +369,7 @@ public sealed partial class OAuthFailClosedTests
         await using var metadata = await MetadataHostAsync(counterClock: new FakeTimeProvider());
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
-        await AskConsentAsync(metadata, user, url);
+        await AskConsentAsync(metadata.Host, user, url);
         await ExpireStoredCopyAsync(url);
         metadata.Server.Respond = metadata.Server.Serves("", status: 404);
         var query = AuthorizeParameters(url, NewVerifier(), ReadScope);
@@ -406,13 +392,12 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task ConcurrentFirstRequests_StoreOneRow()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
         var arrived = 0;
         var bothArrived = new TaskCompletionSource();
-        var serve = metadata.Server.Respond;
-        metadata.Server.Respond = async context =>
+        var serve = factory.MetadataServer.Respond;
+        factory.MetadataServer.Respond = async context =>
         {
             if (Interlocked.Increment(ref arrived) == 2) bothArrived.TrySetResult();
             await bothArrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -421,8 +406,8 @@ public sealed partial class OAuthFailClosedTests
         var query = AuthorizeParameters(url, NewVerifier(), ReadScope);
 
         var responses = await Task.WhenAll(
-            OAuthServerTests.SendAuthorizeAsync(metadata.Host, user.Jwt, query),
-            OAuthServerTests.SendAuthorizeAsync(metadata.Host, user.Jwt, query));
+            OAuthServerTests.SendAuthorizeAsync(factory, user.Jwt, query),
+            OAuthServerTests.SendAuthorizeAsync(factory, user.Jwt, query));
 
         Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
         Assert.Equal(1, await factory.WithTenantScopeAsync(user.AccountId, db =>
@@ -457,14 +442,13 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task SecondRequest_MeetingTheFirstsCopy_UsesIt()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
         var arrived = 0;
         var bothArrived = new TaskCompletionSource();
         var releaseSecond = new TaskCompletionSource();
-        var serve = metadata.Server.Respond;
-        metadata.Server.Respond = async context =>
+        var serve = factory.MetadataServer.Respond;
+        factory.MetadataServer.Respond = async context =>
         {
             var order = Interlocked.Increment(ref arrived);
             if (order == 2) bothArrived.TrySetResult();
@@ -474,8 +458,8 @@ public sealed partial class OAuthFailClosedTests
         };
         var query = AuthorizeParameters(url, NewVerifier(), ReadScope);
 
-        var first = OAuthServerTests.SendAuthorizeAsync(metadata.Host, user.Jwt, query);
-        var second = OAuthServerTests.SendAuthorizeAsync(metadata.Host, user.Jwt, query);
+        var first = OAuthServerTests.SendAuthorizeAsync(factory, user.Jwt, query);
+        var second = OAuthServerTests.SendAuthorizeAsync(factory, user.Jwt, query);
         await bothArrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var waited = System.Diagnostics.Stopwatch.StartNew();
         while (!await StoredAsync(url))
@@ -489,7 +473,7 @@ public sealed partial class OAuthFailClosedTests
 
         Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
-        Assert.Equal(2, metadata.Server.Requests.Count);
+        Assert.Equal(2, factory.MetadataServer.Requests.Count);
     }
 
     // As above, but the second request fetched a different version that OpenIddict refuses
@@ -498,7 +482,6 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task SecondRequest_WithAnInvalidDocument_IsRefused_DespiteTheFirstsCopy()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
         var valid = MetadataDocumentServer.Document(url, RedirectUri);
@@ -506,18 +489,18 @@ public sealed partial class OAuthFailClosedTests
         var arrived = 0;
         var bothArrived = new TaskCompletionSource();
         var releaseSecond = new TaskCompletionSource();
-        metadata.Server.Respond = async context =>
+        factory.MetadataServer.Respond = async context =>
         {
             var order = Interlocked.Increment(ref arrived);
             if (order == 2) bothArrived.TrySetResult();
             await bothArrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
             if (order == 2) await releaseSecond.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            await metadata.Server.Serves(order == 1 ? valid : invalid)(context);
+            await factory.MetadataServer.Serves(order == 1 ? valid : invalid)(context);
         };
         var query = AuthorizeParameters(url, NewVerifier(), ReadScope);
 
-        var first = OAuthServerTests.SendAuthorizeAsync(metadata.Host, user.Jwt, query);
-        var second = OAuthServerTests.SendAuthorizeAsync(metadata.Host, user.Jwt, query);
+        var first = OAuthServerTests.SendAuthorizeAsync(factory, user.Jwt, query);
+        var second = OAuthServerTests.SendAuthorizeAsync(factory, user.Jwt, query);
         await bothArrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var waited = System.Diagnostics.Stopwatch.StartNew();
         while (!await StoredAsync(url))
@@ -557,9 +540,7 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task Discovery_AdvertisesMetadataDocuments()
     {
-        await using var metadata = await MetadataHostAsync();
-
-        var discovery = await Client(metadata.Host, bearer: null)
+        var discovery = await Client(factory, bearer: null)
             .GetFromJsonAsync<JsonElement>("/.well-known/oauth-authorization-server");
 
         Assert.True(discovery.TryGetProperty("client_id_metadata_document_supported", out var supported)
@@ -571,10 +552,9 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task TurnedOff_NeitherAdvertisesNorFetches()
     {
-        await using var on = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
-        await AskConsentAsync(on, user, url);
+        await AskConsentAsync(factory, user, url);
         await using var off = await MetadataHostAsync(enabled: false);
 
         var discovery = await Client(off.Host, bearer: null)
@@ -592,18 +572,17 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task UnapprovedMetadataClient_IsPurged_AndFetchedAgainOnNextUse()
     {
-        await using var metadata = await MetadataHostAsync();
         var user = await SeedAsync(Roles.Manager);
         var url = NewDocumentUrl();
-        await AskConsentAsync(metadata, user, url);
+        await AskConsentAsync(factory, user, url);
 
         await AgeMetadataClientAsync(url, OAuthPurgeSweep.UnapprovedWindow + TimeSpan.FromHours(1));
-        await using (var scope = metadata.Host.Services.CreateAsyncScope())
+        await using (var scope = factory.Services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<IOAuthPurge>().PurgeAsync(
                 DateTimeOffset.UtcNow - OAuthPurgeSweep.PruneRetention, OAuthPurgeSweep.UnapprovedWindow, CancellationToken.None);
         Assert.False(await StoredAsync(url), "the purge kept an unapproved metadata client");
 
-        await AskConsentAsync(metadata, user, url);
+        await AskConsentAsync(factory, user, url);
         Assert.True(await StoredAsync(url), "the next request did not fetch the document again");
     }
 
@@ -629,11 +608,12 @@ public sealed partial class OAuthFailClosedTests
         server.Respond = context => server.Serves(
             MetadataDocumentServer.Document("https://app.test" + context.Request.Path, RedirectUri))(context);
         var network = new FakeNetwork(server);
-        var host = Host().WithWebHostBuilder(builder =>
+        var host = factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("OAuth:ClientMetadata:Enabled", enabled.ToString());
             builder.ConfigureTestServices(services =>
             {
+                services.RemoveAll<ClientMetadataFetcher>();
                 services.AddSingleton(_ => network.Fetcher());
                 if (counterClock is null) return;
                 services.RemoveAll<IFixedWindowCounter>();
@@ -652,16 +632,16 @@ public sealed partial class OAuthFailClosedTests
     // The budgets are fixed minutes on the wall clock, so a drain that crosses a minute
     // boundary starts them over. The counter's clock stands still instead; expiry still
     // reads the real one.
-    private static ClientMetadataDocuments BudgetResolver(MetadataHost metadata, ClientMetadataFetcher fetcher) =>
-        new(new ClientMetadataOptions(), metadata.Host.Services.GetRequiredService<IServiceScopeFactory>(),
+    private static ClientMetadataDocuments BudgetResolver(WebApplicationFactory<Program> host, ClientMetadataFetcher fetcher) =>
+        new(new ClientMetadataOptions(), host.Services.GetRequiredService<IServiceScopeFactory>(),
             fetcher, new InProcessFixedWindowCounter(new FakeTimeProvider()), TimeProvider.System, NullLogger<ClientMetadataDocuments>.Instance);
 
     private static string NewDocumentUrl() => $"https://app.test/{Guid.NewGuid():N}/client.json";
 
-    private static async Task AskConsentAsync(MetadataHost metadata, SeededUser user, string url)
+    private static async Task AskConsentAsync(WebApplicationFactory<Program> host, SeededUser user, string url)
     {
         using var response = await OAuthServerTests.SendAuthorizeAsync(
-            metadata.Host, user.Jwt, AuthorizeParameters(url, NewVerifier(), ReadScope));
+            host, user.Jwt, AuthorizeParameters(url, NewVerifier(), ReadScope));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 

@@ -28,24 +28,77 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Cluckwork.Api.IntegrationTests;
 
+public sealed class OAuthFailClosedFactory : CluckworkWebApplicationFactory, IAsyncLifetime
+{
+    private MetadataDocumentServer? _metadataServer;
+    private FakeNetwork? _metadataNetwork;
+
+    internal MetadataDocumentServer MetadataServer =>
+        _metadataServer ?? throw new InvalidOperationException("The metadata document server has not started.");
+
+    internal FakeNetwork MetadataNetwork =>
+        _metadataNetwork ?? throw new InvalidOperationException("The fake metadata network has not started.");
+
+    // Redeclaring IAsyncLifetime ensures xUnit dispatches to this override (mirrors BreakGlassRecoveryFixture).
+    public new async Task InitializeAsync()
+    {
+        _metadataServer = await MetadataDocumentServer.StartAsync();
+        _metadataNetwork = new FakeNetwork(_metadataServer);
+        ResetMetadata();
+        await base.InitializeAsync();
+    }
+
+    public new async Task DisposeAsync()
+    {
+        await base.DisposeAsync();
+        if (_metadataServer is not null)
+            await _metadataServer.DisposeAsync();
+    }
+
+    internal void ResetMetadata()
+    {
+        var server = MetadataServer;
+        var network = MetadataNetwork;
+        server.Requests.Clear();
+        server.Respond = context => server.Serves(
+            MetadataDocumentServer.Document("https://app.test" + context.Request.Path, OAuthFailClosedTests.RedirectUri))(context);
+        network.Resolves.Clear();
+        network.Dials.Clear();
+        network.Answer = _ => [FakeNetwork.Public];
+        network.BeforeDial = null;
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IStartupFilter, OAuthFailClosedTests.Probe>();
+            services.AddTestScope(OAuthFailClosedTests.ReadScope).AddTestScope(OAuthFailClosedTests.WriteScope);
+            services.AddSingleton(_ => MetadataNetwork.Fetcher());
+        });
+    }
+}
+
 // #796 — an OAuth access token runs the same fail-closed chain a session JWT does. The
 // probes below are the only endpoints that accept OAuth tokens, and they exist only in
 // this test host; they sit in the real endpoint table, behind the real middleware.
-public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory factory)
-    : IClassFixture<CluckworkWebApplicationFactory>
+public sealed partial class OAuthFailClosedTests(OAuthFailClosedFactory factory)
+    : IClassFixture<OAuthFailClosedFactory>, IDisposable
 {
-    private const string ReadScope = "cw796.read";
-    private const string WriteScope = "cw796.write";
-    private const string RedirectUri = "https://client.example/callback";
+    internal const string ReadScope = "cw796.read";
+    internal const string WriteScope = "cw796.write";
+    internal const string RedirectUri = "https://client.example/callback";
+
+    public void Dispose() => factory.ResetMetadata();
 
     [Fact]
     public async Task OAuthToken_CarriesTheSessionPrincipal_ThroughTheWholeChain()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
 
-        var token = await IssueAsync(host, user, ReadScope);
-        using var response = await Client(host, token).GetAsync(Probe.Read);
+        var token = await IssueAsync(factory, user, ReadScope);
+        using var response = await Client(factory, token).GetAsync(Probe.Read);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -57,27 +110,25 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task DisabledUser_IsRefused_OnTheNextRequest()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var token = await IssueAsync(host, user, ReadScope);
+        var token = await IssueAsync(factory, user, ReadScope);
 
         await factory.WithTenantScopeAsync(user.AccountId, db => db.Users.Where(u => u.Id == user.Id)
             .ExecuteUpdateAsync(setters => setters.SetProperty(u => u.DisabledAt, DateTimeOffset.UtcNow)));
 
-        await AssertRefusedAsync(host, token, "Auth.AccountDisabled");
+        await AssertRefusedAsync(factory, token, "Auth.AccountDisabled");
     }
 
     [Fact]
     public async Task SuspendedFarm_IsRefused_OnTheNextRequest()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var token = await IssueAsync(host, user, ReadScope);
+        var token = await IssueAsync(factory, user, ReadScope);
 
         await factory.WithTenantScopeAsync(user.AccountId, db => db.Accounts.Where(a => a.Id == user.AccountId)
             .ExecuteUpdateAsync(setters => setters.SetProperty(a => a.IsActive, false)));
 
-        await AssertRefusedAsync(host, token, "Auth.FarmSuspended");
+        await AssertRefusedAsync(factory, token, "Auth.FarmSuspended");
     }
 
     // Role freshness is #364's epoch: a demotion bumps it, so the assistant's token stops
@@ -86,10 +137,9 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task RoleChange_RevokesTheToken()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var token = await IssueAsync(host, user, ReadScope, WriteScope);
-        using (var before = await Client(host, token).GetAsync(Probe.AdminWrite))
+        var token = await IssueAsync(factory, user, ReadScope, WriteScope);
+        using (var before = await Client(factory, token).GetAsync(Probe.AdminWrite))
             Assert.Equal(HttpStatusCode.OK, before.StatusCode);
 
         using var owner = factory.CreateAuthedClient(await factory.LoginForAccessTokenAsync(user.OwnerEmail));
@@ -105,7 +155,7 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
         (await owner.SendAsync(demote)).EnsureSuccessStatusCode();
 
         var (authorizations, tokens) = await StillValidAsync(user);
-        using var after = await Client(host, token).GetAsync(Probe.AdminWrite);
+        using var after = await Client(factory, token).GetAsync(Probe.AdminWrite);
         Assert.True(authorizations == 0, $"{authorizations} authorization(s) stayed valid after a role change");
         Assert.True(tokens == 0, $"{tokens} token(s) stayed valid after a role change");
         Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
@@ -116,14 +166,13 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task MustChangePassword_BlocksIssuance()
     {
-        using var host = Host();
         var email = $"oauth-mcp-{Guid.NewGuid():N}@test.local";
         var accountId = await factory.SeedAccountWithUserAsync($"owner-{Guid.NewGuid():N}@test.local");
         await factory.SeedUserPendingPasswordChangeAsync(accountId, email, Roles.Manager);
         var jwt = await factory.LoginForAccessTokenAsync(email);
-        var clientId = await RegisterClientAsync(host.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
 
-        using var response = await Client(host, jwt).GetAsync(AuthorizeUri(clientId, NewVerifier(), ReadScope));
+        using var response = await Client(factory, jwt).GetAsync(AuthorizeUri(clientId, NewVerifier(), ReadScope));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("Auth.MustChangePassword", await TitleOf(response));
@@ -134,7 +183,6 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task Worker_IsFlockScoped()
     {
-        using var host = Host();
         var user = await SeedAsync(role: null);
         var assigned = await factory.SeedFlockAsync(user.AccountId, Guid.NewGuid());
         await factory.SeedFlockAsync(user.AccountId, Guid.NewGuid());
@@ -144,9 +192,9 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
                 Guid.NewGuid(), user.AccountId, user.Id, null, null, assigned));
             await db.SaveChangesAsync();
         });
-        var token = await IssueAsync(host, user, ReadScope);
+        var token = await IssueAsync(factory, user, ReadScope);
 
-        using var response = await Client(host, token).GetAsync(Probe.Read);
+        using var response = await Client(factory, token).GetAsync(Probe.Read);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var flocks = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("flockScope");
@@ -160,12 +208,11 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task ScopeAndRole_AreBothRequired()
     {
-        using var host = Host();
         var manager = await SeedAsync(Roles.Manager);
         var readOnly = await SeedAsync(Roles.ReadOnly);
 
-        using var noScope = await Client(host, await IssueAsync(host, manager, ReadScope)).GetAsync(Probe.AdminWrite);
-        using var noRole = await Client(host, await IssueAsync(host, readOnly, WriteScope)).GetAsync(Probe.AdminWrite);
+        using var noScope = await Client(factory, await IssueAsync(factory, manager, ReadScope)).GetAsync(Probe.AdminWrite);
+        using var noRole = await Client(factory, await IssueAsync(factory, readOnly, WriteScope)).GetAsync(Probe.AdminWrite);
 
         Assert.Equal(HttpStatusCode.Forbidden, noScope.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, noRole.StatusCode);
@@ -176,15 +223,14 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task Disconnect_RefusesTheAccessToken_OnTheNextRequest()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var token = await IssueAsync(host, user, ReadScope);
-        using (var before = await Client(host, token).GetAsync(Probe.Read))
+        var token = await IssueAsync(factory, user, ReadScope);
+        using (var before = await Client(factory, token).GetAsync(Probe.Read))
             Assert.Equal(HttpStatusCode.OK, before.StatusCode);
 
-        await DisconnectAsync(host, user.Id);
+        await DisconnectAsync(factory, user.Id);
 
-        using var after = await Client(host, token).GetAsync(Probe.Read);
+        using var after = await Client(factory, token).GetAsync(Probe.Read);
         Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
     }
 
@@ -192,18 +238,17 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task Disconnect_LeavesNoWayToANewToken()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var clientId = await RegisterClientAsync(host.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
         var verifier = NewVerifier();
-        var code = await AuthorizeAsync(host, user.Jwt, clientId, verifier, ReadScope);
+        var code = await AuthorizeAsync(factory, user.Jwt, clientId, verifier, ReadScope);
 
-        await DisconnectAsync(host, user.Id);
+        await DisconnectAsync(factory, user.Id);
 
-        using var redeemed = await RedeemAsync(host, clientId, code, verifier);
+        using var redeemed = await RedeemAsync(factory, clientId, code, verifier);
         Assert.Equal(HttpStatusCode.BadRequest, redeemed.StatusCode);
         Assert.Equal(Errors.InvalidGrant, await ErrorOf(redeemed));
-        using var refreshed = await Client(host, bearer: null).PostAsync("/api/v1/oauth/token",
+        using var refreshed = await Client(factory, bearer: null).PostAsync("/api/v1/oauth/token",
             new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["grant_type"] = GrantTypes.RefreshToken,
@@ -219,15 +264,14 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task TokenWithoutAnAuthorization_IsRefused()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var token = await IssueAsync(host, user, ReadScope);
+        var token = await IssueAsync(factory, user, ReadScope);
 
-        await using (var scope = host.Services.CreateAsyncScope())
+        await using (var scope = factory.Services.CreateAsyncScope())
             Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlAsync(
                 $"""UPDATE "OpenIddictTokens" SET "AuthorizationId" = NULL WHERE "Subject" = {user.Id.ToString()} AND "Type" = {TokenTypeIdentifiers.AccessToken}"""));
 
-        using var response = await Client(host, token).GetAsync(Probe.Read);
+        using var response = await Client(factory, token).GetAsync(Probe.Read);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
@@ -236,10 +280,9 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task SessionJwt_IsRefused_WhereOAuthTokensAreAccepted()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
 
-        using var response = await Client(host, user.Jwt).GetAsync(Probe.Read);
+        using var response = await Client(factory, user.Jwt).GetAsync(Probe.Read);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -249,11 +292,10 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task TokenInTheQueryString_IsIgnored()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var token = await IssueAsync(host, user, ReadScope);
+        var token = await IssueAsync(factory, user, ReadScope);
 
-        using var response = await Client(host, bearer: null)
+        using var response = await Client(factory, bearer: null)
             .GetAsync(QueryHelpers.AddQueryString(Probe.Read, "access_token", token));
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -474,9 +516,8 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task SpentFailureBudget_InTheSharedStore_RefusesBeforeAuthentication()
     {
-        using var issuing = Host();
-        var token = await IssueAsync(issuing, await SeedAsync(Roles.Manager), ReadScope);
-        using var host = Host().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        var token = await IssueAsync(factory, await SeedAsync(Roles.Manager), ReadScope);
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IFixedWindowCounter>();
             services.AddSingleton<IFixedWindowCounter, SpentFailureBudgetCounter>();
@@ -537,13 +578,12 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task TokenEndpoint_IgnoresAnAmbientSessionBearer()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var clientId = await RegisterClientAsync(host.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
         var verifier = NewVerifier();
-        var code = await AuthorizeAsync(host, user.Jwt, clientId, verifier, ReadScope);
+        var code = await AuthorizeAsync(factory, user.Jwt, clientId, verifier, ReadScope);
 
-        using var response = await Client(host, user.Jwt).PostAsync("/api/v1/oauth/token",
+        using var response = await Client(factory, user.Jwt).PostAsync("/api/v1/oauth/token",
             new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["grant_type"] = GrantTypes.AuthorizationCode,
@@ -575,10 +615,9 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task AuthorizationPost_IsRefusedBeforeOpenIddictReadsIt()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var clientId = await RegisterClientAsync(host.Services);
-        using var response = await Client(host, user.Jwt).PostAsync("/api/v1/oauth/authorize",
+        var clientId = await RegisterClientAsync(factory.Services);
+        using var response = await Client(factory, user.Jwt).PostAsync("/api/v1/oauth/authorize",
             new FormUrlEncodedContent(AuthorizeParameters(clientId, NewVerifier(), ReadScope)!));
 
         Assert.Contains("Authorization requests must use GET.", await response.Content.ReadAsStringAsync());
@@ -590,12 +629,11 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task Registration_StillAcceptsPost_BesideTheAuthorizeRefusal()
     {
-        using var host = Host();
-        var clientId = await RegisterClientAsync(host.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
 
-        using var registered = await Client(host, bearer: null).PostAsJsonAsync(
+        using var registered = await Client(factory, bearer: null).PostAsJsonAsync(
             "/api/v1/oauth/register", new { redirect_uris = new[] { RedirectUri } });
-        using var authorized = await Client(host, bearer: null).PostAsync("/api/v1/oauth/authorize",
+        using var authorized = await Client(factory, bearer: null).PostAsync("/api/v1/oauth/authorize",
             new FormUrlEncodedContent(AuthorizeParameters(clientId, NewVerifier(), ReadScope)!));
 
         Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
@@ -607,11 +645,10 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
     [Fact]
     public async Task OAuthLimits_AreDecidedByTheSharedCounter()
     {
-        using var issuing = Host();
         var user = await SeedAsync(Roles.Manager);
-        var token = await IssueAsync(issuing, user, ReadScope);
+        var token = await IssueAsync(factory, user, ReadScope);
         var counter = new RefusingCounter();
-        using var host = Host().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<IFixedWindowCounter>();
             services.AddSingleton<IFixedWindowCounter>(counter);
@@ -772,16 +809,11 @@ public sealed partial class OAuthFailClosedTests(CluckworkWebApplicationFactory 
                 // both pass; a day makes that negligible (#840's MultiInstanceRateLimitTests).
                 builder.UseSetting($"RateLimiting:{policy}:WindowSeconds", "86400");
             }
-            builder.ConfigureTestServices(services =>
-            {
-                services.AddSingleton<IStartupFilter, Probe>();
-                services.AddTestScope(ReadScope).AddTestScope(WriteScope);
-            });
         });
 
     // Mapped after Program.cs has built its endpoint table, into the same route builder,
     // so the probes run behind every middleware a business endpoint does.
-    private sealed class Probe : IStartupFilter
+    internal sealed class Probe : IStartupFilter
     {
         public const string Read = "/test/oauth/read";
         public const string AdminWrite = "/test/oauth/admin-write";
