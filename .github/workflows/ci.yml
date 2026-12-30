@@ -45,59 +45,47 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Gate for `web-checks`, `web-tests` and `image` on documentation-only pull
-  # requests (#782, #1656). About 17% of merged PRs here change nothing but
-  # prose, and those jobs are ~340s of the ~900s such a PR spends.
-  # `build-and-test` is deliberately NOT gated: four of its checks are
-  # load-bearing on a markdown-only change (the #508 tracked-file pin sweeps,
-  # the tenancy-docs freshness sweep, and `schema-docs/generate.sh --check`), so
-  # prose is inside the suite's scope here, not outside it.
+  # Gate for PR path skips (#782, #1654, #1656): computes four inverted,
+  # fail-closed predicates (`docs_only`, `image_skip`, `backend_skip`,
+  # `web_skip`) from the branch diff (with rename detection disabled). `tests` (domain,
+  # application, apphost) stays unconditional so every PR — including
+  # markdown-only PRs — runs the tracked-file sweeps (`ContainerImagePinTests`,
+  # `SchemaDocsPortabilityTests`, `TenancyDocsFreshnessTests`,
+  # `FileSizeLimitTests`, `ProductModelTargetLinksTests`, `SolutionItemTests`,
+  # `OwnerGraceWriterTests`).
   #
   # THE HAZARD THIS IS SHAPED AROUND. `publish` declares
   # `needs: [tests, integration-tests, build-and-test, web-checks, web-tests, web, image]`,
   # and a job whose `needs` dependency was skipped is skipped too. A push to
-  # `main` that skipped `image` would therefore
-  # publish no `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351
-  # a release drafted there can never be promoted — it stays a draft with no git
+  # `main` that skipped any of those would publish no
+  # `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351 a
+  # release drafted there can never be promoted — it stays a draft with no git
   # tag, needing exactly the repair dispatch described at the top of this file.
-  # So the classify step below short-circuits to `docs_only=false` and
-  # `image_skip=false` on every event that is not `pull_request`, without
-  # consulting git at all, and the job carries `continue-on-error` so that it
-  # cannot break the dependency chain `publish` sits at the end of. Those two
-  # together are what keep push and dispatch behaving as they did before this
-  # job existed.
+  # So the classify step below short-circuits to all four flags `=false` on
+  # every event that is not `pull_request`, without consulting git at all, and
+  # the job carries `continue-on-error` so that it cannot break the dependency
+  # chain `publish` sits at the end of. Those two together keep push and
+  # dispatch unconditional.
   #
   # WHY THE CLASSIFICATION IS INVERTED. This does not enumerate what each job
   # needs ("image runs when src/** or a csproj or a lock file changed"). That is a
   # hand-maintained list of what someone thought of, and `AGENTS.md`'s guard rules
   # prefer "walk everything, exclude deliberately" for exactly this reason. It
   # computes predicates of the form "is EVERY changed path in this closed set?"
-  # instead. An unclassified path is code, so a new top-level directory runs the
-  # full suite until someone deliberately says otherwise. `web-checks`,
-  # `web-tests` and `image` share the documentation predicate by construction
-  # rather than by a coincidence that could drift; `image` adds the wider,
-  # separate set described in the next paragraph.
+  # instead. An unclassified path is relevant by default, so a new top-level
+  # directory runs the full suite until someone deliberately says otherwise.
   #
   # WHY `if:` AND NOT `on.pull_request.paths`. A path filter gates the WHOLE
-  # workflow, so it cannot skip those jobs and keep `build-and-test`. It also
-  # leaves any REQUIRED check that lives in the filtered-out workflow stuck in
-  # `Expected` forever, so the PR can never merge. `main` requires checks from
-  # this workflow (#1182, `.github/AGENTS.md`), so a path filter here would wedge
-  # every docs PR. A job skipped by `if:` reports as skipped, which satisfies a
-  # required check; a skipped MATRIX job is the exception, handled by `web` and
-  # `image-summary` below.
+  # workflow, so it cannot skip selected jobs while keeping `tests` running, and
+  # it leaves REQUIRED checks stuck in `Expected` forever (#1182). A non-matrix
+  # job skipped by `if:` (`build-and-test`) reports as skipped and satisfies a
+  # required check; skipped matrix jobs sit behind fail-closed `always()` summary
+  # jobs (`integration-summary`, `web`, `image-summary`).
   #
   # The changed paths come from plain `git diff`, not a third-party action:
   # `docs/decisions/146-ci-security-gates.md` cites the 2025-03 `tj-actions/changed-files`
   # compromise as the reason actions are SHA-pinned, and this needs no dependency at all.
-  #
-  # A SECOND PREDICATE, `image_skip`, answers a narrower question than
-  # `docs_only`: does this pull request touch nothing the container image reads?
-  # It is a separate closed set, not a widening of the documentation set, and
-  # the two must not be merged. `specs/` is code for `docs_only` because
-  # `web-tests` reads GLOSSARY.md, but it cannot reach the image, so it is
-  # non-image; `tests/` and `tools/` are non-image for the same reason. The
-  # classifier's own self-tests live in `.github/workflows/ci-scripts-tests.yml`,
+  # The classifier's own self-tests live in `.github/workflows/ci-scripts-tests.yml`,
   # path-filtered and with no dependents, because a guard inside this
   # `continue-on-error` job could not fail a run.
   changes:
@@ -105,20 +93,20 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     # THIS JOB MUST NEVER REPORT A FAILURE, and `continue-on-error` is how that is
-    # guaranteed rather than hoped for. `web-checks`, `web-tests` and `image` are
-    # ancestors of `publish`, and GitHub's own `needs` documentation says "a
-    # failure applies to all jobs in the dependency chain from the point of
-    # failure onwards" — so a `changes` that failed for any reason (a flaky
-    # checkout, a lost runner, the 5-minute timeout) would skip `publish` even
-    # though those jobs ran and passed under their `!cancelled()` condition. That
-    # is the no-image-on-main hazard above, arriving by a new route. With
-    # `continue-on-error` the job's conclusion is success, the chain is unbroken,
-    # and a failed classification simply leaves `docs_only` empty, which runs all
-    # gated jobs.
+    # guaranteed rather than hoped for. Gated jobs are ancestors of `publish`,
+    # and GitHub's own `needs` documentation says "a failure applies to all jobs
+    # in the dependency chain from the point of failure onwards" — so a `changes`
+    # that failed for any reason (a flaky checkout, a lost runner, the 5-minute
+    # timeout) would skip `publish` even though those jobs ran and passed under
+    # their `!cancelled()` condition. With `continue-on-error` the job's
+    # conclusion is success, the chain is unbroken, and a failed classification
+    # simply leaves outputs empty, which `!= 'true'` runs all gated jobs on.
     continue-on-error: true
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
       image_skip: ${{ steps.classify.outputs.image_skip }}
+      backend_skip: ${{ steps.classify.outputs.backend_skip }}
+      web_skip: ${{ steps.classify.outputs.web_skip }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -138,13 +126,13 @@ jobs:
           set -uo pipefail
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             echo "Not a pull request ($GITHUB_EVENT_NAME) — every job runs."
-            printf 'docs_only=false\nimage_skip=false\n' >> "$GITHUB_OUTPUT"
+            printf 'docs_only=false\nimage_skip=false\nbackend_skip=false\nweb_skip=false\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # No `set -e`, and every failure path below lands on the same
           # run-everything verdict. A git or node failure must leave this step
           # green with a "run everything" verdict, not abort it.
-          verdict="$(printf 'docs_only=false\nimage_skip=false')"
+          verdict="$(printf 'docs_only=false\nimage_skip=false\nbackend_skip=false\nweb_skip=false')"
           if paths="$(git fetch --no-tags --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" \
                         && git diff --no-renames --name-only "origin/$BASE_REF...HEAD")"; then
             printf '%s\n' "$paths"
@@ -153,23 +141,29 @@ jobs:
             # `git mv src/Foo.cs docs/Foo.cs` would arrive as one documentation
             # path while a source file was in fact deleted.
             verdict="$(printf '%s\n' "$paths" | node .github/scripts/changed-paths.mjs)" \
-              || verdict="$(printf 'docs_only=false\nimage_skip=false')"
+              || verdict="$(printf 'docs_only=false\nimage_skip=false\nbackend_skip=false\nweb_skip=false')"
           else
             echo "Could not compute the changed paths — every job runs."
           fi
           printf '%s\n' "$verdict" >> "$GITHUB_OUTPUT"
 
-  # #775 / #1653 — the three fast test projects (Domain, Application, AppHost)
-  # run as fail-fast legs of `tests`, while `Cluckwork.Api.IntegrationTests` runs
-  # as 4 parallel shards in `integration-tests` below behind the required
-  # `integration-summary` check (`Tests (integration)`). The web pipeline
-  # (`web-checks`, `web-tests`, `web`) and `image` stay separate on purpose
-  # (#775, #1656): they are gated on `changes` (`docs_only` / `image_skip`) and
-  # manage their own fan-out and summary checks.
+  # #775 / #1653 / #1654 — the three fast test projects (Domain, Application,
+  # AppHost) run as fail-fast legs of `tests`, while
+  # `Cluckwork.Api.IntegrationTests` runs as 4 parallel shards in
+  # `integration-tests` below behind the required `integration-summary` check
+  # (`Tests (integration)`). `integration-tests`, `build-and-test`, the web
+  # pipeline (`web-checks`, `web-tests`, `web`), and `image` stay separate on
+  # purpose (#775, #1654, #1656): they gate PR runs on `changes` (`docs_only`,
+  # `image_skip`, `backend_skip`, `web_skip`) and manage their own fan-out and
+  # summary checks.
   #
-  # Deliberately NOT gated on `changes`, for the same reason `build-and-test` is
-  # not (#782): a job `publish` needs must never be skipped on a push to main, or
-  # that commit gets no image and a release drafted there can never be promoted.
+  # Deliberately NOT gated on `changes` (#1182, #1654): `tests` is a required
+  # matrix whose legs report individually in ruleset 24852475, and
+  # `Tests (application)` carries every non-DB tracked-file sweep
+  # (`ContainerImagePinTests`, `SchemaDocsPortabilityTests`,
+  # `TenancyDocsFreshnessTests`, `FileSizeLimitTests`,
+  # `ProductModelTargetLinksTests`, `SolutionItemTests`, `OwnerGraceWriterTests`)
+  # that must run on every pull request, including markdown-only PRs.
   #
   # Each leg restores the solution (`--locked-mode` needs it) and then builds only
   # its own project graph, so the three fast legs never pay for Api or
@@ -264,18 +258,22 @@ jobs:
       - name: Test
         run: dotnet test ${{ matrix.project }} --configuration Release --no-restore --verbosity normal
 
-  # #1653 — shard Cluckwork.Api.IntegrationTests across 4 parallel matrix legs
-  # with fail-fast: true. Each shard discovers every test method's real FQN live
-  # via `dotnet vstest --ListFullyQualifiedTests --ListTestsTargetPath:... --
+  # #1653 / #1654 — shard Cluckwork.Api.IntegrationTests across 4 parallel matrix
+  # legs with fail-fast: true. Each shard discovers every test method's real FQN
+  # live via `dotnet vstest --ListFullyQualifiedTests --ListTestsTargetPath:... --
   # xUnit.PreEnumerateTheories=false`, partitions all discovered classes
   # deterministically via `.github/scripts/integration-shard.mjs` (advisory hints
   # in `integration-shard-weights.json` with automatic fallback for new classes),
   # and executes its exact `FullyQualifiedName=` `.runsettings` filter with
-  # `TreatNoTestsAsError=true`. Unconditional on every event and never skippable;
-  # `publish.needs` waits directly on this job.
+  # `TreatNoTestsAsError=true`. PR-only fail-closed skip when `backend_skip=true`
+  # (every non-DB tracked-file sweep lives in unconditional `Tests (application)`);
+  # `push` and `workflow_dispatch` always force `backend_skip=false` so
+  # `publish.needs` never skips on `main` or `release/v*.*.x`.
   integration-tests:
     name: Tests (integration ${{ matrix.shard }}/4)
     runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.backend_skip != 'true' }}
     timeout-minutes: 20
     env:
       DOTNET_CLI_USE_MSBUILD_SERVER: "0"
@@ -385,23 +383,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-  # #1182 / #1653 — one stable required-check name (`Tests (integration)`) for
-  # all 4 integration shards, keeping ruleset 24852475 unchanged. Passes ONLY
-  # when every shard succeeded; fails closed on failure, cancellation, or skip.
+  # #1182 / #1653 / #1654 — one stable required-check name (`Tests (integration)`)
+  # for all 4 integration shards, keeping ruleset 24852475 unchanged. Passes ONLY
+  # when every shard succeeded, or when `integration-tests` was skipped with
+  # `backend_skip=true`; fails closed on failure, cancellation, or any other skip.
   # Not in `publish.needs`, which waits directly on `integration-tests`.
   integration-summary:
     name: Tests (integration)
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    needs: [integration-tests]
+    needs: [changes, integration-tests]
     if: ${{ always() }}
     steps:
       - name: Check the integration test shards
         env:
           INTEGRATION_RESULT: ${{ needs.integration-tests.result }}
+          BACKEND_SKIP: ${{ needs.changes.outputs.backend_skip }}
         run: |
           if [ "$INTEGRATION_RESULT" = "success" ]; then exit 0; fi
-          echo "::error::The integration test shards ended '$INTEGRATION_RESULT'."
+          if [ "$INTEGRATION_RESULT" = "skipped" ] && [ "$BACKEND_SKIP" = "true" ]; then exit 0; fi
+          echo "::error::The integration test shards ended '$INTEGRATION_RESULT' (backend_skip='$BACKEND_SKIP')."
           exit 1
 
   # No longer runs tests (#775 / #1653): the three fast test projects are legs of
@@ -413,11 +414,20 @@ jobs:
   # enforces warnings-as-errors across every project, including any a test leg's
   # own graph would not reach.
   #
-  # Still deliberately NOT gated on `changes` (#782): the schema-docs check is
-  # load-bearing on a markdown-only change.
+  # #1654 — PR-only fail-closed skip when `backend_skip=true`: every input this
+  # job reads (`src/`, `tests/`, `docs/schema/`, `tools/schema-docs/`, `.tbls.yml`,
+  # `Cluckwork.slnx`, `Directory.Build.props`, `Directory.Packages.props`,
+  # `global.json`, `.editorconfig`, `.github/aspire-bundle.fingerprint`,
+  # `.github/security-exceptions.json`, `.github/scripts/`, `.github/workflows/`)
+  # stays outside the `NON_BACKEND` closed set. Non-matrix job skip satisfies
+  # ruleset 24852475 directly (#1182); `push` and `workflow_dispatch` force
+  # `backend_skip=false` so path gates never cause `publish` to skip (a new
+  # release branch's creation push still skips `publish` by design, per #351).
   build-and-test:
     name: Build, audit and schema docs
     runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.backend_skip != 'true' }}
     timeout-minutes: 20
     env:
       DOTNET_CLI_USE_MSBUILD_SERVER: "0"
@@ -518,8 +528,8 @@ jobs:
       # #417 — the committed docs/schema/ must be exactly what the migrations
       # produce: the script regenerates from an ephemeral migrated Postgres and
       # byte-diffs against the committed docs. Images were pre-pulled above and
-      # --no-build reuses the Release build that just finished. Rationale + the
-      # deliberate everything-runs-it trade-off: docs/decisions/417-schema-docs.md
+      # --no-build reuses the Release build that just finished. Rationale and
+      # #1654 PR-gating update: docs/decisions/417-schema-docs.md
       - name: Verify schema docs are current
         run: tools/schema-docs/generate.sh --check --no-build
 
@@ -530,14 +540,11 @@ jobs:
     name: Web lint, audit and build
     runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
     needs: [changes]
-    # #782 — skipped only when the pull request changed nothing but documentation.
-    # `!= 'true'` and not `== 'false'` is load-bearing: if `changes` fails, its
-    # outputs are empty strings, and `'' != 'true'` RUNS this job. `!cancelled()`
-    # is what lets this `if:` be evaluated at all when a `needs` job failed —
-    # without it GitHub skips this job on a failed `changes`, which on a push to
-    # main would skip `publish` with it. Do not "simplify" either half; together
-    # they are the difference between fail-closed and fail-open.
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    # #782 / #1654 — skipped only on PRs whose diff is documentation-only
+    # (`docs_only`) or touches nothing `web-checks` / `web-tests` can read
+    # (`web_skip`). `!= 'true'` and `!cancelled()` together keep this fail-closed
+    # if `changes` fails or leaves empty outputs.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.web_skip != 'true' }}
     # #686 — 20, not 10. The two npm audit steps below are each bounded at 240s
     # (+30s --kill-after), so even an advisory-endpoint hang leaves headroom for
     # lint and build.
@@ -665,8 +672,8 @@ jobs:
     name: Web tests (${{ matrix.shard }}/2)
     runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
     needs: [changes]
-    # #782 — same fail-closed docs_only skip condition as web-checks.
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    # #782 / #1654 — same fail-closed docs_only / web_skip condition as web-checks.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.web_skip != 'true' }}
     timeout-minutes: 15
     strategy:
       fail-fast: true
@@ -716,12 +723,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # #1182 / #1656 — required check `Web typecheck, test, and build` in ruleset
-  # 24852475. Mirrors `image-summary` for `docs_only` skips (exits 0 in ~3s
-  # without checkout/npm when both upstream web jobs were skipped for docs_only),
-  # fails closed on any failure/cancellation/unexpected skip, and when both
-  # upstream jobs succeed, merges the two Vitest V8 coverage blobs and enforces
-  # every threshold in web/vite.config.ts.
+  # #1182 / #1654 / #1656 — required check `Web typecheck, test, and build` in
+  # ruleset 24852475. Mirrors `image-summary` for `docs_only` / `web_skip` skips
+  # (exits 0 in ~3s without checkout/npm when both upstream web jobs were
+  # skipped for docs_only or web_skip), fails closed on any
+  # failure/cancellation/unexpected skip, and when both upstream jobs succeed,
+  # merges the two Vitest V8 coverage blobs and enforces every threshold in
+  # web/vite.config.ts.
   web:
     name: Web typecheck, test, and build
     runs-on: ubuntu-26.04
@@ -735,15 +743,16 @@ jobs:
           WEB_CHECKS_RESULT: ${{ needs.web-checks.result }}
           WEB_TESTS_RESULT: ${{ needs.web-tests.result }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          WEB_SKIP: ${{ needs.changes.outputs.web_skip }}
         run: |
           if [ "$WEB_CHECKS_RESULT" = "success" ] && [ "$WEB_TESTS_RESULT" = "success" ]; then
             exit 0
           fi
           if [ "$WEB_CHECKS_RESULT" = "skipped" ] && [ "$WEB_TESTS_RESULT" = "skipped" ] \
-            && [ "$DOCS_ONLY" = "true" ]; then
+            && { [ "$DOCS_ONLY" = "true" ] || [ "$WEB_SKIP" = "true" ]; }; then
             exit 0
           fi
-          echo "::error::Web jobs ended web-checks='$WEB_CHECKS_RESULT', web-tests='$WEB_TESTS_RESULT' (docs_only='$DOCS_ONLY')."
+          echo "::error::Web jobs ended web-checks='$WEB_CHECKS_RESULT', web-tests='$WEB_TESTS_RESULT' (docs_only='$DOCS_ONLY', web_skip='$WEB_SKIP')."
           exit 1
 
       - name: Check out repository

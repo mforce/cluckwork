@@ -30,7 +30,6 @@ public sealed partial class FileSizeLimitTests
     private static readonly Dictionary<string, int> LegacyTests = new(StringComparer.Ordinal)
     {
         ["tests/Cluckwork.Api.IntegrationTests/ReportsTests.cs"] = 1878,
-        ["tests/Cluckwork.Api.IntegrationTests/SchemaDocsTests.cs"] = 1872,
         ["tests/Cluckwork.Api.IntegrationTests/SimulationSeederTests.cs"] = 2065,
         ["tests/Cluckwork.Api.IntegrationTests/StepUpAuthTests.cs"] = 1759,
         ["tests/Cluckwork.Application.Tests/TenantBypass/GuardScanner.cs"] = 1671,

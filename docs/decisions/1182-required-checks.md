@@ -161,3 +161,22 @@ enforces every threshold in `web/vite.config.ts`. Unlike `image-summary`, `web`
 stays in `publish.needs` alongside `web-checks` and `web-tests` because `web`
 owns the merged coverage gate. The required check name in ruleset `24852475`
 stays `Web typecheck, test, and build` with no ruleset change.
+
+## Amendment (2026-12-30): PR-only `backend_skip` and `web_skip` gates (#1654)
+
+All seven required check names in ruleset `24852475` stay unchanged:
+
+- `integration-summary` (`Tests (integration)`) now declares
+  `needs: [changes, integration-tests]` and exits 0 when `integration-tests`
+  succeeded OR when `integration-tests` was skipped with `BACKEND_SKIP=true`,
+  failing closed on every other outcome.
+- `build-and-test` (`Build, audit and schema docs`) is a non-matrix job gated on
+  `!cancelled() && needs.changes.outputs.backend_skip != 'true'`; skipped
+  non-matrix jobs report their own name as `skipped` and satisfy ruleset
+  `24852475` directly.
+- `web` (`Web typecheck, test, and build`) now accepts a skipped
+  `web-checks`/`web-tests` pair when `DOCS_ONLY=true || WEB_SKIP=true`, failing
+  closed on every other outcome.
+- `tests` (`domain`, `application`, `apphost`) keeps no job-level `if:` so its
+  three required matrix leg names always report and `Tests (application)` runs
+  every tracked-file sweep on every PR.
