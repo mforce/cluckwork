@@ -291,3 +291,57 @@ lists `[tests, integration-tests, build-and-test, web-checks, web-tests, web, im
 `changed-paths.test.mjs` pins the upstream `docs_only` conditions, executes the
 real `Check web prerequisites` script across its 11-row truth table, pins all
 post-gate `if:` guards and merge commands, and pins `publish.needs`.
+
+## Amendment (2026-12-30): fail-closed `backend_skip` and `web_skip` PR path gates (#1654)
+
+#1654 moved the non-database tracked-file and repo-wide sweeps out of
+`Cluckwork.Api.IntegrationTests` into `Cluckwork.Application.Tests`
+(`ContainerImagePinTests`, `SchemaDocsPortabilityTests`, `SolutionItemTests`),
+leaving `SchemaDocsTests` in `Api.IntegrationTests` with only the live migrated
+PostgreSQL completeness check. `tests` (`domain`, `application`, `apphost`)
+remains unconditional on every PR so every tracked-file guard runs on
+markdown-only PRs as before.
+
+`.github/scripts/changed-paths.mjs` now computes two additional inverted,
+fail-closed, `pull_request`-only predicates alongside `docs_only` and
+`image_skip`:
+
+- **`backend_skip`** (`isNonBackend`): true only on `pull_request` when every
+  changed path belongs to the closed non-backend set (`web/` except
+  `web/src/test/otpauth-worst-case.txt`, explicit non-schema/non-security `docs/`
+  subtrees and root `docs/{README,architecture,releasing}.md`, `specs/`,
+  `product-model/`, `graphify-out/`, `deploy/`, `tools/` except
+  `tools/schema-docs/`, agent/hook config dirs, `.github/{ISSUE_TEMPLATE/,pull_request_template.md,AGENTS.md,CODEOWNERS,dependabot.yml,actionlint.yaml}`,
+  `.graphifyignore`, `.nvmrc`, `LICENSE`, and root `*.md`). `src/`, `tests/`,
+  `docs/schema/`, `docs/security/` (`SecondFactorTestScope` reads
+  `log-redaction-policy.md`), `tools/schema-docs/`,
+  `web/src/test/otpauth-worst-case.txt` (`TwoFactorPrimitivesTests`),
+  `Cluckwork.slnx`, `Directory.*.props`, `global.json`, `.editorconfig`,
+  `.tbls.yml`, `aspire.config.json`, `.config/`, `.github/{workflows,scripts,aspire-bundle.fingerprint,nuget.lockfix.config,security-exceptions.json}`,
+  and any unclassified path always answer `false`. Gates `integration-tests`
+  (behind required `integration-summary`, which accepts `skipped` only when
+  `BACKEND_SKIP=true`) and non-matrix `build-and-test` (`Build, audit and schema
+  docs`). Skipping `build-and-test` on non-backend PRs accepts the same
+  incidental-re-scan trade-off for NuGet `vuln-gate` that `#782` already accepted
+  for npm audits (covered weekly by `security-audit.yml` and on every backend PR
+  and `main` push).
+- **`web_skip`** (`isNonWeb`): true only on `pull_request` when every changed
+  path belongs to the closed non-web set (`src/`, `tests/`, `deploy/`, `docs/`,
+  `product-model/`, `graphify-out/`, non-web `tools/` subtrees, `.config/`,
+  `.githooks/`, `.claude/`, `.codex/`, `.hermes/`, `.agents/`,
+  `.github/{ISSUE_TEMPLATE/,pull_request_template.md,AGENTS.md,CODEOWNERS,dependabot.yml,actionlint.yaml,aspire-bundle.fingerprint,nuget.lockfix.config}`,
+  `Directory.*.props`, `global.json`, `.editorconfig`, `.dockerignore`,
+  `.tbls.yml`, `aspire.config.json`, `.graphifyignore`, `LICENSE`, and root
+  `*.md`). `web/`, `specs/` (`helpGlossary.test.ts`), `tools/simulation/` &
+  `tools/verify/` (`styles.harness-selectors.test.ts` and harness/capture/TOTP
+  self-tests), `tools/agent-guard/` & `.pi/` (`pi_extension_test.mjs`),
+  `Cluckwork.slnx` (`lockfix.test.mjs`), `.gitignore` (`capture-build.test.mjs`),
+  `.nvmrc`, `.github/{scripts,security-exceptions.json,workflows}`, and any
+  unclassified path always answer `false`. Extends `web-checks` and `web-tests`
+  to `docs_only != 'true' && web_skip != 'true'`, and `web` (`Web typecheck,
+  test, and build`) accepts a skipped pair only when `DOCS_ONLY=true ||
+  WEB_SKIP=true`.
+
+`push` and `workflow_dispatch` short-circuit all four flags to `false` in
+`changes` (executed and verified directly in `changed-paths.test.mjs`), so
+`publish` never skips on `main` or `release/v*.*.x`.

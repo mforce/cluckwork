@@ -318,11 +318,16 @@ test("ci.yml wires tests, integration-tests (4 shards, fail-fast), integration-s
     "tests Test step must run the exact matrix.project dotnet test command",
   );
 
-  // `integration-tests` runs 4 shards, fail-fast: true, unconditional.
+  // `integration-tests` runs 4 shards, fail-fast: true, gated fail-closed on backend_skip (#1654).
   const intLines = rawJobs.get("integration-tests");
   assert.ok(intLines, "ci.yml missing integration-tests job");
   const intKeys = extractJobTopLevelKeys(intLines);
-  assert.equal(intKeys.has("if"), false, "integration-tests must not carry job-level if:");
+  assert.equal(intKeys.get("needs"), "[changes]", "integration-tests must depend on [changes]");
+  assert.equal(
+    intKeys.get("if"),
+    "${{ !cancelled() && needs.changes.outputs.backend_skip != 'true' }}",
+    "integration-tests must gate fail-closed on backend_skip",
+  );
   assert.equal(intKeys.has("continue-on-error"), false, "integration-tests must not carry continue-on-error:");
   const intStrategy = extractMatrixStrategy(intLines, "ci.yml:integration-tests", intKeys.has("strategy"));
   assert.equal(intStrategy.failFast, "true", "integration-tests must set fail-fast: true");
@@ -379,7 +384,7 @@ test("ci.yml wires tests, integration-tests (4 shards, fail-fast), integration-s
   const summaryKeys = extractJobTopLevelKeys(summaryLines);
   assert.equal(summaryKeys.get("name"), "Tests (integration)");
   assert.equal(summaryKeys.get("runs-on"), "ubuntu-26.04");
-  assert.deepEqual(parseNeedsList(summaryKeys.get("needs") ?? ""), ["integration-tests"]);
+  assert.deepEqual(parseNeedsList(summaryKeys.get("needs") ?? ""), ["changes", "integration-tests"]);
   assert.equal(summaryKeys.get("if"), "${{ always() }}");
   assert.equal(summaryKeys.has("continue-on-error"), false);
 
@@ -390,17 +395,38 @@ test("ci.yml wires tests, integration-tests (4 shards, fail-fast), integration-s
   assert.equal(summaryStepKeys.has("continue-on-error"), false);
   const summaryEnv = extractStepMapping(summarySteps[0], "env");
   assert.equal(summaryEnv.get("INTEGRATION_RESULT"), "${{ needs.integration-tests.result }}");
+  assert.equal(summaryEnv.get("BACKEND_SKIP"), "${{ needs.changes.outputs.backend_skip }}");
 
   const summaryScript = extractStepRunScript(summarySteps[0]);
-  const runSummary = (result) =>
+  const runSummary = (result, backendSkip) =>
     spawnSync("bash", ["-euo", "pipefail", "-c", summaryScript], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH ?? "/usr/bin:/bin", INTEGRATION_RESULT: result },
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        INTEGRATION_RESULT: result,
+        BACKEND_SKIP: backendSkip,
+      },
     });
-  assert.equal(runSummary("success").status, 0, "summary must pass when integration-tests succeeded");
-  for (const nonSuccess of ["failure", "cancelled", "skipped", ""]) {
-    const res = runSummary(nonSuccess);
-    assert.notEqual(res.status, 0, `summary must fail closed on INTEGRATION_RESULT=${JSON.stringify(nonSuccess)}`);
+  for (const [result, backendSkip, expected] of [
+    ["success", "false", 0],
+    ["success", "", 0],
+    ["success", "true", 0],
+    ["skipped", "true", 0],
+    ["skipped", "false", 1],
+    ["skipped", "", 1],
+    ["skipped", "TRUE", 1],
+    ["failure", "false", 1],
+    ["failure", "true", 1],
+    ["cancelled", "false", 1],
+    ["cancelled", "true", 1],
+    ["", "false", 1],
+    ["", "true", 1],
+  ]) {
+    assert.equal(
+      runSummary(result, backendSkip).status,
+      expected,
+      `integration-summary (${JSON.stringify(result)}, backend_skip=${JSON.stringify(backendSkip)}) must exit ${expected}`,
+    );
   }
 
   // `publish` waits directly on `tests` AND `integration-tests` (never only on summary).
