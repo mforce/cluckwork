@@ -235,7 +235,7 @@ jobs:
       - name: Verify harness config
         run: bash tools/simulation/verify-harness.sh
 
-      # Layer cache shared with ci.yml's image job — same key expression, so
+      # Layer cache shared with ci.yml's image-amd64 job — same key expression, so
       # whichever job built this commit first feeds the other, and a fresh
       # commit starts from the newest same-dependency cache via restore-keys.
       # Per-commit key suffix because actions/cache never re-saves an
