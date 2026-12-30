@@ -421,7 +421,8 @@ jobs:
   # `.github/security-exceptions.json`, `.github/scripts/`, `.github/workflows/`)
   # stays outside the `NON_BACKEND` closed set. Non-matrix job skip satisfies
   # ruleset 24852475 directly (#1182); `push` and `workflow_dispatch` force
-  # `backend_skip=false` so `publish` never skips.
+  # `backend_skip=false` so path gates never cause `publish` to skip (a new
+  # release branch's creation push still skips `publish` by design, per #351).
   build-and-test:
     name: Build, audit and schema docs
     runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}

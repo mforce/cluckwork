@@ -18,8 +18,11 @@
 // full suite runs.
 //
 // Everything here fails closed (`false`, meaning "run the job"). No input —
-// empty, quoted, absolute, unreadable, malformed, or non-PR — answers `true`
-// by accident.
+// empty, quoted, absolute, unreadable, or malformed — answers `true` by
+// accident. In this CLI the three `*_skip` outputs (`image_skip`,
+// `backend_skip`, `web_skip`) are PR-only (`eventName === "pull_request"`);
+// `ci.yml`'s `changes` step also short-circuits all four outputs (including
+// `docs_only`) to `false` off `pull_request`.
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";

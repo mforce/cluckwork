@@ -30,6 +30,7 @@ import {
   parsePaths,
 } from "./changed-paths.mjs";
 import {
+  extractJobMapping,
   extractJobTopLevelKeys,
   extractStepMapping,
   extractStepRunScript,
@@ -115,8 +116,8 @@ test("a path that merely starts with a documentation prefix is code", () => {
 });
 
 // web/src/routes/helpGlossary.test.ts reads ../specs/product/GLOSSARY.md and runs
-// in the `web` job, which this classifier is what skips. A specs-only PR must
-// therefore run everything.
+// in `web-tests`, which `docs_only` and `web_skip` gate. A specs-only PR must
+// therefore keep the web pipeline running.
 test("the specs tree is code, because the web job reads it", () => {
   assert.equal(isDocumentation("specs/product/GLOSSARY.md"), false);
   assert.equal(isDocumentation("specs/product/specs.md"), false);
@@ -579,19 +580,8 @@ test("ci.yml changes publishes all four flags, short-circuits off pull_request, 
   const changesKeys = extractJobTopLevelKeys(changesLines);
   assert.equal(changesKeys.get("continue-on-error"), "true", "changes must keep continue-on-error: true");
 
-  // Pin exact `changes.outputs:` keys.
-  const outIdx = changesLines.findIndex((l) => /^    outputs:\s*$/.test(stripYamlComment(l)));
-  assert.ok(outIdx >= 0, "changes missing outputs: block");
-  const outMap = new Map();
-  for (let i = outIdx + 1; i < changesLines.length; i++) {
-    const s = stripYamlComment(changesLines[i]);
-    if (s.trim() === "") continue;
-    if (/^ {0,4}\S/.test(s)) break;
-    const m = /^      ([A-Za-z0-9_-]+):\s+(.+)$/.exec(s);
-    assert.ok(m, `unexpected line in changes.outputs: ${changesLines[i]}`);
-    outMap.set(m[1], m[2].trim());
-  }
-  assert.deepEqual(Object.fromEntries(outMap), {
+  // Pin exact `changes.outputs:` keys via extractJobMapping (also rejects duplicate keys).
+  assert.deepEqual(Object.fromEntries(extractJobMapping(changesLines, "outputs")), {
     docs_only: "${{ steps.classify.outputs.docs_only }}",
     image_skip: "${{ steps.classify.outputs.image_skip }}",
     backend_skip: "${{ steps.classify.outputs.backend_skip }}",
@@ -1030,9 +1020,9 @@ test("a deleted code file still counts as code", () => {
 
 // `diff.renames` defaults to true, and with detection on `--name-only` prints a
 // rename's DESTINATION only — so without `--no-renames` this pull request reads as
-// the single path `docs/Gone.cs` and answers `true` while a source file has been
-// deleted. The first assertion pins that git really does collapse it, so this test
-// fails if a future git changes the default rather than passing vacuously.
+// the single path `docs/decisions/Gone.cs` and answers `true` while a source file
+// has been deleted. The first assertion pins that git really does collapse it, so
+// this test fails if a future git changes the default rather than passing vacuously.
 test("moving a code file into docs/decisions/ still counts as code and blocks backend_skip", () => {
   inScratchRepo(
     (git, repo) => {
