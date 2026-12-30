@@ -48,15 +48,5 @@
     "max-lines": {
       "count": 1
     }
-  },
-  "src/routes/UsersPage.test.tsx": {
-    "max-lines": {
-      "count": 1
-    }
-  },
-  "src/routes/sales/SalesPage.test.tsx": {
-    "max-lines": {
-      "count": 1
-    }
   }
 }

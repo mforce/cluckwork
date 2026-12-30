@@ -46,28 +46,26 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task ConnectedAppsOff_RefusesAnExistingToken_OnTheNextRequest()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var token = await IssueAsync(host, user, ReadScope);
+        var token = await IssueAsync(factory, user, ReadScope);
 
         await SwitchConnectedAppsAsync(user, on: false);
 
-        await AssertRefusedAsync(host, token, "Auth.ConnectedAppsOff");
+        await AssertRefusedAsync(factory, token, "Auth.ConnectedAppsOff");
     }
 
     // Off refuses; only Disconnect revokes. A connection nobody disconnected works again.
     [Fact]
     public async Task ConnectedAppsBackOn_RestoresTheConnection()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var token = await IssueAsync(host, user, ReadScope);
+        var token = await IssueAsync(factory, user, ReadScope);
         await SwitchConnectedAppsAsync(user, on: false);
-        await AssertRefusedAsync(host, token, "Auth.ConnectedAppsOff");
+        await AssertRefusedAsync(factory, token, "Auth.ConnectedAppsOff");
 
         await SwitchConnectedAppsAsync(user, on: true);
 
-        using var response = await Client(host, token).GetAsync(Probe.Read);
+        using var response = await Client(factory, token).GetAsync(Probe.Read);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
@@ -86,21 +84,20 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task ConnectedAppsOff_RefusesConsent_BeforeThePassword_AndIssuesNoCode()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
-        var clientId = await RegisterClientAsync(host.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
         await SwitchConnectedAppsAsync(user, on: false);
 
-        using var asked = await Client(host, user.Jwt).GetAsync(AuthorizeUri(clientId, NewVerifier(), ReadScope));
+        using var asked = await Client(factory, user.Jwt).GetAsync(AuthorizeUri(clientId, NewVerifier(), ReadScope));
         var approve = new HttpRequestMessage(HttpMethod.Get, AuthorizeUri(clientId, NewVerifier(), ReadScope));
         approve.Headers.Add(AuthEndpoints.StepUpHeaderName, await StepUpAsync(user.Jwt));
-        using var approved = await Client(host, user.Jwt).SendAsync(approve);
+        using var approved = await Client(factory, user.Jwt).SendAsync(approve);
 
         Assert.Equal(HttpStatusCode.Forbidden, asked.StatusCode);
         Assert.Equal("Auth.ConnectedAppsOff", await TitleOf(asked));
         Assert.Equal(HttpStatusCode.Forbidden, approved.StatusCode);
         Assert.Equal("Auth.ConnectedAppsOff", await TitleOf(approved));
-        await using var scope = host.Services.CreateAsyncScope();
+        await using var scope = factory.Services.CreateAsyncScope();
         var authorizations = scope.ServiceProvider.GetRequiredService<IOpenIddictAuthorizationManager>();
         await foreach (var _ in authorizations.FindBySubjectAsync(user.Id.ToString()))
             Assert.Fail("consent stored an authorization while connected apps were off");
@@ -110,11 +107,10 @@ public sealed partial class OAuthFailClosedTests
     [Fact]
     public async Task ConnectedAppsOff_LeavesRegistrationAlone()
     {
-        using var host = Host();
         var user = await SeedAsync(Roles.Manager);
         await SwitchConnectedAppsAsync(user, on: false);
 
-        using var registered = await Client(host, bearer: null).PostAsJsonAsync(
+        using var registered = await Client(factory, bearer: null).PostAsJsonAsync(
             "/api/v1/oauth/register", new { redirect_uris = new[] { RedirectUri } });
 
         Assert.Equal(HttpStatusCode.Created, registered.StatusCode);

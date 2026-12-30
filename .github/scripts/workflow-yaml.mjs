@@ -70,23 +70,66 @@ export function splitWorkflowJobs(rawText, { minJobs = 1, label = "workflow" } =
   return { preamble, jobs, rawJobs, allLines: lines };
 }
 
-export function extractSteps(jobLines, { preserveBlank = false, stripDash = false } = {}) {
+function expandParallelStep(stepLines, keys, { preserveBlank }) {
+  assert.deepEqual([...keys.keys()], ["parallel"], "parallel: step must not carry sibling keys");
+  assert.equal(keys.get("parallel"), "", "parallel: must open a block sequence with no inline value");
+  const children = [];
+  let current = null;
+  for (let i = 1; i < stepLines.length; i++) {
+    const rawLine = stepLines[i];
+    if (rawLine.trim() === "") {
+      if (current && preserveBlank) current.push("");
+      continue;
+    }
+    const lead = /^ */.exec(rawLine)[0].length;
+    if (/^          - /.test(rawLine)) {
+      current = [rawLine.slice(4)];
+      children.push(current);
+      continue;
+    }
+    if (stripYamlComment(rawLine).trim() === "") {
+      if (current && lead >= 12) current.push(rawLine.slice(4));
+      continue;
+    }
+    assert.ok(current !== null, `unexpected line before first parallel child step: ${rawLine}`);
+    assert.ok(lead >= 12, `unexpected indentation (${lead}) inside parallel: ${rawLine}`);
+    current.push(rawLine.slice(4));
+  }
+  assert.ok(children.length >= 1, "parallel: block is empty");
+  for (const child of children) {
+    assert.ok(!extractStepTopLevelKeys(child).has("parallel"), "nested parallel: blocks are not allowed");
+  }
+  return children;
+}
+
+// Validates each step's top-level keys strictly. Default `expandParallel: false`
+// rejects any `parallel:` step so ordered jobs (publish, promote) cannot hide
+// steps inside a parallel wrapper; `expandParallel: true` expands valid blocks.
+export function extractSteps(jobLines, { preserveBlank = false, stripDash = false, expandParallel = false } = {}) {
   const stepsIdx = jobLines.findIndex((line) => /^    steps:\s*$/.test(stripYamlComment(line)));
   assert.ok(stepsIdx >= 0, "job missing steps: key");
-  const steps = [];
+  const rawSteps = [];
   let current = null;
   for (let i = stepsIdx + 1; i < jobLines.length; i++) {
     const line = jobLines[i];
-    if (/^    \S/.test(stripYamlComment(line))) break;
+    const stripped = stripYamlComment(line);
+    if (/^    \S/.test(stripped)) break;
     if (/^      - /.test(line)) {
-      current = [stripDash ? line.slice(8) : line];
-      steps.push(current);
+      current = [line];
+      rawSteps.push(current);
       continue;
     }
-    if (current && (preserveBlank || line.trim() !== "")) current.push(line);
+    if (!current) assert.equal(stripped.trim(), "", `unexpected line before first step: ${line}`);
+    else if (preserveBlank || line.trim() !== "") current.push(line);
   }
-  assert.ok(steps.length >= 1, "steps: block is empty");
-  return steps;
+  assert.ok(rawSteps.length >= 1, "steps: block is empty");
+  const steps = rawSteps.flatMap((step) => {
+    const keys = extractStepTopLevelKeys(step);
+    if (!keys.has("parallel")) return [step];
+    assert.ok(expandParallel, "parallel: step is not allowed unless expandParallel is true");
+    return expandParallelStep(step, keys, { preserveBlank });
+  });
+  return stripDash ? steps.map((s) => [s[0].slice(8), ...s.slice(1)]) : steps;
 }
 
 export function extractStepRunScript(stepLines) {
@@ -113,14 +156,14 @@ export function extractStepRunScript(stepLines) {
   return script;
 }
 
-const SINGLE_LINE_STEP_KEYS = new Set(["name", "id", "uses", "if"]);
+const SINGLE_LINE_STEP_KEYS = new Set(["name", "id", "uses", "if", "run"]);
 
 // Strict top-level key reader for a single step returned by `extractSteps`
 // (indent 6 dash + single space, indent 8 keys). Returns a Map of key ->
 // raw trimmed rest-of-line value. Rejects wider dash spacing, spaces before
 // `:`, quoted keys, tabs, duplicate keys, multiline plain-scalar continuations
-// under pinned step fields (`name`, `id`, `uses`, `if`), and any unreadable
-// key-level line instead of skipping them.
+// under pinned step fields (`name`, `id`, `uses`, `if`, plain-scalar `run`),
+// and any unreadable key-level line instead of skipping them.
 export function extractStepTopLevelKeys(stepLines) {
   assert.ok(Array.isArray(stepLines) && stepLines.length >= 1, "step is empty");
   const keys = new Map();
@@ -381,6 +424,84 @@ export function extractJobPermissions(jobLines) {
   }
   assert.ok(permEntries.length > 0, "job permissions block is empty");
   return permEntries.sort();
+}
+
+// Bounded block-style `strategy:` -> `matrix.include` reader. Rejects non-block
+// `strategy:` (such as flow style), tabs, duplicate `fail-fast`/`include`, and
+// any matrix key other than `include:`. Returns `{ failFast, rows }`.
+export function extractMatrixStrategy(jobLines, label, hasStrategy = false) {
+  const stratIdx = jobLines.findIndex((l) => /^    strategy:(?:[ \t]|$)/.test(stripYamlComment(l)));
+  if (stratIdx < 0) {
+    assert.ok(!hasStrategy, `${label}: unread strategy key`);
+    return { failFast: null, rows: [{}] };
+  }
+  assert.match(
+    stripYamlComment(jobLines[stratIdx]),
+    /^    strategy:\s*$/,
+    `${label}: strategy must be a block mapping: ${jobLines[stratIdx]}`,
+  );
+  const blockEnd = (start, maxIndent) => {
+    for (let i = start + 1; i < jobLines.length; i++) {
+      const s = stripYamlComment(jobLines[i]);
+      if (s.trim() !== "" && /^ */.exec(s)[0].length <= maxIndent) return i;
+    }
+    return jobLines.length;
+  };
+  const stratEnd = blockEnd(stratIdx, 4);
+  let failFast = null;
+  let matIdx = -1;
+  for (let i = stratIdx + 1; i < stratEnd; i++) {
+    const raw = jobLines[i];
+    if (raw.trim() === "") continue;
+    assert.ok(!raw.includes("\t"), `${label}: tab in strategy: ${raw}`);
+    const s = stripYamlComment(raw);
+    if (s.trim() === "") continue;
+    const lead = /^ */.exec(s)[0].length;
+    if (lead === 6) {
+      const ff = /^      fail-fast:[ \t]+(.+)$/.exec(s);
+      if (ff) {
+        assert.equal(failFast, null, `${label}: duplicate fail-fast`);
+        failFast = unquoteYamlScalar(ff[1]);
+      } else if (/^      matrix:\s*$/.test(s)) {
+        assert.equal(matIdx, -1, `${label}: duplicate matrix:`);
+        matIdx = i;
+      }
+    }
+  }
+  assert.ok(matIdx > stratIdx, `${label}: strategy block missing matrix:`);
+  const matEnd = Math.min(blockEnd(matIdx, 6), stratEnd);
+  let sawInclude = false;
+  const rows = [];
+  let row = null;
+  for (let i = matIdx + 1; i < matEnd; i++) {
+    const raw = jobLines[i];
+    if (raw.trim() === "") continue;
+    const s = stripYamlComment(raw);
+    if (s.trim() === "") continue;
+    const lead = /^ */.exec(s)[0].length;
+    if (lead === 8) {
+      assert.match(s, /^        include:\s*$/, `${label}: disallowed matrix key outside include: ${raw}`);
+      assert.ok(!sawInclude, `${label}: duplicate matrix.include`);
+      sawInclude = true;
+      continue;
+    }
+    assert.ok(sawInclude, `${label}: unexpected matrix line before include: ${raw}`);
+    const first = /^          - ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(s);
+    if (first) {
+      row = { [first[1]]: unquoteYamlScalar(first[2]) };
+      rows.push(row);
+      continue;
+    }
+    const kv = /^            ([A-Za-z0-9_-]+):[ \t]+(.+)$/.exec(s);
+    assert.ok(kv && row, `${label}: unreadable matrix.include line: ${raw}`);
+    row[kv[1]] = unquoteYamlScalar(kv[2]);
+  }
+  assert.ok(sawInclude && rows.length >= 1, `${label}: matrix.include is missing or empty`);
+  return { failFast, rows };
+}
+
+export function extractMatrixRows(jobLines, label, hasStrategy = false) {
+  return extractMatrixStrategy(jobLines, label, hasStrategy).rows;
 }
 
 // Strict parser for `paths:` trigger blocks under `on:` (indent 4 `paths:`,

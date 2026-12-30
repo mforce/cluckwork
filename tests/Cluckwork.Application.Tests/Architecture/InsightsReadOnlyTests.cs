@@ -34,7 +34,7 @@ public sealed class InsightsReadOnlyTests
         var files = GuardScanner.EnumerateSourceFiles(
             Path.Combine(RepoRoot, "src", "Cluckwork.Infrastructure", "Modules", "Insights", "Repositories"));
         Assert.True(files.Count >= 4, "Insights read-session source is missing");
-        var violations = FindUnapprovedOperations(files.Select(File.ReadAllText));
+        var violations = FindUnapprovedOperations(files.Select(CompatibilityExceptionScanner.ParseRealTree));
         Assert.True(violations.Count == 0, string.Join("\n", violations));
     }
 
@@ -64,27 +64,27 @@ public sealed class InsightsReadOnlyTests
             .ToList();
         Assert.True(files.Count >= 80, $"read only {files.Count} Api source files");
         foreach (var file in files)
-            Assert.False(NamesReadSessionPort(File.ReadAllText(file)), file);
+            Assert.False(NamesReadSessionPort(CompatibilityExceptionScanner.ParseRealTree(file)), file);
     }
 
     [Fact]
     public void EndpointInAnActiveFrameworkConditional_NamingAReadSessionPortIsSeen()
     {
-        Assert.True(NamesReadSessionPort("""
+        Assert.True(NamesReadSessionPort(CSharpSyntaxTree.ParseText("""
             class Endpoint
             {
             #if NET10_0_OR_GREATER
                 void Read(IReportQueries queries) { }
             #endif
             }
-            """));
-        Assert.False(NamesReadSessionPort("class Endpoint { void Read(IInsightsModule insights) { } }"));
+            """, ModuleLedgerScanner.ParseOptions)));
+        Assert.False(NamesReadSessionPort(CSharpSyntaxTree.ParseText("class Endpoint { void Read(IInsightsModule insights) { } }", ModuleLedgerScanner.ParseOptions)));
     }
 
-    private static bool NamesReadSessionPort(string source)
+    private static bool NamesReadSessionPort(SyntaxTree tree)
     {
         var legacyPorts = new[] { nameof(IReportQueries), nameof(IExportQueries), nameof(IAuditEventRepository) };
-        return CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions).GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
+        return tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
             .Any(n => legacyPorts.Contains(n.Identifier.ValueText));
     }
 
@@ -122,7 +122,7 @@ public sealed class InsightsReadOnlyTests
                 public async Task Write(CancellationToken ct) { {{write}} await Task.CompletedTask; }
             }
             """;
-        Assert.NotEmpty(FindUnapprovedOperations([source]));
+        Assert.NotEmpty(FindUnapprovedOperations([CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions)]));
     }
 
     public sealed class ExternalWriteProbe
@@ -130,20 +130,21 @@ public sealed class InsightsReadOnlyTests
         public ExternalWriteProbe(Cluckwork.Infrastructure.Persistence.AppDbContext db) => db.SaveChanges();
     }
 
-    private static IReadOnlyList<string> FindUnapprovedOperations(IEnumerable<string> sources)
+    private static readonly Lazy<SyntaxTree> ImplicitUsingsTree = new(() => CSharpSyntaxTree.ParseText("""
+        global using System;
+        global using System.Collections.Generic;
+        global using System.Linq;
+        global using System.Threading;
+        global using System.Threading.Tasks;
+        """, ModuleLedgerScanner.ParseOptions));
+
+    private static IReadOnlyList<string> FindUnapprovedOperations(IEnumerable<SyntaxTree> sources)
     {
-        var trees = sources.Append(File.ReadAllText(Path.Combine(RepoRoot, "src",
-            "Cluckwork.Infrastructure", "Persistence", "BusinessRecordOrdering.cs"))).Append("""
-            global using System;
-            global using System.Collections.Generic;
-            global using System.Linq;
-            global using System.Threading;
-            global using System.Threading.Tasks;
-            """).Select(s => CSharpSyntaxTree.ParseText(s, ModuleLedgerScanner.ParseOptions)).ToArray();
-        var platformPaths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
-        var references = platformPaths.Concat(Directory.GetFiles(AppContext.BaseDirectory, "*.dll"))
-            .Distinct().Select(p => MetadataReference.CreateFromFile(p));
-        var compilation = CSharpCompilation.Create("InsightsReadSessionGuard", trees, references,
+        var orderingTree = CompatibilityExceptionScanner.ParseRealTree(Path.Combine(RepoRoot, "src",
+            "Cluckwork.Infrastructure", "Persistence", "BusinessRecordOrdering.cs"));
+        var trees = sources.Append(orderingTree).Append(ImplicitUsingsTree.Value).ToArray();
+        var compilation = CSharpCompilation.Create("InsightsReadSessionGuard", trees,
+            CompatibilityExceptionScanner.References(),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
         Assert.True(errors.Length == 0, string.Join("\n", errors.Select(e => e.ToString())));

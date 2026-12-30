@@ -909,7 +909,7 @@ test("ci-scripts-tests.yml triggers on .github/keys/** and runs promote-verify.t
     assert.ok(entries.includes(".github/keys/**"), "paths block missing .github/keys/**");
   }
   const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 1, label: "ci-scripts-tests.yml" });
-  const scriptSteps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true }).map(extractStepTopLevelKeys);
+  const scriptSteps = extractSteps(rawJobs.get("scripts-tests"), { preserveBlank: true, expandParallel: true }).map(extractStepTopLevelKeys);
   const verifyTestSteps = scriptSteps.filter((m) => m.get("name") === "Run the promote cosign verification self-tests");
   assert.equal(verifyTestSteps.length, 1, "expected exactly one Run the promote cosign verification self-tests step");
   assert.deepEqual([...verifyTestSteps[0].keys()].sort(), ["name", "run"]);

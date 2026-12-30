@@ -45,57 +45,47 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Gate for `web` and `image` on documentation-only pull requests (#782). About
-  # 17% of merged PRs here change nothing but prose, and those two jobs are ~340s
-  # of the ~900s such a PR spends. `build-and-test` is deliberately NOT gated:
-  # four of its checks are load-bearing on a markdown-only change (the #508
-  # tracked-file pin sweeps, the tenancy-docs freshness sweep, and
-  # `schema-docs/generate.sh --check`), so prose is inside the suite's scope here,
-  # not outside it.
+  # Gate for PR path skips (#782, #1654, #1656): computes four inverted,
+  # fail-closed predicates (`docs_only`, `image_skip`, `backend_skip`,
+  # `web_skip`) from the branch diff (with rename detection disabled). `tests` (domain,
+  # application, apphost) stays unconditional so every PR — including
+  # markdown-only PRs — runs the tracked-file sweeps (`ContainerImagePinTests`,
+  # `SchemaDocsPortabilityTests`, `TenancyDocsFreshnessTests`,
+  # `FileSizeLimitTests`, `ProductModelTargetLinksTests`, `SolutionItemTests`,
+  # `OwnerGraceWriterTests`).
   #
   # THE HAZARD THIS IS SHAPED AROUND. `publish` declares
-  # `needs: [tests, build-and-test, web, image]`, and a job whose `needs` dependency was
-  # skipped is skipped too. A push to `main` that skipped `image` would therefore
-  # publish no `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351
-  # a release drafted there can never be promoted — it stays a draft with no git
+  # `needs: [tests, integration-tests, build-and-test, web-checks, web-tests, web, image]`,
+  # and a job whose `needs` dependency was skipped is skipped too. A push to
+  # `main` that skipped any of those would publish no
+  # `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351 a
+  # release drafted there can never be promoted — it stays a draft with no git
   # tag, needing exactly the repair dispatch described at the top of this file.
-  # So the classify step below short-circuits to `docs_only=false` and
-  # `image_skip=false` on every event that is not `pull_request`, without
-  # consulting git at all, and the job carries `continue-on-error` so that it
-  # cannot break the dependency chain `publish` sits at the end of. Those two
-  # together are what keep push and dispatch behaving as they did before this
-  # job existed.
+  # So the classify step below short-circuits to all four flags `=false` on
+  # every event that is not `pull_request`, without consulting git at all, and
+  # the job carries `continue-on-error` so that it cannot break the dependency
+  # chain `publish` sits at the end of. Those two together keep push and
+  # dispatch unconditional.
   #
   # WHY THE CLASSIFICATION IS INVERTED. This does not enumerate what each job
   # needs ("image runs when src/** or a csproj or a lock file changed"). That is a
   # hand-maintained list of what someone thought of, and `AGENTS.md`'s guard rules
   # prefer "walk everything, exclude deliberately" for exactly this reason. It
   # computes predicates of the form "is EVERY changed path in this closed set?"
-  # instead. An unclassified path is code, so a new top-level directory runs the
-  # full suite until someone deliberately says otherwise. `web` and `image` share
-  # the documentation predicate by construction rather than by a coincidence that
-  # could drift; `image` adds the wider, separate set described in the next
-  # paragraph.
+  # instead. An unclassified path is relevant by default, so a new top-level
+  # directory runs the full suite until someone deliberately says otherwise.
   #
   # WHY `if:` AND NOT `on.pull_request.paths`. A path filter gates the WHOLE
-  # workflow, so it cannot skip two jobs and keep `build-and-test`. It also leaves
-  # any REQUIRED check that lives in the filtered-out workflow stuck in `Expected`
-  # forever, so the PR can never merge. `main` requires checks from this workflow
-  # (#1182, `.github/AGENTS.md`), so a path filter here would wedge every docs PR.
-  # A job skipped by `if:` reports as skipped, which satisfies a required check;
-  # a skipped MATRIX job is the exception, handled by `image-summary` below.
+  # workflow, so it cannot skip selected jobs while keeping `tests` running, and
+  # it leaves REQUIRED checks stuck in `Expected` forever (#1182). A non-matrix
+  # job skipped by `if:` (`build-and-test`) reports as skipped and satisfies a
+  # required check; skipped matrix jobs sit behind fail-closed `always()` summary
+  # jobs (`integration-summary`, `web`, `image-summary`).
   #
   # The changed paths come from plain `git diff`, not a third-party action:
   # `docs/decisions/146-ci-security-gates.md` cites the 2025-03 `tj-actions/changed-files`
   # compromise as the reason actions are SHA-pinned, and this needs no dependency at all.
-  #
-  # A SECOND PREDICATE, `image_skip`, answers a narrower question than
-  # `docs_only`: does this pull request touch nothing the container image reads?
-  # It is a separate closed set, not a widening of the documentation set, and
-  # the two must not be merged. `specs/` is code for `docs_only` because the
-  # `web` job reads GLOSSARY.md, but it cannot reach the image, so it is
-  # non-image; `tests/` and `tools/` are non-image for the same reason. The
-  # classifier's own self-tests live in `.github/workflows/ci-scripts-tests.yml`,
+  # The classifier's own self-tests live in `.github/workflows/ci-scripts-tests.yml`,
   # path-filtered and with no dependents, because a guard inside this
   # `continue-on-error` job could not fail a run.
   changes:
@@ -103,19 +93,20 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     # THIS JOB MUST NEVER REPORT A FAILURE, and `continue-on-error` is how that is
-    # guaranteed rather than hoped for. `web` and `image` are ancestors of
-    # `publish`, and GitHub's own `needs` documentation says "a failure applies to
-    # all jobs in the dependency chain from the point of failure onwards" — so a
-    # `changes` that failed for any reason (a flaky checkout, a lost runner, the
-    # 5-minute timeout) would skip `publish` even though `web` and `image` ran and
-    # passed under their `!cancelled()` condition. That is the no-image-on-main
-    # hazard above, arriving by a new route. With `continue-on-error` the job's
+    # guaranteed rather than hoped for. Gated jobs are ancestors of `publish`,
+    # and GitHub's own `needs` documentation says "a failure applies to all jobs
+    # in the dependency chain from the point of failure onwards" — so a `changes`
+    # that failed for any reason (a flaky checkout, a lost runner, the 5-minute
+    # timeout) would skip `publish` even though those jobs ran and passed under
+    # their `!cancelled()` condition. With `continue-on-error` the job's
     # conclusion is success, the chain is unbroken, and a failed classification
-    # simply leaves `docs_only` empty, which runs both jobs.
+    # simply leaves outputs empty, which `!= 'true'` runs all gated jobs on.
     continue-on-error: true
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
       image_skip: ${{ steps.classify.outputs.image_skip }}
+      backend_skip: ${{ steps.classify.outputs.backend_skip }}
+      web_skip: ${{ steps.classify.outputs.web_skip }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -135,13 +126,13 @@ jobs:
           set -uo pipefail
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
             echo "Not a pull request ($GITHUB_EVENT_NAME) — every job runs."
-            printf 'docs_only=false\nimage_skip=false\n' >> "$GITHUB_OUTPUT"
+            printf 'docs_only=false\nimage_skip=false\nbackend_skip=false\nweb_skip=false\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # No `set -e`, and every failure path below lands on the same
           # run-everything verdict. A git or node failure must leave this step
           # green with a "run everything" verdict, not abort it.
-          verdict="$(printf 'docs_only=false\nimage_skip=false')"
+          verdict="$(printf 'docs_only=false\nimage_skip=false\nbackend_skip=false\nweb_skip=false')"
           if paths="$(git fetch --no-tags --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" \
                         && git diff --no-renames --name-only "origin/$BASE_REF...HEAD")"; then
             printf '%s\n' "$paths"
@@ -150,35 +141,29 @@ jobs:
             # `git mv src/Foo.cs docs/Foo.cs` would arrive as one documentation
             # path while a source file was in fact deleted.
             verdict="$(printf '%s\n' "$paths" | node .github/scripts/changed-paths.mjs)" \
-              || verdict="$(printf 'docs_only=false\nimage_skip=false')"
+              || verdict="$(printf 'docs_only=false\nimage_skip=false\nbackend_skip=false\nweb_skip=false')"
           else
             echo "Could not compute the changed paths — every job runs."
           fi
           printf '%s\n' "$verdict" >> "$GITHUB_OUTPUT"
 
-  # #775 — one `dotnet test Cluckwork.slnx` ran all four test projects inside
-  # `build-and-test`, so the 791 Domain, Application and AppHost tests — about
-  # seven seconds of work — reported only after the 1,793 Testcontainers tests
-  # finished, and a broken domain invariant cost the job's full wall clock to
-  # surface.
+  # #775 / #1653 / #1654 — the three fast test projects (Domain, Application,
+  # AppHost) run as fail-fast legs of `tests`, while
+  # `Cluckwork.Api.IntegrationTests` runs as 4 parallel shards in
+  # `integration-tests` below behind the required `integration-summary` check
+  # (`Tests (integration)`). `integration-tests`, `build-and-test`, the web
+  # pipeline (`web-checks`, `web-tests`, `web`), and `image` stay separate on
+  # purpose (#775, #1654, #1656): they gate PR runs on `changes` (`docs_only`,
+  # `image_skip`, `backend_skip`, `web_skip`) and manage their own fan-out and
+  # summary checks.
   #
-  # They are matrix LEGS rather than separate jobs, and that is the whole point.
-  # GitHub does not cancel a sibling job, so four jobs would each run to
-  # completion no matter which one went red: a five-second domain failure would
-  # still leave the integration leg burning its remaining eight minutes of runner
-  # time. `fail-fast` cancels the in-progress legs of a matrix the moment one
-  # fails, which is the only built-in mechanism that stops that spend. It is the
-  # default and is stated here anyway, because setting it to false would silently
-  # give the saving back.
-  #
-  # `web` and `image` stay separate jobs on purpose. They are ~3m38s and ~1m57s
-  # against this matrix's ~9m40s worst leg, so they have normally finished before
-  # a .NET failure could cancel anything, and folding them in would mean splitting
-  # the web job's typecheck, build and two npm audit gates away from its tests.
-  #
-  # Deliberately NOT gated on `changes`, for the same reason `build-and-test` is
-  # not (#782): a job `publish` needs must never be skipped on a push to main, or
-  # that commit gets no image and a release drafted there can never be promoted.
+  # Deliberately NOT gated on `changes` (#1182, #1654): `tests` is a required
+  # matrix whose legs report individually in ruleset 24852475, and
+  # `Tests (application)` carries every non-DB tracked-file sweep
+  # (`ContainerImagePinTests`, `SchemaDocsPortabilityTests`,
+  # `TenancyDocsFreshnessTests`, `FileSizeLimitTests`,
+  # `ProductModelTargetLinksTests`, `SolutionItemTests`, `OwnerGraceWriterTests`)
+  # that must run on every pull request, including markdown-only PRs.
   #
   # Each leg restores the solution (`--locked-mode` needs it) and then builds only
   # its own project graph, so the three fast legs never pay for Api or
@@ -204,11 +189,6 @@ jobs:
           - group: apphost
             project: tests/Cluckwork.AppHost.Tests
             timeout: 10
-          # The only leg that needs Docker: Testcontainers brings up a real
-          # Postgres per collection fixture (no SQLite, #407 and AGENTS.md).
-          - group: integration
-            project: tests/Cluckwork.Api.IntegrationTests
-            timeout: 25
 
     steps:
       - name: Check out repository
@@ -248,11 +228,6 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore Cluckwork.slnx --locked-mode
 
-      # #1271: same-day integration runs differ ~1.7x; this shows which runner hardware ran.
-      - name: Show runner CPU
-        if: matrix.group == 'integration'
-        run: lscpu | grep -E '^(Model name|CPU\(s\)):'
-
       # The AppHost build takes DCP and the dashboard from the Aspire CLI
       # bundle under runner.temp (about 380 MB extracted; per-job so concurrent
       # runners on one host never race on ~/.aspire).
@@ -281,19 +256,113 @@ jobs:
         run: .github/scripts/aspire-bundle-fingerprint.sh "$ASPIRE_HOME/bundle"
 
       - name: Test
+        run: dotnet test ${{ matrix.project }} --configuration Release --no-restore --verbosity normal
+
+  # #1653 / #1654 — shard Cluckwork.Api.IntegrationTests across 4 parallel matrix
+  # legs with fail-fast: true. Each shard discovers every test method's real FQN
+  # live via `dotnet vstest --ListFullyQualifiedTests --ListTestsTargetPath:... --
+  # xUnit.PreEnumerateTheories=false`, partitions all discovered classes
+  # deterministically via `.github/scripts/integration-shard.mjs` (advisory hints
+  # in `integration-shard-weights.json` with automatic fallback for new classes),
+  # and executes its exact `FullyQualifiedName=` `.runsettings` filter with
+  # `TreatNoTestsAsError=true`. PR-only fail-closed skip when `backend_skip=true`
+  # (every non-DB tracked-file sweep lives in unconditional `Tests (application)`);
+  # `push` and `workflow_dispatch` always force `backend_skip=false` so
+  # `publish.needs` never skips on `main` or `release/v*.*.x`.
+  integration-tests:
+    name: Tests (integration ${{ matrix.shard }}/4)
+    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.backend_skip != 'true' }}
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+      MSBUILDDISABLENODEREUSE: "1"
+      UseSharedCompilation: "false"
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - shard: 1
+          - shard: 2
+          - shard: 3
+          - shard: 4
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
+
+      - name: Configure .NET paths
+        run: |
+          nuget_root="$RUNNER_TEMP"
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+            echo "DOTNET_INSTALL_DIR=$RUNNER_TOOL_CACHE/dotnet" >> "$GITHUB_ENV"
+            nuget_root="$RUNNER_TOOL_CACHE"
+          fi
+          {
+            echo "DOTNET_CLI_HOME=$RUNNER_TEMP/dotnet-home"
+            echo "XDG_DATA_HOME=$RUNNER_TEMP/xdg-data"
+            echo "NUGET_PACKAGES=$nuget_root/nuget-packages"
+          } >> "$GITHUB_ENV"
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+          cache: ${{ runner.environment != 'self-hosted' }}
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Packages.props
+            global.json
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Restore dependencies
+        run: dotnet restore Cluckwork.slnx --locked-mode
+
+      # #1271: same-day integration runs differ ~1.7x; this shows which runner hardware ran.
+      - name: Show runner CPU
+        run: lscpu | grep -E '^(Model name|CPU\(s\)):'
+
+      - name: Build integration tests
+        run: dotnet build tests/Cluckwork.Api.IntegrationTests --configuration Release --no-restore
+
+      - name: Compute shard test filter
+        run: |
+          set -euo pipefail
+          list_file="$RUNNER_TEMP/integration-tests-fqn-${{ matrix.shard }}.txt"
+          dotnet vstest tests/Cluckwork.Api.IntegrationTests/bin/Release/net11.0/Cluckwork.Api.IntegrationTests.dll \
+            --ListFullyQualifiedTests --ListTestsTargetPath:"$list_file" \
+            -- xUnit.PreEnumerateTheories=false
+          node .github/scripts/integration-shard.mjs \
+            --shard "${{ matrix.shard }}" \
+            --total 4 \
+            --weights .github/scripts/integration-shard-weights.json \
+            --list-file "$list_file" \
+            --out "$RUNNER_TEMP/integration-shard-${{ matrix.shard }}.runsettings"
+
+      - name: Test
         run: >-
-          dotnet test ${{ matrix.project }} --configuration Release --no-restore --verbosity normal
-          ${{ matrix.group == 'integration' && '--blame-hang-timeout 5m --blame-hang-dump-type mini --results-directory TestResults --logger "trx;LogFileName=integration.trx"' || '' }}
+          dotnet test tests/Cluckwork.Api.IntegrationTests --configuration Release --no-build --verbosity normal
+          --settings "$RUNNER_TEMP/integration-shard-${{ matrix.shard }}.runsettings"
+          --blame-hang-timeout 5m --blame-hang-dump-type mini
+          --results-directory TestResults
+          --logger "trx;LogFileName=integration-shard-${{ matrix.shard }}.trx"
 
       # Deliberately retain dumps of raw process memory and XML for 3 days, unlike
       # e2e-smoke.yml's credential-artifact stripping. Test credentials are disposable
       # per run (Testcontainers DB password, ephemeral TestJwtKeys, generated simulation
       # cast password); this job injects no production secret.
       - name: Upload integration hang diagnostics
-        if: (failure() || cancelled()) && matrix.group == 'integration'
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
-          name: integration-hang-diagnostics
+          name: integration-hang-diagnostics-shard-${{ matrix.shard }}
           path: |
             TestResults/**/Sequence_*.xml
             TestResults/**/*.dmp
@@ -306,27 +375,59 @@ jobs:
       # (Testcontainers and host log lines), which the Test step's log already
       # shows. The disposable-credential argument above applies.
       - name: Upload integration timings
-        if: always() && matrix.group == 'integration'
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: integration-trx
-          path: TestResults/integration.trx
+          name: integration-trx-shard-${{ matrix.shard }}
+          path: TestResults/integration-shard-${{ matrix.shard }}.trx
           if-no-files-found: ignore
           retention-days: 3
 
-  # No longer runs tests (#775): the four test projects are legs of the `tests`
-  # matrix above, so a failing group can cancel the others. What is left here is
+  # #1182 / #1653 / #1654 — one stable required-check name (`Tests (integration)`)
+  # for all 4 integration shards, keeping ruleset 24852475 unchanged. Passes ONLY
+  # when every shard succeeded, or when `integration-tests` was skipped with
+  # `backend_skip=true`; fails closed on failure, cancellation, or any other skip.
+  # Not in `publish.needs`, which waits directly on `integration-tests`.
+  integration-summary:
+    name: Tests (integration)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    needs: [changes, integration-tests]
+    if: ${{ always() }}
+    steps:
+      - name: Check the integration test shards
+        env:
+          INTEGRATION_RESULT: ${{ needs.integration-tests.result }}
+          BACKEND_SKIP: ${{ needs.changes.outputs.backend_skip }}
+        run: |
+          if [ "$INTEGRATION_RESULT" = "success" ]; then exit 0; fi
+          if [ "$INTEGRATION_RESULT" = "skipped" ] && [ "$BACKEND_SKIP" = "true" ]; then exit 0; fi
+          echo "::error::The integration test shards ended '$INTEGRATION_RESULT' (backend_skip='$BACKEND_SKIP')."
+          exit 1
+
+  # No longer runs tests (#775 / #1653): the three fast test projects are legs of
+  # `tests` and `Cluckwork.Api.IntegrationTests` runs across 4 shards in
+  # `integration-tests` above. What is left here is
   # the work that has to happen exactly once per run rather than once per leg —
   # the blocking NuGet advisory gate (#146) and the schema-docs freshness check
   # (#417) — plus the solution build both of them reuse. That build is also what
   # enforces warnings-as-errors across every project, including any a test leg's
   # own graph would not reach.
   #
-  # Still deliberately NOT gated on `changes` (#782): the schema-docs check is
-  # load-bearing on a markdown-only change.
+  # #1654 — PR-only fail-closed skip when `backend_skip=true`: every input this
+  # job reads (`src/`, `tests/`, `docs/schema/`, `tools/schema-docs/`, `.tbls.yml`,
+  # `Cluckwork.slnx`, `Directory.Build.props`, `Directory.Packages.props`,
+  # `global.json`, `.editorconfig`, `.github/aspire-bundle.fingerprint`,
+  # `.github/security-exceptions.json`, `.github/scripts/`, `.github/workflows/`)
+  # stays outside the `NON_BACKEND` closed set. Non-matrix job skip satisfies
+  # ruleset 24852475 directly (#1182); `push` and `workflow_dispatch` force
+  # `backend_skip=false` so path gates never cause `publish` to skip (a new
+  # release branch's creation push still skips `publish` by design, per #351).
   build-and-test:
     name: Build, audit and schema docs
     runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.backend_skip != 'true' }}
     timeout-minutes: 20
     env:
       DOTNET_CLI_USE_MSBUILD_SERVER: "0"
@@ -379,20 +480,10 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore Cluckwork.slnx --locked-mode
 
-      # BLOCKING gate (#146). `dotnet list package --vulnerable` always exits 0,
-      # so the script parses its JSON and fails the job on any advisory at high or
-      # above. After restore (it needs the resolved graph), before build, so a
-      # vulnerable dependency is caught even when compilation would fail later.
-      # `--output-version 1` pins the JSON schema so a future CLI bump can't
-      # silently change the shape the parser depends on.
-      - name: Audit NuGet dependencies (high+, blocking)
-        run: |
-          dotnet list package --vulnerable --include-transitive --format json --output-version 1 \
-            | node .github/scripts/vuln-gate.mjs --ecosystem nuget --level high
-
       # The AppHost build takes DCP and the dashboard from the Aspire CLI
       # bundle under runner.temp (about 380 MB extracted; per-job so concurrent
-      # runners on one host never race on ~/.aspire).
+      # runners on one host never race on ~/.aspire). Set up and verify the
+      # bundle before the parallel block starts Build.
       - name: Read Aspire version
         id: aspire
         run: |
@@ -413,36 +504,50 @@ jobs:
       - name: Check Aspire CLI bundle fingerprint
         run: .github/scripts/aspire-bundle-fingerprint.sh "$ASPIRE_HOME/bundle"
 
-      - name: Build
-        run: dotnet build Cluckwork.slnx --configuration Release --no-restore
+      # #1658 — overlap the three independent post-restore tasks: NuGet audit
+      # reads project.assets.json (--no-restore avoids racing Build on obj/),
+      # image pre-pull warms Postgres + tbls for schema-docs without duplicating
+      # pins, and Build compiles Release; `parallel:` runs them concurrently and
+      # waits for the group before Verify schema docs.
+      - parallel:
+          # BLOCKING gate (#146). `dotnet list package --vulnerable` always exits 0,
+          # so the script parses its JSON and fails the job on any advisory at high or
+          # above. `--output-version 1` pins the JSON schema so a future CLI bump can't
+          # silently change the shape the parser depends on.
+          - name: Audit NuGet dependencies (high+, blocking)
+            run: |
+              dotnet list package --vulnerable --include-transitive --no-restore --format json --output-version 1 \
+                | node .github/scripts/vuln-gate.mjs --ecosystem nuget --level high
+
+          - name: Pre-pull schema-docs container images
+            run: tools/schema-docs/generate.sh --pull-only
+
+          - name: Build
+            run: dotnet build Cluckwork.slnx --configuration Release --no-restore
 
       # #417 — the committed docs/schema/ must be exactly what the migrations
       # produce: the script regenerates from an ephemeral migrated Postgres and
-      # byte-diffs against the committed docs. It pulls that image itself now:
-      # before #775 the integration tests ran in this job and Testcontainers had
-      # already warmed the pull, which is no longer true, so this step pays for it.
-      # Reuses the Release build from the steps above. Rationale + the
-      # deliberate everything-runs-it trade-off: docs/decisions/417-schema-docs.md
+      # byte-diffs against the committed docs. Images were pre-pulled above and
+      # --no-build reuses the Release build that just finished. Rationale and
+      # #1654 PR-gating update: docs/decisions/417-schema-docs.md
       - name: Verify schema docs are current
-        run: tools/schema-docs/generate.sh --check
+        run: tools/schema-docs/generate.sh --check --no-build
 
-  web:
-    name: Web typecheck, test, and build
+  # #1656 — non-Vitest web checks run on their own runner with native `parallel:`
+  # steps so lint, audits, pure-Node self-tests, and build+SW verification fail
+  # fast (~65s) without competing for CPU with the Vitest shards.
+  web-checks:
+    name: Web lint, audit and build
     runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
     needs: [changes]
-    # #782 — skipped only when the pull request changed nothing but documentation.
-    # `!= 'true'` and not `== 'false'` is load-bearing: if `changes` fails, its
-    # outputs are empty strings, and `'' != 'true'` RUNS this job. `!cancelled()`
-    # is what lets this `if:` be evaluated at all when a `needs` job failed —
-    # without it GitHub skips this job on a failed `changes`, which on a push to
-    # main would skip `publish` with it. Do not "simplify" either half; together
-    # they are the difference between fail-closed and fail-open.
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
-    # #686 — 20, not 10. The two npm audit steps below are each bounded at 240s,
-    # so their bounded worst case is 8 minutes; at the old 10 the job could be
-    # killed before typecheck/test/build ran at all, which is exactly what
-    # happened on 2026-09-04 (job cancelled at 10m16s with npm audit still
-    # hanging, PRs #685 and #687, neither of which touched web/).
+    # #782 / #1654 — skipped only on PRs whose diff is documentation-only
+    # (`docs_only`) or touches nothing `web-checks` / `web-tests` can read
+    # (`web_skip`). `!= 'true'` and `!cancelled()` together keep this fail-closed
+    # if `changes` fails or leaves empty outputs.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.web_skip != 'true' }}
+    # #686 — 20, not 10. The two npm audit steps below are each bounded at 240s
+    # (+30s --kill-after), so even an advisory-endpoint hang leaves headroom for
+    # lint and build.
     timeout-minutes: 20
     defaults:
       run:
@@ -469,127 +574,228 @@ jobs:
           cache: ${{ runner.environment != 'self-hosted' && 'npm' || '' }}
           package-manager-cache: false
           # Resolved from the repo root — setup-node ignores defaults.run.working-directory.
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            web/package-lock.json
+            web/lint/package-lock.json
 
-      # The gate ships with its own node:test self-tests; run them before trusting
-      # its verdict. No app toolchain needed — pure Node, so it runs before npm ci.
-      # Referenced via ../ from the job's web working-directory; node:test imports
-      # are relative to the test file, so the cwd doesn't matter.
-      - name: Test the vulnerability gate
-        run: node --test ../.github/scripts/vuln-gate.test.mjs
+      # #1656 — overlap the six pure-Node self-tests (none read web/node_modules)
+      # with `npm ci`, and wait for all seven before running the npm-dependent
+      # audits, lint, and build below.
+      - parallel:
+          # The gate ships with its own node:test self-tests; run them before
+          # trusting its verdict. Referenced via ../ from web/; node:test
+          # imports are relative to the test file.
+          - name: Test the vulnerability gate
+            run: node --test ../.github/scripts/vuln-gate.test.mjs
 
-      - name: Test the lockfix classifier
-        run: node --test ../.github/scripts/lockfix.test.mjs
+          - name: Test the lockfix classifier
+            run: node --test ../.github/scripts/lockfix.test.mjs
 
-      # Same shape as the two gates above: pure Node, self-tested before it is
-      # trusted to gate a real build later in this job (#825).
-      - name: Test the precache-ceiling guard
-        run: node --test scripts/verify-sw.test.mjs
+          # Same shape as the two gates above: pure Node, self-tested before it
+          # is trusted to gate a real build later in this job (#825).
+          - name: Test the precache-ceiling guard
+            run: node --test scripts/verify-sw.test.mjs
 
-      # Node 26 strips the types from .pi/extensions/git-guard.ts; the test drives
-      # the extension against the real git_guard.py with the runner's Python 3.
-      - name: Test the Pi git-guard extension
-        run: node --test ../tools/agent-guard/pi_extension_test.mjs
+          # Node 26 strips the types from .pi/extensions/git-guard.ts; the test
+          # drives the extension against the real git_guard.py with Python 3.
+          - name: Test the Pi git-guard extension
+            run: node --test ../tools/agent-guard/pi_extension_test.mjs
 
-      # Runs before npm ci with the runner's Git, Bash, Python 3 and jq.
-      - name: Test simulation harnesses
-        run: node --test ../tools/simulation/harness-login-body.test.mjs ../tools/simulation/capture-build.test.mjs
+          # Runs with the runner's Git, Bash, Python 3 and jq.
+          - name: Test simulation harnesses
+            run: node --test ../tools/simulation/harness-login-body.test.mjs ../tools/simulation/capture-build.test.mjs
 
-      # #1281 — the harnesses' authenticator codes: the RFC 6238 vectors, the
-      # step rule and the retry bound for the TypeScript, Python and k6 helpers.
-      - name: Test the harnesses' authenticator codes
-        run: node --test ../tools/simulation/ui/src/totp.test.mjs ../tools/simulation/k6/totp.test.mjs
+          # #1281 — the harnesses' authenticator codes: the RFC 6238 vectors,
+          # the step rule and the retry bound for the TS, Python and k6 helpers.
+          - name: Test the harnesses' authenticator codes
+            run: node --test ../tools/simulation/ui/src/totp.test.mjs ../tools/simulation/k6/totp.test.mjs
+
+          - name: Install dependencies
+            run: npm ci
+
+      # #1656 — overlap independent post-install gates: each writes to a
+      # disjoint path (npm-audit-prod.json, npm-audit-all.json, lint/, dist/).
+      - parallel:
+          # BLOCKING gate (#146) on PRODUCTION dependencies: shipped code
+          # carries no known high+ advisory. `--omit=dev` scopes it to what
+          # reaches the browser. Capture to a file (`|| true` drops npm's exit)
+          # so vuln-gate is the sole arbiter. `--exceptions ../…` resolves from
+          # repo root. `timeout --kill-after=30s 240s` (#686, #687) prevents an
+          # advisory-endpoint hang from eating the job budget and still fails
+          # closed via vuln-gate when tripped.
+          - name: Audit prod npm dependencies (high+, blocking)
+            run: |
+              timeout --kill-after=30s 240s npm audit --omit=dev --json > npm-audit-prod.json || true
+              node ../.github/scripts/vuln-gate.mjs --ecosystem npm --level high \
+                --exceptions ../.github/security-exceptions.json < npm-audit-prod.json
+
+          # ADVISORY only (never blocks) on the full tree, dev dependencies
+          # included (#686). Bounded identically to the blocking audit above.
+          - name: Audit all npm dependencies (moderate+, advisory only)
+            run: |
+              timeout --kill-after=30s 240s npm audit --json > npm-audit-all.json || true
+              node ../.github/scripts/vuln-gate.mjs --ecosystem npm --level moderate --warn-only \
+                --exceptions ../.github/security-exceptions.json < npm-audit-all.json
+
+          # web/lint has its own install: typescript-eslint cannot load TS 7.
+          # Suppressions may only shrink (web/AGENTS.md); on push/dispatch there
+          # is no PR base and only the path check runs.
+          - name: Lint and check suppressions
+            env:
+              BASE_SHA: ${{ github.event.pull_request.base.sha }}
+            run: |
+              npm ci --prefix lint
+              npm run lint
+              shopt -s failglob && node --test lint/*.test.mjs
+              if [ -n "$BASE_SHA" ]; then
+                git fetch --no-tags --depth=1 origin "$BASE_SHA"
+                node lint/check-suppressions.mjs --base "$BASE_SHA"
+              else
+                node lint/check-suppressions.mjs
+              fi
+
+          # #142 — build and assert the guarantees of the GENERATED service
+          # worker, not just the config meant to produce it. Also run the live
+          # Vitest foreign-root coverage-blob test here (where web/node_modules
+          # is installed; ci-scripts-tests.yml runs the pure-Node unit tests).
+          - name: Typecheck, build, and verify service worker
+            run: |
+              npm run build
+              npm run verify:sw
+              WEB_COVERAGE_BLOBS_VITEST=1 node --test ../.github/scripts/web-coverage-blobs.test.mjs
+
+  # #1656 — 2-way Vitest shard matrix. Each shard collects V8 coverage into a
+  # blob report via vitest.shard.config.ts (thresholds cleared only for partial
+  # collection); the `web` summary job below merges both blobs and enforces all
+  # thresholds from web/vite.config.ts fail-closed.
+  web-tests:
+    name: Web tests (${{ matrix.shard }}/2)
+    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-x64"]') || 'ubuntu-26.04' }}
+    needs: [changes]
+    # #782 / #1654 — same fail-closed docs_only / web_skip condition as web-checks.
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.web_skip != 'true' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - shard: 1
+          - shard: 2
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
+
+      - name: Configure npm cache path
+        run: |
+          if [ "${RUNNER_ENVIRONMENT:-}" = "self-hosted" ]; then
+            echo "npm_config_cache=$RUNNER_TOOL_CACHE/npm-cache" >> "$GITHUB_ENV"
+          else
+            echo "npm_config_cache=$RUNNER_TEMP/npm-cache" >> "$GITHUB_ENV"
+          fi
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: ${{ runner.environment != 'self-hosted' && 'npm' || '' }}
+          package-manager-cache: false
+          cache-dependency-path: |
+            web/package-lock.json
+            web/lint/package-lock.json
 
       - name: Install dependencies
         run: npm ci
 
-      # BLOCKING gate (#146) on PRODUCTION dependencies: shipped code carries no
-      # known high+ advisory. `--omit=dev` scopes it to what reaches the browser.
-      #
-      # `npm audit` exits non-zero whenever it finds ANY vulnerability, at any
-      # severity. Under Actions' default `pipefail`, piping it straight into the
-      # gate would let npm's exit — not the gate's threshold — decide the step, so
-      # a below-high advisory would wrongly fail it. Capture to a file (`|| true`
-      # drops npm's exit) and let the gate be the sole arbiter.
-      # `--exceptions ../…`: this job runs from `web/`, so the gate's default
-      # (repo-root) exceptions path would resolve to a nonexistent
-      # `web/.github/…` and silently drop every npm exception — leaving an
-      # excepted advisory blocking anyway (#146 review). Point it at the real file.
-      #
-      # `timeout --kill-after=30s 240s` (#686): npm's advisory endpoint can HANG
-      # rather than fail,
-      # and an unbounded hang eats the whole job budget — on 2026-09-04 it killed
-      # the job before typecheck/test/build ran. 240s is sized above the slowest
-      # SUCCESSFUL call observed that day (3m14s), so a merely slow endpoint still
-      # produces a real verdict; it is not 120s for that reason. A bound that
-      # trips yields no report, and that is deliberate: this BLOCKING step then
-      # fails closed via vuln-gate, because "we could not check" is not "clean".
-      #
-      # `--kill-after` is NOT optional (CodeRabbit review of #687): bare `timeout`
-      # sends SIGTERM and never escalates, so a child blocked in a network read
-      # outlives its own bound — which is exactly what the 2026-09-04 cancellation
-      # logged: "Terminate orphan process: pid (2611) (npm audit)". Verified
-      # against a process that ignores SIGTERM: bare `timeout` returns 124 while
-      # the child keeps running; with `--kill-after` it returns 137 and the child
-      # is gone. Worst case per call is therefore 270s, and both calls still fit
-      # the 20-minute job budget with room for the build.
-      - name: Audit prod npm dependencies (high+, blocking)
-        run: |
-          timeout --kill-after=30s 240s npm audit --omit=dev --json > npm-audit-prod.json || true
-          node ../.github/scripts/vuln-gate.mjs --ecosystem npm --level high \
-            --exceptions ../.github/security-exceptions.json < npm-audit-prod.json
+      - name: Run Vitest shard ${{ matrix.shard }}/2 with V8 coverage
+        run: npx vitest run --config vitest.shard.config.ts --shard=${{ matrix.shard }}/2 --reporter=default --reporter=blob --coverage
 
-      # ADVISORY only (never blocks) on the full tree, dev dependencies included.
-      # A build-tooling advisory (vite, vitest, eslint…) does not ship to users,
-      # so it surfaces in the log without wedging unrelated PRs. Bump the dep, or
-      # promote this to a blocking step, when one actually appears.
-      #
-      # Bounded the same way as the blocking step above, `--kill-after` included. When the
-      # bound trips, vuln-gate warns and exits 0 rather than failing the build
-      # (#686) — never blocking has to hold for an outage too, not just for a
-      # finding.
-      - name: Audit all npm dependencies (moderate+, advisory only)
-        run: |
-          timeout --kill-after=30s 240s npm audit --json > npm-audit-all.json || true
-          node ../.github/scripts/vuln-gate.mjs --ecosystem npm --level moderate --warn-only \
-            --exceptions ../.github/security-exceptions.json < npm-audit-all.json
+      - name: Upload Vitest shard blob
+        uses: actions/upload-artifact@v7
+        with:
+          name: vitest-blob-${{ matrix.shard }}-of-2
+          path: web/.vitest/blob/blob-${{ matrix.shard }}-2.json
+          if-no-files-found: error
+          retention-days: 7
 
-      # web/lint has its own install: typescript-eslint cannot load TypeScript 7.
-      - name: Lint
-        run: |
-          npm ci --prefix lint
-          npm run lint
-          shopt -s failglob && node --test lint/*.test.mjs
+  # #1182 / #1654 / #1656 — required check `Web typecheck, test, and build` in
+  # ruleset 24852475. Mirrors `image-summary` for `docs_only` / `web_skip` skips
+  # (exits 0 in ~3s without checkout/npm when both upstream web jobs were
+  # skipped for docs_only or web_skip), fails closed on any
+  # failure/cancellation/unexpected skip, and when both upstream jobs succeed,
+  # merges the two Vitest V8 coverage blobs and enforces every threshold in
+  # web/vite.config.ts.
+  web:
+    name: Web typecheck, test, and build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    needs: [changes, web-checks, web-tests]
+    if: ${{ always() }}
 
-      # Suppressions may only shrink (web/AGENTS.md). On push and dispatch there
-      # is no PR base, and only the path check runs: main takes changes only
-      # through PRs, which ran the growth check. A rule the base config did not
-      # apply to a file may add that file's baseline.
-      - name: Check lint suppressions
+    steps:
+      - name: Check web prerequisites
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          WEB_CHECKS_RESULT: ${{ needs.web-checks.result }}
+          WEB_TESTS_RESULT: ${{ needs.web-tests.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          WEB_SKIP: ${{ needs.changes.outputs.web_skip }}
         run: |
-          if [ -n "$BASE_SHA" ]; then
-            git fetch --no-tags --depth=1 origin "$BASE_SHA"
-            node lint/check-suppressions.mjs --base "$BASE_SHA"
-          else
-            node lint/check-suppressions.mjs
+          if [ "$WEB_CHECKS_RESULT" = "success" ] && [ "$WEB_TESTS_RESULT" = "success" ]; then
+            exit 0
           fi
+          if [ "$WEB_CHECKS_RESULT" = "skipped" ] && [ "$WEB_TESTS_RESULT" = "skipped" ] \
+            && { [ "$DOCS_ONLY" = "true" ] || [ "$WEB_SKIP" = "true" ]; }; then
+            exit 0
+          fi
+          echo "::error::Web jobs ended web-checks='$WEB_CHECKS_RESULT', web-tests='$WEB_TESTS_RESULT' (docs_only='$DOCS_ONLY', web_skip='$WEB_SKIP')."
+          exit 1
 
-      - name: Test with coverage gate
-        run: npm run test:coverage
+      - name: Check out repository
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
 
-      - name: Typecheck and build
-        run: npm run build
+      - name: Configure npm cache path
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        run: echo "npm_config_cache=$RUNNER_TEMP/npm-cache" >> "$GITHUB_ENV"
 
-      # #142 — assert the guarantees of the GENERATED service worker, not just
-      # the config meant to produce it. The unit tests mock
-      # navigator.serviceWorker entirely and the .NET tests use a placeholder
-      # sw.js, so without this a narrowed denylist regex or an added
-      # runtimeCaching rule would ship with every other check green, silently
-      # letting the worker answer /api from cache.
-      - name: Verify service-worker guarantees
-        run: npm run verify:sw
+      - name: Setup Node
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          package-manager-cache: false
+          cache-dependency-path: |
+            web/package-lock.json
+            web/lint/package-lock.json
+
+      - name: Install dependencies
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        working-directory: web
+        run: npm ci
+
+      - name: Download Vitest shard blobs
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: vitest-blob-*-of-2
+          path: web/.vitest/blob
+          merge-multiple: true
+
+      - name: Merge Vitest reports and enforce coverage thresholds
+        if: needs.web-checks.result == 'success' && needs.web-tests.result == 'success'
+        working-directory: web
+        run: |
+          set -euo pipefail
+          node ../.github/scripts/web-coverage-blobs.mjs --dir .vitest/blob --expected-shards 2 --web-root "$PWD"
+          npx vitest run --merge-reports=.vitest/blob --coverage
 
   # Dependabot NuGet PRs only (#1453). When the PR moves Aspire.Hosting.AppHost,
   # fingerprint a fresh download of that version's Aspire CLI bundle and leave
@@ -789,153 +995,158 @@ jobs:
           rm -rf /tmp/.buildx-cache
           mv /tmp/.buildx-cache-new /tmp/.buildx-cache
 
-      # #315 — prove --locked-mode is enforced in the Docker restore (which also
-      # asserts `test -s global.json` before restore): perturb an
-      # exact-pinned PackageVersion WITHOUT refreshing its lock and assert the
-      # build fails (NU1004). `--target build` stops at the restore/publish stage
-      # (skips the SPA/web stage), so this is a fast negative check on a throwaway
-      # copy of the committed tree — the real build above is untouched. The
-      # lock-file verdict is identical on both architectures, so run it once.
-      - name: Stale lock fails the Docker restore (--locked-mode drift guard)
-        if: matrix.arch == 'amd64'
-        run: |
-          set -euo pipefail
-          work="$(mktemp -d)"
-          log="$(mktemp)"
-          trap 'rm -rf "$work" "$log"' EXIT
-          git archive HEAD | tar -x -C "$work"
-          cd "$work"
-          # #684 — versions live in Directory.Packages.props (Central Package
-          # Management), so the perturbation edits the PackageVersion there. The
-          # version is read, not hard-coded, so a Dependabot bump of the pin
-          # cannot leave the guard without a target (#1350).
-          pin='<PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="'
-          current="$(sed -n "s#.*${pin}\([^\"]*\)\".*#\1#p" Directory.Packages.props)"
-          [ -n "$current" ] \
-            || { echo "::error::drift-guard perturbation target not found: no OpenIddict.EntityFrameworkCore PackageVersion in Directory.Packages.props"; exit 1; }
-          sed -i "s#${pin}${current}\"#${pin}${current}-lockdrift\"#" Directory.Packages.props
-          if docker build --progress=plain --target build -f src/Cluckwork.Api/Dockerfile -t cluckwork-lockdrift:ci . > "$log" 2>&1 ; then
-            echo "::error::Docker restore succeeded with a stale packages.lock.json — --locked-mode is not enforced"
-            exit 1
-          fi
-          # Any other failure (network, a missing package) would pass the check
-          # above without proving --locked-mode, so require NuGet's lock-file
-          # diagnostic. Docker's failure excerpt quotes Dockerfile lines, and a
-          # comment there names NU1004, so the bare code is not enough.
-          grep -q 'error NU1004:' "$log" \
-            || { cat "$log"; echo "::error::Docker restore failed, but not with NU1004 (stale lock file)"; exit 1; }
-          echo "OK: a stale lock correctly failed the Docker --locked-mode restore with NU1004"
+      # #1658 — overlap the amd64 stale-lock drift guard and the boot smoke test:
+      # the drift guard works in a mktemp `git archive` copy targeting a separate
+      # image tag, while the smoke test boots the already-loaded `cluckwork-api:ci`.
+      # Failure log dump and teardown run after this barrier.
+      - parallel:
+          # #315 — prove --locked-mode is enforced in the Docker restore (which also
+          # asserts `test -s global.json` before restore): perturb an
+          # exact-pinned PackageVersion WITHOUT refreshing its lock and assert the
+          # build fails (NU1004). `--target build` stops at the restore/publish stage
+          # (skips the SPA/web stage), so this is a fast negative check on a throwaway
+          # copy of the committed tree — the real build above is untouched. The
+          # lock-file verdict is identical on both architectures, so run it once.
+          - name: Stale lock fails the Docker restore (--locked-mode drift guard)
+            if: matrix.arch == 'amd64'
+            run: |
+              set -euo pipefail
+              work="$(mktemp -d)"
+              log="$(mktemp)"
+              trap 'rm -rf "$work" "$log"' EXIT
+              git archive HEAD | tar -x -C "$work"
+              cd "$work"
+              # #684 — versions live in Directory.Packages.props (Central Package
+              # Management), so the perturbation edits the PackageVersion there. The
+              # version is read, not hard-coded, so a Dependabot bump of the pin
+              # cannot leave the guard without a target (#1350).
+              pin='<PackageVersion Include="OpenIddict.EntityFrameworkCore" Version="'
+              current="$(sed -n "s#.*${pin}\([^\"]*\)\".*#\1#p" Directory.Packages.props)"
+              [ -n "$current" ] \
+                || { echo "::error::drift-guard perturbation target not found: no OpenIddict.EntityFrameworkCore PackageVersion in Directory.Packages.props"; exit 1; }
+              sed -i "s#${pin}${current}\"#${pin}${current}-lockdrift\"#" Directory.Packages.props
+              if docker build --progress=plain --target build -f src/Cluckwork.Api/Dockerfile -t cluckwork-lockdrift:ci . > "$log" 2>&1 ; then
+                echo "::error::Docker restore succeeded with a stale packages.lock.json — --locked-mode is not enforced"
+                exit 1
+              fi
+              # Any other failure (network, a missing package) would pass the check
+              # above without proving --locked-mode, so require NuGet's lock-file
+              # diagnostic. Docker's failure excerpt quotes Dockerfile lines, and a
+              # comment there names NU1004, so the bare code is not enough.
+              grep -q 'error NU1004:' "$log" \
+                || { cat "$log"; echo "::error::Docker restore failed, but not with NU1004 (stale lock file)"; exit 1; }
+              echo "OK: a stale lock correctly failed the Docker --locked-mode restore with NU1004"
 
-      # #266 — smoke test: prove the freshly built image actually BOOTS and SERVES,
-      # not merely that it builds. Runs the real run-then-exit
-      # `migrate` verb against a throwaway Postgres, boots the serving container,
-      # and asserts /health/ready goes green AND the in-container `healthcheck`
-      # verb (exactly what the Dockerfile HEALTHCHECK invokes) exits 0 on a ready
-      # instance. A Dockerfile/runtime regression that ships an unbootable image
-      # now fails CI here instead of surfacing at deploy time.
-      - name: Smoke test — boot the image and probe readiness
-        run: |
-          set -euo pipefail
-          PGPW="$(openssl rand -hex 16)"
-          CONN="Host=ci-db;Port=5432;Database=cluckwork;Username=cluckwork;Password=$PGPW"
+          # #266 — smoke test: prove the freshly built image actually BOOTS and SERVES,
+          # not merely that it builds. Runs the real run-then-exit
+          # `migrate` verb against a throwaway Postgres, boots the serving container,
+          # and asserts /health/ready goes green AND the in-container `healthcheck`
+          # verb (exactly what the Dockerfile HEALTHCHECK invokes) exits 0 on a ready
+          # instance. A Dockerfile/runtime regression that ships an unbootable image
+          # now fails CI here instead of surfacing at deploy time.
+          - name: Smoke test — boot the image and probe readiness
+            run: |
+              set -euo pipefail
+              PGPW="$(openssl rand -hex 16)"
+              CONN="Host=ci-db;Port=5432;Database=cluckwork;Username=cluckwork;Password=$PGPW"
 
-          # Ephemeral RSA keypair so the app can import its JWT signing keys at
-          # boot — generated at runtime (never a committed key). It only needs to
-          # be a valid keypair; the smoke test never mints or verifies a token.
-          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-priv.pem 2>/dev/null
-          openssl rsa -in jwt-priv.pem -pubout -out jwt-pub.pem 2>/dev/null
-          JWT_PRIV="$(cat jwt-priv.pem)"
-          JWT_PUB="$(cat jwt-pub.pem)"
-          # Same for the Data Protection key-ring certificate (#794), which a
-          # Production serving boot requires.
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=cluckwork-ci" \
-            -keyout dp-key.pem -out dp-cert.pem 2>/dev/null
-          DP_CERT="$(cat dp-cert.pem)"
-          DP_KEY="$(cat dp-key.pem)"
+              # Ephemeral RSA keypair so the app can import its JWT signing keys at
+              # boot — generated at runtime (never a committed key). It only needs to
+              # be a valid keypair; the smoke test never mints or verifies a token.
+              openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-priv.pem 2>/dev/null
+              openssl rsa -in jwt-priv.pem -pubout -out jwt-pub.pem 2>/dev/null
+              JWT_PRIV="$(cat jwt-priv.pem)"
+              JWT_PUB="$(cat jwt-pub.pem)"
+              # Same for the Data Protection key-ring certificate (#794), which a
+              # Production serving boot requires.
+              openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=cluckwork-ci" \
+                -keyout dp-key.pem -out dp-cert.pem 2>/dev/null
+              DP_CERT="$(cat dp-cert.pem)"
+              DP_KEY="$(cat dp-key.pem)"
 
-          docker network create cluckwork-ci
-          docker run -d --name ci-db --network cluckwork-ci \
-            -e POSTGRES_USER=cluckwork -e POSTGRES_PASSWORD="$PGPW" -e POSTGRES_DB=cluckwork \
-            postgres:18.4-trixie@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
-          # Wait for Postgres to accept connections before migrating. Probe over
-          # TCP (`-h 127.0.0.1`), NOT the default unix socket: the postgres image
-          # runs a socket-only temporary server during initdb, and a socket-based
-          # pg_isready can go green against THAT while cross-container TCP (what the
-          # migrate container below uses) isn't listening yet — a classic race. The
-          # real server binds all interfaces at once, so a TCP probe only passes
-          # once migrate's path is actually up.
-          for i in $(seq 1 30); do
-            if docker exec ci-db pg_isready -h 127.0.0.1 -U cluckwork -d cluckwork >/dev/null 2>&1; then break; fi
-            if [ "$i" = 30 ]; then echo "Postgres never became ready"; exit 1; fi
-            sleep 2
-          done
+              docker network create cluckwork-ci
+              docker run -d --name ci-db --network cluckwork-ci \
+                -e POSTGRES_USER=cluckwork -e POSTGRES_PASSWORD="$PGPW" -e POSTGRES_DB=cluckwork \
+                postgres:18.4-trixie@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
+              # Wait for Postgres to accept connections before migrating. Probe over
+              # TCP (`-h 127.0.0.1`), NOT the default unix socket: the postgres image
+              # runs a socket-only temporary server during initdb, and a socket-based
+              # pg_isready can go green against THAT while cross-container TCP (what the
+              # migrate container below uses) isn't listening yet — a classic race. The
+              # real server binds all interfaces at once, so a TCP probe only passes
+              # once migrate's path is actually up.
+              for i in $(seq 1 30); do
+                if docker exec ci-db pg_isready -h 127.0.0.1 -U cluckwork -d cluckwork >/dev/null 2>&1; then break; fi
+                if [ "$i" = 30 ]; then echo "Postgres never became ready"; exit 1; fi
+                sleep 2
+              done
 
-          # Apply the schema with the run-then-exit migrate verb (the pre-deploy job).
-          docker run --rm --network cluckwork-ci \
-            -e Database__Provider=Postgres \
-            -e "ConnectionStrings__Default=$CONN" \
-            -e Database__AllowInsecureConnection=true \
-            -e "Jwt__PrivateKeyPem=$JWT_PRIV" -e "Jwt__PublicKeyPem=$JWT_PUB" \
-            -e Jwt__Issuer=cluckwork-ci -e Jwt__Audience=cluckwork-api-ci \
-            cluckwork-api:ci migrate
+              # Apply the schema with the run-then-exit migrate verb (the pre-deploy job).
+              docker run --rm --network cluckwork-ci \
+                -e Database__Provider=Postgres \
+                -e "ConnectionStrings__Default=$CONN" \
+                -e Database__AllowInsecureConnection=true \
+                -e "Jwt__PrivateKeyPem=$JWT_PRIV" -e "Jwt__PublicKeyPem=$JWT_PUB" \
+                -e Jwt__Issuer=cluckwork-ci -e Jwt__Audience=cluckwork-api-ci \
+                cluckwork-api:ci migrate
 
-          # Boot the serving container. Production env (ASPNETCORE_ENVIRONMENT
-          # unset) trips the Production serving guards, so opt out of the TLS
-          # floor (#262 — plaintext PG on the private network) and the
-          # trusted-proxy requirement (#260 — no fronting proxy here), exactly
-          # as the compose stack does — and (#319) supply a concrete,
-          # synthetic, CI-only AllowedHosts (never a real deploy hostname; the
-          # repo stays host-agnostic). Loopback still works: edge-security
-          # config force-adds localhost/127.0.0.1/[::1] to host filtering.
-          # Boot with a FAST health cadence (override the image's 30s timing) so
-          # Docker evaluates the image's own HEALTHCHECK within the job — see the
-          # health-status assertion below.
-          docker run -d --name ci-app --network cluckwork-ci -p 127.0.0.1:0:8080 \
-            --health-start-period=3s --health-interval=3s --health-timeout=5s --health-retries=3 \
-            -e ASPNETCORE_URLS=http://+:8080 \
-            -e AllowedHosts=cluckwork-ci.local \
-            -e Database__Provider=Postgres \
-            -e "ConnectionStrings__Default=$CONN" \
-            -e Database__AllowInsecureConnection=true \
-            -e RateLimiting__AllowNoTrustedProxies=true \
-            -e "Jwt__PrivateKeyPem=$JWT_PRIV" -e "Jwt__PublicKeyPem=$JWT_PUB" \
-            -e "DataProtection__CertificatePem=$DP_CERT" -e "DataProtection__PrivateKeyPem=$DP_KEY" \
-            -e OAuth__Issuer=https://cluckwork-ci.local/ \
-            -e Jwt__Issuer=cluckwork-ci -e Jwt__Audience=cluckwork-api-ci \
-            cluckwork-api:ci
+              # Boot the serving container. Production env (ASPNETCORE_ENVIRONMENT
+              # unset) trips the Production serving guards, so opt out of the TLS
+              # floor (#262 — plaintext PG on the private network) and the
+              # trusted-proxy requirement (#260 — no fronting proxy here), exactly
+              # as the compose stack does — and (#319) supply a concrete,
+              # synthetic, CI-only AllowedHosts (never a real deploy hostname; the
+              # repo stays host-agnostic). Loopback still works: edge-security
+              # config force-adds localhost/127.0.0.1/[::1] to host filtering.
+              # Boot with a FAST health cadence (override the image's 30s timing) so
+              # Docker evaluates the image's own HEALTHCHECK within the job — see the
+              # health-status assertion below.
+              docker run -d --name ci-app --network cluckwork-ci -p 127.0.0.1:0:8080 \
+                --health-start-period=3s --health-interval=3s --health-timeout=5s --health-retries=3 \
+                -e ASPNETCORE_URLS=http://+:8080 \
+                -e AllowedHosts=cluckwork-ci.local \
+                -e Database__Provider=Postgres \
+                -e "ConnectionStrings__Default=$CONN" \
+                -e Database__AllowInsecureConnection=true \
+                -e RateLimiting__AllowNoTrustedProxies=true \
+                -e "Jwt__PrivateKeyPem=$JWT_PRIV" -e "Jwt__PublicKeyPem=$JWT_PUB" \
+                -e "DataProtection__CertificatePem=$DP_CERT" -e "DataProtection__PrivateKeyPem=$DP_KEY" \
+                -e OAuth__Issuer=https://cluckwork-ci.local/ \
+                -e Jwt__Issuer=cluckwork-ci -e Jwt__Audience=cluckwork-api-ci \
+                cluckwork-api:ci
 
-          PORT="$(docker inspect -f '{{ (index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort }}' ci-app)"
+              PORT="$(docker inspect -f '{{ (index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort }}' ci-app)"
 
-          # Poll /health/ready until it returns exactly HTTP 200 (DB reachable +
-          # migrations applied). Assert the status code explicitly — `curl -f`
-          # alone would also accept a 3xx.
-          ready=""
-          for i in $(seq 1 40); do
-            code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/health/ready" || true)"
-            if [ "$code" = "200" ]; then ready=1; break; fi
-            sleep 3
-          done
-          if [ -z "$ready" ]; then echo "app /health/ready never returned 200 (last code: ${code:-none})"; exit 1; fi
+              # Poll /health/ready until it returns exactly HTTP 200 (DB reachable +
+              # migrations applied). Assert the status code explicitly — `curl -f`
+              # alone would also accept a 3xx.
+              ready=""
+              for i in $(seq 1 40); do
+                code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/health/ready" || true)"
+                if [ "$code" = "200" ]; then ready=1; break; fi
+                sleep 3
+              done
+              if [ -z "$ready" ]; then echo "app /health/ready never returned 200 (last code: ${code:-none})"; exit 1; fi
 
-          # Liveness must be a plain 200 too.
-          [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/health/live")" = "200" ] \
-            || { echo "/health/live did not return 200"; exit 1; }
+              # Liveness must be a plain 200 too.
+              [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/health/live")" = "200" ] \
+                || { echo "/health/live did not return 200"; exit 1; }
 
-          # Exercise Docker's OWN HEALTHCHECK directive (not just the verb): wait
-          # for the container to report `healthy`. A deleted/misspelled HEALTHCHECK
-          # line in the Dockerfile surfaces HERE — `.State.Health` is then nil and
-          # the inspect prints "none", which we fail on.
-          healthy=""
-          for i in $(seq 1 20); do
-            status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' ci-app 2>/dev/null || echo none)"
-            if [ "$status" = "healthy" ]; then healthy=1; break; fi
-            if [ "$status" = "none" ]; then echo "image declares no HEALTHCHECK"; exit 1; fi
-            sleep 3
-          done
-          if [ -z "$healthy" ]; then echo "container never reported healthy (last: ${status:-none})"; exit 1; fi
+              # Exercise Docker's OWN HEALTHCHECK directive (not just the verb): wait
+              # for the container to report `healthy`. A deleted/misspelled HEALTHCHECK
+              # line in the Dockerfile surfaces HERE — `.State.Health` is then nil and
+              # the inspect prints "none", which we fail on.
+              healthy=""
+              for i in $(seq 1 20); do
+                status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' ci-app 2>/dev/null || echo none)"
+                if [ "$status" = "healthy" ]; then healthy=1; break; fi
+                if [ "$status" = "none" ]; then echo "image declares no HEALTHCHECK"; exit 1; fi
+                sleep 3
+              done
+              if [ -z "$healthy" ]; then echo "container never reported healthy (last: ${status:-none})"; exit 1; fi
 
-          # And assert the verb's exit-code contract directly, as the non-root user.
-          docker exec ci-app dotnet Cluckwork.Api.dll healthcheck
+              # And assert the verb's exit-code contract directly, as the non-root user.
+              docker exec ci-app dotnet Cluckwork.Api.dll healthcheck
 
       - name: Dump app logs on smoke-test failure
         if: failure()
@@ -1026,14 +1237,16 @@ jobs:
   # idempotent per commit, free of ordering hazards, and impossible to race: two
   # merges publish two different names.
   #
-  # Gated on tests, build-and-test, web AND image: those run in parallel, so only
-  # a job downstream of all four knows the run was green. `tests` joined that list
-  # with #775 — it holds every test project, which `build-and-test` used to run —
-  # and per #351 a job that should gate a release belongs in this `needs`, because
-  # this list is exactly what the digest artifact proves. Naming the matrix job
-  # once covers all of its legs: `needs` is satisfied only when every leg
-  # succeeded, and a leg cancelled by `fail-fast` is not a success. The same
-  # dependency on `image` waits for both native architecture legs (#995).
+  # Gated on tests, integration-tests, build-and-test, web-checks, web-tests,
+  # web AND image: those run in parallel (with `web` merging V8 coverage after
+  # `web-checks` and `web-tests`), so only a job downstream of all seven knows
+  # the run was green. `tests` holds Domain/Application/AppHost (#775) and
+  # `integration-tests` holds all 4 integration shards (#1653) — per #351 every
+  # release-gating job belongs in this `needs`, because this list is exactly
+  # what the digest artifact proves. Naming each matrix job directly covers all
+  # of its legs: `needs` is satisfied only when every leg succeeded, and a leg
+  # cancelled by `fail-fast` is not a success. The same dependency on `image`
+  # waits for both native architecture legs (#995).
   publish:
     name: Publish the commit image
     # Pin the publisher's OS: the push-output digest parser and dry-run index
@@ -1041,7 +1254,7 @@ jobs:
     # change both without a workflow edit.
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    needs: [tests, build-and-test, web, image]
+    needs: [tests, integration-tests, build-and-test, web-checks, web-tests, web, image]
     # Push runs come only from main and release/v*.*.x (the trigger filter);
     # the first step below holds the exact vX.Y.x shape. A release branch's
     # creation push is skipped: it carries the tag's commit, which main

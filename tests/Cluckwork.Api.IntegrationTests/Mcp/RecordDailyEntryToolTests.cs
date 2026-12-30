@@ -19,8 +19,8 @@ using static Cluckwork.Api.IntegrationTests.Mcp.McpConnection;
 namespace Cluckwork.Api.IntegrationTests.Mcp;
 
 // #809 — cluckwork_record_daily_entry through the real OAuth flow and the SDK's client.
-public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory factory)
-    : IClassFixture<CluckworkWebApplicationFactory>
+public sealed class RecordDailyEntryToolTests(McpWebApplicationFactory factory)
+    : IClassFixture<McpWebApplicationFactory>
 {
     private static readonly string[] WriteOnly = [OAuthScopes.WriteDailyEntries];
     private static readonly string[] BothScopes = [OAuthScopes.ReadFarm, OAuthScopes.WriteDailyEntries];
@@ -29,9 +29,8 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task RecordsADraft_ByFlockAndGradeNames_AndTheAuditRowNamesTheConnectedApp()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, BothScopes));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, BothScopes));
         var clientId = (await TextAsync(client, ProbeTools.Read)).Split('/')[2];
 
         var reply = await RecordAsync(client, Arguments(farm.FlockName, grades: [new { grade = "large", quantity = 90 }]));
@@ -56,9 +55,8 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task WriteOnlyConnection_Records()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
 
         var reply = await RecordAsync(client, Arguments(farm.FlockName));
 
@@ -90,7 +88,6 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task Worker_RecordsForTheirFlock_AndIsRefusedForAnother_ByNameAndById()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(role: null);
         var assigned = await factory.SeedFlockAsync(farm.User.AccountId, farm.FarmId);
         await factory.WithTenantScopeAsync(farm.User.AccountId, async db =>
@@ -98,7 +95,7 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
             db.UserRoleAssignments.Add(UserRoleAssignment.Create(Guid.NewGuid(), farm.User.AccountId, farm.User.Id, null, null, assigned));
             await db.SaveChangesAsync();
         });
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
 
         var recorded = await RecordAsync(client, Arguments(assigned.ToString()));
         var byName = await CallAsync(client, Arguments(farm.FlockName));
@@ -114,10 +111,9 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task AnotherFarmsFlock_IsNotFound_AndNothingIsWritten()
     {
-        using var host = Host(factory);
         var victim = await SeedFarmAsync(Roles.Manager);
         var caller = await SeedFarmAsync(Roles.Owner);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, caller.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, caller.User, WriteOnly));
 
         var result = await CallAsync(client, Arguments(victim.FlockId.ToString()));
 
@@ -128,10 +124,9 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task FarmSwitchOff_RefusesTheNextCall()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
-        var token = await IssueAsync(host, farm.User, WriteOnly);
-        await using (var client = await ConnectAsync(host, token))
+        var token = await IssueAsync(factory, farm.User, WriteOnly);
+        await using (var client = await ConnectAsync(factory, token))
             await RecordAsync(client, Arguments(farm.FlockName));
 
         var owner = factory.CreateAuthedClient(await factory.LoginForAccessTokenAsync(farm.User.OwnerEmail));
@@ -148,7 +143,7 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
             jsonrpc = "2.0", id = 2, method = "tools/call",
             @params = new { name = DailyEntryTools.RecordDailyEntry, arguments = Arguments(farm.FlockName, date: Today.AddDays(-1)) },
         });
-        using var response = await PostAsync(host, token, call);
+        using var response = await PostAsync(factory, token, call);
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("Auth.ConnectedAppsOff", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
@@ -161,9 +156,8 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task SameKeyAndArguments_Replays_WithoutASecondAuditRow()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
         var arguments = Arguments(farm.FlockName);
 
         var first = await RecordAsync(client, arguments);
@@ -183,9 +177,8 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task OmittedGrades_KeepTheDraftsLines_AndAnEmptyListRemovesThem()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
         var entryId = (await RecordAsync(client, Arguments(farm.FlockName, grades: [new { grade = "Large", quantity = 90 }])))
             .GetProperty("dailyEntryId").GetGuid();
 
@@ -204,9 +197,8 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task GradeName_WithSurroundingSpaces_Records()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
 
         var entryId = (await RecordAsync(client, Arguments(farm.FlockName, grades: [new { grade = " Large ", quantity = 90 }])))
             .GetProperty("dailyEntryId").GetGuid();
@@ -226,7 +218,6 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task Replay_AfterTheFlockIsUnassigned_IsRefusedLikeAFreshCall()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(role: null);
         var accountId = farm.User.AccountId;
         var other = await factory.SeedFlockAsync(accountId, farm.FarmId);
@@ -237,7 +228,7 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
             db.UserRoleAssignments.Add(UserRoleAssignment.Create(Guid.NewGuid(), accountId, farm.User.Id, null, null, other));
             await db.SaveChangesAsync();
         });
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
         var arguments = Arguments(farm.FlockId.ToString());
         var entryId = (await RecordAsync(client, arguments)).GetProperty("dailyEntryId").GetGuid();
 
@@ -256,12 +247,11 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task Replay_WithATokenLackingTheWriteScope_IsRefusedBeforeTheUnit()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
         var arguments = Arguments(farm.FlockName);
-        await using (var writer = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly)))
+        await using (var writer = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly)))
             await RecordAsync(writer, arguments);
-        await using var reader = await ConnectAsync(host, await IssueAsync(host, farm.User, [OAuthScopes.ReadFarm]));
+        await using var reader = await ConnectAsync(factory, await IssueAsync(factory, farm.User, [OAuthScopes.ReadFarm]));
 
         var refused = await Assert.ThrowsAsync<McpProtocolException>(() =>
             reader.CallToolAsync(DailyEntryTools.RecordDailyEntry, arguments).AsTask());
@@ -273,9 +263,8 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task SameKey_DifferentArguments_IsRefused_AndChangesNothing()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
         var arguments = Arguments(farm.FlockName);
         await RecordAsync(client, arguments);
 
@@ -290,10 +279,9 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task DomainFailure_IsReleased_SoTheSameKeyRecordsOnceFixed()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
         await SetFlockAsync(farm, FlockStatus.Depleted, Today.AddDays(-1));
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
         var arguments = Arguments(farm.FlockName);
 
         var refused = await CallAsync(client, arguments);
@@ -312,12 +300,11 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task SharedFlockName_IsAmbiguous_AndAnIdRecords()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
         var twin = await factory.SeedFlockAsync(farm.User.AccountId, farm.FarmId);
         await factory.WithTenantScopeAsync(farm.User.AccountId, db =>
             db.Flocks.Where(f => f.Id == twin).ExecuteUpdateAsync(s => s.SetProperty(f => f.Name, farm.FlockName)));
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
 
         var ambiguous = ErrorText(await CallAsync(client, Arguments(farm.FlockName)));
         var recorded = await RecordAsync(client, Arguments(twin.ToString()));
@@ -333,13 +320,12 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task ElevenFlocksSharingAName_AreRefused_WithThePointerToTheFlockList()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
         for (var i = 0; i < 10; i++)
             await factory.SeedFlockAsync(farm.User.AccountId, farm.FarmId);
         await factory.WithTenantScopeAsync(farm.User.AccountId, db =>
             db.Flocks.ExecuteUpdateAsync(s => s.SetProperty(f => f.Name, farm.FlockName)));
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
 
         var refused = ErrorText(await CallAsync(client, Arguments(farm.FlockName)));
 
@@ -355,9 +341,8 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [InlineData("unknown grade", "DailyEntry.UnknownGrade:")]
     public async Task InvalidValues_AreRefusedByTheContract(string mistake, string code)
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
         var arguments = mistake == "validator"
             ? With(Arguments(farm.FlockName), "totalEggs", -1)
             : Arguments(farm.FlockName, grades: [new { grade = "Jumbo", quantity = 90 }]);
@@ -373,7 +358,6 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
     [Fact]
     public async Task SameKey_OnTheRestRouteAndTheTool_DoNotAlias()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(Roles.Manager);
         var key = Guid.NewGuid().ToString();
         var rest = await factory.CreateAuthedClient(farm.User.Jwt).PostWithKeyAsync("/api/v1/daily-entries", key, new
@@ -382,7 +366,7 @@ public sealed class RecordDailyEntryToolTests(CluckworkWebApplicationFactory fac
             totalEggs = 100, crackedEggs = 2, dirtyEggs = 3, discardedEggs = 1, mortalityCount = 0,
         });
         Assert.Equal(HttpStatusCode.Created, rest.StatusCode);
-        await using var client = await ConnectAsync(host, await IssueAsync(host, farm.User, WriteOnly));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, farm.User, WriteOnly));
 
         var reply = await RecordAsync(client, With(Arguments(farm.FlockName), "idempotencyKey", key));
 
