@@ -180,3 +180,19 @@ All seven required check names in ruleset `24852475` stay unchanged:
 - `tests` (`domain`, `application`, `apphost`) keeps no job-level `if:` so its
   three required matrix leg names always report and `Tests (application)` runs
   every tracked-file sweep on every PR.
+
+## Amendment (2026-12-30): `image` split into `image-amd64` and non-PR `image-arm64` (#1661)
+
+`image` is split into two non-matrix jobs (`image-amd64` and `image-arm64`),
+keeping the required check name `Image build + smoke test` (`image-summary`) in
+ruleset `24852475` unchanged:
+
+- `image-summary` now declares `needs: [changes, image-amd64, image-arm64]`
+  under `if: ${{ always() }}`, and exits 0 only when both jobs succeeded, OR on
+  `pull_request` when `image-arm64` was skipped and `image-amd64` either
+  succeeded or was skipped with `DOCS_ONLY=true` or `IMAGE_SKIP=true`. Any
+  failure, cancellation, or skip off `pull_request` fails closed.
+- `image-summary` stays outside `publish.needs`, which waits directly on both
+  `image-amd64` and `image-arm64`. `.github/scripts/changed-paths.test.mjs`
+  pins the split jobs, `publish.needs`, and `image-summary`'s executed bash
+  truth table.

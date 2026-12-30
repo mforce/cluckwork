@@ -55,7 +55,7 @@ jobs:
   # `OwnerGraceWriterTests`).
   #
   # THE HAZARD THIS IS SHAPED AROUND. `publish` declares
-  # `needs: [tests, integration-tests, build-and-test, web-checks, web-tests, web, image]`,
+  # `needs: [tests, integration-tests, build-and-test, web-checks, web-tests, web, image-amd64, image-arm64]`,
   # and a job whose `needs` dependency was skipped is skipped too. A push to
   # `main` that skipped any of those would publish no
   # `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351 a
@@ -152,10 +152,11 @@ jobs:
   # `Cluckwork.Api.IntegrationTests` runs as 4 parallel shards in
   # `integration-tests` below behind the required `integration-summary` check
   # (`Tests (integration)`). `integration-tests`, `build-and-test`, the web
-  # pipeline (`web-checks`, `web-tests`, `web`), and `image` stay separate on
-  # purpose (#775, #1654, #1656): they gate PR runs on `changes` (`docs_only`,
-  # `image_skip`, `backend_skip`, `web_skip`) and manage their own fan-out and
-  # summary checks.
+  # pipeline (`web-checks`, `web-tests`, `web`), and the image jobs
+  # (`image-amd64`, `image-arm64`) stay separate on
+  # purpose (#775, #1654, #1656, #1661): they gate PR runs on `changes`
+  # (`docs_only`, `image_skip`, `backend_skip`, `web_skip`) or event type and
+  # manage their own fan-out and summary checks.
   #
   # Deliberately NOT gated on `changes` (#1182, #1654): `tests` is a required
   # matrix whose legs report individually in ruleset 24852475, and
@@ -911,15 +912,16 @@ jobs:
           fail-on-severity: high
           allow-ghsas: ${{ steps.allow.outputs.ghsas }}
 
-  # #267 — build the container image and boot-test it. This is also the app-side
-  # of #266: CI produces the runtime image, so the bytes that ship are the bytes
-  # booted here. It does NOT scan the image for vulnerabilities: a base-image CVE
-  # with no fix cannot be cleared by any PR and stalled every PR and all
-  # publishing (#1006), so the scan moved to the weekly image-scan.yml, which
-  # reports on the published image after the fact.
-  image:
-    name: Image build + smoke test (${{ matrix.arch }})
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && ((matrix.arch == 'amd64' && vars.CI_USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","Linux","X64","cluckwork-image"]')) || (matrix.arch == 'arm64' && vars.CI_USE_SELF_HOSTED_ARM64 == 'true' && fromJSON('["self-hosted","Linux","ARM64","cluckwork-arm64"]'))) || matrix.runner }}
+  # #267 / #1661 — build the amd64 container image, run the --locked-mode drift
+  # guard, and boot-test it. Runs on every image-relevant pull request as well
+  # as push and workflow_dispatch. CI produces the runtime image, so the bytes
+  # that ship are the bytes booted here. It does NOT scan the image for
+  # vulnerabilities: a base-image CVE with no fix cannot be cleared by any PR
+  # and stalled every PR and all publishing (#1006), so the scan moved to the
+  # weekly image-scan.yml, which reports on the published image after the fact.
+  image-amd64:
+    name: Image build + smoke test (amd64)
+    runs-on: ${{ vars.CI_USE_SELF_HOSTED == 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (vars.CI_USE_SELF_HOSTED_DEPENDABOT == 'true' || (github.actor != 'dependabot[bot]' && github.event.pull_request.user.login != 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/'))) && fromJSON('["self-hosted","Linux","X64","cluckwork-image"]') || 'ubuntu-26.04' }}
     timeout-minutes: 20
     needs: [changes]
     # #782 — skipped when the pull request changed nothing but documentation
@@ -932,19 +934,6 @@ jobs:
     # "simplify" either half; together they are the difference between
     # fail-closed and fail-open.
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.image_skip != 'true' }}
-    strategy:
-      fail-fast: true
-      # GitHub-hosted builds of both native image legs must use the same pinned
-      # runner OS; eligible PR amd64 and arm64 builds may route to self-hosted
-      # runners behind independent switches (#1598).
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-26.04
-            cache_prefix: image-layers-
-          - arch: arm64
-            runner: ubuntu-26.04-arm
-            cache_prefix: arm64-image-layers-
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -961,9 +950,7 @@ jobs:
       # Per-commit keys make the second job of a commit a full hit; the
       # restore-keys ladder gives a fresh commit the newest same-dependency
       # cache (base images + restore layers + unchanged source layers), then
-      # anything. The amd64 prefix matches e2e-smoke.yml byte for byte. The
-      # arm64 prefix must not start with `image-layers-`: that is amd64's broad
-      # fallback key, and prefix matching would restore arm64 layers there.
+      # anything. The amd64 prefix matches e2e-smoke.yml byte for byte.
       - name: Clean stale local buildx cache dirs
         run: rm -rf /tmp/.buildx-cache /tmp/.buildx-cache-new
 
@@ -971,10 +958,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: /tmp/.buildx-cache
-          key: ${{ matrix.cache_prefix }}${{ hashFiles('src/Cluckwork.Api/Dockerfile', '**/packages.lock.json', 'web/package-lock.json', 'Directory.Build.props', 'Directory.Packages.props', 'global.json', '.dockerignore') }}-${{ github.sha }}
+          key: image-layers-${{ hashFiles('src/Cluckwork.Api/Dockerfile', '**/packages.lock.json', 'web/package-lock.json', 'Directory.Build.props', 'Directory.Packages.props', 'global.json', '.dockerignore') }}-${{ github.sha }}
           restore-keys: |
-            ${{ matrix.cache_prefix }}${{ hashFiles('src/Cluckwork.Api/Dockerfile', '**/packages.lock.json', 'web/package-lock.json', 'Directory.Build.props', 'Directory.Packages.props', 'global.json', '.dockerignore') }}-
-            ${{ matrix.cache_prefix }}
+            image-layers-${{ hashFiles('src/Cluckwork.Api/Dockerfile', '**/packages.lock.json', 'web/package-lock.json', 'Directory.Build.props', 'Directory.Packages.props', 'global.json', '.dockerignore') }}-
+            image-layers-
 
       # Build the exact image the container ships: the multi-stage Dockerfile
       # compiles the SPA, publishes the API, and runs as the non-root `app` user
@@ -1006,9 +993,8 @@ jobs:
           # build fails (NU1004). `--target build` stops at the restore/publish stage
           # (skips the SPA/web stage), so this is a fast negative check on a throwaway
           # copy of the committed tree — the real build above is untouched. The
-          # lock-file verdict is identical on both architectures, so run it once.
+          # lock-file verdict is identical on both architectures, so run it on amd64 only.
           - name: Stale lock fails the Docker restore (--locked-mode drift guard)
-            if: matrix.arch == 'amd64'
             run: |
               set -euo pipefail
               work="$(mktemp -d)"
@@ -1037,116 +1023,8 @@ jobs:
                 || { cat "$log"; echo "::error::Docker restore failed, but not with NU1004 (stale lock file)"; exit 1; }
               echo "OK: a stale lock correctly failed the Docker --locked-mode restore with NU1004"
 
-          # #266 — smoke test: prove the freshly built image actually BOOTS and SERVES,
-          # not merely that it builds. Runs the real run-then-exit
-          # `migrate` verb against a throwaway Postgres, boots the serving container,
-          # and asserts /health/ready goes green AND the in-container `healthcheck`
-          # verb (exactly what the Dockerfile HEALTHCHECK invokes) exits 0 on a ready
-          # instance. A Dockerfile/runtime regression that ships an unbootable image
-          # now fails CI here instead of surfacing at deploy time.
           - name: Smoke test — boot the image and probe readiness
-            run: |
-              set -euo pipefail
-              PGPW="$(openssl rand -hex 16)"
-              CONN="Host=ci-db;Port=5432;Database=cluckwork;Username=cluckwork;Password=$PGPW"
-
-              # Ephemeral RSA keypair so the app can import its JWT signing keys at
-              # boot — generated at runtime (never a committed key). It only needs to
-              # be a valid keypair; the smoke test never mints or verifies a token.
-              openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out jwt-priv.pem 2>/dev/null
-              openssl rsa -in jwt-priv.pem -pubout -out jwt-pub.pem 2>/dev/null
-              JWT_PRIV="$(cat jwt-priv.pem)"
-              JWT_PUB="$(cat jwt-pub.pem)"
-              # Same for the Data Protection key-ring certificate (#794), which a
-              # Production serving boot requires.
-              openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=cluckwork-ci" \
-                -keyout dp-key.pem -out dp-cert.pem 2>/dev/null
-              DP_CERT="$(cat dp-cert.pem)"
-              DP_KEY="$(cat dp-key.pem)"
-
-              docker network create cluckwork-ci
-              docker run -d --name ci-db --network cluckwork-ci \
-                -e POSTGRES_USER=cluckwork -e POSTGRES_PASSWORD="$PGPW" -e POSTGRES_DB=cluckwork \
-                postgres:18.4-trixie@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a
-              # Wait for Postgres to accept connections before migrating. Probe over
-              # TCP (`-h 127.0.0.1`), NOT the default unix socket: the postgres image
-              # runs a socket-only temporary server during initdb, and a socket-based
-              # pg_isready can go green against THAT while cross-container TCP (what the
-              # migrate container below uses) isn't listening yet — a classic race. The
-              # real server binds all interfaces at once, so a TCP probe only passes
-              # once migrate's path is actually up.
-              for i in $(seq 1 30); do
-                if docker exec ci-db pg_isready -h 127.0.0.1 -U cluckwork -d cluckwork >/dev/null 2>&1; then break; fi
-                if [ "$i" = 30 ]; then echo "Postgres never became ready"; exit 1; fi
-                sleep 2
-              done
-
-              # Apply the schema with the run-then-exit migrate verb (the pre-deploy job).
-              docker run --rm --network cluckwork-ci \
-                -e Database__Provider=Postgres \
-                -e "ConnectionStrings__Default=$CONN" \
-                -e Database__AllowInsecureConnection=true \
-                -e "Jwt__PrivateKeyPem=$JWT_PRIV" -e "Jwt__PublicKeyPem=$JWT_PUB" \
-                -e Jwt__Issuer=cluckwork-ci -e Jwt__Audience=cluckwork-api-ci \
-                cluckwork-api:ci migrate
-
-              # Boot the serving container. Production env (ASPNETCORE_ENVIRONMENT
-              # unset) trips the Production serving guards, so opt out of the TLS
-              # floor (#262 — plaintext PG on the private network) and the
-              # trusted-proxy requirement (#260 — no fronting proxy here), exactly
-              # as the compose stack does — and (#319) supply a concrete,
-              # synthetic, CI-only AllowedHosts (never a real deploy hostname; the
-              # repo stays host-agnostic). Loopback still works: edge-security
-              # config force-adds localhost/127.0.0.1/[::1] to host filtering.
-              # Boot with a FAST health cadence (override the image's 30s timing) so
-              # Docker evaluates the image's own HEALTHCHECK within the job — see the
-              # health-status assertion below.
-              docker run -d --name ci-app --network cluckwork-ci -p 127.0.0.1:0:8080 \
-                --health-start-period=3s --health-interval=3s --health-timeout=5s --health-retries=3 \
-                -e ASPNETCORE_URLS=http://+:8080 \
-                -e AllowedHosts=cluckwork-ci.local \
-                -e Database__Provider=Postgres \
-                -e "ConnectionStrings__Default=$CONN" \
-                -e Database__AllowInsecureConnection=true \
-                -e RateLimiting__AllowNoTrustedProxies=true \
-                -e "Jwt__PrivateKeyPem=$JWT_PRIV" -e "Jwt__PublicKeyPem=$JWT_PUB" \
-                -e "DataProtection__CertificatePem=$DP_CERT" -e "DataProtection__PrivateKeyPem=$DP_KEY" \
-                -e OAuth__Issuer=https://cluckwork-ci.local/ \
-                -e Jwt__Issuer=cluckwork-ci -e Jwt__Audience=cluckwork-api-ci \
-                cluckwork-api:ci
-
-              PORT="$(docker inspect -f '{{ (index (index .NetworkSettings.Ports "8080/tcp") 0).HostPort }}' ci-app)"
-
-              # Poll /health/ready until it returns exactly HTTP 200 (DB reachable +
-              # migrations applied). Assert the status code explicitly — `curl -f`
-              # alone would also accept a 3xx.
-              ready=""
-              for i in $(seq 1 40); do
-                code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/health/ready" || true)"
-                if [ "$code" = "200" ]; then ready=1; break; fi
-                sleep 3
-              done
-              if [ -z "$ready" ]; then echo "app /health/ready never returned 200 (last code: ${code:-none})"; exit 1; fi
-
-              # Liveness must be a plain 200 too.
-              [ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/health/live")" = "200" ] \
-                || { echo "/health/live did not return 200"; exit 1; }
-
-              # Exercise Docker's OWN HEALTHCHECK directive (not just the verb): wait
-              # for the container to report `healthy`. A deleted/misspelled HEALTHCHECK
-              # line in the Dockerfile surfaces HERE — `.State.Health` is then nil and
-              # the inspect prints "none", which we fail on.
-              healthy=""
-              for i in $(seq 1 20); do
-                status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' ci-app 2>/dev/null || echo none)"
-                if [ "$status" = "healthy" ]; then healthy=1; break; fi
-                if [ "$status" = "none" ]; then echo "image declares no HEALTHCHECK"; exit 1; fi
-                sleep 3
-              done
-              if [ -z "$healthy" ]; then echo "container never reported healthy (last: ${status:-none})"; exit 1; fi
-
-              # And assert the verb's exit-code contract directly, as the non-root user.
-              docker exec ci-app dotnet Cluckwork.Api.dll healthcheck
+            run: .github/scripts/image-smoke-test.sh
 
       - name: Dump app logs on smoke-test failure
         if: failure()
@@ -1180,9 +1058,9 @@ jobs:
           || github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
-          docker tag cluckwork-api:ci "cluckwork-api:ci-${{ matrix.arch }}"
-          docker save "cluckwork-api:ci-${{ matrix.arch }}" | gzip > "image-${{ matrix.arch }}.tar.gz"
-          docker image inspect -f '{{.Id}}' cluckwork-api:ci > "image-${{ matrix.arch }}.id"
+          docker tag cluckwork-api:ci cluckwork-api:ci-amd64
+          docker save cluckwork-api:ci-amd64 | gzip > image-amd64.tar.gz
+          docker image inspect -f '{{.Id}}' cluckwork-api:ci > image-amd64.id
 
       - name: Upload the verified image
         if: |
@@ -1192,39 +1070,136 @@ jobs:
           || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7
         with:
-          name: runtime-image-${{ matrix.arch }}
+          name: runtime-image-amd64
           path: |
-            image-${{ matrix.arch }}.tar.gz
-            image-${{ matrix.arch }}.id
+            image-amd64.tar.gz
+            image-amd64.id
           # Already gzipped — re-zipping it would burn a minute for nothing.
           compression-level: 0
           # Purely an intra-run handoff; the registry is the durable copy.
           retention-days: 1
 
-  # #1182 — one stable name for both image legs, so the ruleset can require it.
-  # A job-level `if:` skips a matrix before its names expand: a docs-only PR
-  # reports one check literally named `Image build + smoke test
-  # (${{ matrix.arch }})` (run 37552204234), never the (amd64)/(arm64) names.
-  # Passes when every leg succeeded, or when `image` was skipped because the PR
-  # is documentation-only OR touches nothing the image can read; anything else
-  # fails closed. Not in `publish.needs`, which already waits on `image` itself.
+  # #995 / #1661 — native arm64 container build and boot smoke test. Runs ONLY
+  # on push (main, release/v*.*.x) and workflow_dispatch so pull requests boot
+  # zero arm64 runners; stays on plain GitHub-hosted `ubuntu-26.04-arm` (#1598)
+  # and starts without waiting on `changes`. `publish.needs` waits on both
+  # `image-amd64` and `image-arm64`, so broken arm64 bytes can never be
+  # published or promoted.
+  image-arm64:
+    name: Image build + smoke test (arm64)
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 20
+    if: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.sha || '' }}
+
+      - name: Clean stale local buildx cache dirs
+        run: rm -rf /tmp/.buildx-cache /tmp/.buildx-cache-new
+
+      # The arm64 prefix must not start with `image-layers-`: that is amd64's
+      # broad fallback key, and prefix matching would restore arm64 layers there.
+      - name: Restore image layer cache
+        uses: actions/cache@v6
+        with:
+          path: /tmp/.buildx-cache
+          key: arm64-image-layers-${{ hashFiles('src/Cluckwork.Api/Dockerfile', '**/packages.lock.json', 'web/package-lock.json', 'Directory.Build.props', 'Directory.Packages.props', 'global.json', '.dockerignore') }}-${{ github.sha }}
+          restore-keys: |
+            arm64-image-layers-${{ hashFiles('src/Cluckwork.Api/Dockerfile', '**/packages.lock.json', 'web/package-lock.json', 'Directory.Build.props', 'Directory.Packages.props', 'global.json', '.dockerignore') }}-
+            arm64-image-layers-
+
+      - name: Build runtime image
+        run: |
+          set -euo pipefail
+          docker buildx rm -f ci-builder >/dev/null 2>&1 || true
+          docker buildx create --driver docker-container --name ci-builder --use
+          docker buildx build \
+            --cache-from type=local,src=/tmp/.buildx-cache \
+            --cache-to type=local,dest=/tmp/.buildx-cache-new,mode=max \
+            --load -f src/Cluckwork.Api/Dockerfile -t cluckwork-api:ci .
+          rm -rf /tmp/.buildx-cache
+          mv /tmp/.buildx-cache-new /tmp/.buildx-cache
+
+      - name: Smoke test — boot the image and probe readiness
+        run: .github/scripts/image-smoke-test.sh
+
+      - name: Dump app logs on smoke-test failure
+        if: failure()
+        run: docker logs ci-app 2>&1 | tail -100 || true
+
+      - name: Tear down smoke-test containers
+        if: always()
+        run: |
+          docker rm -fv ci-app ci-db >/dev/null 2>&1 || true
+          docker network rm cluckwork-ci >/dev/null 2>&1 || true
+          docker buildx rm -f ci-builder >/dev/null 2>&1 || true
+          rm -rf /tmp/.buildx-cache-new
+          rm -f jwt-priv.pem jwt-pub.pem dp-key.pem dp-cert.pem
+
+      - name: Export the verified image for publishing
+        if: |
+          (github.event_name == 'push' && (github.ref == 'refs/heads/main'
+            || (startsWith(github.ref, 'refs/heads/release/v') && endsWith(github.ref, '.x')
+              && !github.event.created)))
+          || github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          docker tag cluckwork-api:ci cluckwork-api:ci-arm64
+          docker save cluckwork-api:ci-arm64 | gzip > image-arm64.tar.gz
+          docker image inspect -f '{{.Id}}' cluckwork-api:ci > image-arm64.id
+
+      - name: Upload the verified image
+        if: |
+          (github.event_name == 'push' && (github.ref == 'refs/heads/main'
+            || (startsWith(github.ref, 'refs/heads/release/v') && endsWith(github.ref, '.x')
+              && !github.event.created)))
+          || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: runtime-image-arm64
+          path: |
+            image-arm64.tar.gz
+            image-arm64.id
+          # Already gzipped — re-zipping it would burn a minute for nothing.
+          compression-level: 0
+          # Purely an intra-run handoff; the registry is the durable copy.
+          retention-days: 1
+
+  # #1182 / #1661 — one stable required-check name (`Image build + smoke test`)
+  # in ruleset 24852475 across `image-amd64` and `image-arm64`. Passes ONLY when
+  # both jobs succeeded, or on `pull_request` when `image-arm64` was skipped and
+  # `image-amd64` either succeeded or was skipped with `docs_only=true` or
+  # `image_skip=true`. Anything else (including any skip off `pull_request`)
+  # fails closed. Not in `publish.needs`, which waits directly on both
+  # `image-amd64` and `image-arm64`.
   image-summary:
     name: Image build + smoke test
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    needs: [changes, image]
+    needs: [changes, image-amd64, image-arm64]
     if: ${{ always() }}
     steps:
-      - name: Check the image legs
+      - name: Check the image jobs
         env:
-          IMAGE_RESULT: ${{ needs.image.result }}
+          AMD64_RESULT: ${{ needs.image-amd64.result }}
+          ARM64_RESULT: ${{ needs.image-arm64.result }}
+          EVENT_NAME: ${{ github.event_name }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           IMAGE_SKIP: ${{ needs.changes.outputs.image_skip }}
         run: |
-          if [ "$IMAGE_RESULT" = "success" ]; then exit 0; fi
-          if [ "$IMAGE_RESULT" = "skipped" ] \
-            && { [ "$DOCS_ONLY" = "true" ] || [ "$IMAGE_SKIP" = "true" ]; }; then exit 0; fi
-          echo "::error::The image legs ended '$IMAGE_RESULT' (docs_only='$DOCS_ONLY', image_skip='$IMAGE_SKIP')."
+          if [ "$AMD64_RESULT" = "success" ] && [ "$ARM64_RESULT" = "success" ]; then
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$AMD64_RESULT" = "success" ] && [ "$ARM64_RESULT" = "skipped" ]; then
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$AMD64_RESULT" = "skipped" ] && [ "$ARM64_RESULT" = "skipped" ] \
+            && { [ "$DOCS_ONLY" = "true" ] || [ "$IMAGE_SKIP" = "true" ]; }; then
+            exit 0
+          fi
+          echo "::error::The image jobs ended image-amd64='$AMD64_RESULT', image-arm64='$ARM64_RESULT' on event='$EVENT_NAME' (docs_only='$DOCS_ONLY', image_skip='$IMAGE_SKIP')."
           exit 1
 
   # #351 — publish the image this run verified, named by COMMIT.
@@ -1238,15 +1213,16 @@ jobs:
   # merges publish two different names.
   #
   # Gated on tests, integration-tests, build-and-test, web-checks, web-tests,
-  # web AND image: those run in parallel (with `web` merging V8 coverage after
-  # `web-checks` and `web-tests`), so only a job downstream of all seven knows
-  # the run was green. `tests` holds Domain/Application/AppHost (#775) and
-  # `integration-tests` holds all 4 integration shards (#1653) — per #351 every
-  # release-gating job belongs in this `needs`, because this list is exactly
-  # what the digest artifact proves. Naming each matrix job directly covers all
-  # of its legs: `needs` is satisfied only when every leg succeeded, and a leg
-  # cancelled by `fail-fast` is not a success. The same dependency on `image`
-  # waits for both native architecture legs (#995).
+  # web, image-amd64 AND image-arm64: those run in parallel (with `web` merging
+  # V8 coverage after `web-checks` and `web-tests`), so only a job downstream of
+  # all eight knows the run was green. `tests` holds Domain/Application/AppHost
+  # (#775) and `integration-tests` holds all 4 integration shards (#1653) — per
+  # #351 every release-gating job belongs in this `needs`, because this list is
+  # exactly what the digest artifact proves. Naming each matrix job directly
+  # covers all of its legs: `needs` is satisfied only when every leg succeeded,
+  # and a leg cancelled by `fail-fast` is not a success. Listing both
+  # `image-amd64` and `image-arm64` waits for both native architecture builds
+  # before assembling the multi-arch index (#995, #1661).
   publish:
     name: Publish the commit image
     # Pin the publisher's OS: the push-output digest parser and dry-run index
@@ -1254,7 +1230,7 @@ jobs:
     # change both without a workflow edit.
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    needs: [tests, integration-tests, build-and-test, web-checks, web-tests, web, image]
+    needs: [tests, integration-tests, build-and-test, web-checks, web-tests, web, image-amd64, image-arm64]
     # Push runs come only from main and release/v*.*.x (the trigger filter);
     # the first step below holds the exact vX.Y.x shape. A release branch's
     # creation push is skipped: it carries the tag's commit, which main

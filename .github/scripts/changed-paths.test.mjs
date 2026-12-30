@@ -558,15 +558,206 @@ test("ci.yml asks git for the changed paths with rename detection off", () => {
 });
 
 // The predicate is only useful if `ci.yml` carries it. Three anchors: the
-// output `changes` publishes, the `image` job's condition, and the value the
-// required summary job reads. Each must appear exactly once, so a second
-// `image` job cannot be gated while the first is not.
-test("ci.yml wires image_skip from the classifier into the image job and its summary", () => {
+// output `changes` publishes, `image-amd64`'s condition, and the value the
+// required summary job reads. Each must appear exactly once.
+test("ci.yml wires image_skip from the classifier into image-amd64 and image-summary", () => {
   const workflow = readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8");
   const count = (pattern) => (workflow.match(pattern) ?? []).length;
   assert.equal(count(/^\s+image_skip: \$\{\{ steps\.classify\.outputs\.image_skip \}\}$/gm), 1);
   assert.equal(count(/needs\.changes\.outputs\.image_skip != 'true'/g), 1);
   assert.equal(count(/^\s+IMAGE_SKIP: \$\{\{ needs\.changes\.outputs\.image_skip \}\}$/gm), 1);
+});
+
+// #995 / #1182 / #1661 — `image` is split into `image-amd64` (runs on PRs
+// unless docs_only/image_skip, plus push/dispatch) and `image-arm64` (runs on
+// push/dispatch only, never on pull_request) behind required `image-summary`
+// (`Image build + smoke test`), while `publish.needs` waits directly on both.
+test("ci.yml splits image into image-amd64 and non-PR image-arm64 behind fail-closed image-summary", () => {
+  const raw = readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8");
+  const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 10, label: "ci.yml" });
+
+  assert.equal(rawJobs.has("image"), false, "legacy matrix job 'image' must stay removed after #1661 split");
+  for (const id of ["image-amd64", "image-arm64", "image-summary", "publish"]) {
+    assert.ok(rawJobs.has(id), `ci.yml missing expected job '${id}'`);
+  }
+
+  for (const id of ["image-amd64", "image-arm64", "image-summary"]) {
+    const jobKeys = extractJobTopLevelKeys(rawJobs.get(id));
+    assert.equal(jobKeys.has("continue-on-error"), false, `${id} must not set continue-on-error`);
+    assert.equal(jobKeys.has("strategy"), false, `${id} must be a non-matrix job`);
+    for (const step of extractSteps(rawJobs.get(id), { preserveBlank: true, expandParallel: true })) {
+      const sKeys = extractStepTopLevelKeys(step);
+      assert.equal(
+        sKeys.has("continue-on-error"),
+        false,
+        `${id} step '${sKeys.get("name")}' must not set continue-on-error`,
+      );
+    }
+  }
+
+  const amd64Keys = extractJobTopLevelKeys(rawJobs.get("image-amd64"));
+  assert.equal(amd64Keys.get("name"), "Image build + smoke test (amd64)");
+  assert.equal(amd64Keys.get("needs"), "[changes]");
+  assert.equal(
+    amd64Keys.get("if"),
+    "${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.image_skip != 'true' }}",
+  );
+
+  const arm64Keys = extractJobTopLevelKeys(rawJobs.get("image-arm64"));
+  assert.equal(arm64Keys.get("name"), "Image build + smoke test (arm64)");
+  assert.equal(arm64Keys.get("runs-on"), "ubuntu-26.04-arm");
+  assert.equal(arm64Keys.has("needs"), false, "image-arm64 must not wait on changes");
+  assert.equal(arm64Keys.get("if"), "${{ github.event_name != 'pull_request' }}");
+
+  const EXPECTED_EXPORT_IF = [
+    "(github.event_name == 'push' && (github.ref == 'refs/heads/main'",
+    "  || (startsWith(github.ref, 'refs/heads/release/v') && endsWith(github.ref, '.x')",
+    "    && !github.event.created)))",
+    "|| github.event_name == 'workflow_dispatch'",
+  ].join("\n");
+
+  const readStepIfBlock = (stepLines) => {
+    const idx = stepLines.findIndex((l) => /^        if:\s*\|$/.test(stripYamlComment(l)));
+    assert.ok(idx >= 0, `step missing block-scalar if: |: ${stepLines[0]}`);
+    const body = [];
+    let indent = null;
+    for (let i = idx + 1; i < stepLines.length; i++) {
+      if (stepLines[i].trim() === "") continue;
+      const lead = /^ */.exec(stepLines[i])[0].length;
+      if (lead <= 8) break;
+      if (indent === null) indent = lead;
+      body.push(stepLines[i].slice(indent));
+    }
+    return body.join("\n");
+  };
+
+  for (const [id, arch, cachePrefix, expectDrift] of [
+    ["image-amd64", "amd64", "image-layers-", true],
+    ["image-arm64", "arm64", "arm64-image-layers-", false],
+  ]) {
+    const steps = extractSteps(rawJobs.get(id), { preserveBlank: true, expandParallel: true });
+    const stepMaps = steps.map(extractStepTopLevelKeys);
+
+    const cacheIdx = stepMaps.findIndex((m) => m.get("name") === "Restore image layer cache");
+    assert.ok(cacheIdx >= 0, `${id} missing Restore image layer cache step`);
+    const cacheWith = extractStepMapping(steps[cacheIdx], "with");
+    assert.ok(
+      cacheWith.get("key").startsWith(cachePrefix),
+      `${id} cache key must start with '${cachePrefix}', got '${cacheWith.get("key")}'`,
+    );
+    const restoreKeys = cacheWith.get("restore-keys").split("\n").filter(Boolean);
+    assert.ok(restoreKeys.length >= 2, `${id} expected >= 2 restore-keys`);
+    for (const rk of restoreKeys) {
+      assert.ok(rk.startsWith(cachePrefix), `${id} restore-key must start with '${cachePrefix}', got '${rk}'`);
+      if (arch === "arm64") {
+        assert.equal(
+          rk.startsWith("image-layers-"),
+          false,
+          `arm64 restore-key must never start with amd64 prefix 'image-layers-': ${rk}`,
+        );
+      }
+    }
+
+    const buildIdx = stepMaps.findIndex((m) => m.get("name") === "Build runtime image");
+    assert.ok(buildIdx >= 0, `${id} missing Build runtime image step`);
+    assert.equal(stepMaps[buildIdx].has("if"), false, `${id} Build runtime image must be unconditional`);
+
+    const smokeIdx = stepMaps.findIndex((m) => m.get("name") === "Smoke test — boot the image and probe readiness");
+    assert.ok(smokeIdx > buildIdx, `${id} missing smoke-test step after build`);
+    assert.equal(stepMaps[smokeIdx].has("if"), false, `${id} smoke-test step must be unconditional`);
+    assert.equal(stepMaps[smokeIdx].get("run"), ".github/scripts/image-smoke-test.sh");
+
+    const teardownIdx = stepMaps.findIndex((m) => m.get("name") === "Tear down smoke-test containers");
+    assert.ok(teardownIdx > smokeIdx, `${id} missing teardown step after smoke test`);
+    assert.equal(stepMaps[teardownIdx].get("if"), "always()", `${id} teardown must run under if: always()`);
+
+    const driftSteps = stepMaps.filter(
+      (m) => m.get("name") === "Stale lock fails the Docker restore (--locked-mode drift guard)",
+    );
+    assert.equal(driftSteps.length, expectDrift ? 1 : 0, `${id} drift-guard step count mismatch`);
+    if (expectDrift) {
+      assert.equal(driftSteps[0].has("if"), false, "amd64 drift guard must run unconditionally");
+    }
+
+    const exportIdx = stepMaps.findIndex((m) => m.get("name") === "Export the verified image for publishing");
+    const uploadIdx = stepMaps.findIndex((m) => m.get("name") === "Upload the verified image");
+    assert.ok(exportIdx >= 0 && uploadIdx > exportIdx, `${id} missing export/upload steps in order`);
+    assert.equal(readStepIfBlock(steps[exportIdx]), EXPECTED_EXPORT_IF, `${id} export if: drifted`);
+    assert.equal(readStepIfBlock(steps[uploadIdx]), EXPECTED_EXPORT_IF, `${id} upload if: drifted`);
+    const uploadWith = extractStepMapping(steps[uploadIdx], "with");
+    assert.equal(uploadWith.get("name"), `runtime-image-${arch}`);
+    assert.equal(uploadWith.get("path"), `image-${arch}.tar.gz\nimage-${arch}.id`);
+  }
+
+  const summaryKeys = extractJobTopLevelKeys(rawJobs.get("image-summary"));
+  assert.equal(summaryKeys.get("name"), "Image build + smoke test");
+  assert.equal(summaryKeys.get("runs-on"), "ubuntu-26.04");
+  assert.equal(summaryKeys.get("needs"), "[changes, image-amd64, image-arm64]");
+  assert.equal(summaryKeys.get("if"), "${{ always() }}");
+
+  const summarySteps = extractSteps(rawJobs.get("image-summary"), { preserveBlank: true });
+  assert.equal(summarySteps.length, 1, "image-summary must have exactly 1 step");
+  assert.equal(extractStepTopLevelKeys(summarySteps[0]).has("if"), false, "image-summary step must be unconditional");
+  assert.deepEqual(
+    Object.fromEntries(extractStepMapping(summarySteps[0], "env")),
+    {
+      AMD64_RESULT: "${{ needs.image-amd64.result }}",
+      ARM64_RESULT: "${{ needs.image-arm64.result }}",
+      EVENT_NAME: "${{ github.event_name }}",
+      DOCS_ONLY: "${{ needs.changes.outputs.docs_only }}",
+      IMAGE_SKIP: "${{ needs.changes.outputs.image_skip }}",
+    },
+  );
+
+  const summaryScript = extractStepRunScript(summarySteps[0]);
+  const runSummary = (amd64, arm64, eventName, docsOnly, imageSkip) =>
+    spawnSync("bash", ["-euo", "pipefail", "-c", summaryScript], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        AMD64_RESULT: amd64,
+        ARM64_RESULT: arm64,
+        EVENT_NAME: eventName,
+        DOCS_ONLY: docsOnly,
+        IMAGE_SKIP: imageSkip,
+      },
+    }).status;
+
+  for (const [amd64, arm64, eventName, docsOnly, imageSkip, expected] of [
+    ["success", "success", "push", "false", "false", 0],
+    ["success", "success", "workflow_dispatch", "false", "false", 0],
+    ["success", "success", "pull_request", "false", "false", 0],
+    ["success", "success", "", "", "", 0],
+    ["success", "skipped", "pull_request", "false", "false", 0],
+    ["success", "skipped", "pull_request", "", "", 0],
+    ["skipped", "skipped", "pull_request", "true", "false", 0],
+    ["skipped", "skipped", "pull_request", "false", "true", 0],
+    ["skipped", "skipped", "pull_request", "true", "true", 0],
+    ["success", "skipped", "push", "false", "false", 1],
+    ["success", "skipped", "workflow_dispatch", "false", "false", 1],
+    ["success", "skipped", "push", "true", "true", 1],
+    ["skipped", "skipped", "push", "true", "true", 1],
+    ["skipped", "skipped", "workflow_dispatch", "true", "true", 1],
+    ["skipped", "skipped", "pull_request", "false", "false", 1],
+    ["skipped", "skipped", "pull_request", "", "", 1],
+    ["skipped", "skipped", "pull_request", "TRUE", "false", 1],
+    ["skipped", "skipped", "pull_request", "false", "TRUE", 1],
+    ["skipped", "success", "pull_request", "true", "false", 1],
+    ["failure", "skipped", "pull_request", "false", "false", 1],
+    ["failure", "skipped", "pull_request", "true", "true", 1],
+    ["cancelled", "skipped", "pull_request", "false", "false", 1],
+    ["success", "failure", "pull_request", "false", "false", 1],
+    ["success", "failure", "push", "false", "false", 1],
+    ["failure", "success", "push", "false", "false", 1],
+    ["success", "cancelled", "push", "false", "false", 1],
+    ["", "", "pull_request", "true", "true", 1],
+  ]) {
+    assert.equal(
+      runSummary(amd64, arm64, eventName, docsOnly, imageSkip),
+      expected,
+      `image-summary (amd64=${amd64}, arm64=${arm64}, event=${eventName}, docs_only=${docsOnly}, image_skip=${imageSkip}) must exit ${expected}`,
+    );
+  }
 });
 
 // #1654 — verify `changes` publishes all four flags, forces all four to false
@@ -969,8 +1160,8 @@ test("ci.yml wires web-checks, 2-shard web-tests, fail-closed web summary/merge,
   const publishKeys = extractJobTopLevelKeys(rawJobs.get("publish"));
   assert.equal(
     publishKeys.get("needs"),
-    "[tests, integration-tests, build-and-test, web-checks, web-tests, web, image]",
-    "publish.needs must gate on web-checks, web-tests, and web",
+    "[tests, integration-tests, build-and-test, web-checks, web-tests, web, image-amd64, image-arm64]",
+    "publish.needs must gate on web-checks, web-tests, web, image-amd64, and image-arm64",
   );
 });
 

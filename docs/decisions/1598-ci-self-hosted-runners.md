@@ -8,6 +8,10 @@
 **Date:** 2026-12-15
 **No incident** — forward-looking cost and security boundary record (no defect shipped).
 
+## Amendment, 2026-12-30: Retire `CI_USE_SELF_HOSTED_ARM64` after moving `image-arm64` off pull requests (#1661)
+
+`#1661` split `image` into `image-amd64` and `image-arm64` and stopped running `image-arm64` on pull requests (`if: ${{ github.event_name != 'pull_request' }}`). Because non-PR runs must stay on GitHub-hosted runners under this record, `image-arm64` now uses plain `runs-on: ubuntu-26.04-arm` and has no self-hosted routing expression. `vars.CI_USE_SELF_HOSTED_ARM64` and the `cluckwork-arm64` runner label are retired from `.github/workflows/ci.yml` and removed from `ALLOWED_CONTEXT_PATHS` in `.github/scripts/release-runner-isolation.test.mjs` (which now audits the six x64 expression jobs `tests`, `integration-tests`, `build-and-test`, `web-checks`, `web-tests`, and `image-amd64` across all 25 pairs of `CI_USE_SELF_HOSTED` × `CI_USE_SELF_HOSTED_DEPENDABOT`, pins `image-arm64` to plain `ubuntu-26.04-arm`, and rejects `vars.CI_USE_SELF_HOSTED_ARM64` fail-closed).
+
 ## What happened
 
 Heavy `ci.yml` jobs (`tests`, `build-and-test`, `web`, and the `amd64` leg of `image`) consumed most of the repository's GitHub-hosted Actions minutes. Four self-hosted Linux x64 runners sharing one persistent host were provisioned with the labels `self-hosted`, `Linux`, `X64`, `cluckwork-x64` (and `cluckwork-image` on one runner so only one container image build runs at a time). A self-hosted arm64 runner was also provisioned with the labels `self-hosted`, `Linux`, `ARM64`, `cluckwork-arm64` so the `arm64` leg of `image` can run off GitHub-hosted runners behind its own independent switch.
