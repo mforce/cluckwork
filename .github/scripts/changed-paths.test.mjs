@@ -581,34 +581,30 @@ test("ci.yml splits image into image-amd64 and non-PR image-arm64 behind fail-cl
     assert.ok(rawJobs.has(id), `ci.yml missing expected job '${id}'`);
   }
 
-  for (const id of ["image-amd64", "image-arm64", "image-summary"]) {
-    const jobKeys = extractJobTopLevelKeys(rawJobs.get(id));
-    assert.equal(jobKeys.has("continue-on-error"), false, `${id} must not set continue-on-error`);
-    assert.equal(jobKeys.has("strategy"), false, `${id} must be a non-matrix job`);
-    assert.equal(jobKeys.has("defaults"), false, `${id} must not set job-level defaults`);
-    for (const step of extractSteps(rawJobs.get(id), { preserveBlank: true, expandParallel: true })) {
-      const sKeys = extractStepTopLevelKeys(step);
-      assert.equal(
-        sKeys.has("continue-on-error"),
-        false,
-        `${id} step '${sKeys.get("name")}' must not set continue-on-error`,
-      );
-    }
-  }
-
   const amd64Keys = extractJobTopLevelKeys(rawJobs.get("image-amd64"));
+  assert.deepEqual([...amd64Keys.keys()].sort(), ["if", "name", "needs", "runs-on", "steps", "timeout-minutes"]);
   assert.equal(amd64Keys.get("name"), "Image build + smoke test (amd64)");
   assert.equal(amd64Keys.get("needs"), "[changes]");
+  assert.equal(amd64Keys.get("timeout-minutes"), "20");
   assert.equal(
     amd64Keys.get("if"),
     "${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.image_skip != 'true' }}",
   );
 
   const arm64Keys = extractJobTopLevelKeys(rawJobs.get("image-arm64"));
+  assert.deepEqual([...arm64Keys.keys()].sort(), ["if", "name", "runs-on", "steps", "timeout-minutes"]);
   assert.equal(arm64Keys.get("name"), "Image build + smoke test (arm64)");
   assert.equal(arm64Keys.get("runs-on"), "ubuntu-26.04-arm");
-  assert.equal(arm64Keys.has("needs"), false, "image-arm64 must not wait on changes");
+  assert.equal(arm64Keys.get("timeout-minutes"), "20");
   assert.equal(arm64Keys.get("if"), "${{ github.event_name != 'pull_request' }}");
+
+  const summaryKeys = extractJobTopLevelKeys(rawJobs.get("image-summary"));
+  assert.deepEqual([...summaryKeys.keys()].sort(), ["if", "name", "needs", "runs-on", "steps", "timeout-minutes"]);
+  assert.equal(summaryKeys.get("name"), "Image build + smoke test");
+  assert.equal(summaryKeys.get("runs-on"), "ubuntu-26.04");
+  assert.equal(summaryKeys.get("needs"), "[changes, image-amd64, image-arm64]");
+  assert.equal(summaryKeys.get("timeout-minutes"), "5");
+  assert.equal(summaryKeys.get("if"), "${{ always() }}");
 
   const EXPECTED_EXPORT_IF = [
     "(github.event_name == 'push' && (github.ref == 'refs/heads/main'",
@@ -633,8 +629,25 @@ test("ci.yml splits image into image-amd64 and non-PR image-arm64 behind fail-cl
   };
 
   const amd64Steps = extractSteps(rawJobs.get("image-amd64"), { preserveBlank: true, expandParallel: true });
-  const arm64Steps = extractSteps(rawJobs.get("image-arm64"), { preserveBlank: true, expandParallel: true });
+  const arm64Steps = extractSteps(rawJobs.get("image-arm64"), { preserveBlank: true });
+  const summarySteps = extractSteps(rawJobs.get("image-summary"), { preserveBlank: true });
   const amd64Maps = amd64Steps.map(extractStepTopLevelKeys);
+  const arm64Maps = arm64Steps.map(extractStepTopLevelKeys);
+
+  for (const [id, steps] of [
+    ["image-amd64", amd64Steps],
+    ["image-arm64", arm64Steps],
+    ["image-summary", summarySteps],
+  ]) {
+    for (const step of steps) {
+      const sKeys = extractStepTopLevelKeys(step);
+      assert.equal(
+        sKeys.has("continue-on-error"),
+        false,
+        `${id} step '${sKeys.get("name")}' must not set continue-on-error`,
+      );
+    }
+  }
 
   // Pin every load-bearing step in image-amd64 (checkout, cache, build, drift
   // guard, smoke test, teardown, export, upload), then assert exact step-by-step
@@ -747,14 +760,21 @@ test("ci.yml splits image into image-amd64 and non-PR image-arm64 behind fail-cl
     amd64NonDriftSteps.map((s) => normalizeImageStep(s, true)),
     "image-arm64 steps must match image-amd64 non-drift steps after amd64 -> arm64 substitution",
   );
+  for (const stepName of [
+    "Build runtime image",
+    "Tear down smoke-test containers",
+    "Export the verified image for publishing",
+  ]) {
+    const amd64Idx = amd64Maps.findIndex((m) => m.get("name") === stepName);
+    const arm64Idx = arm64Maps.findIndex((m) => m.get("name") === stepName);
+    assert.ok(amd64Idx >= 0 && arm64Idx >= 0, `missing '${stepName}' for raw run script parity`);
+    assert.equal(
+      extractStepRunScript(arm64Steps[arm64Idx]).replace(/\n+$/, ""),
+      extractStepRunScript(amd64Steps[amd64Idx]).replace(/\n+$/, "").replaceAll("amd64", "arm64"),
+      `image-arm64 '${stepName}' raw run script drifted from image-amd64`,
+    );
+  }
 
-  const summaryKeys = extractJobTopLevelKeys(rawJobs.get("image-summary"));
-  assert.equal(summaryKeys.get("name"), "Image build + smoke test");
-  assert.equal(summaryKeys.get("runs-on"), "ubuntu-26.04");
-  assert.equal(summaryKeys.get("needs"), "[changes, image-amd64, image-arm64]");
-  assert.equal(summaryKeys.get("if"), "${{ always() }}");
-
-  const summarySteps = extractSteps(rawJobs.get("image-summary"), { preserveBlank: true });
   assert.equal(summarySteps.length, 1, "image-summary must have exactly 1 step");
   assert.deepEqual(
     [...extractStepTopLevelKeys(summarySteps[0]).keys()].sort(),
@@ -773,7 +793,8 @@ test("ci.yml splits image into image-amd64 and non-PR image-arm64 behind fail-cl
   );
 
   // Exhaustive Cartesian sweep (5 x 5 x 5 x 4 x 4 = 2,000 cases) over the real
-  // extracted `image-summary` bash script in a single bash process.
+  // extracted `image-summary` bash script: one outer bash invocation with a
+  // hermetic subshell per case (all harness variables unset before sourcing).
   const summaryScript = extractStepRunScript(summarySteps[0]);
   const sweepDir = mkdtempSync(join(tmpdir(), "image-summary-sweep-"));
   t.after(() => rmSync(sweepDir, { recursive: true, force: true }));
@@ -794,7 +815,7 @@ test("ci.yml splits image into image-amd64 and non-PR image-arm64 behind fail-cl
     '          if [ "$amd64" = "success" ] && [ "$arm64" = "success" ]; then expected=0; fi',
     '          if [ "$event" = "pull_request" ] && [ "$amd64" = "success" ] && [ "$arm64" = "skipped" ]; then expected=0; fi',
     '          if [ "$event" = "pull_request" ] && [ "$amd64" = "skipped" ] && [ "$arm64" = "skipped" ] && { [ "$docs" = "true" ] || [ "$img" = "true" ]; }; then expected=0; fi',
-    '          ( set -euo pipefail; AMD64_RESULT="$amd64" ARM64_RESULT="$arm64" EVENT_NAME="$event" DOCS_ONLY="$docs" IMAGE_SKIP="$img" source "$SCRIPT_PATH" ) >/dev/null 2>&1',
+    '          ( set -euo pipefail; set -- "$SCRIPT_PATH"; AMD64_RESULT="$amd64"; ARM64_RESULT="$arm64"; EVENT_NAME="$event"; DOCS_ONLY="$docs"; IMAGE_SKIP="$img"; unset amd64 arm64 event docs img expected got checked results events flags SCRIPT_PATH; source "$1" ) >/dev/null 2>&1',
     "          got=$?",
     '          if [ "$got" -ne "$expected" ]; then',
     '            echo "MISMATCH amd64=$amd64 arm64=$arm64 event=$event docs=$docs img=$img expected=$expected got=$got" >&2',
