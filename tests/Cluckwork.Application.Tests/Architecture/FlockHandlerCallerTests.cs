@@ -19,10 +19,7 @@ public sealed class FlockHandlerCallerTests
         var parameters = new List<string>();
         foreach (var project in CompatibilityExceptionScanner.ProjectsReferencing(src, application).Prepend(application))
         {
-            var compilation = CompatibilityExceptionScanner.Compile(project,
-                GuardScanner.EnumerateSourceFiles(Path.Combine(src, project)).Select(CompatibilityExceptionScanner.Parse),
-                CompatibilityExceptionScanner.ImplicitUsings + (project == "Cluckwork.Api" ? CompatibilityExceptionScanner.WebImplicitUsings : ""),
-                CompatibilityExceptionScanner.References(project));
+            var compilation = CompatibilityExceptionScanner.RealTreeProjectCompilation(project);
             var result = Scan(compilation);
             Assert.Empty(result.OtherCallers);
             parameters.AddRange(result.DirectParameters);
@@ -63,7 +60,7 @@ public sealed class FlockHandlerCallerTests
         var directParameters = new List<string>();
         foreach (var tree in compilation.SyntaxTrees)
         {
-            var model = compilation.GetSemanticModel(tree);
+            var model = CompatibilityExceptionScanner.SemanticModelFor(compilation, tree);
             foreach (var name in tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>())
             {
                 if (!names.Contains(name.Identifier.ValueText) || name.FirstAncestorOrSelf<UsingDirectiveSyntax>() is not null)

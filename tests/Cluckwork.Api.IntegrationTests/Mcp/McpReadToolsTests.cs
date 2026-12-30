@@ -15,15 +15,14 @@ namespace Cluckwork.Api.IntegrationTests.Mcp;
 // #807 — the read tools through the real OAuth flow and the SDK's client: guard rows 26
 // (a cross-farm bearer reads nothing), 31 (every reply is bounded and says so) and the
 // name-resolution contract, plus #388's flock scope for a Worker.
-public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
-    : IClassFixture<CluckworkWebApplicationFactory>
+public sealed class McpReadToolsTests(McpWebApplicationFactory factory)
+    : IClassFixture<McpWebApplicationFactory>
 {
     private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.UtcNow.Date);
 
     [Fact]
     public async Task CrossFarmBearer_ReadsNothingOfTheOtherFarm()
     {
-        using var host = Host(factory);
         var mine = await SeedAsync(factory, Roles.Manager);
         var theirs = await SeedAsync(factory, Roles.Manager);
         var myFlock = await SeedFlockAsync(mine.AccountId, "Mine");
@@ -32,7 +31,7 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
         var theirLot = await factory.SeedEggLotAsync(theirs.AccountId, theirGrade, 30);
         await SeedEntryAsync(theirs.AccountId, theirFlock, Today);
 
-        await using var client = await ConnectAsync(host, await IssueAsync(host, mine, [OAuthScopes.ReadFarm]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, mine, [OAuthScopes.ReadFarm]));
 
         var flocks = await PageAsync<FlockRow>(client, "cluckwork_list_flocks", new() { ["status"] = "all" });
         Assert.Equal([myFlock], flocks.Items.Select(f => f.FlockId));
@@ -52,7 +51,6 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task AssignedWorker_ReadsOnlyTheirFlocks()
     {
-        using var host = Host(factory);
         var worker = await SeedAsync(factory, role: null);
         var assigned = await SeedFlockAsync(worker.AccountId, "Assigned");
         var other = await SeedFlockAsync(worker.AccountId, "Other");
@@ -64,7 +62,7 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
             await db.SaveChangesAsync();
         });
 
-        await using var client = await ConnectAsync(host, await IssueAsync(host, worker, [OAuthScopes.ReadFarm]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, worker, [OAuthScopes.ReadFarm]));
 
         var flocks = await PageAsync<FlockRow>(client, "cluckwork_list_flocks", new() { ["status"] = "all" });
         var entries = await PageAsync<DailyEntryRow>(client, "cluckwork_list_daily_entries");
@@ -79,7 +77,6 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task SharedFlockName_IsRefusedWithTheCandidates_AndAnIdResolvesIt()
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
         var first = await SeedFlockAsync(user.AccountId, "House 2");
         var second = await SeedFlockAsync(user.AccountId, "House 2");
@@ -88,7 +85,7 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
         await SeedEntryAsync(user.AccountId, second, Today);
         await SeedEntryAsync(user.AccountId, unique, Today);
 
-        await using var client = await ConnectAsync(host, await IssueAsync(host, user, [OAuthScopes.ReadFarm]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, user, [OAuthScopes.ReadFarm]));
 
         var refusal = await ErrorAsync(client, "cluckwork_list_daily_entries", new() { ["flock"] = "House 2" });
         Assert.Contains($"{first} (Active)", refusal);
@@ -110,7 +107,6 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
     [InlineData("cluckwork_list_daily_entries")]
     public async Task EveryReadTool_PagesWithCompletenessAndContinuation(string tool)
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
         var grades = await factory.SeedEggGradesAsync(user.AccountId, Guid.NewGuid(), "Large", "Medium");
         var lot = await factory.SeedEggLotAsync(user.AccountId, grades["Large"], 40);
@@ -125,7 +121,7 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
         foreach (var name in new[] { "Paged A", "Paged B" })
             await SeedEntryAsync(user.AccountId, await SeedFlockAsync(user.AccountId, name), Today);
 
-        await using var client = await ConnectAsync(host, await IssueAsync(host, user, [OAuthScopes.ReadFarm]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, user, [OAuthScopes.ReadFarm]));
         var arguments = tool == "cluckwork_list_egg_lot_movements" ? new Dictionary<string, object?> { ["lotId"] = lot } : [];
 
         var first = await PageAsync<JsonElement>(client, tool, new(arguments) { ["limit"] = 1 });
@@ -158,7 +154,6 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task ReadStock_PagesTiedGradesOfTwoFarms_EachOnce()
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
         foreach (var quantity in new[] { 20, 10 })
         {
@@ -171,7 +166,7 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
             await factory.SeedEggLotAsync(user.AccountId, id, quantity);
         }
 
-        await using var client = await ConnectAsync(host, await IssueAsync(host, user, [OAuthScopes.ReadFarm]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, user, [OAuthScopes.ReadFarm]));
         var first = await PageAsync<StockRow>(client, "cluckwork_read_stock", new() { ["limit"] = 1 });
         var second = await PageAsync<StockRow>(client, "cluckwork_read_stock", new() { ["limit"] = 1, ["offset"] = first.NextOffset });
 
@@ -183,7 +178,6 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task OversizedLimit_IsCappedAndSaysSo()
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
         await factory.WithTenantScopeAsync(user.AccountId, async db =>
         {
@@ -192,7 +186,7 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
             await db.SaveChangesAsync();
         });
 
-        await using var client = await ConnectAsync(host, await IssueAsync(host, user, [OAuthScopes.ReadFarm]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, user, [OAuthScopes.ReadFarm]));
         var page = await PageAsync<FlockRow>(client, "cluckwork_list_flocks", new() { ["limit"] = 10_000 });
 
         Assert.Equal(McpPage.MaxLimit, page.Items.Count);
@@ -205,7 +199,6 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task AssignedWorker_ReadsOnlyTheirFlocksEggs()
     {
-        using var host = Host(factory);
         var worker = await SeedAsync(factory, role: null);
         var assigned = await SeedFlockAsync(worker.AccountId, "Assigned");
         var other = await SeedFlockAsync(worker.AccountId, "Other");
@@ -218,7 +211,7 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
             await db.SaveChangesAsync();
         });
 
-        await using var client = await ConnectAsync(host, await IssueAsync(host, worker, [OAuthScopes.ReadFarm]));
+        await using var client = await ConnectAsync(factory, await IssueAsync(factory, worker, [OAuthScopes.ReadFarm]));
 
         var stock = Assert.Single((await PageAsync<StockRow>(client, "cluckwork_read_stock")).Items);
         var lots = await PageAsync<EggLotRow>(client, "cluckwork_list_egg_lots");
@@ -241,7 +234,7 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
     public async Task LotMovementPage_ReadsOnlyThePageFromTheDatabase()
     {
         var reads = new ReaderRowCounts();
-        using var host = WithReaderRowCounts(Host(factory), reads);
+        using var host = WithReaderRowCounts(factory, reads);
         var user = await SeedAsync(factory, Roles.Manager);
         var grade = (await factory.SeedEggGradesAsync(user.AccountId, Guid.NewGuid(), "Large"))["Large"];
         var lot = await factory.SeedEggLotAsync(user.AccountId, grade, 500);
@@ -270,7 +263,7 @@ public sealed class McpReadToolsTests(CluckworkWebApplicationFactory factory)
     public async Task SharedFlockName_ListsBoundedCandidates_AndReadsBoundedRows()
     {
         var reads = new ReaderRowCounts();
-        using var host = WithReaderRowCounts(Host(factory), reads);
+        using var host = WithReaderRowCounts(factory, reads);
         var user = await SeedAsync(factory, Roles.Manager);
         var shared = $"Reused {Guid.NewGuid():N}";
         await factory.WithTenantScopeAsync(user.AccountId, async db =>

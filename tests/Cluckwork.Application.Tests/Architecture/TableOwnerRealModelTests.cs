@@ -1,19 +1,14 @@
-using Cluckwork.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
-
 namespace Cluckwork.Application.Tests.Architecture;
 
 public sealed class TableOwnerRealModelTests
 {
+    private static readonly Lazy<TableOwnerReport> Report = new(() =>
+        TableOwnerScanner.Scan(CompatibilityExceptionScanner.RealModel.Value, RealModuleLedger.Value));
+
     [Fact]
     public void RealModel_EveryTableAndCrossOwnerForeignKeyIsLedgered()
     {
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql("Host=localhost;Database=unreachable;Username=unreachable;Password=unreachable")
-            .EnableServiceProviderCaching(false).Options;
-        using var context = new AppDbContext(options, new TenantContext(), new FlockScope());
-        var report = TableOwnerScanner.Scan(context.Model, RealModuleLedger.Value);
-        var failures = TableOwnerScanner.Evaluate(report);
+        var failures = TableOwnerScanner.Evaluate(Report.Value);
 
         Assert.True(failures.Count == 0, "table-owner guard failed:\n  " + string.Join("\n  ", failures));
     }
@@ -21,11 +16,7 @@ public sealed class TableOwnerRealModelTests
     [Fact]
     public void RealModel_WalksAtLeastThirtyDistinctTables()
     {
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql("Host=localhost;Database=unreachable;Username=unreachable;Password=unreachable")
-            .EnableServiceProviderCaching(false).Options;
-        using var context = new AppDbContext(options, new TenantContext(), new FlockScope());
-        var report = TableOwnerScanner.Scan(context.Model, RealModuleLedger.Value);
+        var report = Report.Value;
 
         Assert.Equal(30, report.ExpectedTableCountFloor);
         Assert.True(report.WalkedTableCount >= 30, $"walked {report.WalkedTableCount} tables");

@@ -10,6 +10,7 @@ using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Mcp;
 using Cluckwork.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.WebUtilities;
@@ -23,6 +24,15 @@ using OpenIddict.Server;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Cluckwork.Api.IntegrationTests.Mcp;
+
+public class McpWebApplicationFactory : CluckworkWebApplicationFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(McpConnection.ConfigureDefaultServices);
+    }
+}
 
 // #806 — a connected app reaching /mcp through the real OAuth flow and the real MCP
 // client. The probe tools exist only in this test host; the real tree has none yet.
@@ -38,6 +48,16 @@ internal static class McpConnection
 
     public sealed record User(Guid Id, Guid AccountId, string Jwt, string OwnerEmail);
 
+    internal static void ConfigureDefaultServices(IServiceCollection services)
+    {
+        services.AddMcpServer().WithTools<ProbeTools>();
+        services.Configure<OpenIddictServerOptions>(options =>
+        {
+            options.Scopes.Add(OtherScope);
+            options.Resources.Add(new Uri(OtherResource));
+        });
+    }
+
     // alterIssued changes every principal the authorization server signs, so a test can
     // hold a token the real flow no longer mints.
     public static WebApplicationFactory<Program> Host(
@@ -52,12 +72,8 @@ internal static class McpConnection
             }
             builder.ConfigureTestServices(services =>
             {
-                services.AddMcpServer().WithTools<ProbeTools>();
-                services.Configure<OpenIddictServerOptions>(options =>
-                {
-                    options.Scopes.Add(OtherScope);
-                    options.Resources.Add(new Uri(OtherResource));
-                });
+                if (factory is not McpWebApplicationFactory)
+                    ConfigureDefaultServices(services);
                 if (alterIssued is not null)
                     services.AddOpenIddict().AddServer(server =>
                         server.AddEventHandler<OpenIddictServerEvents.ProcessSignInContext>(handler => handler

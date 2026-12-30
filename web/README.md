@@ -34,7 +34,7 @@ A new database has no user. Create one with the [first admin provisioning runboo
 
 ## Tests
 
-Unit tests use Vitest and Testing Library in jsdom. A test file sits next to the code it covers as `*.test.ts` or `*.test.tsx`. Setup is in `src/test/setup.ts`, and shared helpers live in `src/test/`. CI runs `npm run test:coverage`.
+Unit tests use Vitest and Testing Library in jsdom. A test file sits next to the code it covers as `*.test.ts` or `*.test.tsx`. Setup is in `src/test/setup.ts`, and shared helpers live in `src/test/`. Run `npm run test:coverage` locally; CI shards Vitest 2-way with `vitest.shard.config.ts` (`web-tests`) and merges both V8 coverage blobs against `vite.config.ts`'s thresholds (`web`).
 
 - New `web/` code ships with tests in the same PR: components, hooks, utilities and API-layer logic.
 - Import `describe`, `it` and `expect` from `vitest` in each test file. Globals are off, so the app's strict TypeScript configuration carries no test-runner ambient types.

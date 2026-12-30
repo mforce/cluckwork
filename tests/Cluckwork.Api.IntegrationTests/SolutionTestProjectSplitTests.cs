@@ -2,9 +2,11 @@ using System.Xml.Linq;
 
 namespace Cluckwork.Api.IntegrationTests;
 
-// #775 — the four test projects are legs of ci.yml's `tests` matrix. One
-// `dotnet test Cluckwork.slnx` could not leave a project unrun; a matrix CAN, and it fails
-// SILENTLY — a new project simply never executes while every check stays green.
+// #775 / #1653 — the four test projects are split across ci.yml's `tests` matrix
+// (Domain, Application, AppHost) and `integration-tests` matrix (4 shards of
+// Api.IntegrationTests). One `dotnet test Cluckwork.slnx` could not leave a project
+// unrun; matrices CAN, and fail SILENTLY — a new project simply never executes while
+// every check stays green.
 //
 // This is a TRIPWIRE on the solution's inventory, and deliberately nothing more. It does
 // not read ci.yml at all. The first version of this guard did, by scraping the workflow
@@ -23,10 +25,10 @@ namespace Cluckwork.Api.IntegrationTests;
 // consequently unguarded.
 public sealed class SolutionTestProjectSplitTests
 {
-    // Reconciled by hand against ci.yml's `tests` matrix, and that is the point: the list
-    // is a checkpoint, not a discovery mechanism. A literal list would be the wrong tool
-    // for finding the projects (AGENTS.md: walk everything, exclude deliberately) and is
-    // the right tool for noticing that the inventory moved.
+    // Reconciled by hand against ci.yml's `tests` and `integration-tests` matrices, and
+    // that is the point: the list is a checkpoint, not a discovery mechanism. A literal
+    // list would be the wrong tool for finding the projects (AGENTS.md: walk everything,
+    // exclude deliberately) and is the right tool for noticing that the inventory moved.
     private static readonly string[] ReconciledWithCiMatrix =
     [
         "tests/Cluckwork.Api.IntegrationTests",

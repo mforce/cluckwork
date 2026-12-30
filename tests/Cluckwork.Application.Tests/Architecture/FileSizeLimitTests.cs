@@ -30,7 +30,6 @@ public sealed partial class FileSizeLimitTests
     private static readonly Dictionary<string, int> LegacyTests = new(StringComparer.Ordinal)
     {
         ["tests/Cluckwork.Api.IntegrationTests/ReportsTests.cs"] = 1878,
-        ["tests/Cluckwork.Api.IntegrationTests/SchemaDocsTests.cs"] = 1872,
         ["tests/Cluckwork.Api.IntegrationTests/SimulationSeederTests.cs"] = 2065,
         ["tests/Cluckwork.Api.IntegrationTests/StepUpAuthTests.cs"] = 1759,
         ["tests/Cluckwork.Application.Tests/TenantBypass/GuardScanner.cs"] = 1671,
@@ -44,8 +43,6 @@ public sealed partial class FileSizeLimitTests
         ["web/src/routes/InventoryPage.test.tsx"] = 1916,
         ["web/src/routes/SettingsPage.test.tsx"] = 2044,
         ["web/src/routes/StockPage.test.tsx"] = 1929,
-        ["web/src/routes/UsersPage.test.tsx"] = 4418,
-        ["web/src/routes/sales/SalesPage.test.tsx"] = 5353,
     };
 
     [GeneratedRegex(@"^web/src/i18n/[a-z]{2}\.ts$")]
