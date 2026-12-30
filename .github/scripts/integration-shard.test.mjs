@@ -294,6 +294,8 @@ test("ci.yml wires tests, integration-tests (4 shards, fail-fast), integration-s
   const testsLines = rawJobs.get("tests");
   assert.ok(testsLines, "ci.yml missing tests job");
   const testsKeys = extractJobTopLevelKeys(testsLines);
+  assert.equal(testsKeys.get("name"), "Tests (${{ matrix.group }})", "tests job name must stay pinned for ruleset 24852475");
+  assert.equal(testsKeys.has("needs"), false, "tests job must not depend on skippable jobs");
   assert.equal(testsKeys.has("if"), false, "tests job must not carry job-level if:");
   assert.equal(testsKeys.has("continue-on-error"), false, "tests job must not carry continue-on-error:");
   const testsStrategy = extractMatrixStrategy(testsLines, "ci.yml:tests", testsKeys.has("strategy"));

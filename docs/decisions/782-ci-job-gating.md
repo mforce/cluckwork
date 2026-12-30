@@ -308,16 +308,19 @@ fail-closed, `pull_request`-only predicates alongside `docs_only` and
 
 - **`backend_skip`** (`isNonBackend`): true only on `pull_request` when every
   changed path belongs to the closed non-backend set (`web/` except
-  `web/src/test/otpauth-worst-case.txt`, explicit non-schema/non-security `docs/`
-  subtrees and root `docs/{README,architecture,releasing}.md`, `specs/`,
-  `product-model/`, `graphify-out/`, `deploy/`, `tools/` except
-  `tools/schema-docs/`, agent/hook config dirs, `.github/{ISSUE_TEMPLATE/,pull_request_template.md,AGENTS.md,CODEOWNERS,dependabot.yml,actionlint.yaml}`,
+  `web/src/test/otpauth-worst-case.txt`, `docs/{decisions,designs,images,plans,runbooks,superpowers}/`,
+  `docs/{README,architecture,releasing}.md`, `specs/`, `product-model/`,
+  `graphify-out/`, `deploy/`,
+  `tools/{agent-guard,coverage,docs,mcp,module-move,oauth,simulation,style,test-timing,verify}/`,
+  `.githooks/`, `.claude/`, `.codex/`, `.pi/`, `.hermes/`, `.agents/`,
+  `.github/{ISSUE_TEMPLATE/,pull_request_template.md,AGENTS.md,CODEOWNERS,dependabot.yml,actionlint.yaml}`,
   `.graphifyignore`, `.nvmrc`, `LICENSE`, and root `*.md`). `src/`, `tests/`,
   `docs/schema/`, `docs/security/` (`SecondFactorTestScope` reads
   `log-redaction-policy.md`), `tools/schema-docs/`,
   `web/src/test/otpauth-worst-case.txt` (`TwoFactorPrimitivesTests`),
-  `Cluckwork.slnx`, `Directory.*.props`, `global.json`, `.editorconfig`,
-  `.tbls.yml`, `aspire.config.json`, `.config/`, `.github/{workflows,scripts,aspire-bundle.fingerprint,nuget.lockfix.config,security-exceptions.json}`,
+  `Cluckwork.slnx`, `Directory.Build.props`, `Directory.Packages.props`,
+  `global.json`, `.editorconfig`, `.tbls.yml`, `aspire.config.json`, `.config/`,
+  `.github/{workflows,scripts,aspire-bundle.fingerprint,nuget.lockfix.config,security-exceptions.json}`,
   and any unclassified path always answer `false`. Gates `integration-tests`
   (behind required `integration-summary`, which accepts `skipped` only when
   `BACKEND_SKIP=true`) and non-matrix `build-and-test` (`Build, audit and schema
@@ -327,21 +330,25 @@ fail-closed, `pull_request`-only predicates alongside `docs_only` and
   and `main` push).
 - **`web_skip`** (`isNonWeb`): true only on `pull_request` when every changed
   path belongs to the closed non-web set (`src/`, `tests/`, `deploy/`, `docs/`,
-  `product-model/`, `graphify-out/`, non-web `tools/` subtrees, `.config/`,
-  `.githooks/`, `.claude/`, `.codex/`, `.hermes/`, `.agents/`,
+  `product-model/`, `graphify-out/`,
+  `tools/{schema-docs,coverage,docs,mcp,module-move,oauth,style,test-timing}/`,
+  `.config/`, `.githooks/`, `.claude/`, `.codex/`, `.hermes/`, `.agents/`,
   `.github/{ISSUE_TEMPLATE/,pull_request_template.md,AGENTS.md,CODEOWNERS,dependabot.yml,actionlint.yaml,aspire-bundle.fingerprint,nuget.lockfix.config}`,
-  `Directory.*.props`, `global.json`, `.editorconfig`, `.dockerignore`,
-  `.tbls.yml`, `aspire.config.json`, `.graphifyignore`, `LICENSE`, and root
-  `*.md`). `web/`, `specs/` (`helpGlossary.test.ts`), `tools/simulation/` &
-  `tools/verify/` (`styles.harness-selectors.test.ts` and harness/capture/TOTP
-  self-tests), `tools/agent-guard/` & `.pi/` (`pi_extension_test.mjs`),
-  `Cluckwork.slnx` (`lockfix.test.mjs`), `.gitignore` (`capture-build.test.mjs`),
-  `.nvmrc`, `.github/{scripts,security-exceptions.json,workflows}`, and any
-  unclassified path always answer `false`. Extends `web-checks` and `web-tests`
-  to `docs_only != 'true' && web_skip != 'true'`, and `web` (`Web typecheck,
-  test, and build`) accepts a skipped pair only when `DOCS_ONLY=true ||
+  `Directory.Build.props`, `Directory.Packages.props`, `global.json`,
+  `.editorconfig`, `.dockerignore`, `.tbls.yml`, `aspire.config.json`,
+  `.graphifyignore`, `LICENSE`, and root `*.md`). `web/`, `specs/`
+  (`helpGlossary.test.ts`), `tools/simulation/` & `tools/verify/`
+  (`styles.harness-selectors.test.ts` and harness/capture/TOTP self-tests),
+  `tools/agent-guard/` & `.pi/` (`pi_extension_test.mjs`), `Cluckwork.slnx`
+  (`lockfix.test.mjs`), `.gitignore` (`capture-build.test.mjs`), `.nvmrc`,
+  `.github/{scripts,security-exceptions.json,workflows}`, and any unclassified
+  path always answer `false`. Extends `web-checks` and `web-tests` to
+  `docs_only != 'true' && web_skip != 'true'`, and `web` (`Web typecheck, test,
+  and build`) accepts a skipped pair only when `DOCS_ONLY=true ||
   WEB_SKIP=true`.
 
 `push` and `workflow_dispatch` short-circuit all four flags to `false` in
 `changes` (executed and verified directly in `changed-paths.test.mjs`), so
-`publish` never skips on `main` or `release/v*.*.x`.
+`changes` never causes `publish` to skip on `main` or `release/v*.*.x`
+(`publish` still skips a new release branch's creation push by design, per
+#351).

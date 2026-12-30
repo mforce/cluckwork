@@ -8,7 +8,7 @@ namespace Cluckwork.Application.Tests.Documentation;
 // needing a Postgres container.
 public sealed class SchemaDocsPortabilityTests
 {
-    // 46 files on 2026-12-30; floor prevents a silent empty-dir pass.
+    // 51 files on 2026-12-30; floor prevents a silent empty-dir pass.
     private const int ScannedFileFloor = 30;
 
     private static readonly string RepoRoot = TenancyDocsFreshnessTests.RepoRoot();

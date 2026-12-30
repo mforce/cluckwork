@@ -112,9 +112,11 @@ export function isImageSkippable(paths, eventName) {
 // (SchemaDocsTests + schema-docs/generate.sh), `docs/security/`
 // (SecondFactorTestScope reads log-redaction-policy.md), `tools/schema-docs/`,
 // `web/src/test/otpauth-worst-case.txt` (TwoFactorPrimitivesTests),
-// `Cluckwork.slnx`, `Directory.*.props`, `global.json`, `.editorconfig`,
-// `.tbls.yml`, `aspire.config.json`, `.config/`, `.github/workflows/`,
-// `.github/scripts/`, `.github/aspire-bundle.fingerprint`, and any unknown path.
+// `Cluckwork.slnx`, `Directory.Build.props`, `Directory.Packages.props`,
+// `global.json`, `.editorconfig`, `.tbls.yml`, `aspire.config.json`, `.config/`,
+// `.github/workflows/`, `.github/scripts/`, `.github/aspire-bundle.fingerprint`,
+// `.github/nuget.lockfix.config`, `.github/security-exceptions.json`, and any
+// unknown path.
 // Explicit `docs/` and `tools/` subdirectories ensure any new subdirectory fails
 // closed until explicitly classified.
 const NON_BACKEND_EXCLUDED = new Set(["web/src/test/otpauth-worst-case.txt"]);

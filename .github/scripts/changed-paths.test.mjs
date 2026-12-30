@@ -13,7 +13,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, openSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, openSync, readFileSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -361,7 +361,7 @@ test("backend_skip rejects prefix collisions, suspicious paths, empty inputs, an
   assert.equal(isBackendSkippable(undefined, "pull_request"), false);
   assert.equal(isBackendSkippable(null, "pull_request"), false);
   assert.equal(isBackendSkippable("web/src/App.tsx", "pull_request"), false);
-  for (const event of ["push", "workflow_dispatch", "", undefined, "PULL_REQUEST"]) {
+  for (const event of ["push", "workflow_dispatch", "release", "", undefined, "PULL_REQUEST"]) {
     assert.equal(isBackendSkippable(["web/src/App.tsx"], event), false, `event=${String(event)} must not skip backend`);
   }
 });
@@ -470,7 +470,7 @@ test("web_skip rejects prefix collisions, suspicious paths, empty inputs, and no
   assert.equal(isWebSkippable(undefined, "pull_request"), false);
   assert.equal(isWebSkippable(null, "pull_request"), false);
   assert.equal(isWebSkippable("src/Flock.cs", "pull_request"), false);
-  for (const event of ["push", "workflow_dispatch", "", undefined, "PULL_REQUEST"]) {
+  for (const event of ["push", "workflow_dispatch", "release", "", undefined, "PULL_REQUEST"]) {
     assert.equal(isWebSkippable(["src/Flock.cs"], event), false, `event=${String(event)} must not skip web`);
   }
 });
@@ -625,6 +625,41 @@ test("ci.yml changes publishes all four flags, short-circuits off pull_request, 
     );
   }
 
+  // `ci.yml` on.pull_request must never carry `paths:` or `paths-ignore:`,
+  // which would leave required checks in ruleset 24852475 stuck at Expected (#1182).
+  const allLines = raw.split(/\r?\n/);
+  const onIdx = allLines.findIndex((l) => /^on:\s*$/.test(stripYamlComment(l)));
+  assert.ok(onIdx >= 0, "ci.yml missing block top-level on: key");
+  let prIdx = -1;
+  let onEnd = allLines.length;
+  for (let i = onIdx + 1; i < allLines.length; i++) {
+    const s = stripYamlComment(allLines[i]);
+    if (s.trim() === "") continue;
+    if (/^\S/.test(s)) { onEnd = i; break; }
+    if (/^  pull_request:/.test(s)) {
+      assert.match(s, /^  pull_request:\s*$/, `ci.yml pull_request trigger must be a block mapping, got: ${allLines[i]}`);
+      prIdx = i;
+    }
+  }
+  assert.ok(prIdx > onIdx && prIdx < onEnd, "ci.yml missing on.pull_request block");
+  const prKeys = [];
+  for (let i = prIdx + 1; i < onEnd; i++) {
+    const s = stripYamlComment(allLines[i]);
+    if (s.trim() === "") continue;
+    const indent = /^ */.exec(s)[0].length;
+    if (indent <= 2) break;
+    if (indent === 4) {
+      const km = /^    ([A-Za-z0-9_-]+)\s*:/.exec(s);
+      assert.ok(km, `unexpected line at indent 4 under on.pull_request: ${allLines[i]}`);
+      prKeys.push(km[1]);
+    }
+  }
+  assert.deepEqual(
+    prKeys,
+    ["branches"],
+    `ci.yml on.pull_request must only set branches (no paths or paths-ignore), found ${JSON.stringify(prKeys)}`,
+  );
+
   // `build-and-test` is a non-matrix required check gated fail-closed on backend_skip.
   const buildLines = rawJobs.get("build-and-test");
   assert.ok(buildLines, "ci.yml missing build-and-test job");
@@ -636,7 +671,133 @@ test("ci.yml changes publishes all four flags, short-circuits off pull_request, 
     "${{ !cancelled() && needs.changes.outputs.backend_skip != 'true' }}",
     "build-and-test must gate fail-closed on backend_skip",
   );
+  assert.equal(buildKeys.has("strategy"), false, "build-and-test must stay non-matrix so skipping satisfies ruleset 24852475");
   assert.equal(buildKeys.has("continue-on-error"), false, "build-and-test must not set continue-on-error");
+});
+
+// #1654 — execute the real extracted `Classify the changed paths` bash step
+// from ci.yml on `pull_request` against a real scratch git repo (with a local
+// bare `origin`) to catch `--diff-filter=AM`, `-M`, or fallback regressions.
+test("ci.yml classify step blocks skips on renames into docs/decisions/ and fails closed on git/node errors", (t) => {
+  const raw = readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8");
+  const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 8, label: "ci.yml" });
+  const classifySteps = extractSteps(rawJobs.get("changes"), { preserveBlank: true }).filter(
+    (s) => extractStepTopLevelKeys(s).get("id") === "classify",
+  );
+  assert.equal(classifySteps.length, 1);
+  const classifyScript = extractStepRunScript(classifySteps[0]);
+
+  const root = mkdtempSync(join(tmpdir(), "changes-pr-e2e-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bare = join(root, "origin.git");
+  const work = join(root, "work");
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", bare]);
+  execFileSync("git", ["clone", "-q", bare, work]);
+  const git = (...args) => execFileSync("git", ["-C", work, ...args], { encoding: "utf8" });
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "test");
+
+  mkdirSync(join(work, ".github", "scripts"), { recursive: true });
+  mkdirSync(join(work, "docs", "decisions"), { recursive: true });
+  mkdirSync(join(work, "src"), { recursive: true });
+  mkdirSync(join(work, "web"), { recursive: true });
+  copyFileSync(CLI, join(work, ".github", "scripts", "changed-paths.mjs"));
+  writeFileSync(join(work, "docs", "decisions", "keep.md"), "base\n");
+  writeFileSync(join(work, "src", "App.cs"), "class App {}\n");
+  writeFileSync(join(work, "web", "App.ts"), "export const app = 1;\n");
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  git("push", "-q", "origin", "main");
+
+  const runClassify = (extraEnv = {}) => {
+    const outFile = join(root, `out-${Math.random().toString(36).slice(2)}.txt`);
+    writeFileSync(outFile, "");
+    const res = spawnSync("bash", ["-c", classifyScript], {
+      cwd: work,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GITHUB_EVENT_NAME: "pull_request",
+        GITHUB_OUTPUT: outFile,
+        BASE_REF: "main",
+        ...extraEnv,
+      },
+    });
+    assert.equal(res.status, 0, `classify step must exit 0: ${res.stderr}`);
+    return Object.fromEntries(
+      readFileSync(outFile, "utf8").trim().split("\n").map((line) => line.split("=")),
+    );
+  };
+
+  // Rename BOTH src/App.cs and web/App.ts into docs/decisions/ (inside both
+  // NON_BACKEND and NON_WEB): every skip flag must be false.
+  git("checkout", "-q", "-b", "pr-both", "origin/main");
+  git("mv", "src/App.cs", "docs/decisions/App.cs");
+  git("mv", "web/App.ts", "docs/decisions/App.ts");
+  git("commit", "-qm", "move src and web into docs/decisions");
+  assert.deepEqual(runClassify(), {
+    docs_only: "false",
+    image_skip: "false",
+    backend_skip: "false",
+    web_skip: "false",
+  });
+
+  // Rename only src/App.cs -> docs/decisions/App.cs: backend_skip must stay false.
+  git("checkout", "-q", "-b", "pr-src", "origin/main");
+  git("mv", "src/App.cs", "docs/decisions/App.cs");
+  git("commit", "-qm", "move src into docs/decisions");
+  assert.deepEqual(runClassify(), {
+    docs_only: "false",
+    image_skip: "false",
+    backend_skip: "false",
+    web_skip: "true",
+  });
+
+  // Rename only web/App.ts -> docs/decisions/App.ts: web_skip must stay false.
+  git("checkout", "-q", "-b", "pr-web", "origin/main");
+  git("mv", "web/App.ts", "docs/decisions/App.ts");
+  git("commit", "-qm", "move web into docs/decisions");
+  assert.deepEqual(runClassify(), {
+    docs_only: "false",
+    image_skip: "false",
+    backend_skip: "true",
+    web_skip: "false",
+  });
+
+  // Pure docs/decisions/ edit succeeds and sets all four flags true (proves the
+  // failure tests below fail closed for the right reason rather than vacuously).
+  git("checkout", "-q", "-b", "pr-docs", "origin/main");
+  writeFileSync(join(work, "docs", "decisions", "keep.md"), "updated\n");
+  git("add", "docs/decisions/keep.md");
+  git("commit", "-qm", "docs only edit");
+  assert.deepEqual(runClassify(), {
+    docs_only: "true",
+    image_skip: "true",
+    backend_skip: "true",
+    web_skip: "true",
+  });
+
+  const allFalse = { docs_only: "false", image_skip: "false", backend_skip: "false", web_skip: "false" };
+
+  // Failed git fetch (missing base branch) falls back to all four flags false.
+  assert.deepEqual(runClassify({ BASE_REF: "nonexistent-base-ref" }), allFalse);
+
+  // Failed git diff (stub git succeeds on fetch, fails on diff) falls back to all false.
+  const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const gitFailBin = join(root, "bin-git-fail");
+  mkdirSync(gitFailBin);
+  const gitStub = join(gitFailBin, "git");
+  writeFileSync(gitStub, `#!/usr/bin/env bash\nif [ "$1" = "diff" ]; then exit 128; fi\nexec "${realGit}" "$@"\n`);
+  chmodSync(gitStub, 0o755);
+  assert.deepEqual(runClassify({ PATH: `${gitFailBin}:${process.env.PATH}` }), allFalse);
+
+  // Failed node classifier falls back to all false.
+  const nodeFailBin = join(root, "bin-node-fail");
+  mkdirSync(nodeFailBin);
+  const nodeStub = join(nodeFailBin, "node");
+  writeFileSync(nodeStub, "#!/usr/bin/env bash\nexit 1\n");
+  chmodSync(nodeStub, 0o755);
+  assert.deepEqual(runClassify({ PATH: `${nodeFailBin}:${process.env.PATH}` }), allFalse);
 });
 
 // #1656 / #1654 — web checks and 2-way Vitest shards sit behind the required
@@ -872,15 +1033,16 @@ test("a deleted code file still counts as code", () => {
 // the single path `docs/Gone.cs` and answers `true` while a source file has been
 // deleted. The first assertion pins that git really does collapse it, so this test
 // fails if a future git changes the default rather than passing vacuously.
-test("moving a code file into docs/ still counts as code and blocks backend_skip", () => {
+test("moving a code file into docs/decisions/ still counts as code and blocks backend_skip", () => {
   inScratchRepo(
-    (git) => {
-      git("mv", "src/Gone.cs", "docs/Gone.cs");
-      git("commit", "-qm", "move the code file under docs/");
+    (git, repo) => {
+      mkdirSync(join(repo, "docs", "decisions"), { recursive: true });
+      git("mv", "src/Gone.cs", "docs/decisions/Gone.cs");
+      git("commit", "-qm", "move the code file under docs/decisions/");
     },
     ({ git, base, changed }) => {
-      assert.deepEqual(parsePaths(git("diff", "--name-only", `${base}...HEAD`)), ["docs/Gone.cs"]);
-      assert.deepEqual(parsePaths(changed), ["docs/Gone.cs", "src/Gone.cs"]);
+      assert.deepEqual(parsePaths(git("diff", "--name-only", `${base}...HEAD`)), ["docs/decisions/Gone.cs"]);
+      assert.deepEqual(parsePaths(changed), ["docs/decisions/Gone.cs", "src/Gone.cs"]);
       const out = outputs(changed);
       assert.equal(out.docs_only, "false");
       assert.equal(out.backend_skip, "false");
@@ -888,18 +1050,19 @@ test("moving a code file into docs/ still counts as code and blocks backend_skip
   );
 });
 
-test("moving a web file into docs/ blocks web_skip under --no-renames", () => {
+test("moving a web file into docs/decisions/ blocks web_skip under --no-renames", () => {
   inScratchRepo(
     (git, repo) => {
       mkdirSync(join(repo, "web"));
+      mkdirSync(join(repo, "docs", "decisions"), { recursive: true });
       writeFileSync(join(repo, "web", "Gone.ts"), "export const x = 1;\n");
       git("add", "web/Gone.ts");
       git("commit", "-qm", "add web file");
       const webBase = git("rev-parse", "HEAD").trim();
-      git("mv", "web/Gone.ts", "docs/Gone.ts");
-      git("commit", "-qm", "move web file under docs/");
+      git("mv", "web/Gone.ts", "docs/decisions/Gone.ts");
+      git("commit", "-qm", "move web file under docs/decisions/");
       const changed = git(...CI_DIFF_FLAGS, `${webBase}...HEAD`);
-      assert.deepEqual(parsePaths(changed), ["docs/Gone.ts", "web/Gone.ts"]);
+      assert.deepEqual(parsePaths(changed), ["docs/decisions/Gone.ts", "web/Gone.ts"]);
       assert.equal(outputs(changed).web_skip, "false");
     },
     () => {},

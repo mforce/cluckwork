@@ -147,17 +147,23 @@ jobs:
           fi
           printf '%s\n' "$verdict" >> "$GITHUB_OUTPUT"
 
-  # #775 / #1653 — the three fast test projects (Domain, Application, AppHost)
-  # run as fail-fast legs of `tests`, while `Cluckwork.Api.IntegrationTests` runs
-  # as 4 parallel shards in `integration-tests` below behind the required
-  # `integration-summary` check (`Tests (integration)`). The web pipeline
-  # (`web-checks`, `web-tests`, `web`) and `image` stay separate on purpose
-  # (#775, #1656): they are gated on `changes` (`docs_only` / `image_skip`) and
-  # manage their own fan-out and summary checks.
+  # #775 / #1653 / #1654 — the three fast test projects (Domain, Application,
+  # AppHost) run as fail-fast legs of `tests`, while
+  # `Cluckwork.Api.IntegrationTests` runs as 4 parallel shards in
+  # `integration-tests` below behind the required `integration-summary` check
+  # (`Tests (integration)`). `integration-tests`, `build-and-test`, the web
+  # pipeline (`web-checks`, `web-tests`, `web`), and `image` stay separate on
+  # purpose (#775, #1654, #1656): they gate PR runs on `changes` (`docs_only`,
+  # `image_skip`, `backend_skip`, `web_skip`) and manage their own fan-out and
+  # summary checks.
   #
-  # Deliberately NOT gated on `changes`, for the same reason `build-and-test` is
-  # not (#782): a job `publish` needs must never be skipped on a push to main, or
-  # that commit gets no image and a release drafted there can never be promoted.
+  # Deliberately NOT gated on `changes` (#1182, #1654): `tests` is a required
+  # matrix whose legs report individually in ruleset 24852475, and
+  # `Tests (application)` carries every non-DB tracked-file sweep
+  # (`ContainerImagePinTests`, `SchemaDocsPortabilityTests`,
+  # `TenancyDocsFreshnessTests`, `FileSizeLimitTests`,
+  # `ProductModelTargetLinksTests`, `SolutionItemTests`, `OwnerGraceWriterTests`)
+  # that must run on every pull request, including markdown-only PRs.
   #
   # Each leg restores the solution (`--locked-mode` needs it) and then builds only
   # its own project graph, so the three fast legs never pay for Api or
@@ -410,8 +416,9 @@ jobs:
   #
   # #1654 — PR-only fail-closed skip when `backend_skip=true`: every input this
   # job reads (`src/`, `tests/`, `docs/schema/`, `tools/schema-docs/`, `.tbls.yml`,
-  # `Cluckwork.slnx`, `Directory.*.props`, `global.json`, `.editorconfig`,
-  # `.github/aspire-bundle.fingerprint`, `.github/scripts/`, `.github/workflows/`)
+  # `Cluckwork.slnx`, `Directory.Build.props`, `Directory.Packages.props`,
+  # `global.json`, `.editorconfig`, `.github/aspire-bundle.fingerprint`,
+  # `.github/security-exceptions.json`, `.github/scripts/`, `.github/workflows/`)
   # stays outside the `NON_BACKEND` closed set. Non-matrix job skip satisfies
   # ruleset 24852475 directly (#1182); `push` and `workflow_dispatch` force
   # `backend_skip=false` so `publish` never skips.
@@ -520,8 +527,8 @@ jobs:
       # #417 — the committed docs/schema/ must be exactly what the migrations
       # produce: the script regenerates from an ephemeral migrated Postgres and
       # byte-diffs against the committed docs. Images were pre-pulled above and
-      # --no-build reuses the Release build that just finished. Rationale + the
-      # deliberate everything-runs-it trade-off: docs/decisions/417-schema-docs.md
+      # --no-build reuses the Release build that just finished. Rationale and
+      # #1654 PR-gating update: docs/decisions/417-schema-docs.md
       - name: Verify schema docs are current
         run: tools/schema-docs/generate.sh --check --no-build
 
