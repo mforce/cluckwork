@@ -44,8 +44,6 @@ public sealed partial class FileSizeLimitTests
         ["web/src/routes/InventoryPage.test.tsx"] = 1916,
         ["web/src/routes/SettingsPage.test.tsx"] = 2044,
         ["web/src/routes/StockPage.test.tsx"] = 1929,
-        ["web/src/routes/UsersPage.test.tsx"] = 4418,
-        ["web/src/routes/sales/SalesPage.test.tsx"] = 5353,
     };
 
     [GeneratedRegex(@"^web/src/i18n/[a-z]{2}\.ts$")]

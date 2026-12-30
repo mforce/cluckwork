@@ -36,8 +36,9 @@ name: CI scripts and guards
 # environment and permissions, `release-runner-isolation.test.mjs` audits every
 # workflow file's runner isolation, `integration-shard.test.mjs` pins `ci.yml`'s
 # `tests`, `integration-tests`, `integration-summary`, and `publish.needs`
-# wiring, and `git_guard_test.py` loads the Hermes plugin directly. `ci.yml` and
-# `release-please.yml` stay listed alongside `.github/workflows/**` because
+# wiring, `web-coverage-blobs.test.mjs` covers the Vitest shard coverage-path
+# normalizer, and `git_guard_test.py` loads the Hermes plugin directly. `ci.yml`
+# and `release-please.yml` stay listed alongside `.github/workflows/**` because
 # existing guard tests assert them explicitly.
 
 on:
@@ -108,3 +109,5 @@ jobs:
             run: node --test .github/scripts/aspire-bundle-fingerprint.test.mjs
           - name: Run the agent git-guard table test
             run: python3 tools/agent-guard/git_guard_test.py
+          - name: Run the web coverage blob normalizer self-tests
+            run: node --test .github/scripts/web-coverage-blobs.test.mjs

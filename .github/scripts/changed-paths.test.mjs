@@ -19,6 +19,17 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isDocumentation, isDocsOnly, isImageSkippable, isNonImage, parsePaths } from "./changed-paths.mjs";
+import {
+  extractJobTopLevelKeys,
+  extractStepMapping,
+  extractStepRunScript,
+  extractSteps,
+  extractStepTopLevelKeys,
+  splitWorkflowJobs,
+  stripShellComments,
+  stripYamlComment,
+  unquoteYamlScalar,
+} from "./workflow-yaml.mjs";
 
 const CLI = fileURLToPath(new URL("./changed-paths.mjs", import.meta.url));
 
@@ -281,6 +292,176 @@ test("ci.yml wires image_skip from the classifier into the image job and its sum
   assert.equal(count(/^\s+image_skip: \$\{\{ steps\.classify\.outputs\.image_skip \}\}$/gm), 1);
   assert.equal(count(/needs\.changes\.outputs\.image_skip != 'true'/g), 1);
   assert.equal(count(/^\s+IMAGE_SKIP: \$\{\{ needs\.changes\.outputs\.image_skip \}\}$/gm), 1);
+});
+
+// #1656 — web checks and 2-way Vitest shards sit behind the required `web`
+// summary/merge job (`Web typecheck, test, and build`). Pin the fail-closed
+// docs_only wiring, shard matrix/command, coverage-blob normalizer + merge
+// commands, absence of continue-on-error, artifact retention, and publish.needs.
+test("ci.yml wires web-checks, 2-shard web-tests, fail-closed web summary/merge, and publish.needs", () => {
+  const raw = readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8");
+  const { rawJobs } = splitWorkflowJobs(raw, { minJobs: 8, label: "ci.yml" });
+  for (const id of ["changes", "web-checks", "web-tests", "web", "publish"]) {
+    assert.ok(rawJobs.has(id), `ci.yml missing expected job '${id}'`);
+  }
+
+  // Neither the web jobs nor any step inside them may use continue-on-error.
+  for (const id of ["web-checks", "web-tests", "web"]) {
+    const jobKeys = extractJobTopLevelKeys(rawJobs.get(id));
+    assert.ok(!jobKeys.has("continue-on-error"), `${id} must not set continue-on-error`);
+    const jobSteps = extractSteps(rawJobs.get(id), { preserveBlank: true, expandParallel: true });
+    for (const step of jobSteps) {
+      const sKeys = extractStepTopLevelKeys(step);
+      assert.ok(
+        !sKeys.has("continue-on-error"),
+        `${id} step '${sKeys.get("name")}' must not set continue-on-error`,
+      );
+    }
+  }
+
+  for (const id of ["web-checks", "web-tests"]) {
+    const keys = extractJobTopLevelKeys(rawJobs.get(id));
+    assert.equal(keys.get("needs"), "[changes]", `${id} must depend on [changes]`);
+    assert.equal(
+      keys.get("if"),
+      "${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}",
+      `${id} must keep fail-closed docs_only skip condition`,
+    );
+  }
+
+  // Pin exact web-tests strategy: fail-fast: true and walk every matrix.include
+  // row strictly (without filtering out quoted values) to require exact ["1", "2"].
+  const webTestsLines = rawJobs.get("web-tests");
+  const stratIdx = webTestsLines.findIndex((l) => /^    strategy:\s*$/.test(stripYamlComment(l)));
+  assert.ok(stratIdx >= 0, "web-tests missing block strategy:");
+  const blockEnd = (start, maxIndent) => {
+    for (let i = start + 1; i < webTestsLines.length; i++) {
+      const s = stripYamlComment(webTestsLines[i]);
+      if (s.trim() !== "" && /^ */.exec(s)[0].length <= maxIndent) return i;
+    }
+    return webTestsLines.length;
+  };
+  const stratEnd = blockEnd(stratIdx, 4);
+  const failFastLines = webTestsLines
+    .slice(stratIdx + 1, stratEnd)
+    .map(stripYamlComment)
+    .filter((l) => /^      fail-fast:\s+/.test(l));
+  assert.deepEqual(failFastLines, ["      fail-fast: true"], "web-tests must set strategy.fail-fast: true");
+
+  const matIdx = webTestsLines.findIndex(
+    (l, i) => i > stratIdx && i < stratEnd && /^      matrix:\s*$/.test(stripYamlComment(l)),
+  );
+  assert.ok(matIdx > stratIdx, "web-tests strategy missing matrix:");
+  const matEnd = Math.min(blockEnd(matIdx, 6), stratEnd);
+  const shardValues = [];
+  let sawInclude = false;
+  for (let i = matIdx + 1; i < matEnd; i++) {
+    const s = stripYamlComment(webTestsLines[i]);
+    if (s.trim() === "") continue;
+    if (/^        include:\s*$/.test(s)) {
+      assert.ok(!sawInclude, "web-tests has duplicate matrix.include");
+      sawInclude = true;
+      continue;
+    }
+    assert.ok(sawInclude, `web-tests unexpected matrix line before include: ${webTestsLines[i]}`);
+    const rowMatch = /^          - ([A-Za-z0-9_-]+):\s+(.+)$/.exec(s);
+    assert.ok(rowMatch, `web-tests unreadable matrix.include row: ${webTestsLines[i]}`);
+    assert.equal(rowMatch[1], "shard", `web-tests unexpected matrix key '${rowMatch[1]}'`);
+    shardValues.push(unquoteYamlScalar(rowMatch[2]));
+  }
+  assert.deepEqual(shardValues, ["1", "2"], `web-tests must declare exact shards ["1", "2"], found ${JSON.stringify(shardValues)}`);
+
+  // Pin exact shard run command and artifact retention on web-tests.
+  const webTestsSteps = extractSteps(webTestsLines, { preserveBlank: true });
+  const shardRunSteps = webTestsSteps.filter(
+    (s) => extractStepTopLevelKeys(s).get("name") === "Run Vitest shard ${{ matrix.shard }}/2 with V8 coverage",
+  );
+  assert.equal(shardRunSteps.length, 1, "web-tests must have exactly one shard Vitest step");
+  assert.equal(
+    extractStepTopLevelKeys(shardRunSteps[0]).get("run"),
+    "npx vitest run --config vitest.shard.config.ts --shard=${{ matrix.shard }}/2 --reporter=default --reporter=blob --coverage",
+    "web-tests shard step must invoke exact sharded V8 blob coverage command",
+  );
+
+  const uploadSteps = webTestsSteps.filter(
+    (s) => extractStepTopLevelKeys(s).get("name") === "Upload Vitest shard blob",
+  );
+  assert.equal(uploadSteps.length, 1, "web-tests must have exactly one blob upload step");
+  const uploadWith = extractStepMapping(uploadSteps[0], "with");
+  assert.equal(uploadWith.get("if-no-files-found"), "error");
+  assert.ok(
+    Number(uploadWith.get("retention-days")) >= 7,
+    `Vitest shard blob retention-days must be >= 7, got ${uploadWith.get("retention-days")}`,
+  );
+
+  const webKeys = extractJobTopLevelKeys(rawJobs.get("web"));
+  assert.equal(webKeys.get("name"), "Web typecheck, test, and build");
+  assert.equal(webKeys.get("runs-on"), "ubuntu-26.04");
+  assert.equal(webKeys.get("needs"), "[changes, web-checks, web-tests]");
+  assert.equal(webKeys.get("if"), "${{ always() }}");
+
+  const webSteps = extractSteps(rawJobs.get("web"), { preserveBlank: true });
+  assert.ok(webSteps.length >= 6, `web job expected >=6 steps, found ${webSteps.length}`);
+  const gateStep = webSteps[0];
+  assert.ok(!extractStepTopLevelKeys(gateStep).has("if"), "web prerequisite gate step must run unconditionally");
+  const gateEnv = extractStepMapping(gateStep, "env");
+  assert.equal(gateEnv.get("WEB_CHECKS_RESULT"), "${{ needs.web-checks.result }}");
+  assert.equal(gateEnv.get("WEB_TESTS_RESULT"), "${{ needs.web-tests.result }}");
+  assert.equal(gateEnv.get("DOCS_ONLY"), "${{ needs.changes.outputs.docs_only }}");
+  const gateScript = extractStepRunScript(gateStep);
+  const runGate = (checks, tests, docsOnly) =>
+    spawnSync("bash", ["-c", gateScript], {
+      encoding: "utf8",
+      env: { ...process.env, WEB_CHECKS_RESULT: checks, WEB_TESTS_RESULT: tests, DOCS_ONLY: docsOnly },
+    }).status;
+  for (const [checks, tests, docsOnly, expected] of [
+    ["success", "success", "false", 0],
+    ["success", "success", "", 0],
+    ["skipped", "skipped", "true", 0],
+    ["skipped", "failure", "true", 1],
+    ["failure", "skipped", "true", 1],
+    ["skipped", "success", "true", 1],
+    ["skipped", "skipped", "false", 1],
+    ["skipped", "skipped", "", 1],
+    ["failure", "success", "false", 1],
+    ["success", "cancelled", "false", 1],
+    ["cancelled", "cancelled", "true", 1],
+  ]) {
+    assert.equal(
+      runGate(checks, tests, docsOnly),
+      expected,
+      `web gate (${checks}, ${tests}, docs_only=${JSON.stringify(docsOnly)}) must exit ${expected}`,
+    );
+  }
+
+  for (const step of webSteps.slice(1)) {
+    const keys = extractStepTopLevelKeys(step);
+    assert.equal(
+      keys.get("if"),
+      "needs.web-checks.result == 'success' && needs.web-tests.result == 'success'",
+      `post-gate step '${keys.get("name")}' must only run when both upstream web jobs succeeded`,
+    );
+  }
+
+  // Strip shell comments and assert the EXACT non-blank merge lines (end-anchored),
+  // so commenting out a line, appending `|| true`, or passing `--config vitest.shard.config.ts` fails.
+  const mergeStep = webSteps[webSteps.length - 1];
+  const mergeLines = stripShellComments(extractStepRunScript(mergeStep))
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  assert.deepEqual(mergeLines, [
+    "set -euo pipefail",
+    'node ../.github/scripts/web-coverage-blobs.mjs --dir .vitest/blob --expected-shards 2 --web-root "$PWD"',
+    "npx vitest run --merge-reports=.vitest/blob --coverage",
+  ]);
+
+  const publishKeys = extractJobTopLevelKeys(rawJobs.get("publish"));
+  assert.equal(
+    publishKeys.get("needs"),
+    "[tests, integration-tests, build-and-test, web-checks, web-tests, web, image]",
+    "publish.needs must gate on web-checks, web-tests, and web",
+  );
 });
 
 // End to end over real git output, using the EXACT flags .github/workflows/ci.yml
