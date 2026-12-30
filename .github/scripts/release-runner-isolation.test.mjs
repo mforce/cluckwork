@@ -88,11 +88,6 @@ function evalRunsOnExpr(rawValue, ctx) {
       }
       assert.fail(`disallowed function '${tok.v}' in ${rawValue}`);
     }
-    if (tok.v.startsWith("matrix.")) {
-      const key = tok.v.slice("matrix.".length);
-      assert.ok(/^[A-Za-z0-9_-]+$/.test(key), `invalid matrix key '${tok.v}'`);
-      return ctx.matrix?.[key] ?? "";
-    }
     assert.ok(ALLOWED_CONTEXT_PATHS.has(tok.v), `disallowed context path '${tok.v}' in ${rawValue}`);
     return ctx[tok.v] ?? "";
   };
@@ -134,8 +129,8 @@ function loadAllWorkflows() {
       const keys = extractJobTopLevelKeys(lines);
       const runsOn = keys.get("runs-on") ?? "";
       const isPlainHosted = GITHUB_HOSTED_LABELS.has(runsOn);
-      const matrix = isPlainHosted ? [{}] : extractMatrixRows(lines, `${file}:${id}`, keys.has("strategy"));
-      jobs.push({ file, id, runsOn, isPlainHosted, matrix });
+      if (!isPlainHosted) extractMatrixRows(lines, `${file}:${id}`, keys.has("strategy"));
+      jobs.push({ file, id, runsOn, isPlainHosted });
     }
   }
   assert.ok(jobs.length >= 20, `expected at least 20 jobs across all workflows, found ${jobs.length}`);
@@ -168,12 +163,10 @@ function assertAllExprJobsMatch(exprJobs, cases, expectFn) {
   assert.ok(cases.length >= 1, "expected at least one scenario");
   assert.equal(ALL_VAR_PAIRS.length, 25, "expected all 25 switch pairs");
   for (const job of exprJobs) {
-    for (const matrix of job.matrix) {
-      for (const [desc, ctx] of cases) {
-        for (const [v1, v2] of ALL_VAR_PAIRS) {
-          const got = evalRunsOnExpr(job.runsOn, { ...ctx, matrix, "vars.CI_USE_SELF_HOSTED": v1, "vars.CI_USE_SELF_HOSTED_DEPENDABOT": v2 });
-          assert.deepEqual(got, expectFn(job, matrix, v1, v2), `${job.file}:${job.id} (${desc}) v1=${JSON.stringify(v1)} v2=${JSON.stringify(v2)}`);
-        }
+    for (const [desc, ctx] of cases) {
+      for (const [v1, v2] of ALL_VAR_PAIRS) {
+        const got = evalRunsOnExpr(job.runsOn, { ...ctx, "vars.CI_USE_SELF_HOSTED": v1, "vars.CI_USE_SELF_HOSTED_DEPENDABOT": v2 });
+        assert.deepEqual(got, expectFn(job, v1, v2), `${job.file}:${job.id} (${desc}) v1=${JSON.stringify(v1)} v2=${JSON.stringify(v2)}`);
       }
     }
   }
@@ -237,14 +230,14 @@ test("Dependabot pull requests use GitHub-hosted runners unless both switches ma
       "github.actor": "dependabot[bot]", "github.event.pull_request.user.login": "dependabot[bot]", "github.head_ref": "dependabot/npm/web-minor",
     })],
   ];
-  assertAllExprJobsMatch(exprJobs, depCases, (job, _matrix, v1, v2) =>
+  assertAllExprJobsMatch(exprJobs, depCases, (job, v1, v2) =>
     VAR_ON.includes(v1) && VAR_ON.includes(v2) ? expectedSelfHosted(job) : expectedHosted(),
   );
 });
 
 test("CI_USE_SELF_HOSTED falls back when off and routes same-repo PRs when true or TRUE", () => {
   const { exprJobs } = getWorkflows();
-  assertAllExprJobsMatch(exprJobs, [["same-repo PR", prCtx()]], (job, _matrix, v1) =>
+  assertAllExprJobsMatch(exprJobs, [["same-repo PR", prCtx()]], (job, v1) =>
     VAR_ON.includes(v1) ? expectedSelfHosted(job) : expectedHosted(),
   );
 });
@@ -255,6 +248,8 @@ test("evaluator, workflow walk, strategy parser and path check fail closed on di
     "${{ fromJSON(vars.CI_USE_SELF_HOSTED) }}",
     "${{ fromJSON(vars.CI_USE_SELF_HOSTED_ARM64) }}",
     "${{ vars.CI_USE_SELF_HOSTED_ARM64 == 'true' && fromJSON('[\"self-hosted\",\"Linux\",\"ARM64\",\"cluckwork-arm64\"]') || 'ubuntu-26.04-arm' }}",
+    "${{ matrix.runner }}",
+    "${{ vars.CI_USE_SELF_HOSTED == 'true' && matrix.runner || 'ubuntu-26.04' }}",
     "${{ fromJSON('[]') == '' && 'a' || 'b' }}",
     "${{ inputs.runner || 'ubuntu-26.04' }}",
     "${{ vars.CI_USE_SELF_HOSTED_UNKNOWN == 'true' && 'a' || 'b' }}",

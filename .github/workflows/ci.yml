@@ -79,8 +79,8 @@ jobs:
   # workflow, so it cannot skip selected jobs while keeping `tests` running, and
   # it leaves REQUIRED checks stuck in `Expected` forever (#1182). A non-matrix
   # job skipped by `if:` (`build-and-test`) reports as skipped and satisfies a
-  # required check; skipped matrix jobs sit behind fail-closed `always()` summary
-  # jobs (`integration-summary`, `web`, `image-summary`).
+  # required check; skipped matrix or split jobs sit behind fail-closed
+  # `always()` summary jobs (`integration-summary`, `web`, `image-summary`).
   #
   # The changed paths come from plain `git diff`, not a third-party action:
   # `docs/decisions/146-ci-security-gates.md` cites the 2025-03 `tj-actions/changed-files`
