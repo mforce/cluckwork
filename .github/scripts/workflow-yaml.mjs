@@ -306,12 +306,13 @@ export function extractStepMapping(stepLines, blockKey, { allowLiteralBlock = bl
   return entries;
 }
 
-const SINGLE_LINE_JOB_KEYS = new Set(["needs", "runs-on", "timeout-minutes"]);
+const SINGLE_LINE_JOB_KEYS = new Set(["name", "needs", "runs-on", "timeout-minutes"]);
 
 // Strict top-level key reader for a job returned by `splitWorkflowJobs`
 // (`rawJobs`, indent 4 keys). Rejects tabs, duplicate keys, unreadable indent-4
-// lines, and multiline continuations under single-line scalar keys (`needs`,
-// `runs-on`, `timeout-minutes`).
+// lines, multiline continuations under single-line scalar keys (`name`, `needs`,
+// `runs-on`, `timeout-minutes`), and multiline continuations under a plain
+// (non-block-scalar) job `if:`.
 export function extractJobTopLevelKeys(jobLines) {
   assert.ok(Array.isArray(jobLines) && jobLines.length >= 1, "job is empty");
   const keys = new Map();
@@ -333,6 +334,13 @@ export function extractJobTopLevelKeys(jobLines) {
         !SINGLE_LINE_JOB_KEYS.has(currentKey),
         `unexpected continuation line under job ${currentKey}: ${rawLine}`,
       );
+      if (currentKey === "if") {
+        assert.match(
+          keys.get("if") ?? "",
+          BLOCK_SCALAR_OPENER,
+          `unexpected continuation line under plain job if: ${rawLine}`,
+        );
+      }
       continue;
     }
 

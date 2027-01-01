@@ -352,3 +352,17 @@ fail-closed, `pull_request`-only predicates alongside `docs_only` and
 `changes` never causes `publish` to skip on `main` or `release/v*.*.x`
 (`publish` still skips a new release branch's creation push by design, per
 #351).
+
+## Amendment (2026-12-30): `image` split into `image-amd64` and non-PR `image-arm64` (#1661)
+
+`image` is split into two non-matrix jobs: `image-amd64` keeps the existing
+`needs: [changes]` and fail-closed `docs_only != 'true' && image_skip != 'true'`
+gate, while `image-arm64` carries `if: ${{ github.event_name != 'pull_request' }}`
+with no `needs: [changes]` (skipping with zero runner booted on every PR and
+running unconditionally on `push` and `workflow_dispatch`). Both share
+`.github/scripts/image-smoke-test.sh` (which stays outside all `NON_*` sets).
+`image-summary` (`needs: [changes, image-amd64, image-arm64]`) accepts a
+skipped `image-arm64` only on `pull_request`, and `publish.needs` is now
+`[tests, integration-tests, build-and-test, web-checks, web-tests, web,
+image-amd64, image-arm64]`. `.github/scripts/changed-paths.test.mjs` pins both
+split jobs, `image-summary`'s executed truth table, and `publish.needs`.
