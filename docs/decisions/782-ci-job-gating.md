@@ -39,13 +39,15 @@ would stop all four running on exactly the changes they were written to catch.
 
 ## The rule
 
-`ci.yml`'s `changes` job computes `docs_only`, and `web` and `image` carry
+`ci.yml`'s `changes` job computes `docs_only`, and `web-checks`, `web-tests`
+(see the #1656 amendment below; formerly a single `web` job) and `image` carry
 `needs: [changes]` plus
 `if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}`; `image`
 adds the `image_skip` clause described under the amendment below. **Both gates
 are `pull_request`-only**: the classify step short-circuits to
 `docs_only=false` and `image_skip=false` on every other event without consulting
-git, because `publish` declares `needs: [tests, build-and-test, web, image]` and
+git, because `publish` declares
+`needs: [tests, integration-tests, build-and-test, web-checks, web-tests, web, image]` and
 a job whose `needs` dependency was skipped is skipped too. A push to `main` that
 skipped `image` would publish
 no `ghcr.io/<owner>/<repo>:sha-<commit>` for that commit, and per #351 a release
@@ -131,17 +133,17 @@ reads `ci.yml` and asserts each of the three appears exactly once, because a
 correct predicate wired into two of three places is the failure this design can
 least afford.
 
-**What it gives up, stated exactly.** A change under `tests/` or `tools/` is
-still copied into the build stage by the Dockerfile's `COPY . .` (only `.git`
-and `.github` are excluded from the build context), so it can invalidate that
-layer and force a `dotnet publish`. What it cannot do is change the published
-app: no project the Dockerfile publishes references either tree, and neither
-reaches the runtime stage. So the runtime bytes cannot differ, and what a
-`tests/`-only pull request no longer gets is the incidental proof that the image
-still builds and boots on a day nobody touched `src/` or `web/`.
-`build-and-test` still builds the whole solution on that pull request, so a
-compile break is still caught; only the container build and its boot smoke test
-are skipped. The same holds for the documentation and spec trees.
+**What it gives up, stated exactly.** As of #1659, `src/Cluckwork.Api/Dockerfile`
+copies `.editorconfig` and only the five restored `.NET` projects into the build
+stage rather than `COPY . .`, so changes under `tests/` or `tools/` no longer
+enter the build stage or invalidate `dotnet publish`. Neither tree is referenced
+by any published project or reaches the runtime stage, so the runtime bytes
+cannot differ; what a `tests/`-only pull request no longer gets is the
+incidental proof that the image still builds and boots on a day nobody touched
+`src/` or `web/`. `build-and-test` still builds the whole solution on that pull
+request, so a compile break is still caught; only the container build and its
+boot smoke test are skipped. The same holds for the documentation and spec
+trees.
 
 ## Why not the obvious alternative
 
@@ -274,3 +276,93 @@ future editor cannot widen it, because the thing to assert lives in a shell `if`
 inside a YAML string. That is the one place a reader should be most careful, and
 it is why the step carries the #351 hazard in a comment directly above it rather
 than a pointer to one.
+
+## Amendment (2026-12-29): `web` split into `web-checks`, 2-shard `web-tests`, and `web` summary/merge (#1656)
+
+#1656 split the single `web` job into `web-checks` (lint, audits, pure-Node
+self-tests, build and service-worker checks) and a 2-shard `web-tests` matrix,
+both gated by the same fail-closed `!cancelled() && needs.changes.outputs.docs_only != 'true'`
+condition. The required `web` job (`Web typecheck, test, and build`) now runs
+under `if: ${{ always() }}`, exits 0 without checkout/npm only when both
+upstream jobs were skipped and `docs_only=true`, fails closed on any other
+non-success state, and otherwise normalizes and merges both Vitest V8 coverage
+blobs before enforcing `web/vite.config.ts` thresholds. `publish.needs` now
+lists `[tests, integration-tests, build-and-test, web-checks, web-tests, web, image]`.
+`changed-paths.test.mjs` pins the upstream `docs_only` conditions, executes the
+real `Check web prerequisites` script across its 11-row truth table, pins all
+post-gate `if:` guards and merge commands, and pins `publish.needs`.
+
+## Amendment (2026-12-30): fail-closed `backend_skip` and `web_skip` PR path gates (#1654)
+
+#1654 moved the non-database tracked-file and repo-wide sweeps out of
+`Cluckwork.Api.IntegrationTests` into `Cluckwork.Application.Tests`
+(`ContainerImagePinTests`, `SchemaDocsPortabilityTests`, `SolutionItemTests`),
+leaving `SchemaDocsTests` in `Api.IntegrationTests` with only the live migrated
+PostgreSQL completeness check. `tests` (`domain`, `application`, `apphost`)
+remains unconditional on every PR so every tracked-file guard runs on
+markdown-only PRs as before.
+
+`.github/scripts/changed-paths.mjs` now computes two additional inverted,
+fail-closed, `pull_request`-only predicates alongside `docs_only` and
+`image_skip`:
+
+- **`backend_skip`** (`isNonBackend`): true only on `pull_request` when every
+  changed path belongs to the closed non-backend set (`web/` except
+  `web/src/test/otpauth-worst-case.txt`, `docs/{decisions,designs,images,plans,runbooks,superpowers}/`,
+  `docs/{README,architecture,releasing}.md`, `specs/`, `product-model/`,
+  `graphify-out/`, `deploy/`,
+  `tools/{agent-guard,coverage,docs,mcp,module-move,oauth,simulation,style,test-timing,verify}/`,
+  `.githooks/`, `.claude/`, `.codex/`, `.pi/`, `.hermes/`, `.agents/`,
+  `.github/{ISSUE_TEMPLATE/,pull_request_template.md,AGENTS.md,CODEOWNERS,dependabot.yml,actionlint.yaml}`,
+  `.graphifyignore`, `.nvmrc`, `LICENSE`, and root `*.md`). `src/`, `tests/`,
+  `docs/schema/`, `docs/security/` (`SecondFactorTestScope` reads
+  `log-redaction-policy.md`), `tools/schema-docs/`,
+  `web/src/test/otpauth-worst-case.txt` (`TwoFactorPrimitivesTests`),
+  `Cluckwork.slnx`, `Directory.Build.props`, `Directory.Packages.props`,
+  `global.json`, `.editorconfig`, `.tbls.yml`, `aspire.config.json`, `.config/`,
+  `.github/{workflows,scripts,aspire-bundle.fingerprint,nuget.lockfix.config,security-exceptions.json}`,
+  and any unclassified path always answer `false`. Gates `integration-tests`
+  (behind required `integration-summary`, which accepts `skipped` only when
+  `BACKEND_SKIP=true`) and non-matrix `build-and-test` (`Build, audit and schema
+  docs`). Skipping `build-and-test` on non-backend PRs accepts the same
+  incidental-re-scan trade-off for NuGet `vuln-gate` that `#782` already accepted
+  for npm audits (covered weekly by `security-audit.yml` and on every backend PR
+  and `main` push).
+- **`web_skip`** (`isNonWeb`): true only on `pull_request` when every changed
+  path belongs to the closed non-web set (`src/`, `tests/`, `deploy/`, `docs/`,
+  `product-model/`, `graphify-out/`,
+  `tools/{schema-docs,coverage,docs,mcp,module-move,oauth,style,test-timing}/`,
+  `.config/`, `.githooks/`, `.claude/`, `.codex/`, `.hermes/`, `.agents/`,
+  `.github/{ISSUE_TEMPLATE/,pull_request_template.md,AGENTS.md,CODEOWNERS,dependabot.yml,actionlint.yaml,aspire-bundle.fingerprint,nuget.lockfix.config}`,
+  `Directory.Build.props`, `Directory.Packages.props`, `global.json`,
+  `.editorconfig`, `.dockerignore`, `.tbls.yml`, `aspire.config.json`,
+  `.graphifyignore`, `LICENSE`, and root `*.md`). `web/`, `specs/`
+  (`helpGlossary.test.ts`), `tools/simulation/` & `tools/verify/`
+  (`styles.harness-selectors.test.ts` and harness/capture/TOTP self-tests),
+  `tools/agent-guard/` & `.pi/` (`pi_extension_test.mjs`), `Cluckwork.slnx`
+  (`lockfix.test.mjs`), `.gitignore` (`capture-build.test.mjs`), `.nvmrc`,
+  `.github/{scripts,security-exceptions.json,workflows}`, and any unclassified
+  path always answer `false`. Extends `web-checks` and `web-tests` to
+  `docs_only != 'true' && web_skip != 'true'`, and `web` (`Web typecheck, test,
+  and build`) accepts a skipped pair only when `DOCS_ONLY=true ||
+  WEB_SKIP=true`.
+
+`push` and `workflow_dispatch` short-circuit all four flags to `false` in
+`changes` (executed and verified directly in `changed-paths.test.mjs`), so
+`changes` never causes `publish` to skip on `main` or `release/v*.*.x`
+(`publish` still skips a new release branch's creation push by design, per
+#351).
+
+## Amendment (2026-12-30): `image` split into `image-amd64` and non-PR `image-arm64` (#1661)
+
+`image` is split into two non-matrix jobs: `image-amd64` keeps the existing
+`needs: [changes]` and fail-closed `docs_only != 'true' && image_skip != 'true'`
+gate, while `image-arm64` carries `if: ${{ github.event_name != 'pull_request' }}`
+with no `needs: [changes]` (skipping with zero runner booted on every PR and
+running unconditionally on `push` and `workflow_dispatch`). Both share
+`.github/scripts/image-smoke-test.sh` (which stays outside all `NON_*` sets).
+`image-summary` (`needs: [changes, image-amd64, image-arm64]`) accepts a
+skipped `image-arm64` only on `pull_request`, and `publish.needs` is now
+`[tests, integration-tests, build-and-test, web-checks, web-tests, web,
+image-amd64, image-arm64]`. `.github/scripts/changed-paths.test.mjs` pins both
+split jobs, `image-summary`'s executed truth table, and `publish.needs`.

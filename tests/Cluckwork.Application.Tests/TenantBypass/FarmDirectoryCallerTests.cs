@@ -1,4 +1,5 @@
 using Cluckwork.Application.Tests.Architecture;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -37,7 +38,7 @@ public sealed class FarmDirectoryCallerTests
 
         var namers = files
             .Select(file => Path.GetRelativePath(repoRoot, file).Replace('\\', '/'))
-            .Where(relative => NamesWatchedType(File.ReadAllText(Path.Combine(repoRoot, relative))))
+            .Where(relative => NamesWatchedType(CompatibilityExceptionScanner.ParseRealTree(Path.Combine(repoRoot, relative))))
             .ToList();
 
         var outside = namers
@@ -58,19 +59,18 @@ public sealed class FarmDirectoryCallerTests
     [Fact]
     public void ANameInsideAnActiveFrameworkConditional_IsSeen()
     {
-        Assert.True(NamesWatchedType("""
+        Assert.True(NamesWatchedType(CSharpSyntaxTree.ParseText("""
             class Endpoint
             {
             #if NET10_0_OR_GREATER
                 void Leak(IFarmDirectory directory) { }
             #endif
             }
-            """));
-        Assert.False(NamesWatchedType("class Endpoint { void Settings(IFarmModule farm) { } }"));
+            """, ModuleLedgerScanner.ParseOptions)));
+        Assert.False(NamesWatchedType(CSharpSyntaxTree.ParseText("class Endpoint { void Settings(IFarmModule farm) { } }", ModuleLedgerScanner.ParseOptions)));
     }
 
-    private static bool NamesWatchedType(string source) =>
-        CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions)
-            .GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
+    private static bool NamesWatchedType(SyntaxTree tree) =>
+        tree.GetRoot().DescendantNodes().OfType<IdentifierNameSyntax>()
             .Any(name => WatchedNames.Contains(name.Identifier.ValueText));
 }

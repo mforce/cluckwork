@@ -1,7 +1,5 @@
 using System.Text.RegularExpressions;
 using Cluckwork.Application.Tests.TenantBypass;
-using Cluckwork.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 
 namespace Cluckwork.Application.Tests.Architecture;
 
@@ -14,8 +12,8 @@ public sealed class CouplingMatrixRealTreeTests
             ?? throw new InvalidOperationException("repo root not found");
         var ledger = RealModuleLedger.Value;
         var edgeReport = ModuleLedgerRealTreeTests.Report.Value;
-        var adapterReport = AdapterReachScanner.Scan(Path.Combine(repoRoot, "src"), ledger);
-        var tableReport = ScanTables(ledger);
+        var adapterReport = AdapterReachRealTreeTests.Report.Value;
+        var tableReport = TableOwnerScanner.Scan(CompatibilityExceptionScanner.RealModel.Value, ledger);
         var regenerated = RenderChecked(ledger, edgeReport, tableReport, adapterReport);
         var committedPath = Path.Combine(repoRoot, "tests", "Cluckwork.Application.Tests", "Architecture", "Data",
             "coupling-matrix.md");
@@ -57,15 +55,6 @@ public sealed class CouplingMatrixRealTreeTests
         var owners = RealModuleLedger.Value.Owners.Select(owner => owner.Name).Order(StringComparer.Ordinal).ToArray();
 
         Assert.Equal(owners, named);
-    }
-
-    private static TableOwnerReport ScanTables(ModuleLedger ledger)
-    {
-        var options = new DbContextOptionsBuilder<AppDbContext>()
-            .UseNpgsql("Host=localhost;Database=unreachable;Username=unreachable;Password=unreachable")
-            .EnableServiceProviderCaching(false).Options;
-        using var context = new AppDbContext(options, new TenantContext(), new FlockScope());
-        return TableOwnerScanner.Scan(context.Model, ledger);
     }
 
     internal static string RenderChecked(ModuleLedger ledger, ModuleLedgerReport edges, TableOwnerReport tables,

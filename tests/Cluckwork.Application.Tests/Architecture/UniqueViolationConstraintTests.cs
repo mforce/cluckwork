@@ -48,7 +48,7 @@ public sealed partial class UniqueViolationConstraintTests
     public void EveryConstraintNamedToTheHelper_IsAUniqueConstraintOfTheDatabase()
     {
         var (model, schema) = Constraints.Value;
-        var (infrastructure, dependents) = PasskeyOwnershipTests.Compilations.Value;
+        var (infrastructure, dependents) = CompatibilityExceptionScanner.VerifiedRealTreeInfrastructureAndDependents();
         var calls = dependents.Prepend(infrastructure)
             .SelectMany(c => c.SyntaxTrees.Where(t => t.FilePath.Length > 0).SelectMany(t => Calls(c, t))).ToList();
 
@@ -106,7 +106,7 @@ public sealed partial class UniqueViolationConstraintTests
     [Fact]
     public void Calls_BindTheConstraintParameter_ThroughEveryCallForm()
     {
-        var infrastructure = PasskeyOwnershipTests.Compilations.Value.Infrastructure;
+        var infrastructure = CompatibilityExceptionScanner.VerifiedRealTreeInfrastructureAndDependents().Infrastructure;
         var tree = CSharpSyntaxTree.ParseText("""
             using Cluckwork.Infrastructure.Persistence;
             using Microsoft.EntityFrameworkCore;
@@ -140,7 +140,7 @@ public sealed partial class UniqueViolationConstraintTests
             .ToList();
         if (invocations.Count == 0)
             yield break;
-        var model = compilation.GetSemanticModel(tree);
+        var model = CompatibilityExceptionScanner.SemanticModelFor(compilation, tree);
         foreach (var invocation in invocations)
         {
             if (model.GetOperation(invocation) is not IInvocationOperation call || call.TargetMethod.OriginalDefinition.ToDisplayString() != Helper)

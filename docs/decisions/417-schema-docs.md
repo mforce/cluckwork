@@ -18,7 +18,7 @@
 - **`disableOutputSchema: true`** — tbls otherwise also emits a `schema.json` machine dump; markdown is the deliverable.
 - **`diff -r` in check mode, not `tbls diff`** — `tbls diff` compares the live database against the docs and cannot notice a committed file tbls no longer generates; the temp-dir byte diff is strictly stronger.
 
-**The guards** (`SchemaDocsTests`, all walk-everything shapes per [`407-writing-a-guard.md`](407-writing-a-guard.md), each mutation-verified):
+**The guards** (`ContainerImagePinTests` and `SchemaDocsPortabilityTests` in `Cluckwork.Application.Tests`, plus live-DB `SchemaDocsTests` in `Cluckwork.Api.IntegrationTests`, all walk-everything shapes per [`407-writing-a-guard.md`](407-writing-a-guard.md), each mutation-verified; guards 1 and 2 moved out of `Api.IntegrationTests` in #1654 so they run on every PR without Docker):
 
 1. **Postgres-pin uniformity** — every `postgres:<tag>@sha256:` occurrence in every *tracked* file must be one identical string. Before #417 the ~11 copies (test files, `ci.yml`, both compose files) were kept in sync by code comments alone; the docs must be generated against the same Postgres everything else runs. Note the sweep reads `git ls-files` — an **untracked** file is invisible to it (that is how the first mutation run survived), so the guard's guarantee starts at `git add`.
 2. **No environment leakage in the committed docs** — no absolute paths, timestamps, or connection URIs. The CI byte-diff would also catch most leakage, but as an unexplained mismatch that tempts re-baselining; this fails **by name**. A *stable* leak (identical on every machine, e.g. the `/work` container mount path) would survive the byte-diff entirely — only this guard catches that class.
@@ -27,7 +27,7 @@
 **Deliberate accepts.**
 
 - The tbls image digest is pinned in a shell script, which Dependabot's `docker` ecosystem does not parse — the pin **rots silently** and is bumped manually. Accepted for a doc generator: immutability (post-2026-03 supply-chain incidents) matters more than freshness, and `--check` diffs catch any output change a bump introduces.
-- The CI check runs in `build-and-test`, which has no path filter — web-only PRs pay it too (~30-45s; as of #775 this job no longer runs the integration tests, so it pays for the postgres pull itself; the tbls pull is cold too). Chosen over a new path-filtered job because CI cost here is counted in jobs, not seconds. If it grates, a path-filtered job is the documented alternative (the pattern `e2e-smoke.yml` used until 2026-12-07, [277](277-spa-e2e.md)).
+- The CI check runs in `build-and-test`. Originally ungated (so web-only PRs paid ~30-45s for it too), as of #1654 `build-and-test` skips on pull requests when `backend_skip=true` (`docs/schema/`, `tools/schema-docs/`, `.tbls.yml`, `src/`, `tests/`, and build files stay outside `NON_BACKEND`, and `push` / `workflow_dispatch` remain unconditional; see [782](782-ci-job-gating.md)).
 - Two concurrently open migration PRs both regenerate `docs/schema/`; the second to merge goes stale and must **rebase and regenerate — never hand-resolve a conflict under `docs/schema/`**.
 - The five viewpoint table lists in `.tbls.yml` are hand-kept. A table missing from every viewpoint still appears in the README ERD, its own page, and the completeness guard — viewpoint membership is presentation, not coverage.
 - The runner/dev machine needs Docker, `openssl`, and tzdata (the migrate step boots the host, which asserts an IANA canary per #264 — any full glibc distro or the CI runner qualifies).

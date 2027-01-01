@@ -128,3 +128,57 @@ So these remain **unguarded**, and a reviewer has to catch them by reading:
   rather than silently, and so needs no guard.
 
 A properly parsed replacement is worth having and is a separate piece of work.
+
+## Amendment 2026-12-29: 4-way integration sharding (#1653)
+
+`Tests (integration)` grew to 3,619 tests (~13m 00s wall clock on 4 vCPU,
+2,426s summed test durations) and was the last required check to finish on 93%
+of merged PRs. It moves out of `tests` into its own 4-shard matrix job,
+`integration-tests` (`fail-fast: true`, `matrix.include` shards `1..4`, no
+`if:`, no `continue-on-error`), behind the required summary job
+`integration-summary` (`name: Tests (integration)`, keeping ruleset `24852475`
+unchanged; see [#1182](1182-required-checks.md)). `tests` keeps the three fast
+legs (`domain`, `application`, `apphost`), and `publish.needs` waits directly
+on both `tests` and `integration-tests`.
+
+Each shard discovers every test method's real FQN live via `dotnet vstest
+tests/Cluckwork.Api.IntegrationTests/bin/Release/net11.0/Cluckwork.Api.IntegrationTests.dll
+--ListFullyQualifiedTests --ListTestsTargetPath:... --
+xUnit.PreEnumerateTheories=false`, partitions all discovered classes
+deterministically through `.github/scripts/integration-shard.mjs` (folding
+ASCII case-colliding classes into one shard and using advisory timing hints in
+`integration-shard-weights.json` with a `max(1.0, methodCount * 0.7)` fallback
+so newly added classes can never be dropped), and writes an exact
+`FullyQualifiedName=` `.runsettings` filter with
+`<TreatNoTestsAsError>true</TreatNoTestsAsError>`.
+
+**Accepted trade-offs:** a fast `domain`, `application`, or `apphost` failure
+no longer cancels `integration-tests` (sibling jobs do not cross-cancel in
+GitHub Actions). Within `integration-tests`, `fail-fast: true` still cancels
+the other three shards on any failure, and the projected wall-clock reduction
+on GitHub-hosted runners (~8 minutes saved per green run; self-hosted PR runs
+with 4 x64 runners may see queuing when all 4 shards compete with `tests`,
+`build-and-test`, and `web`) outweighs the lost cross-matrix cancellation. A
+`workflow_dispatch` repair targeting a pre-#1653 commit checks out that older
+tree for `integration-tests`, which lacks `.github/scripts/integration-shard.mjs`,
+so repair dispatches apply only to commits at or after #1653.
+
+`.github/scripts/integration-shard.test.mjs` parses `ci.yml` with
+`workflow-yaml.mjs` and enforces `fail-fast: true`, unconditional scheduling,
+no `continue-on-error`, exact matrix legs and project paths (`domain`,
+`application`, `apphost` in `tests`; shards `1..4` in `integration-tests`),
+`set -euo pipefail`, `--ListFullyQualifiedTests` and `--shard`/`--total 4`/
+`--list-file`/`--out`/`--settings` wiring, `integration-summary` fail-closed
+exit codes, and direct `publish.needs` membership.
+
+## Amendment (2026-12-30): PR-only `backend_skip` gate on `integration-tests` (#1654)
+
+After moving the non-DB tracked-file sweeps (`ContainerImagePinTests`,
+`SchemaDocsPortabilityTests`, `SolutionItemTests`) into `Cluckwork.Application.Tests`,
+`integration-tests` gains `needs: [changes]` and
+`if: ${{ !cancelled() && needs.changes.outputs.backend_skip != 'true' }}`, while
+`integration-summary` (`Tests (integration)`) accepts `skipped` only when
+`BACKEND_SKIP=true`. `tests` (`domain`, `application`, `apphost`) remains
+unconditional on every event, `integration-tests` stays unconditional on `push`
+and `workflow_dispatch`, and `integration-shard.test.mjs` pins the new
+`needs`, `if:`, and summary truth table.

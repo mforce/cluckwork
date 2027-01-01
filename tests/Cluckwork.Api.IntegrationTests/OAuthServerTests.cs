@@ -25,24 +25,37 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Cluckwork.Api.IntegrationTests;
 
+public sealed class OAuthServerFactory : CluckworkWebApplicationFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(services =>
+            services.AddSingleton<IStartupFilter, OAuthServerTests.ResourceProbe>());
+    }
+}
+
 // #795 — the authorization-code + PKCE flow end to end, and the wall that keeps its
 // token away from business endpoints. OAuthFailClosedTests covers the endpoints that
 // accept it (#796).
-public sealed class OAuthServerTests(CluckworkWebApplicationFactory factory)
-    : IClassFixture<CluckworkWebApplicationFactory>
+public sealed class OAuthServerTests : IClassFixture<OAuthServerFactory>
 {
     internal const string RedirectUri = "https://client.example/callback";
+    private readonly CluckworkWebApplicationFactory factory;
+
+    public OAuthServerTests(OAuthServerFactory factory) => this.factory = factory;
+
+    internal OAuthServerTests(CluckworkWebApplicationFactory factory) => this.factory = factory;
 
     [Fact]
     public async Task AuthorizationCodeWithPkce_IssuesAReferenceTokenTheResourceSideAccepts()
     {
-        using var host = WithResourceProbe(factory);
         var (userId, jwt) = await SeedUserAsync();
-        var clientId = await RegisterClientAsync(host.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
         var verifier = NewCodeVerifier();
 
-        var code = await AuthorizeAsync(host, jwt, clientId, verifier);
-        using var tokenResponse = await RedeemAsync(host, clientId, code, verifier);
+        var code = await AuthorizeAsync(factory, jwt, clientId, verifier);
+        using var tokenResponse = await RedeemAsync(factory, clientId, code, verifier);
         tokenResponse.EnsureSuccessStatusCode();
         var body = await tokenResponse.Content.ReadFromJsonAsync<JsonElement>();
         var accessToken = body.GetProperty("access_token").GetString()!;
@@ -58,17 +71,16 @@ public sealed class OAuthServerTests(CluckworkWebApplicationFactory factory)
             .SingleAsync();
         Assert.True(stored.ReferenceId is not null, "the access token has no ReferenceId");
         Assert.True(stored.ExpirationDate is null, "the stored access token expires");
-        Assert.Equal(userId.ToString(), await ProbeAsync(host, accessToken));
+        Assert.Equal(userId.ToString(), await ProbeAsync(factory, accessToken));
     }
 
     [Fact]
     public async Task AuthorizationRequestWithoutPkce_IsRefused()
     {
-        using var host = WithResourceProbe(factory);
         var (_, jwt) = await SeedUserAsync();
-        var clientId = await RegisterClientAsync(host.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
 
-        using var response = await SendAuthorizeAsync(host, jwt, new Dictionary<string, string?>
+        using var response = await SendAuthorizeAsync(factory, jwt, new Dictionary<string, string?>
         {
             ["client_id"] = clientId,
             ["redirect_uri"] = RedirectUri,
@@ -85,15 +97,14 @@ public sealed class OAuthServerTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task PlainCodeChallenge_IsRefused()
     {
-        using var host = WithResourceProbe(factory);
         var (_, jwt) = await SeedUserAsync();
-        var clientId = await RegisterClientAsync(host.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
         var verifier = NewCodeVerifier();
         var query = AuthorizeQuery(clientId, verifier);
         query["code_challenge"] = verifier;
         query["code_challenge_method"] = CodeChallengeMethods.Plain;
 
-        using var response = await SendAuthorizeAsync(host, jwt, query);
+        using var response = await SendAuthorizeAsync(factory, jwt, query);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains($"error:{Errors.InvalidRequest}", await response.Content.ReadAsStringAsync());
@@ -103,13 +114,12 @@ public sealed class OAuthServerTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task OpenIdScope_IsRefused()
     {
-        using var host = WithResourceProbe(factory);
         var (_, jwt) = await SeedUserAsync();
-        var clientId = await RegisterClientAsync(host.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
         var query = AuthorizeQuery(clientId, NewCodeVerifier());
         query["scope"] = Scopes.OpenId;
 
-        using var response = await SendAuthorizeAsync(host, jwt, query);
+        using var response = await SendAuthorizeAsync(factory, jwt, query);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains($"error:{Errors.InvalidScope}", await response.Content.ReadAsStringAsync());
@@ -120,11 +130,10 @@ public sealed class OAuthServerTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task AuthorizationRequest_WithoutASignedInUser_GoesToTheConsentRoute()
     {
-        using var host = WithResourceProbe(factory);
-        var clientId = await RegisterClientAsync(host.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
         var query = AuthorizeQuery(clientId, NewCodeVerifier());
 
-        using var response = await SendAuthorizeAsync(host, jwt: null, query);
+        using var response = await SendAuthorizeAsync(factory, jwt: null, query);
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal(QueryHelpers.AddQueryString("/connect", query), response.Headers.Location!.OriginalString);
@@ -136,20 +145,19 @@ public sealed class OAuthServerTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task CodeAndToken_CrossReplicas_ThroughTheSharedKeyRing()
     {
-        using var first = WithResourceProbe(factory);
-        using var second = WithResourceProbe(factory);
+        using var second = factory.WithWebHostBuilder(_ => { });
         var (userId, jwt) = await SeedUserAsync();
-        var clientId = await RegisterClientAsync(first.Services);
+        var clientId = await RegisterClientAsync(factory.Services);
         var verifier = NewCodeVerifier();
 
-        var code = await AuthorizeAsync(first, jwt, clientId, verifier);
+        var code = await AuthorizeAsync(factory, jwt, clientId, verifier);
         using var tokenResponse = await RedeemAsync(second, clientId, code, verifier);
         Assert.True(tokenResponse.IsSuccessStatusCode,
             $"the second replica refused the first replica's code with {(int)tokenResponse.StatusCode}");
         var accessToken = (await tokenResponse.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("access_token").GetString()!;
 
-        Assert.Equal(userId.ToString(), await ProbeAsync(first, accessToken));
+        Assert.Equal(userId.ToString(), await ProbeAsync(factory, accessToken));
         Assert.Equal(userId.ToString(), await ProbeAsync(second, accessToken));
     }
 
@@ -159,8 +167,7 @@ public sealed class OAuthServerTests(CluckworkWebApplicationFactory factory)
     [Fact]
     public async Task OAuthToken_IsRejectedByBusinessEndpoints_AtAuthentication()
     {
-        using var host = WithResourceProbe(factory);
-        var accessToken = await IssueAccessTokenAsync(host);
+        var accessToken = await IssueAccessTokenAsync(factory);
 
         using var response = await HttpsClient(factory, accessToken).GetAsync("/api/v1/me");
 
@@ -181,11 +188,7 @@ public sealed class OAuthServerTests(CluckworkWebApplicationFactory factory)
             builder.UseSetting("Serilog:MinimumLevel:Override:OpenIddict", "Verbose");
             // The most specific override wins in Serilog, so a parent clamp alone would lose.
             builder.UseSetting("Serilog:MinimumLevel:Override:OpenIddict.Server", "Verbose");
-            builder.ConfigureTestServices(services =>
-            {
-                services.AddSingleton<IStartupFilter, ResourceProbe>();
-                services.AddSingleton<ILogEventSink>(sink);
-            });
+            builder.ConfigureTestServices(services => services.AddSingleton<ILogEventSink>(sink));
         });
         var (_, jwt) = await SeedUserAsync();
         var clientId = await RegisterClientAsync(host.Services);
@@ -357,13 +360,9 @@ public sealed class OAuthServerTests(CluckworkWebApplicationFactory factory)
     private static string Base64UrlEncoder(byte[] bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private static WebApplicationFactory<Program> WithResourceProbe(CluckworkWebApplicationFactory factory) =>
-        factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddSingleton<IStartupFilter, ResourceProbe>()));
-
     // A resource endpoint that accepts OAuth tokens, as #796 will make the business
     // endpoints do. It exists only in this test host.
-    private sealed class ResourceProbe : IStartupFilter
+    internal sealed class ResourceProbe : IStartupFilter
     {
         public const string Path = "/test/oauth-resource";
 

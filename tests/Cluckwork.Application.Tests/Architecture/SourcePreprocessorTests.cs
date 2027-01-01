@@ -16,7 +16,7 @@ public sealed class SourcePreprocessorTests
         Assert.True(files.Count >= GuardScanner.RealTreeFileFloor,
             $"source walk saw only {files.Count} files, expected at least {GuardScanner.RealTreeFileFloor}");
 
-        var inactive = files.SelectMany(file => FindInactiveLines(File.ReadAllText(file))
+        var inactive = files.SelectMany(file => FindInactiveLines(CompatibilityExceptionScanner.ParseRealTree(file))
             .Select(line => $"{Path.GetRelativePath(repoRoot, file).Replace('\\', '/')}:{line}"))
             .ToList();
         Assert.True(inactive.Count == 0,
@@ -31,7 +31,7 @@ public sealed class SourcePreprocessorTests
     [InlineData("#if NET10_0_OR_GREATER\nclass Visible {}\n#elif FOO\nclass Hidden {}\n#endif", 4)]
     public void InactiveRegion_IsReported(string source, int line)
     {
-        Assert.Equal([line], FindInactiveLines(source));
+        Assert.Equal([line], FindInactiveLines(CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions)));
     }
 
     // NETCOREAPP3_1_OR_GREATER is an SDK compatibility symbol a hand list
@@ -41,7 +41,7 @@ public sealed class SourcePreprocessorTests
     [InlineData("NETCOREAPP3_1_OR_GREATER")]
     public void ActiveFrameworkRegion_IsAccepted(string symbol)
     {
-        Assert.Empty(FindInactiveLines($"#if {symbol}\nclass Visible {{}}\n#endif"));
+        Assert.Empty(FindInactiveLines(CSharpSyntaxTree.ParseText($"#if {symbol}\nclass Visible {{}}\n#endif", ModuleLedgerScanner.ParseOptions)));
     }
 
     [Fact]
@@ -68,9 +68,8 @@ public sealed class SourcePreprocessorTests
 #endif
     }
 
-    private static List<int> FindInactiveLines(string source) =>
-        CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions)
-            .GetRoot().DescendantTrivia(descendIntoTrivia: true)
+    private static List<int> FindInactiveLines(SyntaxTree tree) =>
+        tree.GetRoot().DescendantTrivia(descendIntoTrivia: true)
             .Where(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
             .Select(trivia => trivia.GetLocation().GetLineSpan().StartLinePosition.Line + 1)
             .ToList();

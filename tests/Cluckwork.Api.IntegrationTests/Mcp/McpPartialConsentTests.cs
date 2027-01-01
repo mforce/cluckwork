@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using Cluckwork.Api.IntegrationTests.Infrastructure;
 using Cluckwork.Api.Mcp;
 using Cluckwork.Application.Modules.Access.Contracts;
 using Cluckwork.Domain.Modules.Farm.Contracts;
@@ -14,8 +13,8 @@ namespace Cluckwork.Api.IntegrationTests.Mcp;
 // #1326 — an app that asked for every scope and was granted some of them: the real consent
 // flow and the SDK's client see exactly the granted tools, and a hidden tool's refusal never
 // asks the client to sign in again.
-public sealed class McpPartialConsentTests(CluckworkWebApplicationFactory factory)
-    : IClassFixture<CluckworkWebApplicationFactory>
+public sealed class McpPartialConsentTests(McpWebApplicationFactory factory)
+    : IClassFixture<McpWebApplicationFactory>
 {
     private static readonly string[] EveryScope = [.. OAuthScopes.All];
     private static readonly string[] ReadTools =
@@ -33,10 +32,9 @@ public sealed class McpPartialConsentTests(CluckworkWebApplicationFactory factor
     [InlineData(new[] { OAuthScopes.WriteExpenses }, new[] { ExpenseTools.RecordExpense })]
     public async Task PartialConsent_ListsExactlyTheChosenTools(string[] chosen, string[] writeTools)
     {
-        using var host = Host(factory);
-        var token = await IssueAsync(host, await SeedAsync(factory, Roles.Manager), EveryScope, selectedScopes: chosen);
+        var token = await IssueAsync(factory, await SeedAsync(factory, Roles.Manager), EveryScope, selectedScopes: chosen);
 
-        await using var client = await ConnectAsync(host, token);
+        await using var client = await ConnectAsync(factory, token);
 
         string[] expected = [.. chosen.Contains(OAuthScopes.ReadFarm) ? ReadTools : [], .. writeTools];
         Assert.Equal(expected.Order(), (await client.ListToolsAsync()).Select(t => t.Name).Where(n => n.StartsWith("cluckwork_")).Order());
@@ -47,16 +45,15 @@ public sealed class McpPartialConsentTests(CluckworkWebApplicationFactory factor
     [Fact]
     public async Task HiddenToolCall_IsAJsonRpcError_WithoutAScopeChallenge()
     {
-        using var host = Host(factory);
         var farm = await SeedFarmAsync(factory, Roles.Manager);
-        var token = await IssueAsync(host, farm.User, EveryScope, selectedScopes: [OAuthScopes.ReadFarm]);
+        var token = await IssueAsync(factory, farm.User, EveryScope, selectedScopes: [OAuthScopes.ReadFarm]);
         var call = JsonSerializer.Serialize(new
         {
             jsonrpc = "2.0", id = 2, method = "tools/call",
             @params = new { name = DailyEntryTools.RecordDailyEntry, arguments = Arguments(farm.FlockName) },
         });
 
-        using var response = await PostAsync(host, token, call);
+        using var response = await PostAsync(factory, token, call);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Empty(response.Headers.WwwAuthenticate);
@@ -69,14 +66,13 @@ public sealed class McpPartialConsentTests(CluckworkWebApplicationFactory factor
     [Fact]
     public async Task NarrowerApproval_LeavesTheWiderTokenWorking()
     {
-        using var host = Host(factory);
         var user = await SeedAsync(factory, Roles.Manager);
-        var clientId = await OAuthServerTests.RegisterClientAsync(host.Services);
-        var wide = await IssueForAsync(host, user, clientId, EveryScope);
-        var narrow = await IssueForAsync(host, user, clientId, [OAuthScopes.ReadFarm]);
+        var clientId = await OAuthServerTests.RegisterClientAsync(factory.Services);
+        var wide = await IssueForAsync(factory, user, clientId, EveryScope);
+        var narrow = await IssueForAsync(factory, user, clientId, [OAuthScopes.ReadFarm]);
 
-        await using var wideClient = await ConnectAsync(host, wide);
-        await using var narrowClient = await ConnectAsync(host, narrow);
+        await using var wideClient = await ConnectAsync(factory, wide);
+        await using var narrowClient = await ConnectAsync(factory, narrow);
 
         Assert.Contains(ExpenseTools.RecordExpense, (await wideClient.ListToolsAsync()).Select(t => t.Name));
         Assert.DoesNotContain(ExpenseTools.RecordExpense, (await narrowClient.ListToolsAsync()).Select(t => t.Name));

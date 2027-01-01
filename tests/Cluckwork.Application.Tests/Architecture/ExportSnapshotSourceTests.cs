@@ -1,4 +1,5 @@
 using Cluckwork.Application.Tests.TenantBypass;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -20,7 +21,7 @@ public sealed class ExportSnapshotSourceTests
     [Fact]
     public void EveryDatasetArm_NamesTheSnapshotFieldDirectly()
     {
-        var violations = FindViolations(File.ReadAllText(ExportQueriesPath));
+        var violations = FindViolations(CompatibilityExceptionScanner.ParseRealTree(ExportQueriesPath));
         Assert.True(violations.Count == 0, string.Join("\n", violations));
     }
 
@@ -33,13 +34,14 @@ public sealed class ExportSnapshotSourceTests
     {
         var source = File.ReadAllText(ExportQueriesPath);
         Assert.Contains(original, source, StringComparison.Ordinal);
-        Assert.NotEmpty(FindViolations(source.Replace(original, mutated, StringComparison.Ordinal)));
+        Assert.NotEmpty(FindViolations(CSharpSyntaxTree.ParseText(
+            source.Replace(original, mutated, StringComparison.Ordinal), ModuleLedgerScanner.ParseOptions)));
     }
 
     [Fact]
     public void ArmInAnActiveFrameworkConditional_NamingAnotherContextIsReported()
     {
-        var violations = FindViolations("""
+        var violations = FindViolations(CSharpSyntaxTree.ParseText("""
             class ExportQueries(AppDbContext db)
             {
                 private AppDbContext requestDb = db;
@@ -54,14 +56,14 @@ public sealed class ExportSnapshotSourceTests
             #endif
                 };
             }
-            """);
+            """, ModuleLedgerScanner.ParseOptions));
 
         Assert.Equal(["\"customers\" reads through [requestDb], not only activeDb"], violations);
     }
 
-    private static List<string> FindViolations(string source)
+    private static List<string> FindViolations(SyntaxTree tree)
     {
-        var type = CSharpSyntaxTree.ParseText(source, ModuleLedgerScanner.ParseOptions).GetRoot().DescendantNodes()
+        var type = tree.GetRoot().DescendantNodes()
             .OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == "ExportQueries");
 
         var contexts = type.Members.OfType<FieldDeclarationSyntax>()
