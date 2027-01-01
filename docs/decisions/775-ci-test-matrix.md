@@ -170,3 +170,15 @@ no `continue-on-error`, exact matrix legs and project paths (`domain`,
 `set -euo pipefail`, `--ListFullyQualifiedTests` and `--shard`/`--total 4`/
 `--list-file`/`--out`/`--settings` wiring, `integration-summary` fail-closed
 exit codes, and direct `publish.needs` membership.
+
+## Amendment (2026-12-30): PR-only `backend_skip` gate on `integration-tests` (#1654)
+
+After moving the non-DB tracked-file sweeps (`ContainerImagePinTests`,
+`SchemaDocsPortabilityTests`, `SolutionItemTests`) into `Cluckwork.Application.Tests`,
+`integration-tests` gains `needs: [changes]` and
+`if: ${{ !cancelled() && needs.changes.outputs.backend_skip != 'true' }}`, while
+`integration-summary` (`Tests (integration)`) accepts `skipped` only when
+`BACKEND_SKIP=true`. `tests` (`domain`, `application`, `apphost`) remains
+unconditional on every event, `integration-tests` stays unconditional on `push`
+and `workflow_dispatch`, and `integration-shard.test.mjs` pins the new
+`needs`, `if:`, and summary truth table.

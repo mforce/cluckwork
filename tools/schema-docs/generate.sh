@@ -21,7 +21,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 # Keep in lockstep with every other copy of this pin — enforced by
-# SchemaDocsTests.PostgresImagePin_IsOneIdenticalStringAcrossEveryTrackedFile.
+# ContainerImagePinTests.PostgresImagePin_IsOneIdenticalStringAcrossEveryTrackedFile.
 POSTGRES_IMAGE="postgres:18.4-trixie@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0df1334744a"
 # tbls v1.95.0. Digest-pinned (repo convention for third-party images); not
 # Dependabot-tracked — bumped manually, and the --check diff catches any
