@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.5.0](https://github.com/mforce/cluckwork/compare/v1.4.0...v1.5.0) (2027-01-02)
+
+
+### Refactoring
+
+* **persistence:** replace obsolete FromSqlInterpolated and ExecuteSqlInterpolatedAsync ([#1651](https://github.com/mforce/cluckwork/issues/1651)) ([6588704](https://github.com/mforce/cluckwork/commit/658870426986db0de0d1a392acf9c35a678463cb))
+
+
+### Dependencies
+
+* Bump the nuget-minor-patch group with 1 update ([ca48b3a](https://github.com/mforce/cluckwork/commit/ca48b3ab4db1e47df886bdf9d1fa63d537bca28d))
+* move to .NET 11 ([#1666](https://github.com/mforce/cluckwork/issues/1666)) ([ce98fed](https://github.com/mforce/cluckwork/commit/ce98fedea1788d4744d55e9d56f820019f86b6ba))
+* **web:** bump the production-minor-patch group in /web with 2 updates ([#1668](https://github.com/mforce/cluckwork/issues/1668)) ([a8d7f1f](https://github.com/mforce/cluckwork/commit/a8d7f1f00ad0fecc718bec6c47aad7579e297dd2))
+
 ## [1.4.0](https://github.com/mforce/cluckwork/compare/v1.3.0...v1.4.0) (2026-12-28)
 
 
