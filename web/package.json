@@ -45,7 +45,7 @@
     "postcss-selector-parser": "^7.2.1",
     "subset-font": "^2.10.0",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.0.3"
   },
